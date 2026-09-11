@@ -1,2 +1,2 @@
 [test]
-preload = ["../packages/libtmux/tests/support/sandbox_preload.ts"]
+preload = ["./test-support/arena.ts", "../packages/libtmux/tests/support/sandbox_preload.ts"]
