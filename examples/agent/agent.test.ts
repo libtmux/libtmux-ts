@@ -12,7 +12,11 @@ describe("agent", () => {
         tmuxBin: fixture.tmuxExecutable,
       });
 
-      const seen = await runAndWait(server, "printf 'agent-done\\n'", "agent-done");
+      const seen = await runAndWait(
+        server,
+        "printf 'agent-done\\n'",
+        "agent-done",
+      );
 
       expect(seen).toContain("agent-done");
     });
@@ -41,12 +45,16 @@ describe("agent", () => {
           socketPath: fixture.socketPath,
           tmuxBin: fixture.tmuxExecutable,
         });
-        // A prompt hook that marks each command's end with its status, from the second
-        // prompt on, so a command sent before bash is ready is still the first end.
-        const hook = String.raw`s=$?; [ -n "$r" ] && printf "\033]133;D;%s\007" "$s"; r=1`;
+        // Start marking command status at the second prompt.
+        const hook = [
+          "s=$?;",
+          String.raw`[ -n "$r" ] && printf "\033]133;D;%s\007" "$s";`,
+          "r=1",
+        ].join(" ");
+        const prompt = `PROMPT_COMMAND='${hook}'`;
         const session = await server.newSession({
           name: "marked",
-          shellCommand: `env PROMPT_COMMAND='${hook}' bash --norc --noprofile -i`,
+          shellCommand: `env ${prompt} bash --norc --noprofile -i`,
         });
         const pane = session.activePane;
         if (pane === undefined) throw new Error("a new session has a pane");
@@ -66,7 +74,10 @@ describe("agent", () => {
           socketPath: fixture.socketPath,
           tmuxBin: fixture.tmuxExecutable,
         });
-        const session = await server.newSession({ name: "build", shellCommand: "sleep 1; exit 7" });
+        const session = await server.newSession({
+          name: "build",
+          shellCommand: "sleep 1; exit 7",
+        });
         const pane = session.activePane;
         if (pane === undefined) throw new Error("a new session has a pane");
         expect(await waitForExit(pane)).toBe(7);

@@ -307,7 +307,10 @@ A workspace that fails the schema throws `ZodError`, and a bad option throws
 import { WorkspaceApplyError, applyWorkspace } from "@libtmux/workspace";
 
 try {
-  await applyWorkspace(server, { session_name: "api", windows: [{ panes: ["vim"] }] });
+  await applyWorkspace(server, {
+    session_name: "api",
+    windows: [{ panes: ["vim"] }],
+  });
 } catch (error) {
   if (!(error instanceof WorkspaceApplyError)) throw error;
   error.completed; // frozen milestones for the work that finished

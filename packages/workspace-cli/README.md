@@ -412,7 +412,10 @@ detached load, add it to your MCP client with that socket and the `inspect`
     "tmux": {
       "command": "npx",
       "args": ["-y", "@libtmux/mcp@0.1.4"],
-      "env": { "LIBTMUX_SOCKET": "workspace-cli-demo", "LIBTMUX_TOOLSETS": "inspect" }
+      "env": {
+        "LIBTMUX_SOCKET": "workspace-cli-demo",
+        "LIBTMUX_TOOLSETS": "inspect"
+      }
     }
   }
 }

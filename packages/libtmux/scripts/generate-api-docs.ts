@@ -1,5 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { format } from "oxfmt";
 import {
   EXEMPT,
   readApiSurface,
@@ -24,6 +25,27 @@ import { packageRoot } from "./package_root.js";
  */
 
 const OUTPUT = "docs/api.md";
+const SIGNATURE_WIDTH = 80;
+const CLASS_INDENT = 2;
+
+async function wrapMemberSignature(signature: string): Promise<string> {
+  // Format the member in its syntactic context and remove the class wrapper.
+  const { code, errors } = await format(
+    "api-signature.ts",
+    `declare class Signature {\n${signature};\n}\n`,
+    { printWidth: SIGNATURE_WIDTH + CLASS_INDENT, tabWidth: CLASS_INDENT },
+  );
+  if (errors.length > 0) {
+    throw new Error(`Cannot format API signature: ${signature}\n${JSON.stringify(errors)}`);
+  }
+  return code
+    .trimEnd()
+    .split("\n")
+    .slice(1, -1)
+    .map((line) => line.slice(CLASS_INDENT))
+    .join("\n")
+    .replace(/;$/u, "");
+}
 
 /**
  * Turn a TSDoc `{@link}` into a link a reader can follow.
@@ -83,7 +105,7 @@ function groupMembers(members: readonly Member[]): readonly MemberGroup[] {
   return [...grouped].map(([name, overloads]) => ({ members: overloads, name }));
 }
 
-function renderClass(entry: ApiClass): string {
+function renderClass(entry: ApiClass, signatures: ReadonlyMap<string, string>): string {
   const lines: string[] = [`## ${entry.name}`, ""];
   if (entry.prose !== "") lines.push(resolveLinks(entry.prose, entry.name), "");
 
@@ -106,7 +128,7 @@ function renderClass(entry: ApiClass): string {
     for (const memberGroup of group) {
       lines.push(`#### \`${entry.name}.${memberGroup.name}\``, "");
       for (const member of memberGroup.members) {
-        lines.push("```ts", member.signature, "```", "");
+        lines.push("```ts", signatures.get(member.signature) ?? member.signature, "```", "");
         if (member.prose !== "") lines.push(resolveLinks(member.prose, entry.name), "");
         if (member.example !== undefined) {
           lines.push("```ts", member.example, "```", "");
@@ -163,6 +185,18 @@ for (const entry of surface) {
     anchors.set(`${entry.name}.${member.name}`, anchorFor(entry.name, member.name));
   }
 }
+const wideSignatures = new Set(
+  surface.flatMap(({ members }) =>
+    members.map(({ signature }) => signature).filter((line) => line.length > SIGNATURE_WIDTH),
+  ),
+);
+const signatures = new Map(
+  await Promise.all(
+    [...wideSignatures].map(
+      async (signature) => [signature, await wrapMemberSignature(signature)] as const,
+    ),
+  ),
+);
 const rendered = [
   "# API reference",
   "",
@@ -182,7 +216,7 @@ const rendered = [
   "",
   renderDeclarations("Functions", functions),
   renderDeclarations("Scalar types", types),
-  surface.map((entry) => renderClass(entry)).join("\n"),
+  surface.map((entry) => renderClass(entry, signatures)).join("\n"),
 ]
   .join("\n")
   .replace(/\n{3,}/gu, "\n\n")

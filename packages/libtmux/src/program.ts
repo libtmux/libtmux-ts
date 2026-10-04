@@ -98,7 +98,8 @@ export class Program implements AsyncDisposable {
    * Either way the program runs on.
    *
    * ```ts
-   * await using program = await server.spawn(["seq", "1", "3"], { stream: true });
+   * const argv = ["seq", "1", "3"];
+   * await using program = await server.spawn(argv, { stream: true });
    * let text = "";
    * for await (const chunk of program.stream()) text += chunk;
    * text; // "1\r\n2\r\n3\r\n"
