@@ -201,8 +201,8 @@ export interface ServerOptions {
    *
    * ```ts
    * const traced = new Server({
-   *   onInvocation: (report) => {
-   *     console.log(report.commands[0]?.[0], report.durationMs, report.delivery);
+   *   onInvocation: ({ commands, durationMs, delivery }) => {
+   *     console.log(commands[0]?.[0], durationMs, delivery);
    *   },
    * });
    * ```
@@ -470,13 +470,19 @@ async function checkServerVersion(runtime: RuntimeContext): Promise<DaemonGuard>
  *   failures.push(error);
  * } finally {
  *   try {
- *     if ((await readdir(directory)).includes("tmux.sock")) await server.kill();
+ *     if ((await readdir(directory)).includes("tmux.sock")) {
+ *       await server.kill();
+ *     }
  *     await rm(directory, { recursive: true });
  *   } catch (error) {
- *     failures.push(new Error(`Cleanup failed; inspect ${directory}`, { cause: error }));
+ *     failures.push(
+ *       new Error(`Cleanup failed; inspect ${directory}`, { cause: error }),
+ *     );
  *   }
  * }
- * if (failures.length > 0) throw new AggregateError(failures, "Example failed");
+ * if (failures.length > 0) {
+ *   throw new AggregateError(failures, "Example failed");
+ * }
  * ```
  *
  * @throws TypeError if both `socketName` and `socketPath` are given.
@@ -536,7 +542,7 @@ export class Server {
    * ```ts
    * const opened = await server.withConnection(async (live) => {
    *   await session.newWindow({ name: "build" });
-   *   return live.waitFor((current) => current.windows.exists({ name: "build" }));
+   *   return live.waitFor((state) => state.windows.exists({ name: "build" }));
    * });
    * opened.windows.count({ name: "build" }); // 1
    * ```
@@ -690,7 +696,9 @@ export class Server {
    * ```ts
    * await using live = await server.connect();
    * for await (const event of live.subscribe()) {
-   *   if (event.kind === "window-add") console.log((await live.snapshot()).windows.count());
+   *   if (event.kind === "window-add") {
+   *     console.log((await live.snapshot()).windows.count());
+   *   }
    * }
    * ```
    *
@@ -810,9 +818,9 @@ export class Server {
    *       .sort()
    *       .join(", "),
    *   );
-   *   const production = sessions.where({ name: { startsWith: "prod-" } }).one();
-   *   assert.equal(production.name, "prod-api");
-   *   console.log("production:", production.name);
+   *   const prod = sessions.where({ name: { startsWith: "prod-" } }).one();
+   *   assert.equal(prod.name, "prod-api");
+   *   console.log("production:", prod.name);
    *   assert.equal(sessions.oneOrUndefined({ name: "missing" }), undefined);
    *   try {
    *     sessions.one({ name: "missing" });
@@ -825,13 +833,19 @@ export class Server {
    *   failures.push(error);
    * } finally {
    *   try {
-   *     if ((await readdir(directory)).includes("tmux.sock")) await server.kill();
+   *     if ((await readdir(directory)).includes("tmux.sock")) {
+   *       await server.kill();
+   *     }
    *     await rm(directory, { recursive: true });
    *   } catch (error) {
-   *     failures.push(new Error(`Cleanup failed; inspect ${directory}`, { cause: error }));
+   *     failures.push(
+   *       new Error(`Cleanup failed; inspect ${directory}`, { cause: error }),
+   *     );
    *   }
    * }
-   * if (failures.length > 0) throw new AggregateError(failures, "Example failed");
+   * if (failures.length > 0) {
+   *   throw new AggregateError(failures, "Example failed");
+   * }
    * ```
    */
   async sessions(): Promise<Selection<Session>> {
@@ -871,7 +885,10 @@ export class Server {
    *     windowName: "shell",
    *     shellCommand: "cat",
    *   });
-   *   const window = await session.newWindow({ name: "logs", shellCommand: "cat" });
+   *   const window = await session.newWindow({
+   *     name: "logs",
+   *     shellCommand: "cat",
+   *   });
    *   await window.link({ session: guest });
    *   const windows = await server.windows();
    *   const logs = windows.where({ name: "logs" });
@@ -898,13 +915,19 @@ export class Server {
    *   failures.push(error);
    * } finally {
    *   try {
-   *     if ((await readdir(directory)).includes("tmux.sock")) await server.kill();
+   *     if ((await readdir(directory)).includes("tmux.sock")) {
+   *       await server.kill();
+   *     }
    *     await rm(directory, { recursive: true });
    *   } catch (error) {
-   *     failures.push(new Error(`Cleanup failed; inspect ${directory}`, { cause: error }));
+   *     failures.push(
+   *       new Error(`Cleanup failed; inspect ${directory}`, { cause: error }),
+   *     );
    *   }
    * }
-   * if (failures.length > 0) throw new AggregateError(failures, "Example failed");
+   * if (failures.length > 0) {
+   *   throw new AggregateError(failures, "Example failed");
+   * }
    * ```
    */
   async windows(): Promise<Selection<Window>> {
@@ -940,7 +963,10 @@ export class Server {
    *     shellCommand: "cat",
    *   });
    *   const pane = session.panes.one();
-   *   await pane.split({ direction: PaneDirection.Below, shellCommand: "cat" });
+   *   await pane.split({
+   *     direction: PaneDirection.Below,
+   *     shellCommand: "cat",
+   *   });
    *   const panes = await server.panes();
    *   assert.equal(panes.count(), 2);
    *   const active = panes.where({ active: true });
@@ -955,13 +981,19 @@ export class Server {
    *   failures.push(error);
    * } finally {
    *   try {
-   *     if ((await readdir(directory)).includes("tmux.sock")) await server.kill();
+   *     if ((await readdir(directory)).includes("tmux.sock")) {
+   *       await server.kill();
+   *     }
    *     await rm(directory, { recursive: true });
    *   } catch (error) {
-   *     failures.push(new Error(`Cleanup failed; inspect ${directory}`, { cause: error }));
+   *     failures.push(
+   *       new Error(`Cleanup failed; inspect ${directory}`, { cause: error }),
+   *     );
    *   }
    * }
-   * if (failures.length > 0) throw new AggregateError(failures, "Example failed");
+   * if (failures.length > 0) {
+   *   throw new AggregateError(failures, "Example failed");
+   * }
    * ```
    */
   async panes(): Promise<Selection<Pane>> {
@@ -1161,7 +1193,9 @@ export class Server {
    *
    * ```ts
    * await server.setHook("session-created", "display-message 'hello'");
-   * await server.setHook("session-created", "display-message 'and this'", { append: true });
+   * await server.setHook("session-created", "display-message 'and this'", {
+   *   append: true,
+   * });
    * ```
    */
   setHook(name: string, command: string, options?: SetHookOptions): Promise<void> {
@@ -1256,7 +1290,8 @@ export class Server {
    *
    * ```ts
    * if (await server.versionAtLeast("3.5")) {
-   *   await server.setHook("command-error", "display-message 'a command failed'");
+   *   const command = "display-message 'a command failed'";
+   *   await server.setHook("command-error", command);
    * }
    * ```
    */
@@ -1410,13 +1445,19 @@ export class Server {
    *   failures.push(error);
    * } finally {
    *   try {
-   *     if ((await readdir(directory)).includes("tmux.sock")) await server.kill();
+   *     if ((await readdir(directory)).includes("tmux.sock")) {
+   *       await server.kill();
+   *     }
    *     await rm(directory, { recursive: true });
    *   } catch (error) {
-   *     failures.push(new Error(`Cleanup failed; inspect ${directory}`, { cause: error }));
+   *     failures.push(
+   *       new Error(`Cleanup failed; inspect ${directory}`, { cause: error }),
+   *     );
    *   }
    * }
-   * if (failures.length > 0) throw new AggregateError(failures, "Example failed");
+   * if (failures.length > 0) {
+   *   throw new AggregateError(failures, "Example failed");
+   * }
    * ```
    */
   newSession(options?: NewSessionOptions): Promise<Session> {

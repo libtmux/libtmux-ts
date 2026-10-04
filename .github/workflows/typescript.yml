@@ -183,6 +183,8 @@ jobs:
       # not any one package's.
       - name: Check formatting (oxfmt)
         run: bun run format:check
+      - name: Check example width
+        uses: libtmux/.github/actions/check-example-width@f6d377157793398319778a7de925226dab165f2f
       - name: Lint (oxlint)
         run: bun run lint
       # The gates below are themselves TypeScript, and until this ran nothing

@@ -161,6 +161,16 @@ describe("api surface coverage", () => {
     expect(handles.filter((name) => !parsed.has(name))).toEqual([]);
   });
 
+  test("retains the mapped return type of a member with a body", async () => {
+    const server = (await readApiSurface()).find((entry) => entry.name === "Server");
+    const batch = server?.members.find(({ name }) => name === "batch");
+
+    expect(batch?.signature).toContain(
+      "-readonly [K in keyof T]: T[K] extends PlannedOperation<infer R> ? R : never;",
+    );
+    expect(batch?.signature).toEndWith("}>");
+  });
+
   test("keeps every root overload and omits its implementation", async () => {
     const splitSize = (await readRootApiSurface()).find((entry) => entry.name === "splitSize");
 

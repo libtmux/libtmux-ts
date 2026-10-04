@@ -8,7 +8,9 @@ The `tmux` job of the typescript workflow runs it after the build, with the
 prefix the build action reports and the expectation the plan wrote:
 
 ```console
-$ TMUX_PREFIX=/path/to/prefix TMUX_EXPECT='tmux 3.8' bun scripts/check_tmux_version/check_tmux_version.ts
+$ TMUX_PREFIX=/path/to/prefix \
+    TMUX_EXPECT='tmux 3.8' \
+    bun scripts/check_tmux_version/check_tmux_version.ts
 ```
 
 It prints what `tmux -V` reports and exits 1, with a `::error::` annotation, when
