@@ -157,7 +157,9 @@ answers only then, so the promise reports that it is over:
 
 ```ts
 await pane.displayPopup("less README.md");
-await pane.displayMenu("Pane", [{ command: "kill-pane", key: "k", name: "Kill" }]);
+await pane.displayMenu("Pane", [
+  { command: "kill-pane", key: "k", name: "Kill" },
+]);
 ```
 
 The rest resolve as soon as the chooser is on screen. Awaiting one tells you it

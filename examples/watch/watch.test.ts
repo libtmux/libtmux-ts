@@ -41,7 +41,7 @@ release.describeControl("watch", () => {
     });
   }, 60_000);
 
-  test("the pane-output example follows a pane until its marker arrives", async () => {
+  test("follows a pane until its marker arrives", async () => {
     const tools = await makeTestDirectory("ltx-watch-attach-");
     try {
       await withServer(async (fixture) => {
@@ -122,7 +122,7 @@ release.describeControl("watch", () => {
     });
   }, 60_000);
 
-  test("the cancellation example separates giving up from breaking", async () => {
+  test("separates giving up from breaking", async () => {
     await withServer(async (fixture) => {
       const server = new Server({
         environment: fixture.controllerEnvironment,

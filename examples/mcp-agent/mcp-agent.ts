@@ -38,7 +38,7 @@ export interface CommandResult {
   readonly output: string;
 }
 
-/** What wait_for_exit reports: no output, since the pane's text is the caller's to read. */
+/** The exit report leaves the pane text for the caller to read. */
 export interface ExitResult {
   readonly exitStatus: number | null;
   readonly outcome: string;
@@ -59,7 +59,10 @@ export async function runAndCheck(
   paneId: string,
   command: string,
 ): Promise<CommandResult> {
-  return callTool<CommandResult>(client, "run_shell_command", { command, paneId });
+  return callTool<CommandResult>(client, "run_shell_command", {
+    command,
+    paneId,
+  });
 }
 
 export interface WaitResult {
@@ -106,7 +109,8 @@ export async function watch(
   client: Client,
   paneId: string,
 ): Promise<(waitMs: number) => Promise<Delta>> {
-  let cursor = (await callTool<Delta>(client, "capture_since", { paneId })).cursor;
+  let cursor = (await callTool<Delta>(client, "capture_since", { paneId }))
+    .cursor;
   return async (waitMs: number) => {
     const delta = await callTool<Delta>(client, "capture_since", {
       ...(cursor === null ? {} : { cursor }),
@@ -134,7 +138,7 @@ export async function buildWorkspace(
   });
   const paneIds = [created.paneId];
   for (const name of rest) {
-    // eslint-disable-next-line no-await-in-loop -- window creation follows session mutation order.
+    // eslint-disable-next-line no-await-in-loop -- creation order matters.
     const window = await callTool<{ paneId: string }>(client, "create_window", {
       name,
       session,
@@ -146,9 +150,9 @@ export async function buildWorkspace(
 
 export interface ProgramRun {
   readonly exitStatus: number | null;
-  /** completed, expired or gone: only the first carries an exit status worth reading. */
+  /** Only a completed program carries an exit status. */
   readonly outcome: string;
-  /** False when the copy hit its limit or tmux closed the pane before the end was read. */
+  /** False if the copy hit its limit or the pane closed before EOF. */
   readonly outputComplete: boolean;
   readonly text: string;
 }
@@ -162,7 +166,10 @@ export interface ProgramRun {
  * this way. The server ends the program when its lifetime runs out even if
  * nothing stops it.
  */
-export async function followProgram(client: Client, argv: readonly string[]): Promise<ProgramRun> {
+export async function followProgram(
+  client: Client,
+  argv: readonly string[],
+): Promise<ProgramRun> {
   interface Read {
     readonly cursor: number;
     readonly exitStatus: number | null;
@@ -171,20 +178,28 @@ export async function followProgram(client: Client, argv: readonly string[]): Pr
     readonly outputComplete: boolean;
     readonly text: string;
   }
-  const { programId } = await callTool<{ programId: string }>(client, "start_program", { argv });
+  const { programId } = await callTool<{ programId: string }>(
+    client,
+    "start_program",
+    { argv },
+  );
   let text = "";
   let read: Read;
   try {
     read = await callTool<Read>(client, "read_program", { programId });
     text = read.text;
     while (!read.ended) {
-      // eslint-disable-next-line no-await-in-loop -- each read carries on from the last cursor.
-      read = await callTool<Read>(client, "read_program", { cursor: read.cursor, programId });
+      // eslint-disable-next-line no-await-in-loop -- reads advance the cursor.
+      read = await callTool<Read>(client, "read_program", {
+        cursor: read.cursor,
+        programId,
+      });
       text += read.text;
     }
   } finally {
-    // A failed stop must not hide a failed read; the lifetime ends the program either way.
-    await callTool(client, "stop_program", { programId }).catch(() => undefined);
+    // Keep the read error if stopping fails. The lease ends the program.
+    const stopping = callTool(client, "stop_program", { programId });
+    await stopping.catch(() => undefined);
   }
   return {
     exitStatus: read.exitStatus,
@@ -204,14 +219,20 @@ export async function runWithInput(
   argv: readonly string[],
   input: string,
 ): Promise<CommandResult> {
-  const ran = await callTool<CommandResult>(client, "run_program", { argv, input });
+  const ran = await callTool<CommandResult>(client, "run_program", {
+    argv,
+    input,
+  });
   return ran;
 }
 
 /**
  * Wait for a program somebody else started to exit, and learn how.
  */
-export async function waitForExit(client: Client, paneId: string): Promise<ExitResult> {
+export async function waitForExit(
+  client: Client,
+  paneId: string,
+): Promise<ExitResult> {
   const exit = await callTool<ExitResult>(client, "wait_for_exit", { paneId });
   return exit;
 }

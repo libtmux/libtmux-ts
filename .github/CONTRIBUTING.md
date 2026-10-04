@@ -561,7 +561,8 @@ before the first publication. From that reviewed checkout, preview the
 coordinator with:
 
 ```console
-$ GITHUB_EVENT_NAME=workflow_dispatch bun scripts/publish-release/publish-release.ts
+$ GITHUB_EVENT_NAME=workflow_dispatch \
+    bun scripts/publish-release/publish-release.ts
 ```
 
 A trusted publisher cannot be configured for a package the registry does not

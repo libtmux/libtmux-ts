@@ -289,6 +289,7 @@ describe("api surface coverage", () => {
     expect(handles.filter((name) => !parsed.has(name))).toEqual([]);
   });
 
+<<<<<<< HEAD
   test("uses the exported result tuple in the batch signature", async () => {
     const server = (await readApiSurface()).find((entry) => entry.name === "Server");
     const batch = server?.members.find(({ name }) => name === "batch");
