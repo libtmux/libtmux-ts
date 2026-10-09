@@ -199,6 +199,7 @@ describe("package contract", () => {
       "ServerNotLocalError",
       "Session",
       "StreamLimitError",
+      "TmuxAcquisitionError",
       "TmuxCommandError",
       "TmuxServerRestarted",
       "TmuxServerRestartedError",
@@ -209,15 +210,25 @@ describe("package contract", () => {
       "WaitTimeoutError",
       "Window",
       "WindowDirection",
+      "adoptPane",
+      "adoptSession",
+      "adoptWindow",
       "assertSupportedTmux",
       "compileBoundedRegex",
       "decodeWhereDocument",
       "encodeWhereDocument",
+      "findOrCreatePane",
+      "findOrCreateSession",
+      "findOrCreateWindow",
       "isSafeInteger",
       "isSplitSize",
       "isTmuxName",
+      "ownPane",
+      "ownSession",
+      "ownWindow",
       "safeInteger",
       "splitSize",
+      "withOwned",
     ]);
     expect(packageManifest.name).toBe("libtmux");
     // Stable and prerelease manifests share the same coordinated release path.
@@ -289,6 +300,7 @@ describe("package contract", () => {
       "./program",
       "./client",
       "./selection",
+      "./lifecycle",
       "./engine",
       "./testing",
     ]);
@@ -335,7 +347,16 @@ describe("package contract", () => {
       import: "./dist/field_types.js",
       default: "./dist/field_types.js",
     });
-    for (const model of ["server", "session", "window", "pane", "client", "selection", "engine"]) {
+    for (const model of [
+      "server",
+      "session",
+      "window",
+      "pane",
+      "client",
+      "selection",
+      "lifecycle",
+      "engine",
+    ]) {
       expect(packageManifest.exports[`./${model}`]).toEqual({
         types: `./dist/${model}.d.ts`,
         bun: `./src/${model}.ts`,

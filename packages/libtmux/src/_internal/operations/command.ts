@@ -136,20 +136,21 @@ export async function runCommandBytes(
 export async function runCommands(
   runtime: RuntimeContext,
   commands: readonly (readonly string[])[],
-  options: PinnedCommandOptions = {},
+  options: PinnedCommandOptions & { readonly noStart?: true } = {},
 ): Promise<readonly string[]> {
-  const { timeoutMs, ...rest } = options;
+  const { noStart, timeoutMs, ...rest } = options;
   const deadline = deadlineFor(runtime, commands, timeoutMs);
   const flat = commands.flat();
   const daemon = guardFor(runtime, flat, options.daemon);
   let raw: RawCommandResult;
   try {
+    const request = prepareInvocationRequest(runtime.connection, commands, {
+      ...rest,
+      ...(daemon === undefined ? {} : { daemonGuard: daemon }),
+      ...(deadline === undefined ? {} : { timeoutMs: deadline }),
+    });
     raw = await runtime.transport.execute(
-      prepareInvocationRequest(runtime.connection, commands, {
-        ...rest,
-        ...(daemon === undefined ? {} : { daemonGuard: daemon }),
-        ...(deadline === undefined ? {} : { timeoutMs: deadline }),
-      }),
+      noStart === true ? { ...request, globalArgs: ["-N", ...request.globalArgs] } : request,
     );
   } catch (error) {
     if (error instanceof TmuxServerRestartedError) invalidateRuntimeEpoch(runtime);

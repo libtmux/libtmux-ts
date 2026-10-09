@@ -159,6 +159,7 @@ export type LibTmuxErrorCode =
   | "ProgramStartError"
   | "ServerNotLocalError"
   | "StreamLimitError"
+  | "TmuxAcquisitionError"
   | "TmuxCommandError"
   | "TmuxObjectNotFoundError"
   | "TmuxServerRestartedError"

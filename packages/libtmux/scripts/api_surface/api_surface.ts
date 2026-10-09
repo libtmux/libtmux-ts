@@ -39,6 +39,22 @@ const ROOT_SOURCES = [
     functions: ["isSplitSize", "isTmuxName", "splitSize"],
     types: ["SplitCellSize", "SplitPercentage", "SplitSize"],
   },
+  {
+    file: "src/lifecycle.ts",
+    functions: [
+      "adoptPane",
+      "adoptSession",
+      "adoptWindow",
+      "findOrCreatePane",
+      "findOrCreateSession",
+      "findOrCreateWindow",
+      "ownPane",
+      "ownSession",
+      "ownWindow",
+      "withOwned",
+    ],
+    types: [],
+  },
 ] as const;
 
 /**
@@ -237,7 +253,7 @@ function declarationsOf(
   const declarations = new Map<string, ApiDeclaration>();
 
   for (const [index, line] of lines.entries()) {
-    const functionName = /^export function (\w+)/u.exec(line)?.[1];
+    const functionName = /^export (?:async )?function (\w+)/u.exec(line)?.[1];
     const typeName = /^export type (\w+)/u.exec(line)?.[1];
     const kind = functionName === undefined ? "type" : "function";
     const name = functionName ?? typeName;
