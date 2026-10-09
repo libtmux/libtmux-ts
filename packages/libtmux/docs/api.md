@@ -18,7 +18,7 @@ page is on one of those.
 
 ## Functions
 
-[`waitForAnyPaneText`](#waitforanypanetext) · [`waitForAllPaneText`](#waitforallpanetext) · [`capabilityManifest`](#capabilitymanifest) · [`tmuxCatalogue`](#tmuxcatalogue) · [`compileBoundedRegex`](#compileboundedregex) · [`encodeWhereDocument`](#encodewheredocument) · [`decodeWhereDocument`](#decodewheredocument) · [`isTmuxName`](#istmuxname) · [`isSplitSize`](#issplitsize) · [`splitSize`](#splitsize) · [`hookNames`](#hooknames) · [`isSafeInteger`](#issafeinteger) · [`safeInteger`](#safeinteger) · [`assertSupportedTmux`](#assertsupportedtmux)
+[`waitForAnyPaneText`](#waitforanypanetext) · [`waitForAllPaneText`](#waitforallpanetext) · [`ownSession`](#ownsession) · [`ownWindow`](#ownwindow) · [`ownPane`](#ownpane) · [`adoptSession`](#adoptsession) · [`adoptWindow`](#adoptwindow) · [`adoptPane`](#adoptpane) · [`withOwned`](#withowned) · [`findOrCreateSession`](#findorcreatesession) · [`findOrCreateWindow`](#findorcreatewindow) · [`findOrCreatePane`](#findorcreatepane) · [`capabilityManifest`](#capabilitymanifest) · [`tmuxCatalogue`](#tmuxcatalogue) · [`compileBoundedRegex`](#compileboundedregex) · [`encodeWhereDocument`](#encodewheredocument) · [`decodeWhereDocument`](#decodewheredocument) · [`isTmuxName`](#istmuxname) · [`isSplitSize`](#issplitsize) · [`splitSize`](#splitsize) · [`hookNames`](#hooknames) · [`isSafeInteger`](#issafeinteger) · [`safeInteger`](#safeinteger) · [`assertSupportedTmux`](#assertsupportedtmux)
 
 ### `waitForAnyPaneText`
 
@@ -67,6 +67,209 @@ import { waitForAllPaneText } from "libtmux";
 const work = await server.newSession({ shellCommand: "printf 'ready\\n'; sleep 30" });
 const result = await waitForAllPaneText(work.panes.toArray(), "ready");
 result.outcomes[0]?.status; // "complete"
+```
+
+### `ownSession`
+
+```ts
+async function ownSession(
+  server: Server,
+  options: NewSessionOptions = {},
+): Promise<Owned<Session>>;
+```
+
+Create a session and destroy it at scope exit, including its windows and panes.
+Readback or cancellation after receiving an ID rolls back that ID on its creating daemon.
+
+```ts
+import { Server, ownSession } from "libtmux";
+await using owned = await ownSession(new Server(), { name: `work-${crypto.randomUUID()}` });
+console.log(owned.value.id);
+```
+
+### `ownWindow`
+
+```ts
+async function ownWindow(
+  session: Session,
+  options: NewWindowOptions = {},
+): Promise<Owned<Window>>;
+```
+
+Create a window owned until disposal, which destroys all of its links and panes.
+
+```ts
+import { Server, ownSession, ownWindow } from "libtmux";
+await using session = await ownSession(new Server());
+await using window = await ownWindow(session.value, { name: "build" });
+console.log(window.value.id);
+```
+
+### `ownPane`
+
+```ts
+async function ownPane(
+  parent: Pane | Window,
+  options: SplitOptions = {},
+): Promise<Owned<Pane>>;
+```
+
+Split a pane or window, owning the new pane until disposal.
+
+```ts
+import { Server, ownSession, ownPane } from "libtmux";
+await using session = await ownSession(new Server());
+await using pane = await ownPane(session.value.windows.one());
+console.log(pane.value.id);
+```
+
+### `adoptSession`
+
+```ts
+function adoptSession(
+  server: Server,
+  id: string,
+  options: CommandOptions = {},
+): Promise<Owned<Session>>;
+```
+
+Accept destruction of the current endpoint's exact session ID, including its windows and panes.
+The ID selects the object at adoption time; passing an old handle's ID does not prove it is
+still the old object. Use the returned receipt for subsequent cleanup.
+
+```ts
+import { Server, adoptSession } from "libtmux";
+const server = new Server();
+const existing = await server.newSession();
+await using owned = await adoptSession(server, existing.id);
+console.log(owned.value.name);
+```
+
+### `adoptWindow`
+
+```ts
+function adoptWindow(
+  server: Server,
+  id: string,
+  options: CommandOptions = {},
+): Promise<Owned<Window>>;
+```
+
+Accept destruction of this endpoint's exact window ID, all links, and all its panes.
+
+```ts
+import { Server, ownSession, adoptWindow } from "libtmux";
+await using session = await ownSession(new Server());
+const existing = await session.value.newWindow({ name: "adopted" });
+await using window = await adoptWindow(session.value.server, existing.id);
+console.log(window.value.name);
+```
+
+### `adoptPane`
+
+```ts
+function adoptPane(
+  server: Server,
+  id: string,
+  options: CommandOptions = {},
+): Promise<Owned<Pane>>;
+```
+
+Accept destruction of this endpoint's exact pane ID even if it later moves to another window.
+
+```ts
+import { Server, ownSession, adoptPane } from "libtmux";
+await using session = await ownSession(new Server());
+const pane = await session.value.windows.one().split();
+await using owned = await adoptPane(session.value.server, pane.id);
+console.log(owned.value.id);
+```
+
+### `withOwned`
+
+```ts
+async function withOwned<T, R>(owned: Owned<T>, body: (value: T) => Promise<R>): Promise<R>;
+```
+
+Run a body and dispose on return or throw. A combined failure raises AggregateError with the
+body first and cleanup second. This block idiom also works without native await-using syntax.
+
+```ts
+import { Server, ownSession, withOwned } from "libtmux";
+await withOwned(await ownSession(new Server()), async (session) => console.log(session.id));
+```
+
+### `findOrCreateSession`
+
+```ts
+async function findOrCreateSession(
+  server: Server,
+  name: string,
+  options: Omit<NewSessionOptions, "name"> = {},
+): Promise<FindOrCreateResult<Session>>;
+```
+
+Match one exact session name, creating that name when absent. Calls sharing this Server
+serialize; another client can win tmux's native duplicate-name check, which remains an error.
+
+```ts
+import { Server, findOrCreateSession } from "libtmux";
+const result = await findOrCreateSession(new Server(), `work-${crypto.randomUUID()}`);
+if (result.created) {
+  await using owner = result.owner;
+  console.log(true, owner.value.id);
+} else console.log(false, result.value.id);
+```
+
+### `findOrCreateWindow`
+
+```ts
+async function findOrCreateWindow(
+  session: Session,
+  name: string,
+  options: Omit<NewWindowOptions, "name"> = {},
+): Promise<FindOrCreateResult<Window>>;
+```
+
+Match a window's exact name within this session. Duplicate names raise MultipleMatchesError.
+Calls sharing this Session object serialize; other handles and external clients can race.
+
+```ts
+import { Server, ownSession, findOrCreateWindow } from "libtmux";
+await using session = await ownSession(new Server());
+const result = await findOrCreateWindow(session.value, "build");
+if (result.created) {
+  await using owner = result.owner;
+  console.log(true, owner.value.id);
+} else console.log(false, result.value.id);
+```
+
+### `findOrCreatePane`
+
+```ts
+async function findOrCreatePane(
+  window: Window,
+  identity: PaneIdentity,
+  options: SplitOptions = {},
+): Promise<FindOrCreateResult<Pane>>;
+```
+
+Match a pane user-option value inside this window. Creation writes that identity before
+returning; write/readback failures roll back the known pane. Duplicate matches raise
+MultipleMatchesError. Calls sharing this Window object serialize, but another client can
+observe the pane before its identity write or create a duplicate concurrently.
+
+```ts
+import { Server, ownSession, findOrCreatePane } from "libtmux";
+await using session = await ownSession(new Server());
+const result = await findOrCreatePane(session.value.windows.one(), {
+  option: "@app_role",
+  value: "worker",
+});
+if (result.created) {
+  await using owner = result.owner;
+  console.log(true, owner.value.id);
+} else console.log(false, result.value.id);
 ```
 
 ### `capabilityManifest`
@@ -4742,6 +4945,12 @@ described by its doc comment in the file named here.
 | `ServerOptions`                 | interface | How to reach a tmux server, and what to assume when it is quiet.                                                                                                                                       | `src/server.ts`           |
 | `SessionPlans`                  | interface | What [`Session.plan`](#sessionplan) offers, one entry per mutation it can describe.                                                                                                                    | `src/session.ts`          |
 | `WindowPlans`                   | interface | What [`Window.plan`](#windowplan) offers, one entry per mutation it can describe.                                                                                                                      | `src/window.ts`           |
+| `TmuxAcquisitionError`          | class     | Acquisition failed after a mutation might have run.                                                                                                                                                    | `src/lifecycle.ts`        |
+| `CleanupState`                  | type      | Failed cleanup remains inspectable and can be retried with the same guarded identity.                                                                                                                  | `src/lifecycle.ts`        |
+| `FindOrCreateResult`            | type      | A reused object carries no owner.                                                                                                                                                                      | `src/lifecycle.ts`        |
+| `Owned`                         | interface | Responsibility for remote destruction, separate from a borrowed handle or client connection.                                                                                                           | `src/lifecycle.ts`        |
+| `OwnershipReceipt`              | interface | The endpoint and daemon accepted in the invocation that identified the owned resource.                                                                                                                 | `src/lifecycle.ts`        |
+| `PaneIdentity`                  | interface | A nonempty application value in a pane user option, scoped to the selected window.                                                                                                                     | `src/lifecycle.ts`        |
 | `CapabilityManifest`            | interface | The library's feature gates and workarounds, without a live daemon query.                                                                                                                              | `src/capabilities.ts`     |
 | `TmuxBuiltinOptionName`         | type      | A built-in option name found at this scope in a supported tmux release.                                                                                                                                | `src/capabilities.ts`     |
 | `TmuxCatalogue`                 | interface | The canonical native names in one qualified tmux release.                                                                                                                                              | `src/capabilities.ts`     |

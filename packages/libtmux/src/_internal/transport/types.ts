@@ -50,6 +50,9 @@ export function snapshotInvocationRequest(request: CommandRequest): CommandReque
           daemonGuard: Object.freeze({
             pid: request.daemonGuard.pid,
             startTime: request.daemonGuard.startTime,
+            ...(request.daemonGuard.generation === undefined
+              ? {}
+              : { generation: request.daemonGuard.generation }),
           }),
         }),
     ...(request.environment === undefined

@@ -2772,6 +2772,9 @@ constant surface. Each model is also its own subpath:
 
 ## Documentation
 
+- [Scoped resource ownership](docs/lifecycle.md) covers cleanup of sessions,
+  windows, and panes on a shared daemon.
+
 |                                                                           |                                                                    |
 | ------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | [API reference][ref-reference]                                            | Every public symbol, one page each, on libtmux.org                 |

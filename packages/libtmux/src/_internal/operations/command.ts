@@ -147,7 +147,7 @@ export async function runCommandBytes(
 export async function runCommands(
   runtime: RuntimeContext,
   commands: readonly (readonly string[])[],
-  options: PinnedCommandOptions = {},
+  options: PinnedCommandOptions & { readonly noStart?: true } = {},
 ): Promise<readonly string[]> {
   return (await runCommandsResult(runtime, commands, options)).stdout;
 }
@@ -156,21 +156,22 @@ export async function runCommands(
 export async function runCommandsResult(
   runtime: RuntimeContext,
   commands: readonly (readonly string[])[],
-  options: PinnedCommandOptions = {},
+  options: PinnedCommandOptions & { readonly noStart?: true } = {},
   scheduling?: CommandScheduling,
 ): Promise<CommandResult> {
-  const { timeoutMs, ...rest } = options;
+  const { noStart, timeoutMs, ...rest } = options;
   const deadline = deadlineFor(runtime, commands, timeoutMs);
   const flat = commands.flat();
   const daemon = guardFor(runtime, flat, options.daemon);
   let raw: RawCommandResult;
   try {
+    const request = prepareInvocationRequest(runtime.connection, commands, {
+      ...rest,
+      ...(daemon === undefined ? {} : { daemonGuard: daemon }),
+      ...(deadline === undefined ? {} : { timeoutMs: deadline }),
+    });
     raw = await runtime.transport.execute(
-      prepareInvocationRequest(runtime.connection, commands, {
-        ...rest,
-        ...(daemon === undefined ? {} : { daemonGuard: daemon }),
-        ...(deadline === undefined ? {} : { timeoutMs: deadline }),
-      }),
+      noStart === true ? { ...request, globalArgs: ["-N", ...request.globalArgs] } : request,
       scheduling,
     );
   } catch (error) {
