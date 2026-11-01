@@ -74,6 +74,7 @@ import {
   type SplitOptions,
   type SplitPercentage,
   type SplitSize,
+  type TextLocatorResult,
 } from "../../src/types.js";
 import * as windowModule from "../../src/window.js";
 import { Window } from "../../src/window.js";
@@ -483,6 +484,7 @@ declare const cancelServer: Server;
 declare const abort: AbortSignal;
 
 export const cancellable: readonly Promise<unknown>[] = [
+  cancelPane.locateText("ready", { signal: abort }),
   cancelPane.capture({ signal: abort }),
   cancelPane.captureBounded({ byteLimit: 1_000, lineLimit: 1, signal: abort }),
   cancelPane.sendKeys("x", { signal: abort }),
@@ -501,6 +503,7 @@ export const cancellable: readonly Promise<unknown>[] = [
 ];
 
 export const boundable: readonly Promise<unknown>[] = [
+  cancelPane.locateText("ready", { timeoutMs: 500 }),
   cancelPane.capture({ timeoutMs: 1_000 }),
   cancelPane.captureBounded({ byteLimit: 1_000, lineLimit: 1, timeoutMs: 1_000 }),
   cancelPane.sendKeys("x", { timeoutMs: 1_000 }),
@@ -553,3 +556,13 @@ type _UnknownDelivery = Expect<Equal<UnknownSlot["delivery"], "indeterminate" | 
 paneGroup.panes.push(cancelPane);
 // @ts-expect-error groups accept pane handles, not raw ids.
 void new PaneSet(["%0"]);
+
+declare const locatedText: TextLocatorResult;
+export const locatedStart: number | undefined =
+  locatedText.status === "unique" ? locatedText.match.startUtf16 : undefined;
+// @ts-expect-error captured lines remain readonly.
+locatedText.observation.lines.push("later");
+if (locatedText.status !== "unique") {
+  // @ts-expect-error only a unique result has a strict single match.
+  void locatedText.match.startUtf16;
+}
