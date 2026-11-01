@@ -51,7 +51,13 @@ import type {
 } from "../../src/common.js";
 import type { TmuxEngine } from "../../src/engine.js";
 import type { RowWithIdentities } from "../../src/field_types.js";
-import type { TmuxBuiltinOptionName, TmuxOptionMap, TmuxOptionName } from "../../src/index.js";
+import {
+  PaneSet,
+  type PaneSetOutcome,
+  type TmuxBuiltinOptionName,
+  type TmuxOptionMap,
+  type TmuxOptionName,
+} from "../../src/index.js";
 import * as paneModule from "../../src/pane.js";
 import { Pane } from "../../src/pane.js";
 import type { Selection } from "../../src/selection.js";
@@ -502,3 +508,16 @@ export const boundable: readonly Promise<unknown>[] = [
 
 // @ts-expect-error Bounded capture accepts a deadline or signal for the read.
 void cancelPane.captureBounded({ byteLimit: 1_000, lineLimit: 1, stdin: "text" });
+
+const paneGroup = new PaneSet([cancelPane, cancelPane] as const);
+export const groupCaptures: Promise<readonly PaneSetOutcome<readonly string[]>[]> =
+  paneGroup.capture({ signal: abort, timeoutMs: 100 });
+export const groupSubmissions: Promise<readonly PaneSetOutcome<void>[]> = paneGroup.sendKeys("go", {
+  literal: true,
+  enter: false,
+  signal: abort,
+});
+// @ts-expect-error target order is retained as a readonly list.
+paneGroup.panes.push(cancelPane);
+// @ts-expect-error groups accept pane handles, not raw ids.
+void new PaneSet(["%0"]);

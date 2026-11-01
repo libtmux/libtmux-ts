@@ -1,3 +1,4 @@
+import type { CommandResult } from "../../common.js";
 import {
   LibTmuxError,
   TmuxCommandError,
@@ -5,6 +6,7 @@ import {
   TmuxServerRestartedError,
   TmuxTransportError,
 } from "../../errors.js";
+import { TmuxCommandError, TmuxServerRestartedError, TmuxTransportError } from "../../errors.js";
 import type {
   BoundedCaptureOptions,
   BoundedGridCapture,
@@ -17,6 +19,7 @@ import { timerDuration } from "../timing.js";
 import { quoteCommand } from "../transport/lexer.js";
 import { uniqueUnknownCommand } from "../transport/refusal.js";
 import { runCommand, runCommands, type PinnedCommandOptions } from "./command.js";
+import { runCommand, runCommandResult, runCommandsResult } from "./command.js";
 
 /**
  * Send keys to a pane.
@@ -39,16 +42,25 @@ export async function sendKeys(
   keys: string,
   options: SendKeysOptions = {},
 ): Promise<void> {
+  await sendKeysWithResult(runtime, paneId, keys, options);
+}
+
+/** Submit the same input invocation and retain the command result for group reports. */
+export async function sendKeysWithResult(
+  runtime: RuntimeContext,
+  paneId: string | null,
+  keys: string,
+  options: SendKeysOptions = {},
+): Promise<CommandResult> {
   const at = paneId == null ? [] : ["-t", paneId];
   // tmux stops reading flags at the first positional, so a lone `--` before
   // the caller's text is what keeps a value starting with `-` (`-R` resets
   // the terminal) from being read as one of send-keys's own flags.
   const text = ["send-keys", ...at, ...(options.literal === true ? ["-l"] : []), "--", keys];
   if (options.enter === false) {
-    await runCommand(runtime, text, options);
-    return;
+    return runCommandResult(runtime, text, options);
   }
-  await runCommands(runtime, [text, ["send-keys", ...at, "Enter"]], options);
+  return runCommandsResult(runtime, [text, ["send-keys", ...at, "Enter"]], options);
 }
 
 function captureArguments(paneId: string | null, options: CaptureOptions = {}): readonly string[] {
@@ -76,7 +88,17 @@ export async function capturePane(
   paneId: string | null,
   options: CaptureOptions = {},
 ): Promise<readonly string[]> {
-  return captureLines(await runCommand(runtime, captureArguments(paneId, options), options));
+  return (await capturePaneWithResult(runtime, paneId, options)).value;
+}
+
+/** Capture using the ordinary flags and retain the underlying command result. */
+export async function capturePaneWithResult(
+  runtime: RuntimeContext,
+  paneId: string | null,
+  options: CaptureOptions = {},
+): Promise<{ readonly result: CommandResult; readonly value: readonly string[] }> {
+  const result = await runCommandResult(runtime, captureArguments(paneId, options), options);
+  return { result, value: captureLines(result.stdout) };
 }
 
 /** Read screen and process metadata in the same native command list. */
