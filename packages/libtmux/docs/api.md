@@ -1566,6 +1566,34 @@ Not atomic, for the same reason [`Server.pipeline`](#serverpipeline) is not: tmu
 them in order and stops at the first failure, leaving everything before it
 applied.
 
+A plan belongs to the tmux server its handle came from and to the daemon
+that handle was read from. A `Server` for another tmux server refuses it
+with `TypeError`, and a daemon that has since been replaced refuses it with
+`TmuxServerRestartedError`, before any command is sent; another
+`Server` over the same socket and daemon runs it. Each command is also
+guarded inside tmux so a restart mid-batch cannot apply it to a stranger.
+A copy of a plan, by spread or `.map`, is checked like the original. A plan
+written by hand has no origin and runs here.
+
+A plan's own `signal` and `timeoutMs` bound its own command and combine
+with `options`: either signal abandons the command, and the shorter
+deadline applies. A plan's `timeoutMs: null` means no deadline of its own,
+not "lift the batch's": it does not relax a deadline `options` names, and
+relaxes only the server's default when `options` names none. Every
+deadline is validated before the first command runs. A signal that has
+already fired stops the batch before its command is sent.
+
+When the batch fails after some commands ran, the error keeps its class
+and carries `applied`, the number of commands that had completed. The
+failing command is not counted, and one that timed out or was abandoned may
+still have taken effect. A failure during the final snapshot or result
+resolution carries the full command count. If the snapshot comes from a
+replacement daemon, the batch rejects with `TmuxServerRestartedError`
+and `delivery: "replied"`. An invalid origin or deadline has no `applied`
+count. A signal already aborted at the first command gives `applied: 0`.
+Only plans that read the snapshot need it, so a batch of kills
+resolves even when it removed the last session.
+
 ```ts
 const [editor, logs] = await server.batch([
   session.plan.newWindow({ name: "editor" }),
@@ -1909,6 +1937,11 @@ selectWindow(target: Window | WindowTarget): Promise<void>
 ```
 
 Select the last, next, or previous window, or one named by target.
+
+Given a window handle, the selection is guarded: it is refused with a
+`LibTmuxError` when that window no longer holds the placement the handle
+names. Given an index string such as `"3"` there is no window to compare,
+so it selects whatever holds that index and is not guarded.
 
 ```ts
 await session.selectWindow("next");

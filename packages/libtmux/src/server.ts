@@ -19,7 +19,8 @@ import {
   showResolvedOptions,
   unsetOption,
 } from "./_internal/operations/options.js";
-import { runPipeline } from "./_internal/operations/pipeline.js";
+import { runPipeline, runPlans, withApplied } from "./_internal/operations/pipeline.js";
+import { resolvePlan } from "./_internal/operations/plans.js";
 import { runProgram, spawnProgram } from "./_internal/operations/program_start.js";
 import { runRawCommand } from "./_internal/operations/raw.js";
 import { connectionArguments } from "./_internal/operations/request.js";
@@ -50,6 +51,8 @@ import {
   registerServerRuntime,
   runtimeForServer,
   runtimeForServerValue,
+  sameDaemon,
+  serverAddress,
   type RuntimeContext,
 } from "./_internal/runtime/context.js";
 import {
@@ -73,7 +76,7 @@ import type {
   TmuxInvocationObserver,
 } from "./common.js";
 import type { DaemonGuard, TmuxEngine } from "./engine.js";
-import { LibTmuxError, VersionTooLowError } from "./errors.js";
+import { LibTmuxError, TmuxServerRestartedError, VersionTooLowError } from "./errors.js";
 import { Pane } from "./pane.js";
 import type { Program } from "./program.js";
 import type { Selection } from "./selection.js";
@@ -210,36 +213,6 @@ export interface ServerOptions {
    * present because their observer is a local tmux process.
    */
   readonly engine?: TmuxEngine;
-}
-
-/**
- * How a connection addresses its daemon, as one comparable string.
- *
- * An absolute socket path names the daemon outright. A name does not: it is
- * resolved against `TMUX_TMPDIR` (then the default tmpdir) and a per-user
- * directory, so the tmpdir in force is part of the address. tmux's own default
- * name is `default`, which is why an unnamed connection is not a third case.
- */
-function socketAddress(connection: TmuxConnection): string {
-  if (connection.socketPath !== undefined) return `path ${connection.socketPath}`;
-  const tmpdir = connection.environment.TMUX_TMPDIR ?? "";
-  return `name ${tmpdir} ${connection.socketName ?? "default"}`;
-}
-
-/**
- * Which tmux this runtime addresses, or `undefined` when that is unknowable.
- *
- * An engine's socket is a path on a machine this process cannot see, so the
- * socket alone does not name the daemon. Unknowable rather than guessed: an
- * engine that declares no endpoint is the one case where answering would mean
- * inventing the fact the comparison turns on.
- */
-function serverAddress(runtime: RuntimeContext): string | undefined {
-  const socket = socketAddress(runtime.connection);
-  if (runtime.engine === undefined) return `local ${socket}`;
-  const endpoint = runtime.engine.endpoint;
-  if (endpoint === undefined || endpoint === "") return undefined;
-  return `engine ${endpoint} ${socket}`;
 }
 
 /**
@@ -1721,6 +1694,34 @@ export class Server {
    * Not atomic, for the same reason {@link Server.pipeline} is not: tmux runs
    * them in order and stops at the first failure, leaving everything before it
    * applied.
+   *
+   * A plan belongs to the tmux server its handle came from and to the daemon
+   * that handle was read from. A `Server` for another tmux server refuses it
+   * with `TypeError`, and a daemon that has since been replaced refuses it with
+   * {@link TmuxServerRestartedError}, before any command is sent; another
+   * `Server` over the same socket and daemon runs it. Each command is also
+   * guarded inside tmux so a restart mid-batch cannot apply it to a stranger.
+   * A copy of a plan, by spread or `.map`, is checked like the original. A plan
+   * written by hand has no origin and runs here.
+   *
+   * A plan's own `signal` and `timeoutMs` bound its own command and combine
+   * with `options`: either signal abandons the command, and the shorter
+   * deadline applies. A plan's `timeoutMs: null` means no deadline of its own,
+   * not "lift the batch's": it does not relax a deadline `options` names, and
+   * relaxes only the server's default when `options` names none. Every
+   * deadline is validated before the first command runs. A signal that has
+   * already fired stops the batch before its command is sent.
+   *
+   * When the batch fails after some commands ran, the error keeps its class
+   * and carries `applied`, the number of commands that had completed. The
+   * failing command is not counted, and one that timed out or was abandoned may
+   * still have taken effect. A failure during the final snapshot or result
+   * resolution carries the full command count. If the snapshot comes from a
+   * replacement daemon, the batch rejects with {@link TmuxServerRestartedError}
+   * and `delivery: "replied"`. An invalid origin or deadline has no `applied`
+   * count. A signal already aborted at the first command gives `applied: 0`.
+   * Only plans that read the snapshot need it, so a batch of kills
+   * resolves even when it removed the last session.
    */
   async batch<const T extends readonly PlannedOperation<unknown>[]>(
     operations: T,
@@ -1728,22 +1729,32 @@ export class Server {
   ): Promise<{
     -readonly [K in keyof T]: T[K] extends PlannedOperation<infer R> ? R : never;
   }> {
-    const printed = await this.pipeline(
-      operations.map((operation) => operation.argv),
-      options,
-    );
-    // One snapshot for the whole group, taken after every command has run, so
-    // each plan reads the same instant and the group costs one snapshot rather
-    // than one per mutation. It carries the caller's signal: a batch abandoned
-    // between its commands and this read is abandoned, and taking it
-    // unsignalled left the handles resolving against a server the caller had
-    // already stopped waiting for.
-    const snapshot = await this.snapshot(
-      options?.signal === undefined ? {} : { signal: options.signal },
-    );
-    return operations.map((operation, index) =>
-      operation.resolve(snapshot, printed[index] ?? []),
-    ) as { -readonly [K in keyof T]: T[K] extends PlannedOperation<infer R> ? R : never };
+    const plans = [...operations];
+    const replies = await runPlans(runtimeForServer(this), plans, options);
+    try {
+      const snapshot = plans.some((plan) => plan.needsSnapshot !== false)
+        ? await this.snapshot(options?.signal === undefined ? {} : { signal: options.signal })
+        : undefined;
+      if (
+        snapshot !== undefined &&
+        replies.some(
+          ({ daemon }, index) =>
+            plans[index]?.needsSnapshot !== false &&
+            daemon !== undefined &&
+            !sameDaemon(daemon, snapshot.daemonIdentity),
+        )
+      ) {
+        throw new TmuxServerRestartedError(
+          "tmux restarted after the batch commands replied and before their results could be resolved",
+          { delivery: "replied", subcommand: "batch" },
+        );
+      }
+      return plans.map((plan, index) =>
+        resolvePlan(plan, snapshot, replies[index]?.lines ?? []),
+      ) as { -readonly [K in keyof T]: T[K] extends PlannedOperation<infer R> ? R : never };
+    } catch (error) {
+      throw withApplied(error, replies.length);
+    }
   }
 
   /**
@@ -1753,7 +1764,10 @@ export class Server {
    * identity, so a server constructed twice against one socket is equal to
    * itself. A socket *name* is not that socket: tmux resolves `-L work` under
    * `TMUX_TMPDIR`, so the same name with two different tmpdirs addresses two
-   * different daemons, and this reports them as different. Accepts `unknown`
+   * different daemons, and this reports them as different. Absolute paths are
+   * compared with `.`, `..` and doubled or trailing slashes removed; a symbolic
+   * link, a relative path, and a name against the path it resolves to are
+   * different addresses here. Accepts `unknown`
    * because the interesting comparisons are against values a caller has not
    * narrowed yet.
    *

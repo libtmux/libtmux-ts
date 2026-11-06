@@ -7,10 +7,13 @@ import {
   showResolvedOptions,
   unsetOption,
 } from "./_internal/operations/options.js";
+import { bindPlan } from "./_internal/operations/plan_origin.js";
 import {
   planKill,
   planRemoveWindowPlacement,
   planSplitWindow,
+  refuseStdin,
+  type Placement,
 } from "./_internal/operations/plans.js";
 import { runRawCommand } from "./_internal/operations/raw.js";
 import { refreshedHandle } from "./_internal/operations/refreshed.js";
@@ -29,7 +32,7 @@ import {
   removeWindowPlacement,
   rotateWindow,
   selectLayout,
-  selectTarget,
+  selectPlacement,
   unzoomTarget,
   swapWindows,
   unlinkWindow,
@@ -38,6 +41,7 @@ import {
   installLiveHandlePrototype,
   liveHandlesEqual,
   liveHandlesShareTmuxId,
+  originForHandle,
   originGraphForHandle,
   requireSameServer,
   runtimeForHandle,
@@ -52,6 +56,7 @@ import type { Session } from "./session.js";
 import type {
   CmdOptions,
   MoveWindowOptions,
+  PlanOptions,
   PlannedOperation,
   ResizeWindowOptions,
   RespawnOptions,
@@ -74,8 +79,11 @@ function destinationFor(
 export interface WindowPlans {
   readonly kill: () => PlannedOperation<void>;
   readonly removePlacement: () => PlannedOperation<void>;
-  /** @throws TypeError when `options` combines `direction` with `vertical`. */
-  readonly split: (options?: SplitOptions) => PlannedOperation<Pane>;
+  /**
+   * @throws TypeError when `options` combines `direction` with `vertical`, or
+   * carries `stdin`, which a plan cannot feed.
+   */
+  readonly split: (options?: PlanOptions<SplitOptions>) => PlannedOperation<Pane>;
 }
 
 /**
@@ -104,8 +112,12 @@ function inThisSession(window: Window, options: MoveWindowOptions): MoveWindowOp
  * `selectLayout` and `resize` act on the window itself, wherever it is linked,
  * and naming a session there would suggest a choice that does not exist.
  */
-function placementTarget(window: Window): string {
-  return `${window.format.session_id}:${window.format.window_index}`;
+function placementOf(window: Window): Placement {
+  return {
+    daemon: originForHandle(window).daemon,
+    target: `${window.format.session_id}:${window.format.window_index}`,
+    windowId: window.id,
+  };
 }
 
 /**
@@ -374,9 +386,12 @@ export class Window {
    */
   get plan(): WindowPlans {
     return {
-      kill: () => planKill("kill-window", this.id),
-      removePlacement: () => planRemoveWindowPlacement(placementTarget(this)),
-      split: (options?: SplitOptions) => planSplitWindow(this.id, options),
+      kill: () => bindPlan(this, planKill("kill-window", this.id)),
+      removePlacement: () => bindPlan(this, planRemoveWindowPlacement(placementOf(this))),
+      split: (options?: PlanOptions<SplitOptions>) => {
+        refuseStdin(options, "window.plan.split");
+        return bindPlan(this, planSplitWindow(this.id, options));
+      },
     };
   }
 
@@ -500,7 +515,7 @@ export class Window {
    */
   move(options: MoveWindowOptions = {}): Promise<void> {
     options = destinationFor(this, options, "move");
-    return moveWindow(runtimeForHandle(this), placementTarget(this), inThisSession(this, options));
+    return moveWindow(runtimeForHandle(this), placementOf(this), inThisSession(this, options));
   }
 
   /**
@@ -534,7 +549,7 @@ export class Window {
    * ```
    */
   unlink(): Promise<void> {
-    return unlinkWindow(runtimeForHandle(this), placementTarget(this));
+    return unlinkWindow(runtimeForHandle(this), placementOf(this));
   }
 
   /**
@@ -545,7 +560,7 @@ export class Window {
    * ```
    */
   removePlacement(): Promise<void> {
-    return removeWindowPlacement(runtimeForHandle(this), placementTarget(this));
+    return removeWindowPlacement(runtimeForHandle(this), placementOf(this));
   }
 
   /**
@@ -557,7 +572,7 @@ export class Window {
    */
   swapWith(other: Window): Promise<void> {
     requireSameServer(this, other, "swapWith");
-    return swapWindows(runtimeForHandle(this), placementTarget(this), placementTarget(other));
+    return swapWindows(runtimeForHandle(this), placementOf(this), placementOf(other));
   }
 
   /**
@@ -607,7 +622,7 @@ export class Window {
    * ```
    */
   select(): Promise<void> {
-    return selectTarget(runtimeForHandle(this), "select-window", placementTarget(this));
+    return selectPlacement(runtimeForHandle(this), placementOf(this));
   }
 
   /**
