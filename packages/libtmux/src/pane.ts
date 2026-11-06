@@ -39,7 +39,13 @@ import {
   waitForPaneStability,
   waitForPaneText,
 } from "./_internal/operations/pane_wait.js";
-import { planKill, planKillPaneIfUnshared, planSplitWindow } from "./_internal/operations/plans.js";
+import { bindPlan } from "./_internal/operations/plan_origin.js";
+import {
+  planKill,
+  planKillPaneIfUnshared,
+  planSplitWindow,
+  refuseStdin,
+} from "./_internal/operations/plans.js";
 import { runRawCommand } from "./_internal/operations/raw.js";
 import { refreshedHandle } from "./_internal/operations/refreshed.js";
 import { sessionOf, windowOfPlacement } from "./_internal/operations/relations.js";
@@ -110,6 +116,7 @@ import type {
   SendKeysOptions,
   SetHookOptions,
   SetOptionOptions,
+  PlanOptions,
   PlannedOperation,
   SplitOptions,
   HookBindingName,
@@ -123,8 +130,11 @@ export type { BoundedCaptureOptions, BoundedGridCapture } from "./types.js";
 export interface PanePlans {
   readonly kill: () => PlannedOperation<void>;
   readonly killIfWindowUnshared: () => PlannedOperation<void>;
-  /** @throws TypeError when `options` combines `direction` with `vertical`. */
-  readonly split: (options?: SplitOptions) => PlannedOperation<Pane>;
+  /**
+   * @throws TypeError when `options` combines `direction` with `vertical`, or
+   * carries `stdin`, which a plan cannot feed.
+   */
+  readonly split: (options?: PlanOptions<SplitOptions>) => PlannedOperation<Pane>;
 }
 
 /**
@@ -412,9 +422,12 @@ export class Pane {
    */
   get plan(): PanePlans {
     return {
-      kill: () => planKill("kill-pane", this.id),
-      killIfWindowUnshared: () => planKillPaneIfUnshared(this.id),
-      split: (options?: SplitOptions) => planSplitWindow(this.id, options),
+      kill: () => bindPlan(this, planKill("kill-pane", this.id)),
+      killIfWindowUnshared: () => bindPlan(this, planKillPaneIfUnshared(this.id)),
+      split: (options?: PlanOptions<SplitOptions>) => {
+        refuseStdin(options, "pane.plan.split");
+        return bindPlan(this, planSplitWindow(this.id, options));
+      },
     };
   }
 

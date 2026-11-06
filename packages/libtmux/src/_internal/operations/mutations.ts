@@ -21,6 +21,7 @@ import {
   planNewSession,
   planNewWindow,
   planSplitWindow,
+  resolvePlan,
 } from "./plans.js";
 import { connectionArguments } from "./request.js";
 import { buildServerSnapshot } from "./snapshot.js";
@@ -53,7 +54,7 @@ async function runPlan<T>(
       throw plan.explainSnapshotFailure?.(error, lines) ?? error;
     },
   );
-  return plan.resolve(snapshot, lines);
+  return resolvePlan(plan, snapshot, lines);
 }
 
 export function newSession(

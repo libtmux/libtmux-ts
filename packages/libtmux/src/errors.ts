@@ -566,8 +566,9 @@ export class QueryValidationError extends LibTmuxError {
  * carries a condition on the daemon's pid and start time and takes a branch
  * that refuses instead of running.
  *
- * `delivery` is always `not_started`: the whole point of the condition is that
- * a refused command never ran, so retrying against a fresh handle is safe.
+ * A refusal before a command runs has `delivery: "not_started"`. When a
+ * batch's commands reply and its resolving snapshot comes from a replacement
+ * daemon, the batch reports `delivery: "replied"` and its `applied` count.
  *
  * ```ts
  * try {
@@ -582,11 +583,18 @@ export class QueryValidationError extends LibTmuxError {
 export class TmuxServerRestartedError extends LibTmuxError {
   static override readonly code: LibTmuxErrorCode = "TmuxServerRestartedError";
 
-  /** How far the refused command got, which is nowhere. */
-  readonly delivery: DeliveryStatus = "not_started";
+  /** How many batch commands completed before a failure. */
+  declare readonly applied?: number;
 
-  constructor(message: string, options: ExceptionOptions = {}) {
+  /** Whether tmux refused the command or replied before resolution failed. */
+  readonly delivery: DeliveryStatus;
+
+  constructor(
+    message: string,
+    options: ExceptionOptions & { readonly delivery?: "not_started" | "replied" } = {},
+  ) {
     super(message, options);
+    this.delivery = options.delivery ?? "not_started";
   }
 }
 
