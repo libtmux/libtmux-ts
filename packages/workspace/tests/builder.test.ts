@@ -1559,7 +1559,13 @@ test.each([
             if (
               ready &&
               intercepted.length === 0 &&
-              request.commands.some(([name]) => name === command)
+              request.commands.some(
+                (candidate) =>
+                  candidate[0] === command ||
+                  (command === "select-window" &&
+                    candidate[0] === "if-shell" &&
+                    candidate[5]?.startsWith("'select-window' ") === true),
+              )
             ) {
               intercepted.push(request);
               controller.abort();
@@ -1603,7 +1609,24 @@ test.each([
       ).catch((error: unknown) => error);
 
       expect(intercepted).toHaveLength(1);
-      expect(intercepted[0]?.signal?.aborted).toBe(true);
+      const request = intercepted[0]!;
+      if (command === "select-window") {
+        const placement = request.commands.find(
+          (candidate) =>
+            candidate[0] === "if-shell" && candidate[5]?.startsWith("'select-window' ") === true,
+        );
+        expect(placement).toEqual([
+          "if-shell",
+          "-F",
+          "-t",
+          expect.stringMatching(/^\$\d+:\d+$/u),
+          expect.stringMatching(/^#\{==:#\{window_id\},@\d+\}$/u),
+          expect.stringMatching(/^'select-window' '-t' /u),
+          expect.stringMatching(/^'libtmux-placement-moved-[0-9a-f]{32}'$/u),
+        ]);
+        expect(request.daemonGuard).toMatchObject(await server.daemonIdentity());
+      }
+      expect(request.signal?.aborted).toBe(true);
       expect(result).toBeInstanceOf(WorkspaceApplyError);
       expect(result).toMatchObject({
         failed: { kind: stage },
