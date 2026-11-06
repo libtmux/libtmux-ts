@@ -438,7 +438,7 @@ export interface SplitOptions extends CommandOptions {
   readonly shellCommand?: string;
   /**
    * @deprecated Use `direction: PaneDirection.Below` for `true` or
-   * `direction: PaneDirection.Right` for `false`. Removed at `0.1.0`. Do not
+   * `direction: PaneDirection.Right` for `false`. Exported in 0.1.x; no removal is scheduled. Do not
    * combine with `direction`.
    */
   readonly vertical?: boolean;
@@ -489,7 +489,7 @@ export interface JoinOptions extends CommandOptions {
   /**
    * @deprecated Use `direction: PaneDirection.Below` for `true` or
    * `direction: PaneDirection.Right` for `false`, matching
-   * {@link SplitOptions.direction}. Removed at `0.1.0`. Do not combine with
+   * {@link SplitOptions.direction}. Exported in 0.1.x; no removal is scheduled. Do not combine with
    * `direction`.
    */
   readonly vertical?: boolean;
@@ -733,6 +733,7 @@ export interface PaneCellCapture {
   readonly historyRows: number;
 }
 
+/** How a paste buffer is written to a file. */
 export interface SaveBufferOptions extends CommandOptions {
   /** Append to the file rather than replacing it, tmux's `-a`. */
   readonly append?: boolean;
@@ -2040,26 +2041,31 @@ interface PaneTextSlot {
   readonly pane: Pane;
 }
 
+/** Terminal pane text wait match at a given input slot. */
 export interface PaneTextMatch extends PaneTextSlot {
   readonly delivery: "replied";
   readonly observation: string;
   readonly status: "complete";
 }
 
+/** Unfinished outcome at an ordered pane text wait slot. */
 export interface PaneTextUnfinished extends PaneTextSlot {
   readonly delivery: DeliveryStatus;
   readonly error: unknown;
   readonly status: Exclude<OperationStatus, "complete">;
 }
 
+/** Result for one slot of an ordered pane text wait. */
 export type PaneTextOutcome = PaneTextMatch | PaneTextUnfinished;
 
+/** Outcome for waiting on all ordered panes in a group. */
 export interface AllPaneTextResult {
   /** `settled` means each slot has a terminal observation or error. */
   readonly outcome: "settled" | "timed_out" | "cancelled";
   readonly outcomes: readonly PaneTextOutcome[];
 }
 
+/** Outcome for waiting on any matching pane in an ordered group. */
 export type AnyPaneTextResult =
   | AllPaneTextResult
   | {

@@ -7,51 +7,18 @@ typecheck:symbols` is what keeps that true.
 Start with the [README](../README.md) for a reading order and recipes; this
 page is for looking one thing up.
 
-It covers what `libtmux` itself exports. The package publishes further
-subpaths that this page does not list — `libtmux/testing` for the
-record-and-replay doubles, `libtmux/engine` for supplying a transport, and
-`libtmux/selection` for query documents — each introduced in the README
-where it is used. Not finding a name here means it lives on one of those,
-not that it is unpublished.
+It covers every name the `libtmux` root exports: the classes, functions and
+constants below have entries of their own, and the rest are in the last
+table. The list is read from the root module, so a new export cannot be
+left out. The package publishes further subpaths that this page does not
+list — `libtmux/testing` for the record-and-replay doubles, `libtmux/engine`
+for supplying a transport, and `libtmux/selection` for query documents —
+each introduced in the README where it is used. A name missing from this
+page is on one of those.
 
 ## Functions
 
-[`capabilityManifest`](#capabilitymanifest) · [`tmuxCatalogue`](#tmuxcatalogue) · [`waitForAnyPaneText`](#waitforanypanetext) · [`waitForAllPaneText`](#waitforallpanetext) · [`encodeWhereDocument`](#encodewheredocument) · [`decodeWhereDocument`](#decodewheredocument) · [`isSafeInteger`](#issafeinteger) · [`safeInteger`](#safeinteger) · [`isTmuxName`](#istmuxname) · [`isSplitSize`](#issplitsize) · [`splitSize`](#splitsize) · [`hookNames`](#hooknames)
-
-### `capabilityManifest`
-
-```ts
-function capabilityManifest(): CapabilityManifest;
-```
-
-Read the library's feature requirements without connecting to tmux.
-
-```ts
-import { capabilityManifest } from "libtmux";
-
-const floor = capabilityManifest().floor.minimum;
-```
-
-### `tmuxCatalogue`
-
-```ts
-function tmuxCatalogue(version: string): TmuxCatalogue;
-```
-
-Look up native commands, options and hooks for a tmux version.
-
-For a version between supported releases or beyond the catalogue, the
-report names the most recent supported release it can describe. Names
-already present at the support floor use the floor as their `since`.
-
-@throws `RangeError` if no supported release can describe the version.
-
-```ts
-import { tmuxCatalogue } from "libtmux";
-
-const option = tmuxCatalogue("3.8").options["tiled-layout-max-columns"];
-option?.since; // "3.6"
-```
+[`waitForAnyPaneText`](#waitforanypanetext) · [`waitForAllPaneText`](#waitforallpanetext) · [`capabilityManifest`](#capabilitymanifest) · [`tmuxCatalogue`](#tmuxcatalogue) · [`compileBoundedRegex`](#compileboundedregex) · [`encodeWhereDocument`](#encodewheredocument) · [`decodeWhereDocument`](#decodewheredocument) · [`isTmuxName`](#istmuxname) · [`isSplitSize`](#issplitsize) · [`splitSize`](#splitsize) · [`hookNames`](#hooknames) · [`isSafeInteger`](#issafeinteger) · [`safeInteger`](#safeinteger) · [`assertSupportedTmux`](#assertsupportedtmux)
 
 ### `waitForAnyPaneText`
 
@@ -102,6 +69,54 @@ const result = await waitForAllPaneText(work.panes.toArray(), "ready");
 result.outcomes[0]?.status; // "complete"
 ```
 
+### `capabilityManifest`
+
+```ts
+function capabilityManifest(): CapabilityManifest;
+```
+
+Read the library's feature requirements without connecting to tmux.
+
+```ts
+import { capabilityManifest } from "libtmux";
+
+const floor = capabilityManifest().floor.minimum;
+```
+
+### `tmuxCatalogue`
+
+```ts
+function tmuxCatalogue(version: string): TmuxCatalogue;
+```
+
+Look up native commands, options and hooks for a tmux version.
+
+For a version between supported releases or beyond the catalogue, the
+report names the most recent supported release it can describe. Names
+already present at the support floor use the floor as their `since`.
+
+@throws `RangeError` if no supported release can describe the version.
+
+```ts
+import { tmuxCatalogue } from "libtmux";
+
+const option = tmuxCatalogue("3.8").options["tiled-layout-max-columns"];
+option?.since; // "3.6"
+```
+
+### `compileBoundedRegex`
+
+```ts
+function compileBoundedRegex(pattern: string): RegExp;
+```
+
+Compile a regex under the deterministic selection-query work budget.
+
+```ts
+import { compileBoundedRegex } from "libtmux";
+compileBoundedRegex("^work-[0-9]+$").test("work-12"); // true
+```
+
 ### `encodeWhereDocument`
 
 ```ts
@@ -142,36 +157,6 @@ const document = decodeWhereDocument(
   JSON.parse('{"model":"pane","version":1,"where":{"pane_title":"logs"}}'),
 );
 if (document.model === "pane") snapshot.panes.where(document.where);
-```
-
-### `isSafeInteger`
-
-```ts
-function isSafeInteger(value: unknown): value is SafeInteger;
-```
-
-Test whether a value is an exact JavaScript integer.
-
-```ts
-import { isSafeInteger } from "libtmux";
-const value: unknown = 3;
-if (isSafeInteger(value)) snapshot.sessions.where({ attached: value });
-```
-
-### `safeInteger`
-
-```ts
-function safeInteger(value: number): SafeInteger;
-```
-
-Authenticate an exact JavaScript integer or throw.
-
-@throws TypeError when `value` is fractional, infinite, `NaN`, or outside
-JavaScript's safe integer range.
-
-```ts
-import { safeInteger } from "libtmux";
-const pid = safeInteger(42);
 ```
 
 ### `isTmuxName`
@@ -254,23 +239,77 @@ if (paneHooks.includes("pane-title-changed")) {
 }
 ```
 
-## Type aliases
-
-[`SafeInteger`](#safeinteger-type) · [`SplitCellSize`](#splitcellsize-type) · [`SplitPercentage`](#splitpercentage-type) · [`SplitSize`](#splitsize-type) · [`ShellCommandResult`](#shellcommandresult-type)
-
-### `SafeInteger` type
+### `isSafeInteger`
 
 ```ts
-type SafeInteger = number & { readonly [safeIntegerBrand]: "safe-integer" };
+function isSafeInteger(value: unknown): value is SafeInteger;
 ```
 
-A finite whole number within JavaScript's safe integer range.
+Test whether a value is an exact JavaScript integer.
+
+```ts
+import { isSafeInteger } from "libtmux";
+const value: unknown = 3;
+if (isSafeInteger(value)) snapshot.sessions.where({ attached: value });
+```
+
+### `safeInteger`
+
+```ts
+function safeInteger(value: number): SafeInteger;
+```
+
+Authenticate an exact JavaScript integer or throw.
+
+@throws TypeError when `value` is fractional, infinite, `NaN`, or outside
+JavaScript's safe integer range.
 
 ```ts
 import { safeInteger } from "libtmux";
-import type { SafeInteger } from "libtmux";
-const count: SafeInteger = safeInteger(3);
+const pid = safeInteger(42);
 ```
+
+### `assertSupportedTmux`
+
+```ts
+function assertSupportedTmux(version: string): void;
+```
+
+Refuse a version report below [`MINIMUM_TMUX`](#minimum_tmux).
+
+Reports rank as tmux ranks them: `3.3` is below `3.3a`, and a development
+build ranks below the release it names, so `next-3.4` passes and a 3.3
+candidate does not. A report libtmux cannot place, such as `master`, is
+refused.
+
+@throws VersionTooLowError when the report is below the minimum or unrecognized.
+
+```ts
+import { assertSupportedTmux } from "libtmux";
+assertSupportedTmux("3.3a");
+assertSupportedTmux("next-3.9");
+```
+
+## Constants
+
+[`MINIMUM_TMUX`](#minimum_tmux)
+
+### `MINIMUM_TMUX`
+
+```ts
+const MINIMUM_TMUX: "3.3a";
+```
+
+The oldest tmux release whose daemon this package drives.
+
+```ts
+import { MINIMUM_TMUX } from "libtmux";
+MINIMUM_TMUX; // "3.3a"
+```
+
+## Type aliases
+
+[`SplitCellSize`](#splitcellsize-type) · [`SplitPercentage`](#splitpercentage-type) · [`SplitSize`](#splitsize-type) · [`SafeInteger`](#safeinteger-type) · [`ShellCommandResult`](#shellcommandresult-type)
 
 ### `SplitCellSize` type
 
@@ -314,6 +353,20 @@ An authenticated cell count or canonical percentage for a pane split.
 import type { SplitSize } from "libtmux";
 const size: SplitSize = "30%";
 void size;
+```
+
+### `SafeInteger` type
+
+```ts
+type SafeInteger = number & { readonly [safeIntegerBrand]: "safe-integer" };
+```
+
+A finite whole number within JavaScript's safe integer range.
+
+```ts
+import { safeInteger } from "libtmux";
+import type { SafeInteger } from "libtmux";
+const count: SafeInteger = safeInteger(3);
 ```
 
 ### `ShellCommandResult` type
@@ -1787,7 +1840,7 @@ raiseIfDead(): Promise<void>
 
 Assert the server is reachable, raising with tmux's reason if not.
 
-@deprecated Use [`checkAlive`](#servercheckalive). Removed at `0.1.0`.
+@deprecated Use [`checkAlive`](#servercheckalive). Exported in 0.1.x; no removal is scheduled.
 
 ```ts
 await server.raiseIfDead(); // throws when no tmux server is listening
@@ -4648,3 +4701,209 @@ How many members match `criteria`, or how many there are without it.
 snapshot.panes.count(); // every pane
 snapshot.panes.count({ currentCommand: "vim" });
 ```
+
+## Other exports
+
+Everything else the package root exports: options and event types, the
+error classes, the direction and scope constants, and the deprecated
+aliases, which stay exported in 0.1.x with no removal scheduled. Each is
+described by its doc comment in the file named here.
+
+| Name                            | Kind      | Summary                                                                                                                                                                                                | Declared in               |
+| ------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
+| `ActivityJournalOptions`        | interface | Retention and redaction settings for [`ActivityJournal`](#activityjournal).                                                                                                                            | `src/activity_journal.ts` |
+| `ActivityJournalSnapshot`       | interface | Version 1 exports contain the requested page and the recorder's retention counters.                                                                                                                    | `src/activity_journal.ts` |
+| `JournalEntry`                  | type      | One received observation.                                                                                                                                                                              | `src/activity_journal.ts` |
+| `PanePlans`                     | interface | What [`Pane.plan`](#paneplan) offers, one entry per mutation it can describe.                                                                                                                          | `src/pane.ts`             |
+| `PaneSetOptions`                | interface | Per-call worker and target limits.                                                                                                                                                                     | `src/pane_set.ts`         |
+| `PaneSetOutcome`                | type      | The outcome at one input index.                                                                                                                                                                        | `src/pane_set.ts`         |
+| `DaemonIdentity`                | type      | Which tmux daemon answered, as tmux itself reports it.                                                                                                                                                 | `src/server.ts`           |
+| `ServerOptions`                 | interface | How to reach a tmux server, and what to assume when it is quiet.                                                                                                                                       | `src/server.ts`           |
+| `SessionPlans`                  | interface | What [`Session.plan`](#sessionplan) offers, one entry per mutation it can describe.                                                                                                                    | `src/session.ts`          |
+| `WindowPlans`                   | interface | What [`Window.plan`](#windowplan) offers, one entry per mutation it can describe.                                                                                                                      | `src/window.ts`           |
+| `CapabilityManifest`            | interface | The library's feature gates and workarounds, without a live daemon query.                                                                                                                              | `src/capabilities.ts`     |
+| `TmuxBuiltinOptionName`         | type      | A built-in option name found at this scope in a supported tmux release.                                                                                                                                | `src/capabilities.ts`     |
+| `TmuxCatalogue`                 | interface | The canonical native names in one qualified tmux release.                                                                                                                                              | `src/capabilities.ts`     |
+| `TmuxCatalogueEntry`            | interface | The first supported release in which this name was available.                                                                                                                                          | `src/capabilities.ts`     |
+| `TmuxHookEntry`                 | interface | A native hook and the tables that accept it.                                                                                                                                                           | `src/capabilities.ts`     |
+| `TmuxOptionEntry`               | interface | A native option and the value forms its tables accept.                                                                                                                                                 | `src/capabilities.ts`     |
+| `TmuxOptionInput`               | type      | Accepts dynamic names and gives editors completion for names in the catalogue.                                                                                                                         | `src/capabilities.ts`     |
+| `TmuxOptionKind`                | type      | The value representation declared by tmux.                                                                                                                                                             | `src/capabilities.ts`     |
+| `TmuxOptionMap`                 | type      | Option names and the values tmux reported as text.                                                                                                                                                     | `src/capabilities.ts`     |
+| `TmuxOptionName`                | type      | Built-in option names, array elements and caller-defined user options.                                                                                                                                 | `src/capabilities.ts`     |
+| `ClientWhere`                   | interface | Criteria matching a client, evaluated against one snapshot.                                                                                                                                            | `src/selection.ts`        |
+| `PaneWhere`                     | interface | Criteria matching a pane, evaluated against one snapshot.                                                                                                                                              | `src/selection.ts`        |
+| `RegexCriteriaData`             | interface | A pattern and its flags, kept apart from any regular-expression object.                                                                                                                                | `src/selection.ts`        |
+| `SessionWhere`                  | interface | Criteria matching a session, evaluated against one snapshot.                                                                                                                                           | `src/selection.ts`        |
+| `WhereDocumentV1`               | type      | Criteria as a portable document: which model, which version, and the criteria themselves.                                                                                                              | `src/selection.ts`        |
+| `WhereOf`                       | type      | The criteria a selection of this handle type accepts.                                                                                                                                                  | `src/selection.ts`        |
+| `WindowWhere`                   | interface | Criteria matching a window, evaluated against one snapshot.                                                                                                                                            | `src/selection.ts`        |
+| `AllPaneTextResult`             | interface | Outcome for waiting on all ordered panes in a group.                                                                                                                                                   | `src/types.ts`            |
+| `AnyPaneTextResult`             | type      | Outcome for waiting on any matching pane in an ordered group.                                                                                                                                          | `src/types.ts`            |
+| `PaneTextGroupOptions`          | interface | One budget and request ceiling for an ordered wait over panes.                                                                                                                                         | `src/types.ts`            |
+| `PaneTextMatch`                 | interface | Terminal pane text wait match at a given input slot.                                                                                                                                                   | `src/types.ts`            |
+| `PaneTextOutcome`               | type      | Result for one slot of an ordered pane text wait.                                                                                                                                                      | `src/types.ts`            |
+| `PaneTextUnfinished`            | interface | Unfinished outcome at an ordered pane text wait slot.                                                                                                                                                  | `src/types.ts`            |
+| `AbortLike`                     | interface | The part of `AbortSignal` this package uses.                                                                                                                                                           | `src/types.ts`            |
+| `ArmedEventWait`                | interface | A single native event waiter registered on the daemon.                                                                                                                                                 | `src/types.ts`            |
+| `ArmedMonitorWait`              | interface | A one-shot wait for a sampled change on an owned monitor.                                                                                                                                              | `src/types.ts`            |
+| `ArmedPaneTextMatch`            | interface | A text match ready to receive pane output.                                                                                                                                                             | `src/types.ts`            |
+| `CapabilityAvailability`        | interface | A library feature and the decision for the observed daemon.                                                                                                                                            | `src/types.ts`            |
+| `CapabilityCommand`             | interface | A tmux command, and the flags of it a record depends on.                                                                                                                                               | `src/types.ts`            |
+| `CapabilityHandling`            | type      | How the package behaves where a capability is not available.                                                                                                                                           | `src/types.ts`            |
+| `CapabilityId`                  | type      | Library features whose requirements come from the shared capability table.                                                                                                                             | `src/types.ts`            |
+| `CapabilityRecord`              | interface | A library operation and its tmux requirements.                                                                                                                                                         | `src/types.ts`            |
+| `CapturedRow`                   | interface | One physical display row from [`Pane.captureRows`](#panecapturerows).                                                                                                                                  | `src/types.ts`            |
+| `CaptureCellsOptions`           | interface | Limits for a diagnostic cell read.                                                                                                                                                                     | `src/types.ts`            |
+| `CaptureOptions`                | interface | Which part of a pane is read, and in what form.                                                                                                                                                        | `src/types.ts`            |
+| `CaptureRowsOptions`            | type      | Which physical rows to read, with tmux's history-entry times.                                                                                                                                          | `src/types.ts`            |
+| `PaneScreenFrame`               | interface | One immutable, text-only observation of a pane's visible screen.                                                                                                                                       | `src/types.ts`            |
+| `PaneScreenResetReason`         | type      | The next frame starts a new observation epoch for this reason.                                                                                                                                         | `src/types.ts`            |
+| `PaneScreenStream`              | interface | A pull-based stream with one pending read at a time.                                                                                                                                                   | `src/types.ts`            |
+| `WatchPaneScreenOptions`        | interface | Poll cadence, cancellation, and retry budget for one pane observer.                                                                                                                                    | `src/types.ts`            |
+| `ConnectOptions`                | type      | Options for [`Server.connect`](#serverconnect).                                                                                                                                                        | `src/types.ts`            |
+| `ConnectionOptions`             | interface | Options shared by connected servers and event observers.                                                                                                                                               | `src/types.ts`            |
+| `CmdOptions`                    | interface | Options for [`Server.cmd`](#servercmd) and the handle-level `cmd`.                                                                                                                                     | `src/types.ts`            |
+| `ConnectedServer`               | interface | A server with a persistent observation connection and daemon-lifetime tracking.                                                                                                                        | `src/types.ts`            |
+| `ChooseTreeOptions`             | interface | What the interactive chooser shows and what selecting a row runs.                                                                                                                                      | `src/types.ts`            |
+| `CommandWaitOptions`            | interface | Options for [`Pane.waitForCommand`](#panewaitforcommand).                                                                                                                                              | `src/types.ts`            |
+| `CreateFormatMonitorOptions`    | interface | Register a format monitor in a hook table.                                                                                                                                                             | `src/types.ts`            |
+| `EnvironmentScope`              | type      | Environments live at server (global) or session scope, as hooks do.                                                                                                                                    | `src/types.ts`            |
+| `EnvironmentValue`              | type      | A variable's state in a tmux environment.                                                                                                                                                              | `src/types.ts`            |
+| `EventFireOptions`              | interface | The target whose tmux identity becomes the user event's payload.                                                                                                                                       | `src/types.ts`            |
+| `EventWaitOptions`              | interface | The native filter and deadline for a one-shot event wait.                                                                                                                                              | `src/types.ts`            |
+| `FormatMonitor`                 | interface | One monitor in the connected tmux daemon, owned by its creator.                                                                                                                                        | `src/types.ts`            |
+| `FormatMonitorChange`           | interface | The previous and new sample with tmux's target attribution.                                                                                                                                            | `src/types.ts`            |
+| `FormatMonitorDefinition`       | interface | The expression to sample, and whether all changes or only true changes fire.                                                                                                                           | `src/types.ts`            |
+| `FormatMonitorInfo`             | interface | One stored monitor, including monitors created by other tools.                                                                                                                                         | `src/types.ts`            |
+| `FormatMonitorScope`            | type      | The hook table that stores a monitor.                                                                                                                                                                  | `src/types.ts`            |
+| `FormatMonitorTarget`           | type      | The target whose format tmux samples in the scope's session context.                                                                                                                                   | `src/types.ts`            |
+| `HookEvent`                     | interface | Event output from a completed native wait.                                                                                                                                                             | `src/types.ts`            |
+| `HookScope`                     | type      | The server, session, window, or pane table that holds a hook.                                                                                                                                          | `src/types.ts`            |
+| `IfShellOptions`                | interface | How the condition is decided: by running it, or by expanding it.                                                                                                                                       | `src/types.ts`            |
+| `JoinOptions`                   | interface | Options for joining a pane into another window.                                                                                                                                                        | `src/types.ts`            |
+| `LocateTextOptions`             | interface | One capture's literal text lookup, with text admission and retained-match bounds.                                                                                                                      | `src/types.ts`            |
+| `MenuEntry`                     | interface | One selectable line of a menu: its label, its shortcut, and what it runs.                                                                                                                              | `src/types.ts`            |
+| `MenuItem`                      | type      | A menu entry, or a horizontal rule.                                                                                                                                                                    | `src/types.ts`            |
+| `MoveWindowOptions`             | interface | Where a window is moved to, and what happens if something is already there.                                                                                                                            | `src/types.ts`            |
+| `PasteBufferOptions`            | interface | Options for [`Pane.pasteBuffer`](#panepastebuffer).                                                                                                                                                    | `src/types.ts`            |
+| `PaneCell`                      | interface | A terminal cell sampled from the pane application's grid.                                                                                                                                              | `src/types.ts`            |
+| `PaneCellCapture`               | interface | One immutable reading of the pane application's grid, in screen order.                                                                                                                                 | `src/types.ts`            |
+| `PaneCellColour`                | interface | The name and encoded value tmux reports for a grid colour.                                                                                                                                             | `src/types.ts`            |
+| `PaneCellLink`                  | interface | OSC 8 hyperlink values from one cell.                                                                                                                                                                  | `src/types.ts`            |
+| `PaneStability`                 | interface | Evidence that the selected fields agreed across an interval of sampled reads.                                                                                                                          | `src/types.ts`            |
+| `PaneStabilityMetric`           | type      | Select which fields must agree across successive visible pane samples.                                                                                                                                 | `src/types.ts`            |
+| `PaneStabilityOptions`          | interface | Timing and state selection for [`Pane.waitForStable`](#panewaitforstable).                                                                                                                             | `src/types.ts`            |
+| `PaneStabilitySample`           | interface | The read of a visible pane that completed a stability wait.                                                                                                                                            | `src/types.ts`            |
+| `PlannedOperation`              | type      | A tmux command that has been described but not run.                                                                                                                                                    | `src/types.ts`            |
+| `NewSessionOptions`             | interface | What a new session starts as, and what it is grouped with.                                                                                                                                             | `src/types.ts`            |
+| `NewWindowOptions`              | interface | Where a new window lands, and what runs in it.                                                                                                                                                         | `src/types.ts`            |
+| `PaneCaptureObservation`        | interface | An immutable capture and the time interval in which it was read.                                                                                                                                       | `src/types.ts`            |
+| `PaneCapturePolicy`             | type      | Screen selection and rendering for a pane observation.                                                                                                                                                 | `src/types.ts`            |
+| `PaneCapturePredicate`          | type      | Match the presence or absence of literal text in the sampled screen.                                                                                                                                   | `src/types.ts`            |
+| `PaneCaptureWaitOptions`        | interface | Timing and capture policy for [`Pane.waitForCapture`](#panewaitforcapture).                                                                                                                            | `src/types.ts`            |
+| `PaneTextMatchOptions`          | interface | Timing and cancellation for an armed pane text match.                                                                                                                                                  | `src/types.ts`            |
+| `PopupOptions`                  | interface | Size, placement and lifetime of a popup, which floats over the window rather than taking space from it.                                                                                                | `src/types.ts`            |
+| `ProgramExit`                   | interface | How a program ended: an exit status or the signal that ended it.                                                                                                                                       | `src/types.ts`            |
+| `ProgramPlacement`              | type      | Where a program runs: a detached session of its own, a background window of the `from` pane's session, or a split beside the `from` pane, where a person sees it run.                                  | `src/types.ts`            |
+| `ProgramResult`                 | interface | What [`Server.run`](#serverrun) reports once the program has ended or been stopped.                                                                                                                    | `src/types.ts`            |
+| `ProgramStreamOptions`          | interface | Options for [`Program.stream`](#programstream) and [`Program.streamBytes`](#programstreambytes).                                                                                                       | `src/types.ts`            |
+| `ProgramWaitOptions`            | interface | Options for [`Program.wait`](#programwait).                                                                                                                                                            | `src/types.ts`            |
+| `RespawnOptions`                | interface | Whether a pane whose process is still alive may be restarted.                                                                                                                                          | `src/types.ts`            |
+| `ResizeOptions`                 | interface | How far a pane boundary moves, and in which direction.                                                                                                                                                 | `src/types.ts`            |
+| `ResizeWindowOptions`           | interface | How far a window's own size moves, or what it is set to outright.                                                                                                                                      | `src/types.ts`            |
+| `RunOptions`                    | interface | How long [`Server.run`](#serverrun) lets a program run, and how to stop it early.                                                                                                                      | `src/types.ts`            |
+| `RunShellOptions`               | interface | Where the shell command runs, and whether the call waits for it.                                                                                                                                       | `src/types.ts`            |
+| `SaveBufferOptions`             | interface | How a paste buffer is written to a file.                                                                                                                                                               | `src/types.ts`            |
+| `SendKeysOptions`               | interface | How the keys are interpreted before tmux delivers them.                                                                                                                                                | `src/types.ts`            |
+| `ServerSnapshot`                | interface | An immutable view of the server at one instant.                                                                                                                                                        | `src/types.ts`            |
+| `ServerCapabilities`            | interface | Feature decisions for one observed daemon, using the library's admission rules.                                                                                                                        | `src/types.ts`            |
+| `SnapshotOptions`               | interface | Options for snapshots, session and window refreshes, daemon identity reads, and capability discovery.                                                                                                  | `src/types.ts`            |
+| `SetEnvironmentOptions`         | interface | Options for writing a tmux environment variable.                                                                                                                                                       | `src/types.ts`            |
+| `SetHookOptions`                | interface | Which hook table the binding is written to, and whether it replaces or adds.                                                                                                                           | `src/types.ts`            |
+| `SetOptionOptions`              | interface | Options for writing a tmux option.                                                                                                                                                                     | `src/types.ts`            |
+| `SplitOptions`                  | interface | Which side the new pane takes, how big it is, and what runs in it.                                                                                                                                     | `src/types.ts`            |
+| `SpawnOptions`                  | interface | Where a program started by [`Server.spawn`](#serverspawn) runs, and what it gets.                                                                                                                      | `src/types.ts`            |
+| `TmuxClientDetachedEvent`       | interface | Another client detached.                                                                                                                                                                               | `src/types.ts`            |
+| `TmuxClientSessionChangedEvent` | interface | Another client switched sessions.                                                                                                                                                                      | `src/types.ts`            |
+| `TmuxEvent`                     | type      | Anything a control-mode connection can deliver, as one discriminated union.                                                                                                                            | `src/types.ts`            |
+| `TmuxEventStream`               | interface | A live stream of tmux control-mode events.                                                                                                                                                             | `src/types.ts`            |
+| `TmuxExitEvent`                 | interface | The control-mode connection is ending.                                                                                                                                                                 | `src/types.ts`            |
+| `TmuxFormatSupport`             | interface | Availability of a known format field on the daemon that answered.                                                                                                                                      | `src/types.ts`            |
+| `TmuxLayoutChangeEvent`         | interface | A window's layout changed.                                                                                                                                                                             | `src/types.ts`            |
+| `TmuxMessageEvent`              | interface | tmux reported a message, or an error in its configuration.                                                                                                                                             | `src/types.ts`            |
+| `TmuxOutputEvent`               | interface | A pane produced output.                                                                                                                                                                                | `src/types.ts`            |
+| `TmuxPaneFlowEvent`             | interface | tmux paused or resumed output for a pane that fell behind.                                                                                                                                             | `src/types.ts`            |
+| `TmuxPaneModeChangedEvent`      | interface | A pane entered or left a mode such as copy mode.                                                                                                                                                       | `src/types.ts`            |
+| `TmuxPasteBufferEvent`          | interface | A paste buffer was written or deleted.                                                                                                                                                                 | `src/types.ts`            |
+| `TmuxReconnectedEvent`          | interface | The connection dropped and was reopened.                                                                                                                                                               | `src/types.ts`            |
+| `TmuxReconnectingEvent`         | interface | The connection dropped and a replacement is being opened.                                                                                                                                              | `src/types.ts`            |
+| `TmuxSessionEvent`              | interface | The attached session changed, or a session was renamed.                                                                                                                                                | `src/types.ts`            |
+| `TmuxSessionWindowChangedEvent` | interface | A session's active window changed.                                                                                                                                                                     | `src/types.ts`            |
+| `TmuxSessionsChangedEvent`      | interface | The set of sessions changed.                                                                                                                                                                           | `src/types.ts`            |
+| `TmuxUnknownEvent`              | interface | A notification this version of the package does not model.                                                                                                                                             | `src/types.ts`            |
+| `TmuxVersion`                   | interface | The tmux version a server is running.                                                                                                                                                                  | `src/types.ts`            |
+| `TmuxWindowLifecycleEvent`      | interface | A window was added, closed, or linked into or out of a session.                                                                                                                                        | `src/types.ts`            |
+| `TmuxWindowPaneChangedEvent`    | interface | The active pane of a window changed.                                                                                                                                                                   | `src/types.ts`            |
+| `TmuxWindowRenamedEvent`        | interface | A window was renamed.                                                                                                                                                                                  | `src/types.ts`            |
+| `TextLocation`                  | interface | Zero-based UTF-16 positions in the returned capture lines joined with LF.                                                                                                                              | `src/types.ts`            |
+| `TextLocatorObservation`        | interface | An immutable sample owned by a locator result, without live actions or observer continuity.                                                                                                            | `src/types.ts`            |
+| `TextLocatorResult`             | type      | Only a unique result exposes a strict single match.                                                                                                                                                    | `src/types.ts`            |
+| `UserEventName`                 | type      | An application event name accepted by tmux's `set-hook -E`.                                                                                                                                            | `src/types.ts`            |
+| `WatchOptions`                  | interface | Options for [`Server.watch`](#serverwatch), a notification-only observer.                                                                                                                              | `src/types.ts`            |
+| `WindowTarget`                  | type      | A relative direction, or any window target tmux accepts.                                                                                                                                               | `src/types.ts`            |
+| `WorkaroundAvailability`        | interface | A library workaround and whether it applies to the observed daemon.                                                                                                                                    | `src/types.ts`            |
+| `WorkaroundId`                  | type      | Version-specific defects the library refuses or repairs.                                                                                                                                               | `src/types.ts`            |
+| `WorkaroundRecord`              | interface | A defect of specific releases that the package refuses or repairs.                                                                                                                                     | `src/types.ts`            |
+| `PaneCursorProblem`             | type      | Problem preventing a cursor from reading the current tail stream.                                                                                                                                      | `src/pane_tail.ts`        |
+| `PaneTailChange`                | type      | Reason a wait for pane tail output returned.                                                                                                                                                           | `src/pane_tail.ts`        |
+| `PaneTailEndReason`             | type      | Cause that ended a live [`PaneTail`](#panetail) stream.                                                                                                                                                | `src/pane_tail.ts`        |
+| `PaneTailOptions`               | interface | Retention for a live pane text tail.                                                                                                                                                                   | `src/pane_tail.ts`        |
+| `PaneTailRead`                  | interface | Text retained after a cursor and any loss before it.                                                                                                                                                   | `src/pane_tail.ts`        |
+| `LibTmuxError`                  | class     | The base of every error this library raises.                                                                                                                                                           | `src/errors.ts`           |
+| `LibTmuxErrorCode`              | type      | Every value `LibTmuxError.code` can hold.                                                                                                                                                              | `src/errors.ts`           |
+| `MultipleMatchesError`          | class     | A selection that required exactly one match found several.                                                                                                                                             | `src/errors.ts`           |
+| `MultipleObjectsError`          | class     | A lookup that required one object found several.                                                                                                                                                       | `src/errors.ts`           |
+| `NoMatchError`                  | class     | A selection that required exactly one match found none.                                                                                                                                                | `src/errors.ts`           |
+| `ObjectNotFoundError`           | class     | A lookup that required one object found none.                                                                                                                                                          | `src/errors.ts`           |
+| `PaneCaptureWaitError`          | class     | A failed pane capture wait, with its original cause and latest sample.                                                                                                                                 | `src/errors.ts`           |
+| `QueryValidationError`          | class     | Criteria that could not be evaluated, rejected before any command ran.                                                                                                                                 | `src/errors.ts`           |
+| `TmuxCommandError`              | class     | A tmux command that exited non-zero.                                                                                                                                                                   | `src/errors.ts`           |
+| `TmuxServerRestartedError`      | class     | A handle outlived the daemon that issued its id.                                                                                                                                                       | `src/errors.ts`           |
+| `TmuxTransportError`            | class     | A command did not complete, and this is how far it got.                                                                                                                                                | `src/errors.ts`           |
+| `TmuxTransportErrorKind`        | type      | What went wrong between this process and tmux, as opposed to inside tmux.                                                                                                                              | `src/errors.ts`           |
+| `OutputLostError`               | class     | A program's output copy ended early or a pane text match lost continuity.                                                                                                                              | `src/errors.ts`           |
+| `ProgramStartError`             | class     | A program never ran: `argv[0]` was not found on its `PATH` or is not an executable file, or its `startDirectory` could not be entered.                                                                 | `src/errors.ts`           |
+| `ProgramStartFailure`           | type      | Why a program never ran.                                                                                                                                                                               | `src/errors.ts`           |
+| `ServerNotLocalError`           | class     | An option needs a tmux server that shares this process's temporary directory, and a file its shell wrote there never arrived: the server is on another machine, in a container, or under another user. | `src/errors.ts`           |
+| `StreamLimitError`              | class     | A program's stream copy reached `maxStreamBytes` and stopped.                                                                                                                                          | `src/errors.ts`           |
+| `UnsupportedCellCaptureError`   | class     | Cell capture requires a qualified native export and its bounded local transport.                                                                                                                       | `src/errors.ts`           |
+| `VersionTooLowError`            | class     | A tmux too old for the operation, or a version libtmux does not recognize.                                                                                                                             | `src/errors.ts`           |
+| `WaitTimeoutError`              | class     | A wait reached its deadline with the condition still unmet.                                                                                                                                            | `src/errors.ts`           |
+| `CommandOptions`                | interface | What every command accepts, whichever handle it is called on.                                                                                                                                          | `src/common.ts`           |
+| `DeliveryStatus`                | type      | How far a command got before something interrupted it.                                                                                                                                                 | `src/common.ts`           |
+| `PaneId`                        | type      | A pane ID in tmux's `%n` form.                                                                                                                                                                         | `src/common.ts`           |
+| `PaneIdInput`                   | type      | Raw pane-ID text or an authenticated pane ID.                                                                                                                                                          | `src/common.ts`           |
+| `SessionId`                     | type      | A session ID in tmux's `$n` form.                                                                                                                                                                      | `src/common.ts`           |
+| `SessionIdInput`                | type      | Raw session-ID text or an authenticated session ID.                                                                                                                                                    | `src/common.ts`           |
+| `TmuxInvocationObserver`        | type      | Called once per tmux invocation, after it answers or fails.                                                                                                                                            | `src/common.ts`           |
+| `TmuxInvocationReport`          | interface | What one tmux invocation cost and how it ended.                                                                                                                                                        | `src/common.ts`           |
+| `TmuxId`                        | type      | A tmux object ID authenticated for one object kind.                                                                                                                                                    | `src/common.ts`           |
+| `TmuxIdInput`                   | type      | Raw text or an already-authenticated ID of the expected kind.                                                                                                                                          | `src/common.ts`           |
+| `TmuxIdKind`                    | type      | Which of tmux's three id spaces an id belongs to.                                                                                                                                                      | `src/common.ts`           |
+| `WindowId`                      | type      | A window ID in tmux's `@n` form.                                                                                                                                                                       | `src/common.ts`           |
+| `WindowIdInput`                 | type      | Raw window-ID text or an authenticated window ID.                                                                                                                                                      | `src/common.ts`           |
+| `OptionScope`                   | type      | Which table an option is read from or written to.                                                                                                                                                      | `src/constants.ts`        |
+| `PaneDirection`                 | type      | Which side of the current pane a split puts the new one on.                                                                                                                                            | `src/constants.ts`        |
+| `ResizeAdjustmentDirection`     | type      | Which edge a resize moves, in tmux's own terms.                                                                                                                                                        | `src/constants.ts`        |
+| `WindowDirection`               | type      | Where a new window lands relative to the one it was created from.                                                                                                                                      | `src/constants.ts`        |
+| `LibTmuxException`              | alias     | Deprecated: Use `LibTmuxError`.                                                                                                                                                                        | `src/errors.ts`           |
+| `ObjectDoesNotExist`            | alias     | Deprecated: Use `ObjectNotFoundError`.                                                                                                                                                                 | `src/errors.ts`           |
+| `MultipleObjectsReturned`       | alias     | Deprecated: Use `MultipleObjectsError`.                                                                                                                                                                | `src/errors.ts`           |
+| `VersionTooLow`                 | alias     | Deprecated: Use `VersionTooLowError`.                                                                                                                                                                  | `src/errors.ts`           |
+| `WaitTimeout`                   | alias     | Deprecated: Use `WaitTimeoutError`.                                                                                                                                                                    | `src/errors.ts`           |
+| `TmuxServerRestarted`           | alias     | Deprecated: Use `TmuxServerRestartedError`.                                                                                                                                                            | `src/errors.ts`           |
+| `ShellCommandOptions`           | interface | Options for a framed command in an existing pane shell.                                                                                                                                                | `src/shell-command.ts`    |
+| `HookBindingName`               | type      | A hook name or one indexed element of a built-in hook.                                                                                                                                                 | `src/types.ts`            |
+| `HookName`                      | type      | A built-in hook or a user hook named with tmux's `@` prefix.                                                                                                                                           | `src/types.ts`            |
+| `NativeHookName`                | type      | A built-in hook available at a scope on at least one supported tmux release.                                                                                                                           | `src/types.ts`            |

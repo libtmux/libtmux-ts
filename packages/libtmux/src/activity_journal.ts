@@ -9,6 +9,7 @@ import { LibTmuxError, TmuxTransportError } from "./errors.js";
 import type { DaemonIdentity } from "./server.js";
 import type { TmuxEvent, TmuxEventStream } from "./types.js";
 
+/** Retention and redaction settings for {@link ActivityJournal}. */
 export interface ActivityJournalOptions {
   /** A caller-assigned label for the endpoint being observed. */
   readonly source: string;
