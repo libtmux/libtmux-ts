@@ -41,6 +41,7 @@ interface TypeScriptConfig {
 const expectedScripts = {
   build: "bun run generate:check && rm -rf dist && tsc -p tsconfig.build.json",
   capabilities: "bun scripts/emit-capabilities/emit-capabilities.ts --write",
+  "capabilities:catalogue": "bun scripts/emit-capabilities/generate-catalogue.ts",
   "capabilities:check": "bun scripts/emit-capabilities/emit-capabilities.ts --check",
   format: "oxfmt --write .",
   "format:check": "oxfmt --check .",
@@ -172,7 +173,7 @@ describe("package contract", () => {
     }
   });
 
-  test("publishes only ESM root and package metadata entrypoints", async () => {
+  test("publishes the declared ESM entrypoints", async () => {
     const packageManifest = await readJson<PackageManifest>("package.json");
 
     // The root entrypoint is the surface a consumer actually imports.
@@ -210,6 +211,7 @@ describe("package contract", () => {
       "Window",
       "WindowDirection",
       "assertSupportedTmux",
+      "capabilityManifest",
       "compileBoundedRegex",
       "decodeWhereDocument",
       "encodeWhereDocument",
@@ -218,6 +220,7 @@ describe("package contract", () => {
       "isTmuxName",
       "safeInteger",
       "splitSize",
+      "tmuxCatalogue",
     ]);
     expect(packageManifest.name).toBe("libtmux");
     // Stable and prerelease manifests share the same coordinated release path.
@@ -277,6 +280,7 @@ describe("package contract", () => {
     expect(Object.keys(packageManifest.exports)).toEqual([
       ".",
       "./package.json",
+      "./capabilities",
       "./common",
       "./errors",
       "./exc",
@@ -301,6 +305,12 @@ describe("package contract", () => {
       default: "./dist/index.js",
     });
     expect(packageManifest.exports["./package.json"]).toBe("./package.json");
+    expect(packageManifest.exports["./capabilities"]).toEqual({
+      types: "./dist/capabilities.d.ts",
+      bun: "./src/capabilities.ts",
+      import: "./dist/capabilities.js",
+      default: "./dist/capabilities.js",
+    });
     expect(packageManifest.exports["./common"]).toEqual({
       types: "./dist/common.d.ts",
       bun: "./src/common.ts",

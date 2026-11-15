@@ -25,6 +25,11 @@ export const SOURCES = [
 
 const ROOT_SOURCES = [
   {
+    file: "src/capabilities.ts",
+    functions: ["capabilityManifest", "tmuxCatalogue"],
+    types: [],
+  },
+  {
     file: "src/selection.ts",
     functions: ["encodeWhereDocument", "decodeWhereDocument"],
     types: [],

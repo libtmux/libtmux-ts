@@ -231,7 +231,8 @@ invocations a snapshot and a hundred queries make.
 - [Run inside tmux](#run-inside-tmux)
   - [`Session.fromEnv`: find the session you are in](#sessionfromenv-find-the-session-you-are-in)
 - [tmux versions](#tmux-versions)
-  - [`Server.version` and `versionAtLeast`: gate your own code](#serverversion-and-versionatleast-gate-your-own-code)
+  - [Named features with `Server.capabilities`](#named-features-with-servercapabilities)
+  - [Native capabilities with `tmuxCatalogue`](#native-capabilities-with-tmuxcatalogue)
   - [`VersionTooLowError`: tmux older than 3.3a is refused](#versiontoolowerror-tmux-older-than-33a-is-refused)
   - [Features above the floor](#features-above-the-floor)
 - [Consumers](#consumers)
@@ -2044,27 +2045,63 @@ pane moves, so the session is resolved through `$TMUX_PANE`.
 - Release candidates are not supported:
   [why](https://libtmux.org/en/tmux/guides/tmux-support/#release-candidates).
 
-### [`Server.version`][ref-server-version] and [`versionAtLeast`][ref-server-versionatleast]: gate your own code
+### Named features with `Server.capabilities`
 
-Ask the server rather than parsing `#{version}` yourself. The version is probed
-once per connection and cached, so asking repeatedly costs nothing:
+Read the same feature decisions the library uses before sending commands.
+Each call verifies the connected daemon's identity and refreshes its cached
+version after a restart. The immutable report names the minimum release,
+availability and reason for each feature:
 
 ```ts
+import { randomUUID } from "node:crypto";
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-version" });
+const server = new Server({ socketName: `ltx-version-${randomUUID()}` });
 try {
   await server.newSession({ name: "work" });
-  const version = await server.version(); // { major, minor, suffix, raw }
+  const report = await server.capabilities();
 
   await server.setBuffer("scratch", "text");
-  if (await server.versionAtLeast("3.4")) {
-    await server.deleteBuffer("scratch"); // needs tmux 3.4
+  if (report.features["buffer-delete-named"].supported) {
+    await server.deleteBuffer("scratch");
+  } else {
+    console.log(report.features["buffer-delete-named"].reason);
   }
 } finally {
   await server.kill();
 }
 ```
+
+`report.workarounds` lists version-specific defects and whether each workaround
+applies. A report describes one observation; later operations check their own
+requirements. `snapshot.capabilities` gives the same report for the daemon that
+answered that snapshot, without another query.
+
+Use `report.catalogue` for native command, option and hook names. Each option
+lists its scopes, value type and applicable choices. The catalogue names the
+supported release it describes.
+
+The live call uses ordinary observation commands. Configured command aliases
+and hooks retain their native effects; use a trusted daemon configuration.
+
+### Native capabilities with `tmuxCatalogue`
+
+```ts
+import { capabilityManifest, tmuxCatalogue, type TmuxOptionName } from "libtmux/capabilities";
+
+const option: TmuxOptionName<"window"> = "tiled-layout-max-columns";
+const release = tmuxCatalogue("3.8");
+release.options[option]?.since; // "3.6"
+capabilityManifest().floor.minimum; // "3.3a"
+```
+
+Names present at the support floor use `3.3a` as their earliest recorded
+release. The option methods suggest names by scope and accept dynamic and
+caller-defined `@` names. Option maps carry the text tmux returned.
+
+[`Server.version`][ref-server-version] returns parsed `{ major, minor, suffix, raw }`
+fields; [`versionAtLeast`][ref-server-versionatleast] compares that version with a
+release you supply. Both reuse the version cached for the observed daemon epoch.
 
 - `raw` is tmux's own string, so a development form such as `next-3.8` survives
   the parsed fields.
@@ -2235,6 +2272,7 @@ constant surface. Each model is also its own subpath:
   `libtmux/program`, `libtmux/client` and `libtmux/selection`.
 - `libtmux/constants`, `libtmux/common` and `libtmux/errors`, as supporting
   subpaths.
+- `libtmux/capabilities` for [offline feature and catalogue queries](#native-capabilities-with-tmuxcatalogue).
 - `libtmux/testing`, to [record and replay](#test-your-own-code) a server's
   answers.
 - `libtmux/shell-command` for adapters that supply their own observation

@@ -62,6 +62,7 @@ import {
   runtimeForHandle,
   targetOf,
 } from "./_internal/runtime/live_handle.js";
+import type { TmuxOptionInput, TmuxOptionMap } from "./capabilities.js";
 import type { CommandOptions } from "./common.js";
 import type { AliasedFields, PaneAliasMap, RowWithIdentities } from "./field_types.js";
 import type { Server } from "./server.js";
@@ -283,7 +284,7 @@ export class Pane {
    * options.get("remain-on-exit");
    * ```
    */
-  showOptions(options?: CommandOptions): Promise<ReadonlyMap<string, string>> {
+  showOptions(options?: CommandOptions): Promise<TmuxOptionMap<"pane">> {
     return showOptions(runtimeForHandle(this), "pane", this.id, options);
   }
 
@@ -298,7 +299,7 @@ export class Pane {
    * (await pane.showResolvedOptions()).get("allow-rename");
    * ```
    */
-  showResolvedOptions(options?: CommandOptions): Promise<ReadonlyMap<string, string>> {
+  showResolvedOptions(options?: CommandOptions): Promise<TmuxOptionMap<"pane">> {
     return showResolvedOptions(runtimeForHandle(this), "pane", this.id, options);
   }
 
@@ -309,7 +310,11 @@ export class Pane {
    * await pane.setOption("remain-on-exit", "on");
    * ```
    */
-  setOption(name: string, value: string, options?: SetOptionOptions): Promise<void> {
+  setOption(
+    name: TmuxOptionInput<"pane">,
+    value: string,
+    options?: SetOptionOptions,
+  ): Promise<void> {
     return setOption(runtimeForHandle(this), "pane", this.id, name, value, options);
   }
 
@@ -320,7 +325,7 @@ export class Pane {
    * await pane.unsetOption("remain-on-exit");
    * ```
    */
-  unsetOption(name: string): Promise<void> {
+  unsetOption(name: TmuxOptionInput<"pane">): Promise<void> {
     return unsetOption(runtimeForHandle(this), "pane", this.id, name);
   }
 

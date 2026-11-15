@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createConnectedServer } from "./_internal/control/connected_server.js";
 import { ControlConnection, watchServer } from "./_internal/control/connection.js";
 import { observerBoundTransport } from "./_internal/control/observer_transport.js";
-import { acquireServerGraph } from "./_internal/operations/acquire.js";
+import { acquireServerCapabilities, acquireServerGraph } from "./_internal/operations/acquire.js";
 import {
   getEnvironment,
   removeEnvironment,
@@ -65,6 +65,7 @@ import {
 } from "./_internal/transport/bounded_transport.js";
 import { NodeSpawnTransport } from "./_internal/transport/node_spawn_transport.js";
 import type { CommandTransport } from "./_internal/transport/types.js";
+import type { TmuxOptionInput, TmuxOptionMap } from "./capabilities.js";
 import { Client } from "./client.js";
 import type {
   CommandOptions,
@@ -89,6 +90,7 @@ import type {
   ProgramResult,
   RunOptions,
   RunShellOptions,
+  ServerCapabilities,
   ServerSnapshot,
   SnapshotOptions,
   SaveBufferOptions,
@@ -1006,7 +1008,7 @@ export class Server {
    * options.get("escape-time");
    * ```
    */
-  showOptions(options?: CommandOptions): Promise<ReadonlyMap<string, string>> {
+  showOptions(options?: CommandOptions): Promise<TmuxOptionMap<"server">> {
     return showOptions(runtimeForServer(this), "server", null, options);
   }
 
@@ -1021,7 +1023,7 @@ export class Server {
    * (await server.showResolvedOptions()).get("message-limit");
    * ```
    */
-  showResolvedOptions(options?: CommandOptions): Promise<ReadonlyMap<string, string>> {
+  showResolvedOptions(options?: CommandOptions): Promise<TmuxOptionMap<"server">> {
     return showResolvedOptions(runtimeForServer(this), "server", null, options);
   }
 
@@ -1032,7 +1034,11 @@ export class Server {
    * await server.setOption("escape-time", "0");
    * ```
    */
-  setOption(name: string, value: string, options?: SetOptionOptions): Promise<void> {
+  setOption(
+    name: TmuxOptionInput<"server">,
+    value: string,
+    options?: SetOptionOptions,
+  ): Promise<void> {
     return setOption(runtimeForServer(this), "server", null, name, value, options);
   }
 
@@ -1043,7 +1049,7 @@ export class Server {
    * await server.unsetOption("escape-time");
    * ```
    */
-  unsetOption(name: string): Promise<void> {
+  unsetOption(name: TmuxOptionInput<"server">): Promise<void> {
     return unsetOption(runtimeForServer(this), "server", null, name);
   }
 
@@ -1084,10 +1090,10 @@ export class Server {
    * defaults.get("default-shell");
    * ```
    */
-  showGlobalOptions(
-    scope: "session" | "window",
+  showGlobalOptions<Scope extends "session" | "window">(
+    scope: Scope,
     options?: CommandOptions,
-  ): Promise<ReadonlyMap<string, string>> {
+  ): Promise<TmuxOptionMap<Scope>> {
     return showOptions(runtimeForServer(this), scope, null, { ...options, global: true });
   }
 
@@ -1098,9 +1104,9 @@ export class Server {
    * await server.setGlobalOption("session", "history-limit", "50000");
    * ```
    */
-  setGlobalOption(
-    scope: "session" | "window",
-    name: string,
+  setGlobalOption<Scope extends "session" | "window">(
+    scope: Scope,
+    name: TmuxOptionInput<Scope>,
     value: string,
     options?: SetOptionOptions,
   ): Promise<void> {
@@ -1117,7 +1123,10 @@ export class Server {
    * await server.unsetGlobalOption("session", "history-limit");
    * ```
    */
-  unsetGlobalOption(scope: "session" | "window", name: string): Promise<void> {
+  unsetGlobalOption<Scope extends "session" | "window">(
+    scope: Scope,
+    name: TmuxOptionInput<Scope>,
+  ): Promise<void> {
     return unsetOption(runtimeForServer(this), scope, null, name, { global: true });
   }
 
@@ -1188,6 +1197,29 @@ export class Server {
     options?: CommandOptions,
   ): Promise<void> {
     return validateLayouts(runtimeForServer(this), layouts, options);
+  }
+
+  /**
+   * Library features and workarounds for the daemon currently answering.
+   *
+   * Each call verifies daemon identity. A restart invalidates the cached version
+   * before the report is returned. The immutable result is advisory: later
+   * operations still enforce their own requirements before sending commands.
+   * This live read uses the ordinary observation transport: configured command
+   * aliases and hooks retain their native effects. Use a trusted daemon
+   * configuration. Snapshot capabilities require no additional I/O.
+   * The catalogue includes native command, option and hook names from the
+   * most recent supported release at or below the observed version.
+   *
+   * ```ts
+   * const report = await server.capabilities();
+   * if (report.features["program-run"].supported) {
+   *   console.log("Managed programs available on tmux", report.version);
+   * }
+   * ```
+   */
+  capabilities(options: SnapshotOptions = {}): Promise<ServerCapabilities> {
+    return acquireServerCapabilities(runtimeForServer(this), options.signal);
   }
 
   /**
