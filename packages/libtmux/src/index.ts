@@ -6,6 +6,21 @@ export { Session, type SessionPlans } from "./session.js";
 export { Window, type WindowPlans } from "./window.js";
 
 export {
+  capabilityManifest,
+  tmuxCatalogue,
+  type CapabilityManifest,
+  type TmuxBuiltinOptionName,
+  type TmuxCatalogue,
+  type TmuxCatalogueEntry,
+  type TmuxHookEntry,
+  type TmuxOptionEntry,
+  type TmuxOptionInput,
+  type TmuxOptionKind,
+  type TmuxOptionMap,
+  type TmuxOptionName,
+} from "./capabilities.js";
+
+export {
   compileBoundedRegex,
   decodeWhereDocument,
   encodeWhereDocument,
@@ -21,6 +36,11 @@ export {
 
 export type {
   AbortLike,
+  CapabilityAvailability,
+  CapabilityCommand,
+  CapabilityHandling,
+  CapabilityId,
+  CapabilityRecord,
   CaptureOptions,
   ConnectOptions,
   ConnectionOptions,
@@ -53,6 +73,7 @@ export type {
   SaveBufferOptions,
   SendKeysOptions,
   ServerSnapshot,
+  ServerCapabilities,
   SnapshotOptions,
   SetEnvironmentOptions,
   SetHookOptions,
@@ -85,6 +106,9 @@ export type {
   TmuxWindowRenamedEvent,
   WatchOptions,
   WindowTarget,
+  WorkaroundAvailability,
+  WorkaroundId,
+  WorkaroundRecord,
 } from "./types.js";
 export { isSplitSize, isTmuxName, splitSize } from "./types.js";
 
