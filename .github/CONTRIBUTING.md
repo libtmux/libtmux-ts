@@ -288,6 +288,14 @@ that break specifically.
 
 ## Real tmux
 
+When adding a supported release to `.github/ci-matrix.txt`, regenerate the
+native catalogue from a local tmux source checkout containing the release
+tags. This records their source revisions.
+
+```console
+$ bun run --cwd packages/libtmux capabilities:catalogue /path/to/tmux
+```
+
 Probe before you commit. `~/.local/share/libtmux-tmux-matrix` holds the
 supported range as `<version>/bin/tmux` prefixes; point `LIBTMUX_TMUX_BUILDS`
 at it for `test:compat`.

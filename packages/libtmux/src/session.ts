@@ -29,6 +29,7 @@ import {
   runtimeForHandle,
   windowTargetOf,
 } from "./_internal/runtime/live_handle.js";
+import type { TmuxOptionInput, TmuxOptionMap } from "./capabilities.js";
 import type { CommandOptions } from "./common.js";
 import { LibTmuxError } from "./errors.js";
 import type { AliasedFields, RowWithIdentities, SessionAliasMap } from "./field_types.js";
@@ -179,7 +180,7 @@ export class Session {
    * options.get("status");
    * ```
    */
-  showOptions(options?: CommandOptions): Promise<ReadonlyMap<string, string>> {
+  showOptions(options?: CommandOptions): Promise<TmuxOptionMap<"session">> {
     return showOptions(runtimeForHandle(this), "session", this.id, options);
   }
 
@@ -194,7 +195,7 @@ export class Session {
    * (await session.showResolvedOptions()).get("history-limit");
    * ```
    */
-  showResolvedOptions(options?: CommandOptions): Promise<ReadonlyMap<string, string>> {
+  showResolvedOptions(options?: CommandOptions): Promise<TmuxOptionMap<"session">> {
     return showResolvedOptions(runtimeForHandle(this), "session", this.id, options);
   }
 
@@ -205,7 +206,11 @@ export class Session {
    * await session.setOption("status", "off");
    * ```
    */
-  setOption(name: string, value: string, options?: SetOptionOptions): Promise<void> {
+  setOption(
+    name: TmuxOptionInput<"session">,
+    value: string,
+    options?: SetOptionOptions,
+  ): Promise<void> {
     return setOption(runtimeForHandle(this), "session", this.id, name, value, options);
   }
 
@@ -216,7 +221,7 @@ export class Session {
    * await session.unsetOption("status");
    * ```
    */
-  unsetOption(name: string): Promise<void> {
+  unsetOption(name: TmuxOptionInput<"session">): Promise<void> {
     return unsetOption(runtimeForHandle(this), "session", this.id, name);
   }
 

@@ -45,6 +45,12 @@
       "default": "./dist/index.js"
     },
     "./package.json": "./package.json",
+    "./capabilities": {
+      "types": "./dist/capabilities.d.ts",
+      "bun": "./src/capabilities.ts",
+      "import": "./dist/capabilities.js",
+      "default": "./dist/capabilities.js"
+    },
     "./common": {
       "types": "./dist/common.d.ts",
       "bun": "./src/common.ts",
@@ -142,6 +148,7 @@
     "format:check": "oxfmt --check .",
     "capabilities": "bun scripts/emit-capabilities/emit-capabilities.ts --write",
     "capabilities:check": "bun scripts/emit-capabilities/emit-capabilities.ts --check",
+    "capabilities:catalogue": "bun scripts/emit-capabilities/generate-catalogue.ts",
     "generate": "bun scripts/generate-formats/generate-formats.ts --write",
     "generate:check": "bun scripts/generate-formats/generate-formats.ts --check",
     "lint": "oxlint . --ignore-pattern tests/fixtures/type-aware-lint/** --deny-warnings --report-unused-disable-directives && bun scripts/check-type-aware-lint.ts",
