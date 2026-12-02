@@ -387,6 +387,22 @@ What tells one tool from another is its capability row in
 | [`get_pane_info`][tool-get_pane_info]                 | One pane's metadata                           |
 | [`find_pane_by_position`][tool-find_pane_by_position] | The pane at a window coordinate               |
 
+For a layout view, call `list_panes` with the window ID.
+
+```text
+list_panes  window=@1
+```
+
+A lower-right pane in an 80×24 window might have these fields in `panes`.
+
+```json
+{ "id": "%3", "left": 41, "top": 13, "width": 39, "height": 11 }
+```
+
+- Structured pane rows report `left` and `top` as zero-based column and row
+  offsets within the window. A zoomed pane reports its expanded geometry,
+  including any offset for pane border status. Hidden panes keep their tiled
+  offsets and dimensions.
 - Pane rows identify the active pane, the MCP caller's pane when that identity
   can be proven, and panes watched by attached clients.
 - A write or teardown call refuses the server's own pane unless `force` confirms
