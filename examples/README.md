@@ -38,6 +38,10 @@ try {
 
 Needs tmux 3.3a or newer.
 
+[Count words in a worker pane](watch/README.md#count-words-in-a-worker-pane)
+to see a window open and reply through control mode. That app needs tmux 3.7
+or newer.
+
 ### They cannot touch your tmux
 
 Each example runs against a server the suite starts for it, on a socket of its
