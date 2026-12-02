@@ -45,6 +45,7 @@ export const paneViewSchema = z.object({
   index: z.number().int(),
   isAttended: z.boolean().describe("A person is currently looking at this pane."),
   isCallerPane: z.boolean().describe("This is the pane this MCP server runs in."),
+  left: z.number().int().nonnegative().describe("Zero-based column from the left of the window."),
   metadataComplete: z.boolean().describe("Whether every projected metadata string is complete."),
   omittedMetadataBytes: z
     .number()
@@ -57,6 +58,7 @@ export const paneViewSchema = z.object({
     .describe("Retained session and window indexes through which this pane is reachable."),
   placementsComplete: z.boolean().describe("Whether placements contains every placement."),
   title: z.string(),
+  top: z.number().int().nonnegative().describe("Zero-based row from the top of the window."),
   width: z.number().int(),
   windowId: windowIdSchema,
   windowName: z.string(),
@@ -249,6 +251,9 @@ export function panePlacementView(pane: ReadablePane): PlacementView {
 /**
  * Project a pane, including whether anybody is watching it.
  *
+ * On zoom, tmux reports the expanded pane geometry and retains the
+ * tiled geometry for hidden panes.
+ *
  * `identity` is required rather than optional because these two fields are the
  * whole safety signal and they are declared, so a caller that omitted it got
  * `false` — a fact about the call site, presented as a fact about the pane.
@@ -275,9 +280,11 @@ export function paneView(
     index: no(pane.index, safeInteger(0)),
     isAttended: isAttended(identity, pane.id),
     isCallerPane: isCallerPane(identity, pane.id),
+    left: no(pane.left, safeInteger(0)),
     metadataComplete: metadata.omittedBytes === 0,
     omittedMetadataBytes: metadata.omittedBytes,
     title: metadata.values[2] ?? "",
+    top: no(pane.top, safeInteger(0)),
     width: no(pane.width, safeInteger(0)),
     windowId: pane.format.window_id,
     windowName: metadata.values[3] ?? "",
