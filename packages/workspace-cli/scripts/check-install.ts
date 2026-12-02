@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { Server } from "libtmux";
 import { runBoundedCommand } from "../../../scripts/bounded_process/bounded_process.js";
 import { npmPack } from "../../../scripts/npm_pack/npm_pack.js";
+import { assertPackedReadmeLinks } from "../../../scripts/npm_pack/packed_readme.js";
 import {
   assertOwnedSocketPath,
   enterSandbox,
@@ -46,6 +47,7 @@ await runWithCleanup(
     const artifacts = join(project, "artifacts");
     const core = await npmPack(coreRoot, artifacts);
     const cli = await npmPack(packageRoot, artifacts);
+    await assertPackedReadmeLinks(cli);
     assert(cli.entries.includes("dist/main.js"));
     for (const entry of [
       "command-reference.md",

@@ -20,7 +20,7 @@
 
 [![@libtmux/mcp](https://img.shields.io/npm/v/@libtmux/mcp?label=%40libtmux%2Fmcp)](https://www.npmjs.com/package/@libtmux/mcp)
 [![typescript](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml/badge.svg)](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml)
-[![tmux](https://img.shields.io/badge/tmux-3.3a%E2%80%933.8-1bb91f)](../../.github/workflows/typescript.yml)
+[![tmux](https://img.shields.io/badge/tmux-3.3a%E2%80%933.8-1bb91f)](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/en/ts/latest/mcp/)
 
@@ -124,7 +124,7 @@ $ bun packages/mcp/src/server.ts
 
 Repository contributors can preview, apply, and exactly revert registrations
 across supported clients with the
-[native MCP swap helper](../../scripts/mcp_swap/README.md).
+[native MCP swap helper](https://github.com/libtmux/libtmux-ts/blob/master/scripts/mcp_swap/README.md).
 
 ### [`createTmuxMcpServer`][mcpref-mcp-server-createtmuxmcpserver]: run it inside your own program
 
@@ -502,7 +502,7 @@ program wrote, with no command line or echo.
 run_program  argv=["git","status","--short"]  timeoutMs=20000
 ```
 
-From a client, as [`examples/mcp-agent`](../../examples/mcp-agent/mcp-agent.ts)
+From a client, as [`examples/mcp-agent`](https://github.com/libtmux/libtmux-ts/blob/master/examples/mcp-agent/mcp-agent.ts)
 calls it with a stdin:
 
 <!-- runs: examples/mcp-agent/mcp-agent.ts -->
@@ -548,7 +548,7 @@ const ran = await callTool<CommandResult>(client, "run_program", { argv, input }
 cuts short. A build or a server that runs longer is started, read as it
 writes, and stopped.
 
-From a client, as [`examples/mcp-agent`](../../examples/mcp-agent/mcp-agent.ts)
+From a client, as [`examples/mcp-agent`](https://github.com/libtmux/libtmux-ts/blob/master/examples/mcp-agent/mcp-agent.ts)
 calls them; `callTool` there returns a result's `structuredContent`:
 
 <!-- runs: examples/mcp-agent/mcp-agent.ts -->
@@ -661,7 +661,7 @@ second only to notice a kill, which fires no event.
 wait_for_exit  paneId=%3  timeoutMs=20000
 ```
 
-From a client, as [`examples/mcp-agent`](../../examples/mcp-agent/mcp-agent.ts)
+From a client, as [`examples/mcp-agent`](https://github.com/libtmux/libtmux-ts/blob/master/examples/mcp-agent/mcp-agent.ts)
 calls it:
 
 <!-- runs: examples/mcp-agent/mcp-agent.ts -->
@@ -993,17 +993,17 @@ const mcp = createTmuxMcpServer(serverFromEnvironment());
 
 ## See also
 
-| Link                                       | What it is                                      |
-| ------------------------------------------ | ----------------------------------------------- |
-| [API reference][mcp-api-reference]         | Every exported identifier, one page each        |
-| [Tools][tools-index]                       | One page per tool                               |
-| [Connection guide][guide-connect-a-client] | Launch from a client on a named socket          |
-| [Topics][mcp-topics]                       | Toolsets, pane input, cursors                   |
-| [Examples][mcp-examples]                   | Calls and a complete in-memory program          |
-| [`docs/contracts.md`](docs/contracts.md)   | The long contracts behind the short rules above |
-| [`AGENTS.md`](AGENTS.md)                   | Rules for working on this package               |
-| [`CHANGELOG.md`](CHANGELOG.md)             | What each release changed                       |
-| [`../libtmux/`](../libtmux/)               | The library this serves                         |
+| Link                                                                                    | What it is                                      |
+| --------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| [API reference][mcp-api-reference]                                                      | Every exported identifier, one page each        |
+| [Tools][tools-index]                                                                    | One page per tool                               |
+| [Connection guide][guide-connect-a-client]                                              | Launch from a client on a named socket          |
+| [Topics][mcp-topics]                                                                    | Toolsets, pane input, cursors                   |
+| [Examples][mcp-examples]                                                                | Calls and a complete in-memory program          |
+| [`docs/contracts.md`](docs/contracts.md)                                                | The long contracts behind the short rules above |
+| [`AGENTS.md`](https://github.com/libtmux/libtmux-ts/blob/master/packages/mcp/AGENTS.md) | Rules for working on this package               |
+| [`CHANGELOG.md`](CHANGELOG.md)                                                          | What each release changed                       |
+| [`../libtmux/`](https://github.com/libtmux/libtmux-ts/tree/master/packages/libtmux)     | The library this serves                         |
 
 ## License
 
