@@ -261,7 +261,7 @@ name, `A=b` included, which `env` would read as an assignment. That `sh` runs
 the program and lingers 50 ms after it, because tmux can remove a pane before
 reading its last output, then exits with the status it saw. A program a signal
 ended reports `signal`, with `exitStatus` null. The library's
-[program runs contract](../../libtmux/docs/contracts.md#program-runs) has the
+[program runs contract](https://github.com/libtmux/libtmux-ts/blob/master/packages/libtmux/docs/contracts.md#program-runs) has the
 detail.
 
 The session is an ordinary one named `libtmux-program-…`. `list_sessions` shows
@@ -320,7 +320,7 @@ and once renewals stop, a tmux timer SIGKILLs the program and removes its pane.
 It needs tmux 3.8 or newer: earlier releases have no `wait-for -E`, and
 through 3.7c a remain-on-exit pane keeps its pipe open after the program exits.
 The library's
-[program runs contract](../../libtmux/docs/contracts.md#program-runs) links
+[program runs contract](https://github.com/libtmux/libtmux-ts/blob/master/packages/libtmux/docs/contracts.md#program-runs) links
 the tmux source for both.
 
 ## [`start_program`][tool-start_program], [`read_program`][tool-read_program] and [`stop_program`][tool-stop_program]

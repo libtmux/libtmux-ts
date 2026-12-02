@@ -20,7 +20,7 @@ than duplicating.**
 
 [![@libtmux/workspace](https://img.shields.io/npm/v/@libtmux/workspace?label=%40libtmux%2Fworkspace)](https://www.npmjs.com/package/@libtmux/workspace)
 [![typescript](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml/badge.svg)](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml)
-[![tmux](https://img.shields.io/badge/tmux-3.3a%E2%80%933.8-1bb91f)](../../.github/workflows/typescript.yml)
+[![tmux](https://img.shields.io/badge/tmux-3.3a%E2%80%933.8-1bb91f)](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/en/ts/latest/workspace/)
 
@@ -375,7 +375,7 @@ $ npx -y @libtmux/workspace-cli@0.1.4 load ./workspace.yaml \
 
 ## Run the worked example
 
-[`examples/workspace/workspace.ts`](../../examples/workspace/workspace.ts)
+[`examples/workspace/workspace.ts`](https://github.com/libtmux/libtmux-ts/blob/master/examples/workspace/workspace.ts)
 builds a declared workspace with [`applyWorkspace`][wsref-applyworkspace] and
 tears it down, treating "already gone" as an answer.
 
