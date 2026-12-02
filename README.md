@@ -54,10 +54,6 @@ $ bun add libtmux
 
 - [Node.js](https://nodejs.org) 22 or newer, or [Bun](https://bun.sh) 1.3.14 or
   newer, in TypeScript 5.7+ or plain ESM JavaScript.
-- tmux 3.3a or newer. An older daemon is refused with
-  [`VersionTooLowError`][ref-versiontoolowerror] before any command runs.
-  Some tmux builds before 3.6 delay pane exit status.
-  [Pane exit reporting](packages/libtmux/docs/contracts.md#pane-exit-reporting).
 - Runs on Linux, including WSL. macOS is supported on a best-effort basis,
   and CI coverage for it is highly limited.
 
@@ -65,6 +61,19 @@ $ bun add libtmux
 > or remove exported identifiers. Pin an exact version, and read the changelog
 > of each package you use before you upgrade. The [root changelog](CHANGELOG.md)
 > summarizes each release and links the package changelogs.
+
+## Choose a tmux version
+
+| What you want to do                                                                | Minimum tmux |
+| ---------------------------------------------------------------------------------- | ------------ |
+| [Create sessions, split panes, and take snapshots](#quickstart)                    | 3.3a         |
+| [Follow live output with control mode](#watch-tmux-change)                         | 3.7          |
+| [Run a program and collect its output and exit status](examples/program/README.md) | 3.8          |
+
+Calls that require a newer version raise [`VersionTooLowError`][ref-versiontoolowerror].
+Some tmux builds before 3.6 delay pane exit status.
+[Pane exit reporting](packages/libtmux/docs/contracts.md#pane-exit-reporting).
+The [capability catalog](capabilities.json) lists the minimum for each version-gated feature.
 
 ## Quickstart
 
