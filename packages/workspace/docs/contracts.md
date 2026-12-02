@@ -109,8 +109,27 @@ high-level work that finished,
 [`requiresReplan`][wsref-workspaceapplyerror-requiresreplan] is always true:
 callers must rediscover tmux structure before deciding what to do next.
 
-It does not report whether pane commands ran; mutations are not transactions,
-and transport failure may leave delivery indeterminate.
+`paneInputDelivery` is a frozen record keyed by the pane IDs observed on the
+daemon for this apply. Each pane ID has an entry per resolved placement with
+startup inputs. `windowIndex` and `paneIndex` are zero-based positions in the
+workspace declaration. Inputs follow `shell_command_before` and then
+`shell_command`, omitting empty inputs.
+
+- `acknowledged`: tmux replied successfully to the input and its Enter.
+- `unsent`: the builder did not submit the input, or the transport confirmed
+  it never started.
+- `indeterminate`: some or all of the input may have reached tmux.
+
+A pane returned by a split is recorded against the declaration entry that
+requested it, even if the apply stops before sending. Once the builder
+resolves the final send targets, records describe the panes addressed. Panes
+skipped by policy or outside the placements resolved before failure have no
+records. Check the current daemon and topology before acting on a record,
+since tmux can reuse IDs after a restart.
+
+`create-only` still skips surviving panes on a retry. Callers decide whether
+and how to resend an input. Observe the application separately to learn
+whether startup succeeded. See the [recovery example](../README.md#handle-a-failed-apply).
 
 ## Racing applies
 
