@@ -145,16 +145,13 @@ jobs:
       # is the version job's question. 3.8, because the documented examples
       # drive control mode and `runShell` output, which need 3.7 and 3.5; the
       # floor and each release between are the version job's.
-      - name: Build tmux 3.8
+      - name: Setup tmux 3.8
         id: tmux
-        uses: libtmux/.github/actions/build-tmux@30f81842b1e639ea4e25f93f1f2543504178e228
+        uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
         with:
-          add-to-path: "true"
-          ref: "3.8"
+          add-to-path: true
+          version: "3.8"
 
-      - run: echo "$TMUX_PREFIX/bin" >> "$GITHUB_PATH"
-        env:
-          TMUX_PREFIX: ${{ steps.tmux.outputs.prefix }}
       - run: tmux -V
 
       # fish proves non-POSIX-shell refusal; zsh exercises trap preservation.
@@ -434,23 +431,18 @@ jobs:
       # action keys its cache on the commit rather than the ref. Keyed on the
       # ref alone, `master` would be built once and then served from the cache
       # for good, which is the one thing a master lane exists to avoid.
-      - name: Build tmux ${{ matrix.tmux-version }}
+      - name: Setup tmux ${{ matrix.tmux-version }}
         id: tmux
-        uses: libtmux/.github/actions/build-tmux@30f81842b1e639ea4e25f93f1f2543504178e228
+        uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
         with:
-          add-to-path: "true"
-          ref: ${{ matrix.tmux-version }}
+          add-to-path: true
+          version: ${{ matrix.tmux-version }}
 
       - name: Open a tmate session before the tests
         if: ${{ matrix.tmate == 'before-tests' }}
         uses: mxschmitt/action-tmate@35b54afac29c97fb54faba5b513f8fbd1882f113 # v3.24
         with:
           limit-access-to-actor: true
-
-      - name: Put tmux ${{ matrix.tmux-version }} on the path
-        env:
-          TMUX_PREFIX: ${{ steps.tmux.outputs.prefix }}
-        run: echo "$TMUX_PREFIX/bin" >> "$GITHUB_PATH"
 
       # The expected version is a glob: master reports next-X.Y.
       - name: Check that tmux is ${{ matrix.tmux-version }}
