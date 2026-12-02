@@ -94,11 +94,16 @@ async function readMarker(path: string): Promise<readonly string[]> {
  * *that* proves everything queued ahead of it has already happened — which is
  * the only way to assert that something did **not** get sent.
  */
-async function drain(server: Server, sessionName: string, marker: string): Promise<void> {
+async function drain(
+  server: Server,
+  sessionName: string,
+  marker: string,
+  paneIndex = 0,
+): Promise<void> {
   const pane = (await server.snapshot()).panes.one({
     session: { is: { name: sessionName } },
     window: { is: { name: "main" } },
-    index: "0",
+    index: paneIndex,
   });
   const sentinel = `sentinel-${String(await readMarker(marker).then((lines) => lines.length))}`;
   await pane.sendKeys(`echo ${sentinel} >> ${marker}`);
@@ -346,6 +351,7 @@ windows:
       expect(Object.isFrozen(error.completed)).toBe(true);
       expect(error.completed.every((step) => Object.isFrozen(step))).toBe(true);
       expect(Object.isFrozen(error.failed)).toBe(true);
+      expect(error.paneInputDelivery).toEqual({});
 
       const session = (await server.snapshot()).sessions.one({ name: "partial" });
       expect((await session.showOptions()).get("@completed")).toBe("yes");
@@ -657,9 +663,19 @@ windows:
         );
 
       // This safe tree reaches tmux, which rejects its mismatched child heights.
-      await expect(
-        applyWorkspace(server, workspace("79f5,80x24,0,0{39x23,0,0,0,40x24,40,0,1}")),
-      ).rejects.toBeInstanceOf(WorkspaceApplyError);
+      const error = await applyWorkspace(
+        server,
+        workspace("79f5,80x24,0,0{39x23,0,0,0,40x24,40,0,1}"),
+      ).catch((cause: unknown) => cause);
+      if (!(error instanceof WorkspaceApplyError)) throw new Error("expected a failed apply");
+      const pane = (await server.snapshot()).sessions
+        .one({ name: "once" })
+        .windows.one()
+        .panes.at(0);
+      if (pane === undefined) throw new Error("expected the pane to survive the failure");
+      expect(error.paneInputDelivery[pane.id]).toEqual([
+        { windowIndex: 0, paneIndex: 0, inputs: ["acknowledged"] },
+      ]);
       await drain(server, "once", marker);
       expect(ranCount(await readMarker(marker))).toBe(1);
 
@@ -668,6 +684,138 @@ windows:
       expect(ranCount(await readMarker(marker))).toBe(1);
     });
   }, 90_000);
+
+  test("reports known unsent startup inputs when a window option fails", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const marker = await markerPath("before-send");
+      const window = { window_name: "main", panes: [`echo ran >> ${marker}`] };
+      const error = await applyWorkspace(server, {
+        session_name: "unsent",
+        windows: [{ ...window, options: { "not-a-real-option": "bad" } }],
+      }).catch((cause: unknown) => cause);
+      if (!(error instanceof WorkspaceApplyError)) throw new Error("expected a failed apply");
+
+      const session = (await server.snapshot()).sessions.one({ name: "unsent" });
+      const pane = session.windows.one().panes.one();
+      expect(error.paneInputDelivery[pane.id]).toEqual([
+        { windowIndex: 0, paneIndex: 0, inputs: ["unsent"] },
+      ]);
+      expect(Object.isFrozen(error.paneInputDelivery)).toBe(true);
+      expect(Object.isFrozen(error.paneInputDelivery[pane.id])).toBe(true);
+      expect(Object.isFrozen(error.paneInputDelivery[pane.id]?.[0])).toBe(true);
+      expect(Object.isFrozen(error.paneInputDelivery[pane.id]?.[0]?.inputs)).toBe(true);
+      await applyWorkspace(server, { session_name: "unsent", windows: [window] });
+      await drain(server, "unsent", marker);
+      expect(ranCount(await readMarker(marker))).toBe(0);
+
+      const input = window.panes[0];
+      if (input === undefined) throw new Error("expected a configured startup input");
+      await pane.sendKeys(input, { literal: true });
+      await drain(server, "unsent", marker);
+      expect(ranCount(await readMarker(marker))).toBe(1);
+    });
+  }, 90_000);
+
+  test("keeps the new pane ID when layout fails immediately after splitting", async () => {
+    await withServer(async (fixture) => {
+      const marker = await markerPath("after-split");
+      const server = new Server({
+        engine: shellEngine((args) => {
+          if (args.includes("select-layout")) throw new Error("layout interrupted after split");
+        }),
+        environment: fixture.controllerEnvironment,
+        socketPath: fixture.socketPath,
+        tmuxBin: fixture.tmuxExecutable,
+      });
+      const before = await applyWorkspace(server, {
+        session_name: "split",
+        windows: [{ window_name: "main" }],
+      });
+      const oldPane = before.windows.one().panes.one();
+      const input = `echo ran >> ${marker}`;
+      const workspace = {
+        session_name: "split",
+        windows: [{ window_name: "main", panes: ["true", input] }],
+      };
+      const error = await applyWorkspace(server, workspace).catch((cause: unknown) => cause);
+      if (!(error instanceof WorkspaceApplyError)) throw new Error("expected a failed apply");
+      expect(error.cause).toEqual(new Error("layout interrupted after split"));
+
+      const session = await applyWorkspace(server, workspace);
+      const panes = session.windows.one().panes;
+      expect(panes.length).toBe(2);
+      const newPane = panes.toArray().find((pane) => pane.id !== oldPane.id);
+      if (newPane === undefined) throw new Error("expected the new pane to survive");
+      expect(error.paneInputDelivery[oldPane.id]).toBeUndefined();
+      expect(error.paneInputDelivery[newPane.id]).toEqual([
+        { windowIndex: 0, paneIndex: 1, inputs: ["unsent"] },
+      ]);
+      await drain(server, "split", marker, 1);
+      expect(ranCount(await readMarker(marker))).toBe(0);
+      await newPane.sendKeys(input, { literal: true });
+      await drain(server, "split", marker, 1);
+      expect(ranCount(await readMarker(marker))).toBe(1);
+    });
+  }, 90_000);
+
+  test.each([
+    ["not_started", "unsent"],
+    ["indeterminate", "indeterminate"],
+  ] as const)(
+    "tracks a startup timeout (%s) separately from the unsent suffix",
+    async (delivery, expected) => {
+      await withServer(async (fixture) => {
+        const marker = await markerPath("startup-timeout");
+        const transport = shellEngine(() => {});
+        const attempted = `echo attempted >> ${marker}`;
+        const server = new Server({
+          engine: {
+            ...transport,
+            async execute(request) {
+              if (flattenInvocation(request).includes(attempted)) {
+                if (delivery === "indeterminate") await transport.execute(request);
+                throw new TmuxTransportError("timeout during startup input", {
+                  delivery,
+                  kind: "timeout",
+                });
+              }
+              return transport.execute(request);
+            },
+          },
+          environment: fixture.controllerEnvironment,
+          socketPath: fixture.socketPath,
+          tmuxBin: fixture.tmuxExecutable,
+        });
+        const error = await applyWorkspace(server, {
+          session_name: "startup-timeout",
+          windows: [
+            {
+              window_name: "main",
+              shell_command_before: `echo confirmed >> ${marker}`,
+              panes: [{ shell_command: [attempted, `echo unsent >> ${marker}`] }],
+            },
+          ],
+        }).catch((cause: unknown) => cause);
+        if (!(error instanceof WorkspaceApplyError)) throw new Error("expected a failed apply");
+        expect(error.cause).toMatchObject({ delivery, kind: "timeout" });
+
+        const pane = (await server.snapshot()).sessions
+          .one({ name: "startup-timeout" })
+          .windows.one()
+          .panes.one();
+        expect(error.paneInputDelivery[pane.id]).toEqual([
+          { windowIndex: 0, paneIndex: 0, inputs: ["acknowledged", expected, "unsent"] },
+        ]);
+        await drain(server, "startup-timeout", marker);
+        const lines = await readMarker(marker);
+        expect(lines).toContain("confirmed");
+        expect(lines.includes("attempted")).toBe(delivery === "indeterminate");
+        expect(lines).not.toContain("unsent");
+      });
+    },
+    90_000,
+  );
 
   test("resends a pane's commands when asked to", async () => {
     await withServer(async (fixture) => {
