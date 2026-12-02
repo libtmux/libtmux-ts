@@ -17,6 +17,26 @@ import { MANIFEST_PATH } from "../emit-capabilities.js";
 const version = parseTmuxVersion;
 
 describe("support.capabilities", () => {
+  test("the quickstart version table agrees with the capability catalog", async () => {
+    const readme = await readFile(new URL("../../../../../README.md", import.meta.url), "utf8");
+    const section = /^## Choose a tmux version\n([\s\S]*?)(?=^## )/mu.exec(readme)?.[1] ?? "";
+    const versions = Array.from(
+      section.matchAll(/^\|\s*\[[^\]]+\]\(([^)]+)\)\s*\|\s*([\d.]+[a-z]?)\s*\|$/gmu),
+      (row) => [row[1], row[2]],
+    );
+    const manifest = capabilityManifest();
+    const floors = new Map(manifest.capabilities.map(({ id, since }) => [id, since]));
+    const control = floors.get("control-mode");
+    const program = floors.get("program-run");
+    expect(control).toBeDefined();
+    expect(program).toBeDefined();
+    expect(versions).toEqual([
+      ["#quickstart", manifest.floor.minimum],
+      ["#watch-tmux-change", control],
+      ["examples/program/README.md", program],
+    ]);
+  });
+
   test("the committed manifest is the registry", async () => {
     expect(await readFile(MANIFEST_PATH, "utf8")).toBe(renderCapabilityManifest());
   });
