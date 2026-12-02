@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Server } from "../../packages/libtmux/src/server.js";
 import { withServer } from "../test-support/with-server.js";
 import {
@@ -10,6 +14,27 @@ import {
 } from "./watch.js";
 
 describe("watch", () => {
+  test("the word-count app reports the worker window and reply, then removes its socket", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "ltx-wc-test-"));
+    try {
+      const text = 'quoted "word"\n#hash\t$HOME =値';
+      const app = fileURLToPath(new URL("./word-count.ts", import.meta.url));
+      const child = await Bun.$`${process.execPath} ${app} ${text}`
+        .env({ ...process.env, TMPDIR: directory })
+        .quiet()
+        .nothrow();
+
+      expect(await readdir(directory)).toEqual([]);
+      expect(child.exitCode, child.stderr.toString()).toBe(0);
+      expect(child.text().trimEnd().split("\n")).toEqual([
+        expect.stringMatching(/^window-add @\d+ counter$/u),
+        expect.stringMatching(/^output %\d+ words 5$/u),
+      ]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   test("the watch example observes a window opening", async () => {
     await withServer(async (fixture) => {
       const server = new Server({
