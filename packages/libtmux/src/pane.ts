@@ -66,6 +66,7 @@ import type {
   CommandWaitOptions,
   JoinOptions,
   MenuItem,
+  PasteBufferOptions,
   PopupOptions,
   ProgramExit,
   ProgramWaitOptions,
@@ -612,17 +613,25 @@ export class Pane {
   }
 
   /**
-   * Paste a named buffer into this pane, as if it were typed.
+   * Paste a named buffer into this pane.
    *
-   * The program running in the pane sees ordinary input, so a shell runs what
-   * arrives. {@link Server.loadBuffer} fills the buffer beforehand.
+   * By default the program receives ordinary input. With `bracketed: true`,
+   * tmux surrounds the text with paste delimiters if the program has enabled
+   * bracketed paste. Otherwise, the program receives ordinary input. Both
+   * modes use tmux's default newline conversion to carriage returns.
+   * {@link Server.loadBuffer} fills the buffer beforehand.
+   *
+   * The promise resolves when tmux has queued the input for the pane.
+   *
+   * @throws {@link TmuxCommandError} if tmux cannot find the buffer or pane.
    *
    * ```ts
-   * await pane.pasteBuffer("greeting");
+   * await server.setBuffer("greeting", "# first line\n# second line\n");
+   * await pane.pasteBuffer("greeting", { bracketed: true });
    * ```
    */
-  pasteBuffer(name: string): Promise<void> {
-    return pasteBuffer(runtimeForHandle(this), this.id, name);
+  pasteBuffer(name: string, options: PasteBufferOptions = {}): Promise<void> {
+    return pasteBuffer(runtimeForHandle(this), this.id, name, options.bracketed ?? false);
   }
 
   /**
