@@ -25,27 +25,28 @@ export async function expectScreen(
   wanted: readonly string[],
   timeoutMs = 4_000,
 ): Promise<void> {
-  const deadline = AbortSignal.timeout(timeoutMs);
+  const controller = new AbortController();
+  const { signal } = controller;
+  // Keep the timer active while reads and sleeps release their abort listeners.
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   let seen: readonly string[] = [];
-  while (!deadline.aborted) {
-    try {
+  try {
+    while (!signal.aborted) {
       // eslint-disable-next-line no-await-in-loop -- Wait for a redraw before reading another frame.
-      seen = await pane.capture({ signal: deadline });
+      seen = await pane.capture({ signal });
       if (seen.length === wanted.length && wanted.every((line, index) => line === seen[index])) {
         return;
       }
       // eslint-disable-next-line no-await-in-loop -- Bound both the read and the delay by one deadline.
-      await delay(20, undefined, { signal: deadline });
-    } catch (error) {
-      if (
-        deadline.aborted &&
-        ((error instanceof TmuxTransportError && error.kind === "cancelled") ||
-          (error instanceof Error && error.name === "AbortError"))
-      ) {
-        break;
-      }
-      throw error;
+      await delay(20, undefined, { signal });
     }
+  } catch (error) {
+    const cancelled =
+      (error instanceof TmuxTransportError && error.kind === "cancelled") ||
+      (error instanceof Error && error.name === "AbortError");
+    if (!signal.aborted || !cancelled) throw error;
+  } finally {
+    clearTimeout(timer);
   }
   throw new Error(`screen mismatch at ${firstDifference(wanted, seen)}`);
 }
