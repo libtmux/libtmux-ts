@@ -7,8 +7,9 @@ import {
   arenaRoute,
   arenaServer,
 } from "../test-support/arena.js";
-import { withServer } from "../test-support/with-server.js";
+import { runsPrograms, withServer } from "../test-support/with-server.js";
 import { moveTextThroughABuffer, readPane } from "./capture.js";
+import { checkInventory } from "./golden.js";
 
 const ARTIFACT = "typescript-capture";
 const SESSION_NAMES = ["capture"];
@@ -102,3 +103,27 @@ describe("capture", () => {
     60_000,
   );
 });
+
+test.skipIf(!runsPrograms)(
+  "checks the inventory after redraw and resize and reports bad golden",
+  async () => {
+    await withServer(async (fixture) => {
+      const server = new Server({
+        environment: fixture.controllerEnvironment,
+        socketPath: fixture.socketPath,
+        tmuxBin: fixture.tmuxExecutable,
+      });
+      await checkInventory(server);
+      const names = (await server.sessions()).map((session) => session.name);
+      expect(names).toEqual(["examples"]);
+
+      const msg =
+        "screen mismatch at row 3, column 6 " +
+        '(Unicode code points): expected "> 茶: no stock", saw "> 茶: in stock"';
+      await expect(checkInventory(server, true)).rejects.toThrow(msg);
+      const after = (await server.sessions()).map((session) => session.name);
+      expect(after).toEqual(["examples"]);
+    });
+  },
+  60_000,
+);

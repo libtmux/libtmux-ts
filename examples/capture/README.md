@@ -36,6 +36,35 @@ starts a hundred lines above the top of the visible screen, or at the beginning
 of retained history if fewer lines remain.
 A pane that has printed nothing answers with nothing rather than with blanks.
 
+## Check a full-screen app against a golden
+
+[`golden.ts`](golden.ts) starts a small inventory app on a private server,
+presses a key to change the selection, and resizes its window. It compares
+the rendered pane with the expected rows after each change.
+
+```console
+$ bun examples/capture/golden.ts
+```
+
+This recipe uses `Server.spawn` and needs tmux 3.8 or newer. It prints
+`inventory screens match` on success. Run the wrong-golden control to see
+a mismatch:
+
+```console
+$ bun examples/capture/golden.ts --wrong
+```
+
+The control exits with an error at row 3, column 6, where it expected
+`no stock` and saw `in stock`. Columns count Unicode code points starting
+at one. The wide character `茶` occupies two terminal cells.
+
+`Window.resize` can return before the app redraws. The recipe polls
+`Pane.capture` with one deadline per comparison. A line search for
+`Inventory` would succeed on every frame, even with the wrong stock value.
+Capture reads the visible screen text and drops trailing blank rows.
+Use `Program.stream` for a transcript with terminal escape sequences or
+a control subscription for live pane output.
+
 ## Where to go next
 
 [`../agent/`](../agent/README.md) waits for a pane to print something before
