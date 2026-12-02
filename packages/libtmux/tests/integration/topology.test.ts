@@ -1244,6 +1244,9 @@ describe("window and pane topology", () => {
       const pane = (await server.snapshot()).panes.one();
       await server.setBuffer("greeting", "echo pasted-from-buffer\n");
 
+      await expect(
+        pane.pasteBuffer("greeting", { signal: AbortSignal.abort() }),
+      ).rejects.toMatchObject({ name: "TmuxTransportError", delivery: "not_started" });
       await pane.pasteBuffer("greeting");
 
       const lines = await captureUntil(pane, (captured) =>

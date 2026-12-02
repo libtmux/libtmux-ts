@@ -3023,6 +3023,7 @@ modes use tmux's default newline conversion to carriage returns.
 The promise resolves when tmux has queued the input for the pane.
 
 @throws `TmuxCommandError` if tmux cannot find the buffer or pane.
+@throws `TmuxTransportError` if the paste is cancelled or the transport fails.
 
 ```ts
 await server.setBuffer("greeting", "# first line\n# second line\n");

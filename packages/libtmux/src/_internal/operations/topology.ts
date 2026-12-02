@@ -4,6 +4,7 @@ import { VersionTooLowError } from "../../errors.js";
 import type {
   AbortLike,
   MoveWindowOptions,
+  PasteBufferOptions,
   ResizeOptions,
   ResizeWindowOptions,
 } from "../../types.js";
@@ -449,15 +450,13 @@ export async function pasteBuffer(
   runtime: RuntimeContext,
   paneId: string | null,
   name: string,
-  bracketed: boolean,
+  options: PasteBufferOptions,
 ): Promise<void> {
-  await runCommand(runtime, [
-    "paste-buffer",
-    ...(bracketed ? ["-p"] : []),
-    "-b",
-    name,
-    ...target(paneId),
-  ]);
+  await runCommand(
+    runtime,
+    ["paste-buffer", ...(options.bracketed === true ? ["-p"] : []), "-b", name, ...target(paneId)],
+    options,
+  );
 }
 
 function target(id: string | null): readonly string[] {
