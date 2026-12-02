@@ -624,6 +624,7 @@ export class Pane {
    * The promise resolves when tmux has queued the input for the pane.
    *
    * @throws {@link TmuxCommandError} if tmux cannot find the buffer or pane.
+   * @throws {@link TmuxTransportError} if the paste is cancelled or the transport fails.
    *
    * ```ts
    * await server.setBuffer("greeting", "# first line\n# second line\n");
@@ -631,7 +632,7 @@ export class Pane {
    * ```
    */
   pasteBuffer(name: string, options: PasteBufferOptions = {}): Promise<void> {
-    return pasteBuffer(runtimeForHandle(this), this.id, name, options.bracketed ?? false);
+    return pasteBuffer(runtimeForHandle(this), this.id, name, options);
   }
 
   /**
