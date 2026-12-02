@@ -267,6 +267,7 @@ describe("package contract", () => {
       "assets",
       "CHANGELOG.md",
       "dist",
+      "docs",
       "!dist/_internal/test",
       "src",
       "!src/_internal/test",

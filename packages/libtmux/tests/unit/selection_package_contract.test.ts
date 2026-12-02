@@ -3,7 +3,6 @@ import { readFile } from "node:fs/promises";
 
 interface PackageManifest {
   readonly exports: Readonly<Record<string, unknown>>;
-  readonly files: readonly string[];
 }
 
 describe("selection package boundary", () => {
@@ -26,13 +25,5 @@ describe("selection package boundary", () => {
     expect(rootModule.encodeWhereDocument).toBe(selectionModule.encodeWhereDocument);
     expect(Reflect.get(selectionModule, "Selection")).toBeUndefined();
     expect(Object.keys(manifest.exports)).toContain("./selection");
-    expect(manifest.files).toEqual([
-      "assets",
-      "CHANGELOG.md",
-      "dist",
-      "!dist/_internal/test",
-      "src",
-      "!src/_internal/test",
-    ]);
   });
 });
