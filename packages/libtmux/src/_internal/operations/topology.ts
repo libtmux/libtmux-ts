@@ -445,13 +445,19 @@ export async function rotateWindow(
   ]);
 }
 
-/** Paste a named buffer's contents into a pane, as if typed. */
 export async function pasteBuffer(
   runtime: RuntimeContext,
   paneId: string | null,
   name: string,
+  bracketed: boolean,
 ): Promise<void> {
-  await runCommand(runtime, ["paste-buffer", "-b", name, ...target(paneId)]);
+  await runCommand(runtime, [
+    "paste-buffer",
+    ...(bracketed ? ["-p"] : []),
+    "-b",
+    name,
+    ...target(paneId),
+  ]);
 }
 
 function target(id: string | null): readonly string[] {

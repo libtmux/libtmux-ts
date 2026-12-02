@@ -36,6 +36,7 @@ export type {
   MenuEntry,
   MenuItem,
   MoveWindowOptions,
+  PasteBufferOptions,
   PlannedOperation,
   NewSessionOptions,
   NewWindowOptions,
