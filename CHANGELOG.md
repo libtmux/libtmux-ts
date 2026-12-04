@@ -48,6 +48,10 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+`test:node` runs the core suites on tmux 3.3a. Its program scenario checks the
+version refusal on older servers and executes programs on tmux 3.8 and newer.
+(#296)
+
 ## 0.1.4 (2026-11-22)
 
 Versions: `libtmux` 0.1.4, `@libtmux/mcp` 0.1.4, `@libtmux/workspace` 0.1.4 and
