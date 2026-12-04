@@ -22,6 +22,10 @@ export {
 export type {
   AbortLike,
   CaptureOptions,
+  PaneScreenFrame,
+  PaneScreenResetReason,
+  PaneScreenStream,
+  WatchPaneScreenOptions,
   ConnectOptions,
   ConnectionOptions,
   CmdOptions,

@@ -1,6 +1,7 @@
+import { LibTmuxError, TmuxCommandError, TmuxObjectNotFoundError } from "../../errors.js";
 import type { CaptureOptions, SendKeysOptions } from "../../types.js";
 import type { RuntimeContext } from "../runtime/context.js";
-import { runCommand, runCommands } from "./command.js";
+import { runCommand, runCommands, type PinnedCommandOptions } from "./command.js";
 
 /**
  * Send keys to a pane.
@@ -35,29 +36,86 @@ export async function sendKeys(
   await runCommands(runtime, [text, ["send-keys", ...at, "Enter"]], options);
 }
 
+function captureArguments(paneId: string | null, options: CaptureOptions = {}): string[] {
+  return [
+    "capture-pane",
+    "-p",
+    ...(paneId == null ? [] : ["-t", paneId]),
+    ...(options.alternateScreen === true ? ["-a"] : []),
+    ...(options.escapeSequences === true ? ["-e"] : []),
+    ...(options.joinWrapped === true ? ["-J"] : []),
+    ...(options.start === undefined ? [] : ["-S", String(options.start)]),
+    ...(options.end === undefined ? [] : ["-E", String(options.end)]),
+  ];
+}
+
 /** Capture a pane's contents as lines, without the trailing blank line tmux emits. */
 export async function capturePane(
   runtime: RuntimeContext,
   paneId: string | null,
   options: CaptureOptions = {},
 ): Promise<readonly string[]> {
-  const lines = await runCommand(
-    runtime,
-    [
-      "capture-pane",
-      "-p",
-      ...(paneId == null ? [] : ["-t", paneId]),
-      ...(options.alternateScreen === true ? ["-a"] : []),
-      ...(options.escapeSequences === true ? ["-e"] : []),
-      ...(options.joinWrapped === true ? ["-J"] : []),
-      ...(options.start === undefined ? [] : ["-S", String(options.start)]),
-      ...(options.end === undefined ? [] : ["-E", String(options.end)]),
-    ],
-    options,
-  );
+  const lines = await runCommand(runtime, captureArguments(paneId, options), options);
   let end = lines.length;
   while (lines[end - 1] === "") end -= 1;
   return end === lines.length ? lines : Object.freeze(lines.slice(0, end));
+}
+
+export interface PaneScreenSample {
+  readonly height: number;
+  readonly lines: readonly string[];
+  readonly process: string;
+  readonly stable: boolean;
+  readonly width: number;
+}
+
+/** Sample visible rows with the pane's geometry and process identity on either side. */
+export async function readPaneScreen(
+  runtime: RuntimeContext,
+  paneId: string,
+  options: PinnedCommandOptions,
+): Promise<PaneScreenSample> {
+  const describe = [
+    "display-message",
+    "-p",
+    "-t",
+    paneId,
+    "#{pane_id}\t#{pane_width}\t#{pane_height}\t#{pane_pid}/#{pane_dead}",
+  ];
+  let output: readonly string[];
+  try {
+    output = await runCommands(runtime, [describe, captureArguments(paneId), describe], options);
+  } catch (error) {
+    if (
+      error instanceof TmuxCommandError &&
+      error.stderr.some((line) => line === `can't find pane: ${paneId}`)
+    ) {
+      throw new TmuxObjectNotFoundError({ message: `cannot find pane ${paneId}` });
+    }
+    throw error;
+  }
+  const header = output[0];
+  const [id, columns, rows, process] = header?.split("\t") ?? [];
+  const width = Number(columns);
+  const height = Number(rows);
+  if (
+    id !== paneId ||
+    process === undefined ||
+    !Number.isSafeInteger(width) ||
+    width < 1 ||
+    !Number.isSafeInteger(height) ||
+    height < 1
+  ) {
+    throw new LibTmuxError(`tmux returned invalid screen dimensions for pane ${paneId}`);
+  }
+  const lines = output.slice(1, -1);
+  return {
+    width,
+    height,
+    process,
+    lines: Object.freeze(lines),
+    stable: output.at(-1) === header && lines.length === height,
+  };
 }
 
 /** Discard a pane's scrollback history. */
