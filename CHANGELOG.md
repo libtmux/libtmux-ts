@@ -89,6 +89,9 @@ live process and verifies its cleanup. (#328)
 newer. It creates a private server, prints the window rename and cleans up its
 socket. (#336)
 
+- In a trusted checkout, `mise exec` selects a development socket for that worktree. The contributor guide covers agent shells and MCP registrations.
+  (#292)
+
 ### Development
 
 - Run the quickstart, capture, agent, and workspace examples on a tmux server
