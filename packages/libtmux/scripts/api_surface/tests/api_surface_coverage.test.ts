@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as index from "../../../src/index.js";
 import { runTypeScriptApi } from "../../../tests/support/typescript_api.js";
+import { packageRoot } from "../../package_root.js";
 import {
   classesOf,
   requireRootExamples,
@@ -314,6 +315,41 @@ describe("api surface coverage", () => {
       "function splitSize(value: SplitPercentage): SplitPercentage;",
       "function splitSize(value: SplitSize): SplitSize;",
     ]);
+  });
+
+  test("wraps wide root function signatures in the generated reference", async () => {
+    const modules = join(packageRoot, "node_modules");
+    await mkdir(modules, { recursive: true });
+    const fixture = await mkdtemp(join(modules, ".api-width-"));
+    try {
+      await Promise.all([
+        cp(join(packageRoot, "scripts"), join(fixture, "scripts"), { recursive: true }),
+        cp(join(packageRoot, "src"), join(fixture, "src"), { recursive: true }),
+        mkdir(join(fixture, "docs")),
+      ]);
+      const common = join(fixture, "src/common.ts");
+      const source = await Bun.file(common).text();
+      const original = "export function safeInteger(value: number): SafeInteger {";
+      const wide = [
+        "export function safeInteger(value: number,",
+        "context: { readonly sessionName: string; readonly message: string }): SafeInteger {",
+      ].join(" ");
+      expect(source).toContain(original);
+      await Bun.write(common, source.replace(original, wide));
+
+      const generated = Bun.spawnSync([
+        process.execPath,
+        join(fixture, "scripts/generate-api-docs.ts"),
+      ]);
+      expect(generated.exitCode, generated.stderr.toString()).toBe(0);
+      const api = await Bun.file(join(fixture, "docs/api.md")).text();
+      const signature = /### `safeInteger`\n\n```ts\n([\s\S]*?)\n```/u.exec(api)?.[1] ?? "";
+      expect(signature).toContain("readonly sessionName: string");
+      expect(signature).toEndWith("): SafeInteger;");
+      expect(Math.max(...signature.split("\n").map((line) => line.length))).toBeLessThanOrEqual(80);
+    } finally {
+      await rm(fixture, { recursive: true, force: true });
+    }
   });
 
   test("root reference types are type-only exports and helpers are values", async () => {

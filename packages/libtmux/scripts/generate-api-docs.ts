@@ -30,16 +30,19 @@ const OUTPUT = "docs/api.md";
 const SIGNATURE_WIDTH = 80;
 const CLASS_INDENT = 2;
 
-async function wrapMemberSignature(signature: string): Promise<string> {
-  // Format the member in its syntactic context and remove the class wrapper.
-  const { code, errors } = await format(
-    "api-signature.ts",
-    `declare class Signature {\n${signature};\n}\n`,
-    { printWidth: SIGNATURE_WIDTH + CLASS_INDENT, tabWidth: CLASS_INDENT },
-  );
+type SignatureScope = "member" | "root";
+
+async function wrapSignature(signature: string, scope: SignatureScope): Promise<string> {
+  const inClass = scope === "member";
+  const source = inClass ? `declare class Signature {\n${signature};\n}\n` : signature;
+  const { code, errors } = await format("api-signature.ts", source, {
+    printWidth: SIGNATURE_WIDTH + (inClass ? CLASS_INDENT : 0),
+    tabWidth: CLASS_INDENT,
+  });
   if (errors.length > 0) {
     throw new Error(`Cannot format API signature: ${signature}\n${JSON.stringify(errors)}`);
   }
+  if (!inClass) return code.trimEnd();
   return code
     .trimEnd()
     .split("\n")
@@ -47,6 +50,19 @@ async function wrapMemberSignature(signature: string): Promise<string> {
     .map((line) => line.slice(CLASS_INDENT))
     .join("\n")
     .replace(/;$/u, "");
+}
+
+async function wrapSignatures(
+  signatures: readonly string[],
+  scope: SignatureScope,
+): Promise<ReadonlyMap<string, string>> {
+  return new Map(
+    await Promise.all(
+      [...new Set(signatures)].map(
+        async (signature) => [signature, await wrapSignature(signature, scope)] as const,
+      ),
+    ),
+  );
 }
 
 type ResolveLinks = (prose: string, className?: string) => string;
@@ -116,6 +132,7 @@ function renderDeclarations(
   title: string,
   declarations: readonly ApiDeclaration[],
   resolveLinks: ResolveLinks,
+  signatures: ReadonlyMap<string, string>,
 ): string {
   const heading = (entry: ApiDeclaration): string =>
     entry.kind === "type" ? `${entry.name} type` : entry.name;
@@ -129,7 +146,9 @@ function renderDeclarations(
   ];
   for (const declaration of declarations) {
     lines.push("### `" + declaration.name + "`" + (declaration.kind === "type" ? " type" : ""), "");
-    for (const signature of declaration.signatures) lines.push("```ts", signature, "```", "");
+    for (const signature of declaration.signatures) {
+      lines.push("```ts", signatures.get(signature) ?? signature, "```", "");
+    }
     if (declaration.prose !== "") lines.push(resolveLinks(declaration.prose), "");
     if (declaration.example !== undefined) {
       lines.push("```ts", declaration.example, "```", "");
@@ -183,8 +202,13 @@ export function renderApiReference(
   surface: readonly ApiClass[],
   root: readonly ApiDeclaration[],
   rootExports: readonly RootExport[],
-  signatures: ReadonlyMap<string, string> = new Map(),
+  wrapped?: {
+    readonly member?: ReadonlyMap<string, string>;
+    readonly root?: ReadonlyMap<string, string>;
+  },
 ): string {
+  const memberSignatures = wrapped?.member ?? new Map<string, string>();
+  const rootSignatures = wrapped?.root ?? new Map<string, string>();
   const anchors = new Map<string, string>();
   const exported = new Set(rootExports.map(({ name }) => name));
   const unresolved = new Set<string>();
@@ -239,18 +263,21 @@ export function renderApiReference(
       "Functions",
       root.filter(({ kind }) => kind === "function"),
       resolveLinks,
+      rootSignatures,
     ),
     renderDeclarations(
       "Constants",
       root.filter(({ kind }) => kind === "const"),
       resolveLinks,
+      rootSignatures,
     ),
     renderDeclarations(
       "Type aliases",
       root.filter(({ kind }) => kind === "type"),
       resolveLinks,
+      rootSignatures,
     ),
-    surface.map((entry) => renderClass(entry, resolveLinks, signatures)).join("\n"),
+    surface.map((entry) => renderClass(entry, resolveLinks, memberSignatures)).join("\n"),
     renderOtherExports(otherExports, resolveLinks),
   ]
     .join("\n")
@@ -271,20 +298,23 @@ if (import.meta.main) {
     readRootApiSurface(),
     readRootExports(),
   ]);
-  const wideSignatures = new Set(
+  const memberSignatures = await wrapSignatures(
     surface.flatMap(({ members }) =>
       members.map(({ signature }) => signature).filter((line) => line.length > SIGNATURE_WIDTH),
     ),
+    "member",
   );
-  const signatures = new Map(
-    await Promise.all(
-      [...wideSignatures].map(
-        async (signature) => [signature, await wrapMemberSignature(signature)] as const,
-      ),
-    ),
+  const rootSignatures = await wrapSignatures(
+    root
+      .flatMap(({ signatures }) => signatures)
+      .filter((signature) => signature.split("\n").some((line) => line.length > SIGNATURE_WIDTH)),
+    "root",
   );
   const target = join(packageRoot, OUTPUT);
-  const wanted = renderApiReference(surface, root, rootExports, signatures);
+  const wanted = renderApiReference(surface, root, rootExports, {
+    member: memberSignatures,
+    root: rootSignatures,
+  });
   const count = `${String(root.length)} root declarations, ${String(surface.length)} classes, ${String(
     surface.reduce((total, entry) => total + entry.members.length, 0),
   )} members`;
