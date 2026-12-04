@@ -486,8 +486,10 @@ bytes their own way.
 
 ## Pane waits
 
-`Pane.waitForExit`, `Pane.waitForCommand` and `Pane.waitForText` wait on any
-pane, whoever started it, through tmux 3.8's events.
+`Pane.waitForExit` and `Pane.waitForCommand` require tmux 3.8 and use its
+events. `Pane.waitForText` works from the tmux 3.3a floor. It reads the visible
+screen with `capture-pane -J` at once and then polls every 100 ms on releases
+before 3.8.
 
 - Each waiter is one tmux command list: `wait-for -S` on a channel of its own,
   then `wait-for -E -v -F '#{==:#{pane},%N}'` on the event. tmux handles no
@@ -513,7 +515,7 @@ pane, whoever started it, through tmux 3.8's events.
   too, before any command ran.
 - Events are not replayed to a waiter that arrives late, which is why the pane
   is read only after the waiter is registered.
-- Text is `pane-activity`, which tmux fires the first time a pane prints in a
+- From 3.8, text wakes on `pane-activity`, which tmux fires the first time a pane prints in a
   pass of its event loop
   ([`input_parse_buffer`](https://github.com/tmux/tmux/blob/3.8/input.c#L1052-L1057))
   and re-arms at the end of each pass
