@@ -67,6 +67,9 @@ The Linux Bun checks now allow 35 minutes for runner setup and package tests.
 The Linux and Node test suites now verify command deadlines independently of a
 fresh client’s initial tmux version probe. (#311)
 
+The Linux test suite distinguishes an exited child awaiting collection from a
+live process and verifies its cleanup. (#328)
+
 ### Examples
 
 `examples/quickstart/quickstart.ts` runs directly on Bun and on Node 22.18 or
