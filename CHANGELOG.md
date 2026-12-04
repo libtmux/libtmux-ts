@@ -96,6 +96,10 @@ generated API reference. The examples fit in 80 columns. (#52)
 reports the first differing character. The capture recipes name their tmux
 floors so each one runs on a daemon that supports its commands. (#271)
 
+`examples/mcp-agent/tournament.ts` runs a tournament through an MCP stdio
+client. It reads scores from the match panes and uses those readings to rank
+the teams. (#272)
+
 ### Development
 
 - Run the quickstart, capture, agent, and workspace examples on a tmux server
