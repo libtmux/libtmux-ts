@@ -45,6 +45,9 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 
 ## Unreleased
 
+`list_panes` and `get_pane_info` report pane geometry in window coordinates.
+The text and structured responses use the same native values. (#276)
+
 ## 0.1.4 (2026-11-22)
 
 ### `@libtmux/mcp`
