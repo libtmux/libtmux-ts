@@ -124,8 +124,10 @@ tmux's global defaults. [`Server.showGlobalOptions`](https://libtmux.org/en/ts/l
 [`unsetGlobalOption`](https://libtmux.org/en/ts/latest/reference/server-server-unsetglobaloption/) reach those, taking `"session"` or `"window"` for which
 table — `history-limit` and `default-shell` live in the first, `remain-on-exit`
 in the second, and none of the three is readable any other way.
-`showResolvedOptions` answers the other question: what governs this object,
-with its own values and everything it inherits resolved into one map.
+`showResolvedOptions` includes built-in and user options from the object's
+own table and its parents. A session inherits the global session table. A
+window inherits the global window table, and a pane inherits through its
+window. When a name appears at several levels, the closest setting wins.
 
 The option maps preserve spaces and asterisks in user option names. tmux's
 line-based listing cannot delimit a user option name containing a newline.
