@@ -12,10 +12,10 @@
  * here sends; without it the connection is invisible to window sizing.
  */
 
-import { type AbortLike, VersionTooLowError, type ConnectedServer, type TmuxEvent } from "libtmux";
+import { VersionTooLowError, type AbortLike, type ConnectedServer, type TmuxEvent } from "libtmux";
+import { PaneTail, type PaneTailEndReason } from "libtmux/pane-tail";
 import type { Server } from "libtmux/server";
 import { requireActive, waitForAbort } from "./abort.js";
-import { PaneTail, type PaneTailEndReason } from "./pane_tail.js";
 
 /** How long an idle connection is kept before it is closed. */
 const LINGER_MS = 30_000;

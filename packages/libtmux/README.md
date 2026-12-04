@@ -211,6 +211,7 @@ invocations a snapshot and a hundred queries make.
   - [`Server.watch`: hear changes as they happen](#serverwatch-hear-changes-as-they-happen)
   - [`armTextMatch`: wait for output after sending input](#armtextmatch-wait-for-output-after-sending-input)
   - [Wait for a native event or a change in a tmux format](#wait-for-a-native-event-or-a-change-in-a-tmux-format)
+  - [`PaneTail.open`: retain output with a cursor](#panetailopen-retain-output-with-a-cursor)
   - [`pauseAfterSeconds`: pace a busy pane](#pauseafterseconds-pace-a-busy-pane)
   - [`Server.connect`: pair commands with the observer](#serverconnect-pair-commands-with-the-observer)
   - [Subscribing to a format](#subscribing-to-a-format)
@@ -1722,6 +1723,22 @@ if (await server.versionAtLeast("3.8")) {
   });
   console.log((await server.showFormatMonitors(at)).map(({ name }) => name));
 }
+```
+
+### `PaneTail.open`: retain output with a cursor
+
+Each reader saves its own cursor. When retained text ages out, a read
+reports how many filtered UTF-8 bytes it missed.
+
+```ts
+import { PaneTail } from "libtmux";
+
+await using tail = await PaneTail.open(server.watch({ target: session.id }), pane.id);
+const cursor = tail.cursor;
+const arriving = tail.changed(5_000);
+await pane.sendKeys("hello");
+await arriving;
+tail.read(cursor);
 ```
 
 ### [`pauseAfterSeconds`][ref-watchoptions]: pace a busy pane

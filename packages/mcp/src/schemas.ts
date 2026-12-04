@@ -1,6 +1,6 @@
+import { PANE_CURSOR_PATTERN } from "libtmux/pane-tail";
 import { MAX_FRAMED_COMMAND_BYTES } from "libtmux/shell-command";
 import { z } from "zod";
-import { PANE_CURSOR_PATTERN } from "./pane_tail.js";
 import { MAX_INLINE_REQUEST_BYTES, MAX_REQUEST_BYTES, MAX_REQUEST_ITEMS } from "./policy.js";
 
 interface InlineRequestOptions {

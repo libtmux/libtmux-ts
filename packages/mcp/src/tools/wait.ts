@@ -14,11 +14,11 @@ import {
   TmuxTransportError,
   WaitTimeoutError,
 } from "libtmux";
+import type { PaneTailEndReason } from "libtmux/pane-tail";
 import { z } from "zod";
 import { readServerAuthority } from "../caller.js";
 import { requireLiveCursor, type ToolContext } from "../context.js";
 import { liveEcho, liveEchoRecords, withoutEchoes, type PaneServerIdentity } from "../pane_echo.js";
-import type { PaneTailEndReason } from "../pane_tail.js";
 import {
   DEFAULT_BLOCKING_WAIT_MS,
   effectiveResultLines,

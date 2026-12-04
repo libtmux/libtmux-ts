@@ -271,6 +271,44 @@ describeControl("Server.watch", () => {
     });
   }, 30_000);
 
+  test("keeps an independent bounded cursor over real pane output", async () => {
+    const { PaneTail } = await import("../../src/index.js");
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = await server.newSession({
+        shellCommand:
+          "stty -echo; printf 'reader-ready\\n'; read -r go; printf '\\033[31m界é😀END\\033[0m'; read -r next; printf '\\rNEW'; read -r keep",
+      });
+      const pane = session.panes.one();
+      await waitUntil(
+        async () => (await pane.capture()).includes("reader-ready"),
+        "the reader to start",
+      );
+      await using tail = await PaneTail.open(server.watch({ target: session.id }), pane.id, {
+        maxBytes: 8,
+      });
+      const initial = tail.cursor;
+
+      await pane.sendKeys("go", { literal: true });
+      await waitUntil(
+        () => {
+          if (tail.endReason !== undefined) throw new Error(`tail ended with ${tail.endReason}`);
+          return tail.read(initial).text.endsWith("END");
+        },
+        "the tail to receive output",
+        5_000,
+      );
+      const current = tail.read(initial);
+      expect(current).toMatchObject({ missedBytes: 6, text: "😀END" });
+      expect(tail.read(current.cursor)).toMatchObject({ missedBytes: 0, text: "" });
+      expect(tail.read(initial)).toEqual(current);
+      await pane.clearHistory();
+      await pane.sendKeys("next", { literal: true });
+      await waitUntil(() => tail.read(current.cursor).text.endsWith("NEW"), "the redraw", 5_000);
+      expect(tail.read(current.cursor)).toMatchObject({ missedBytes: 0, text: "\nNEW" });
+    });
+  }, 40_000);
+
   test("decodes multi-byte output without splitting a character", async () => {
     await withServer(async (fixture) => {
       const server = serverFor(fixture);

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createEventStream } from "../../src/_internal/control/stream.js";
 import { parsePaneId } from "../../src/_internal/runtime/ids.js";
 import { OutputLostError, WaitTimeoutError } from "../../src/errors.js";
-import type { TmuxEvent } from "../../src/types.js";
+import type { TmuxEvent, TmuxEventStream } from "../../src/types.js";
 
 /**
  * What a closed subscriber costs the connection that fed it.
@@ -17,6 +17,7 @@ import type { TmuxEvent } from "../../src/types.js";
 const event: TmuxEvent = { kind: "sessions-changed" };
 const pane0 = parsePaneId("%0");
 
+<<<<<<< HEAD
 describe("armed pane text", () => {
   test("matches only post-arm decoded output from the target pane", async () => {
     const ready = Promise.withResolvers<void>();
@@ -132,6 +133,59 @@ describe("armed pane text", () => {
     sink.finish(failure);
     await expect(waiting.matched).rejects.toBe(failure);
     await sink.stream.close();
+  });
+});
+
+describe("live pane tails", () => {
+  test("closes an owned source when opening rejects its arguments", async () => {
+    let closes = 0;
+    const source = (): TmuxEventStream =>
+      createEventStream(() => {
+        closes += 1;
+        return Promise.resolve();
+      }, 4).stream;
+    const { PaneTail } = await import("../../src/index.js");
+    await expect(PaneTail.open(source(), pane0, { maxBytes: -1 })).rejects.toBeInstanceOf(
+      RangeError,
+    );
+    await expect(PaneTail.open(source(), "unknown")).rejects.toMatchObject({
+      code: "QueryValidationError",
+    });
+    expect(closes).toBe(2);
+  });
+
+  test("invalidate a generation after reconnect and release its readers", async () => {
+    const { PaneTail } = await import("../../src/index.js");
+    let closes = 0;
+    const sink = createEventStream(() => {
+      closes += 1;
+      return Promise.resolve();
+    }, 4);
+    await using tail = await PaneTail.open(sink.stream, pane0);
+    const previous = tail.cursor;
+    const pending = tail.changed(1_000);
+    sink.push({ data: "from elsewhere", kind: "output", paneId: parsePaneId("%1") });
+    sink.push({ kind: "reconnecting", attempts: 1 });
+
+    expect(await pending).toBe("closed");
+    expect(tail.endReason).toBe("connection_lost");
+    expect(tail.read(previous).text).toBe("");
+    await tail[Symbol.asyncDispose]();
+    expect(closes).toBe(1);
+    const next = createEventStream(() => Promise.resolve(), 4);
+    await using replacement = await PaneTail.open(next.stream, pane0);
+    expect(replacement.cursorProblem(previous)).toEqual({ kind: "different_stream" });
+  });
+
+  test("report observer drops even if the retained text buffer still has room", async () => {
+    const { PaneTail } = await import("../../src/index.js");
+    const sink = createEventStream(() => Promise.resolve(), 1);
+    await using tail = await PaneTail.open(sink.stream, pane0);
+    const waiting = tail.changed(1_000);
+    sink.push({ data: "first", kind: "output", paneId: pane0 });
+    sink.push({ data: "second", kind: "output", paneId: pane0 });
+    expect(await waiting).toBe("closed");
+    expect(tail.endReason).toBe("events_dropped");
   });
 });
 
