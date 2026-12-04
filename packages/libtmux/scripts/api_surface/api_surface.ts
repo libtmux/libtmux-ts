@@ -334,7 +334,7 @@ export function classesOf(source: string, file: string): readonly ApiClass[] {
       else current = undefined;
       continue;
     }
-    if (line.startsWith("export type ")) current = undefined;
+    if (line === "}" || line.startsWith("export type ")) current = undefined;
     if (current === undefined) continue;
 
     const match = MEMBER.exec(line);
