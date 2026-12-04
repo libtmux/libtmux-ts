@@ -1,10 +1,10 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { Server, TmuxCommandError, type ServerSnapshot } from "libtmux";
 
-/**
- * A runnable tour of the API, driven by the tests so it cannot rot.
- *
- * Every step here appears in README.md.
- */
+/** Create a session, add a window, split it and query the result. */
 export async function quickstart(server: Server): Promise<ServerSnapshot> {
   // Acquire the snapshot after the mutations so it includes the editor window.
   // Its fields and queries then resolve locally.
@@ -48,4 +48,24 @@ export async function quickstart(server: Server): Promise<ServerSnapshot> {
   }
 
   return snapshot;
+}
+
+const entry = process.argv[1];
+if (entry !== undefined && import.meta.url === pathToFileURL(entry).href) {
+  const directory = await mkdtemp(join(tmpdir(), "ltx-qs-"));
+  const server = new Server({
+    socketPath: join(directory, "s"),
+    configFile: "/dev/null",
+    environment: { ...process.env, SHELL: "/bin/sh" },
+  });
+
+  try {
+    await quickstart(server);
+  } finally {
+    try {
+      if (await server.isAlive()) await server.kill();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
 }
