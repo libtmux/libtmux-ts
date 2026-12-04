@@ -158,6 +158,11 @@ const SETTLEMENT_LIVENESS_MS = 5_000;
 /** How often a running command's pane is checked; a pane killed from outside sends nothing. */
 const RUN_LIVENESS_MS = 1_000;
 
+/** Remaining monotonic budget, rounded for positive integer timer options. */
+function remainingRunMs(deadline: number): number {
+  return Math.max(1, Math.ceil(deadline - performance.now()));
+}
+
 function observedPaneState(
   snapshot: Awaited<ReturnType<ToolContext["snapshot"]>>,
   paneId: string,
@@ -192,7 +197,7 @@ async function capturedPaneState(
   const timeout = AbortSignal.timeout(
     request === undefined
       ? context.policy.commandTimeoutMs
-      : Math.max(1, Math.min(context.policy.commandTimeoutMs, request.deadline - Date.now())),
+      : Math.min(context.policy.commandTimeoutMs, remainingRunMs(request.deadline)),
   );
   const signal =
     request?.signal === undefined ? timeout : AbortSignal.any([timeout, request.signal]);
@@ -244,7 +249,7 @@ async function waitForSettlement(
   authority?: InputAuthority,
 ): Promise<void> {
   let tail = initialTail;
-  let askedAlive = 0;
+  let askedAlive = -Infinity;
   for (;;) {
     let stream: string;
     if (tail === undefined) {
@@ -256,8 +261,8 @@ async function waitForSettlement(
     }
     if (parseFramedOutput(stream, id) !== undefined) return;
 
-    if (Date.now() - askedAlive >= SETTLEMENT_LIVENESS_MS) {
-      askedAlive = Date.now();
+    if (performance.now() - askedAlive >= SETTLEMENT_LIVENESS_MS) {
+      askedAlive = performance.now();
       // eslint-disable-next-line no-await-in-loop -- liveness is sampled over time.
       if ((await capturedPaneState(context, pane.id, authority)) === "gone") break;
     }
@@ -409,17 +414,17 @@ export async function runFramedCommand(
   // Read the stream position before sending: output printed between the send
   // and the first read would otherwise be attributed to whatever came before.
   const cursor = tail?.cursor;
-  const deadline = Date.now() + budget;
+  const deadline = performance.now() + budget;
   let missedBytes = 0;
   let commandStarted = false;
   let scriptDirectory: string | undefined;
   let retypedInline = false;
   // Whether the shell has started the script, and so holds it open.
   let started = false;
-  let askedAlive = Date.now();
+  let askedAlive = performance.now();
   let usedFallback = tail === undefined;
   const dispatchPane = beforeDispatch === undefined ? pane : await beforeDispatch();
-  if (isCancelled(signal) || Date.now() >= deadline) {
+  if (isCancelled(signal) || performance.now() >= deadline) {
     return beforeStartResult(budget, isCancelled(signal) ? "cancelled" : "timed_out");
   }
   try {
@@ -446,7 +451,7 @@ export async function runFramedCommand(
       // eslint-disable-next-line no-await-in-loop -- each read follows the last.
       const read = await fallbackStream(pane, {
         ...(signal === undefined ? {} : { signal }),
-        timeoutMs: Math.max(1, deadline - Date.now()),
+        timeoutMs: remainingRunMs(deadline),
       });
       stream = read ?? stream;
     } else {
@@ -492,9 +497,9 @@ export async function runFramedCommand(
       });
       continue;
     }
-    if (Date.now() >= deadline || isCancelled(signal)) break;
-    if (Date.now() - askedAlive >= RUN_LIVENESS_MS) {
-      askedAlive = Date.now();
+    if (performance.now() >= deadline || isCancelled(signal)) break;
+    if (performance.now() - askedAlive >= RUN_LIVENESS_MS) {
+      askedAlive = performance.now();
       // eslint-disable-next-line no-await-in-loop -- liveness is sampled over time.
       if ((await capturedPaneState(context, pane.id, authority, { deadline, signal })) === "gone") {
         break;
@@ -504,7 +509,7 @@ export async function runFramedCommand(
       try {
         // eslint-disable-next-line no-await-in-loop -- the poll follows its read.
         await delay(
-          Math.min(FALLBACK_POLL_MS, Math.max(1, deadline - Date.now())),
+          Math.min(FALLBACK_POLL_MS, remainingRunMs(deadline)),
           undefined,
           signal === undefined ? undefined : { signal },
         );
@@ -514,10 +519,7 @@ export async function runFramedCommand(
     } else {
       try {
         // eslint-disable-next-line no-await-in-loop -- the wait follows its read.
-        await tail.changed(
-          Math.min(FALLBACK_POLL_MS * 4, Math.max(1, deadline - Date.now())),
-          signal,
-        );
+        await tail.changed(Math.min(FALLBACK_POLL_MS * 4, remainingRunMs(deadline)), signal);
       } catch {
         tail = undefined;
       }
