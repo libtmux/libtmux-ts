@@ -1,7 +1,6 @@
 # publish-release
 
-Coordinates a release from a tag, which is the one thing the `publish` workflow
-does after its gates pass. It checks the tag against the manifests and the root
+Coordinates npm publication from a tag after the verification jobs pass. It checks the tag against the manifests and the root
 changelog, packs each release package, publishes the tarballs that are not yet in
 the registry under the dist-tag the version selects, and afterwards checks that the registry
 holds each version and dist-tag. A package already published at the same
@@ -22,3 +21,9 @@ behind an interface, so its tests run the whole sequence against a fake:
 ```console
 $ bun test scripts/publish-release
 ```
+
+After npm verification, the `release` job runs `bun scripts/publish-release/release-notes.ts`
+with the tag's section from `packages/libtmux/CHANGELOG.md`. A rerun updates
+the existing release. Only this job can write repository contents.
+
+The coordinator requires a nonempty release section in the core package changelog before packing any package. The announcement reads the same section.
