@@ -3,17 +3,20 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { lstat, readFile, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   parseProcStatStartTime,
-  procStatExited,
   readDaemonIdentity,
   readProcessIdentity,
   reapOwnedRunRoot,
+  runWithCleanup,
   validateOwnedRecordMetadata,
   type FixtureRecord,
   TestServer,
 } from "../../src/_internal/test/testkit.js";
 import {
+  closeChildWithin,
   killIfRunning,
   processExists,
   waitForPathAbsent,
@@ -27,6 +30,22 @@ import {
   type CapturedTmuxCleanup,
 } from "../support/tmux_cleanup.js";
 
+async function waitForProcessState(
+  path: string,
+  state: "T" | "Z",
+  timeoutMs: number,
+): Promise<void> {
+  const deadline = performance.now() + timeoutMs;
+  while (performance.now() < deadline) {
+    // eslint-disable-next-line no-await-in-loop -- each read observes a later process state.
+    const line = await readFile(path, "utf8");
+    if (line.charAt(line.lastIndexOf(") ") + 2) === state) return;
+    // eslint-disable-next-line no-await-in-loop -- each poll follows the preceding observation.
+    await sleep(5);
+  }
+  throw new Error(`${path} did not reach state ${state}`);
+}
+
 describe("process identity", () => {
   test("parses field 22 after the final parenthesis without numeric coercion", () => {
     const line =
@@ -37,33 +56,53 @@ describe("process identity", () => {
   });
 
   test("an exited process its parent has not reaped reads as absent", async () => {
-    // The child exits at once; its parent becomes a sleep, which never waits for it.
-    const holder = spawn("sh", ["-c", "sleep 0 & echo $!; exec sleep 30"], {
-      stdio: ["ignore", "pipe", "ignore"],
+    const timeoutMs = 10_000;
+    // Keep the child blocked on stdin, which an asynchronous shell job otherwise loses.
+    const script = [
+      "exec 3<&0",
+      "(IFS= read -r line <&3 || :) &",
+      "child=$!",
+      'printf "%s\\n" "$child"',
+      'wait "$child"',
+    ].join("\n");
+    const holder = spawn("/bin/sh", ["-c", script], { stdio: ["pipe", "pipe", "ignore"] });
+    const output = createInterface({
+      input: holder.stdout,
+      signal: AbortSignal.timeout(timeoutMs),
     });
-    try {
-      const [line] = (await once(holder.stdout, "data")) as [Buffer];
-      const pid = Number(line.toString("utf8").trim());
-      const exited = async (): Promise<boolean> =>
-        procStatExited(await readFile(`/proc/${String(pid)}/stat`, "utf8"));
-      // Bounded for liveness: the child exits at once, but a busy machine runs it late.
-      const deadline = performance.now() + 30_000;
-      for (;;) {
-        // eslint-disable-next-line no-await-in-loop -- the child's exit is observed within one bound.
-        if ((await exited()) || performance.now() > deadline) break;
-        // eslint-disable-next-line no-await-in-loop -- the child's exit is observed within one bound.
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-      // It keeps its stat line and start time until reaped, as a tmux server tmux
-      // has just stopped does, and the reaper must not read that as a live process.
-      expect(await exited()).toBe(true);
-      expect(await readProcessIdentity(pid)).toBeUndefined();
-      expect(await readDaemonIdentity(pid)).toBeUndefined();
-      expect(processExists(pid)).toBe(false);
-    } finally {
-      holder.kill();
-    }
-  });
+    const lines = output[Symbol.asyncIterator]();
+    let childStat: string | undefined;
+
+    await runWithCleanup(
+      async () => {
+        await once(holder, "spawn");
+        if (holder.pid === undefined) throw new Error("missing holder PID");
+        const pid = Number((await lines.next()).value);
+        if (!Number.isSafeInteger(pid) || pid <= 1) throw new Error("missing child PID");
+        childStat = `/proc/${String(pid)}/stat`;
+
+        // Stop the holder before releasing the child, so its wait cannot reap it yet.
+        expect(holder.kill("SIGSTOP")).toBe(true);
+        await waitForProcessState(`/proc/${String(holder.pid)}/stat`, "T", timeoutMs);
+        holder.stdin.destroy();
+        await waitForProcessState(childStat, "Z", timeoutMs);
+
+        expect(await readProcessIdentity(pid)).toBeUndefined();
+        expect(await readDaemonIdentity(pid)).toBeUndefined();
+        expect(processExists(pid)).toBe(false);
+      },
+      async () => {
+        // Closing the pipe releases the child even if the test failed before stopping its parent.
+        holder.stdin.destroy();
+        output.close();
+        holder.kill("SIGCONT");
+        expect(await closeChildWithin(holder, timeoutMs)).toEqual({ code: 0, signal: null });
+        if (childStat !== undefined) {
+          await expect(readFile(childStat, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+        }
+      },
+    );
+  }, 60_000);
 
   test("rejects record metadata owned by a different uid", () => {
     expect(() =>
