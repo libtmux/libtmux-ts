@@ -204,6 +204,7 @@ describe("package contract", () => {
       "TmuxServerRestarted",
       "TmuxServerRestartedError",
       "TmuxTransportError",
+      "UnsupportedCellCaptureError",
       "VersionTooLow",
       "VersionTooLowError",
       "WaitTimeout",
