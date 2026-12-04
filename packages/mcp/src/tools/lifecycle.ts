@@ -10,7 +10,9 @@ import type { ServerSnapshot } from "libtmux";
 import { PaneDirection } from "libtmux/constants";
 import { z } from "zod";
 import type { CallerIdentity } from "../caller.js";
-import type { ToolContext } from "../context.js";
+import { isPaneInputConflict, reservePaneInput, reservePaneRecovery } from "../command.js";
+import { sameInputAuthority, type PaneInputObservation, type ToolContext } from "../context.js";
+import { busyPane, paneProcessId } from "../pane_input.js";
 import { MAX_INLINE_REQUEST_BYTES } from "../policy.js";
 import type { ToolRegistrar } from "../register.js";
 import { fail, ok } from "../results.js";
@@ -60,6 +62,22 @@ function projectPane(snapshot: ServerSnapshot, paneId: string, identity: CallerI
 function projectWindow(snapshot: ServerSnapshot, windowId: string) {
   const window = requireWindow(snapshot, windowId);
   return isFailure(window) ? window : windowView(window, windowPlacements(snapshot, windowId));
+}
+
+function respawnTarget(
+  { snapshot, identity }: PaneInputObservation,
+  paneId: string,
+  force: boolean | undefined,
+) {
+  const pane = requireWritablePane(snapshot, identity, paneId, force, "restart");
+  if (isFailure(pane)) return pane;
+  if (pane.inMode !== 0) {
+    return fail({
+      hint: "Use snapshot_pane to check its mode and wait for its owner to leave it.",
+      reason: `Refusing to restart ${paneId}: the pane must be outside a human-owned mode.`,
+    });
+  }
+  return pane;
 }
 
 export function registerLifecycle(mcp: ToolRegistrar, context: ToolContext): void {
@@ -282,7 +300,8 @@ export function registerLifecycle(mcp: ToolRegistrar, context: ToolContext): voi
     {
       description:
         "Restart a pane's command in place, keeping the pane and its id. Use to " +
-        "recover a pane whose process died, rather than killing and re-splitting.",
+        "recover a pane whose process died or use killFirst to replace a process " +
+        "after run_shell_command timed out.",
       inputSchema: {
         force: z
           .boolean()
@@ -305,16 +324,40 @@ export function registerLifecycle(mcp: ToolRegistrar, context: ToolContext): voi
       title: "Respawn pane",
     },
     async ({ force, killFirst, paneId, startDirectory }) => {
-      const { identity, snapshot } = await context.observeInput();
-      const pane = requireWritablePane(snapshot, identity, paneId, force, "restart");
+      const initial = await context.observeInput();
+      const pane = respawnTarget(initial, paneId, force);
       if (isFailure(pane)) return pane;
-      await pane.respawn(undefined, {
-        ...(killFirst === undefined ? {} : { kill: killFirst }),
-        ...(startDirectory === undefined ? {} : { startDirectory }),
-      });
-      const view = projectPane(await context.snapshot(), paneId, identity);
-      if (isFailure(view)) return view;
-      return ok({ pane: view }, paneLine(view));
+      const recovery =
+        killFirst === true
+          ? reservePaneRecovery(initial.authority, pane, "respawn_pane")
+          : undefined;
+      const reserved =
+        recovery ?? reservePaneInput(initial.authority, [paneId], "input", "respawn_pane");
+      if (isPaneInputConflict(reserved)) return busyPane(reserved);
+      try {
+        const rechecked = await context.observeInput();
+        const final = respawnTarget(rechecked, paneId, force);
+        if (isFailure(final)) return final;
+        if (
+          !sameInputAuthority(initial.authority, rechecked.authority) ||
+          paneProcessId(pane) !== paneProcessId(final)
+        ) {
+          return fail({
+            hint: "Take a fresh snapshot before retrying.",
+            reason: `Pane ${paneId} changed during respawn_pane setup.`,
+          });
+        }
+        await final.respawn(undefined, {
+          ...(killFirst === undefined ? {} : { kill: killFirst }),
+          ...(startDirectory === undefined ? {} : { startDirectory }),
+        });
+        recovery?.replaced();
+        const view = projectPane(await context.snapshot(), paneId, rechecked.identity);
+        if (isFailure(view)) return view;
+        return ok({ pane: view }, paneLine(view));
+      } finally {
+        reserved.release();
+      }
     },
   );
 

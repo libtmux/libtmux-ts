@@ -425,6 +425,14 @@ export interface ToolDefinition {
 
 export type ToolRegistrar = Pick<McpServer, "registerTool">;
 
+/** Whether the launch policy offers a tool by name. */
+export function toolOffered(policy: Policy, name: PublicToolName): boolean {
+  return (
+    !policy.excludeTools.has(name) &&
+    (policy.toolsets.has(CAPABILITY_SEEDS[name].toolset) || policy.tools.has(name))
+  );
+}
+
 function schemaJson(schema: ZodRawShapeCompat | AnySchema | undefined): JsonSchema {
   const normalized = normalizeObjectSchema(schema);
   return normalized === undefined
@@ -656,19 +664,13 @@ export class ToolRegistry {
       }
     }
     assertKnownPolicyTools(policy);
-    const selected = new Set<PublicToolName>();
-    for (const definition of this.#definitions.values()) {
-      if (policy.toolsets.has(definition.toolset)) selected.add(definition.name);
-    }
-    for (const name of policy.tools) selected.add(name as PublicToolName);
-    for (const name of policy.excludeTools) selected.delete(name as PublicToolName);
     const resolved = [...this.#definitions.values()].filter((definition) =>
-      selected.has(definition.name),
+      toolOffered(policy, definition.name),
     );
     const nested = resolved.flatMap(({ nestedAuthority }) =>
       nestedAuthority.filter((name) => !policy.excludeTools.has(name)),
     );
-    this.#callableNames = new Set([...selected, ...nested]);
+    this.#callableNames = new Set([...resolved.map(({ name }) => name), ...nested]);
     return new ResolvedToolRegistry(resolved, policy.excludeTools, this.#definitions);
   }
 

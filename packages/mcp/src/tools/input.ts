@@ -23,6 +23,7 @@ import {
   isPaneInputConflict,
   reserveFramedCommand,
   reservePaneInput,
+  reservePaneRecovery,
   runFramedCommand,
   type FramedResult,
 } from "../command.js";
@@ -42,7 +43,7 @@ import {
   effectiveWaitMs,
   MAX_RESULT_BYTES,
 } from "../policy.js";
-import type { ToolRegistrar } from "../register.js";
+import { toolOffered, type ToolRegistrar } from "../register.js";
 import { boundText, fail, ok, renderBoundedText } from "../results.js";
 import {
   fitsInlineRequest,
@@ -112,7 +113,7 @@ async function runInShell(
     if (error === RUN_TRANSITION) return runTransitionFailure(paneId);
     throw error;
   }
-  reservation.settleWith(result.settled);
+  reservation.settleWith(result.settled, result.pending);
   return result;
 }
 
@@ -237,13 +238,23 @@ async function inheritedEnvironment(
   return sourced;
 }
 
-function commandFollowups(policy: Policy, paneId: string): string[] {
-  const offered = (name: string): boolean => policy.tools === undefined || policy.tools.has(name);
-  return [
-    policy.liveEnabled && offered("wait_for_text")
-      ? `wait_for_text on ${paneId} keeps waiting for it`
-      : "",
-  ].filter((text) => text !== "");
+function commandFollowups(policy: Policy, paneId: string, result: FramedResult): string {
+  const actions: string[] = [];
+  if (policy.liveEnabled && toolOffered(policy, "wait_for_text")) {
+    actions.push(`Use wait_for_text on ${paneId} to watch for expected output.`);
+  }
+  if (result.pending?.interruptiblePid !== undefined && toolOffered(policy, "send_keys")) {
+    actions.push(
+      `To interrupt, use send_keys with paneId=${paneId}, keys="C-c" and enter=false. ` +
+        'Use keys="C-d" with enter=false to send EOF to a program reading terminal input.',
+    );
+  }
+  if (toolOffered(policy, "respawn_pane")) {
+    actions.push(
+      `To replace the pane's process, use respawn_pane with paneId=${paneId} and killFirst=true.`,
+    );
+  }
+  return actions.length === 0 ? "" : `\n\n${actions.join(" ")}`;
 }
 
 interface RunPreflight {
@@ -299,7 +310,8 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
     {
       description:
         "Send keystrokes to a pane. Use for TUIs, control keys (C-c), and partial " +
-        "lines. For a shell command whose result you want, use run_shell_command — it " +
+        "lines. After a shell command times out, send a single C-c or C-d with enter=false " +
+        "to its pane. For a shell command whose result you want, use run_shell_command — it " +
         "waits for completion and reports exit status, which this does not. For only a " +
         "program's own output, use run_program.",
       inputSchema: {
@@ -335,16 +347,29 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
     async ({ enter, force, keys, literal, paneId }) => {
       const initial = planPaneInput(await context.observeInput(), paneId, force, "type into");
       if (isFailure(initial)) return initial;
-      const reserved = reservePaneInput(
-        initial.observation.authority,
-        initial.resolvedPaneIds,
-        "input",
-        "send_keys",
-      );
+      const recovery =
+        enter === false &&
+        literal !== true &&
+        (keys === "C-c" || keys === "C-d") &&
+        initial.resolvedPaneIds.length === 1
+          ? reservePaneRecovery(initial.observation.authority, initial.pane, "send_keys")
+          : undefined;
+      const reserved =
+        recovery ??
+        reservePaneInput(
+          initial.observation.authority,
+          initial.resolvedPaneIds,
+          "input",
+          "send_keys",
+        );
       if (isPaneInputConflict(reserved)) return busyPane(reserved);
       try {
         const final = planPaneInput(await context.observeInput(), paneId, force, "type into");
-        if (isFailure(final) || final.signature !== initial.signature) {
+        if (
+          isFailure(final) ||
+          final.signature !== initial.signature ||
+          recovery?.isPending() === false
+        ) {
           return paneInputChanged(paneId, "send_keys");
         }
         await dispatchPaneKeys(final.pane, keys, {
@@ -574,7 +599,9 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
         returnedBytes: z.number().int().describe("UTF-8 output bytes returned."),
         stillRunning: z
           .boolean()
-          .describe("Whether the command may still be running after this call returned."),
+          .describe(
+            "Whether the command may still be running. The text lists available recovery tools.",
+          ),
       },
       title: "Run a shell command and wait",
     },
@@ -593,7 +620,7 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
         result.outputComplete && bounded.droppedLines === 0 && bounded.omittedBytes === 0;
       const stillRunning =
         result.commandStarted && (result.outcome === "timed_out" || result.outcome === "cancelled");
-      const followups = stillRunning ? commandFollowups(context.policy, paneId) : [];
+      const followups = stillRunning ? commandFollowups(context.policy, paneId, result) : "";
 
       let headline: string;
       switch (result.outcome) {
@@ -607,14 +634,14 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
           break;
         case "cancelled":
           headline = stillRunning
-            ? `request cancelled after the command started; it may still be running${followups.length === 0 ? "" : ` — ${followups.join(", or ")}`}`
+            ? "request cancelled after the command started and it may still be running"
             : "request cancelled before the command started";
           break;
         case "timed_out":
           // Not "call again": a second call mints a fresh marker and sends a
           // whole new command, so it cannot resume this wait even in principle.
           headline = stillRunning
-            ? `still running after ${String(result.effectiveTimeoutMs)}ms${followups.length === 0 ? "" : ` — ${followups.join(", or ")}`}`
+            ? `still running after ${String(result.effectiveTimeoutMs)}ms`
             : `did not start within ${String(result.effectiveTimeoutMs)}ms`;
           break;
       }
@@ -644,7 +671,7 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
             ? "\n[another writer printed into this pane while the command ran; " +
               "output attributable to them was removed, what remains may still be theirs]"
             : ""
-        }`,
+        }${followups}`,
       );
     },
   );

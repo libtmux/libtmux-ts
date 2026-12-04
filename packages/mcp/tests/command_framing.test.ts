@@ -111,7 +111,7 @@ describe("command framing", () => {
     const buffers = fakeBuffers();
     let id = "";
     const pane = {
-      format: { session_id: "$1" },
+      format: { pane_pid: "8523", session_id: "$1" },
       id: paneId,
       cmd: async () => {
         id = dispatchedFrame(buffers.source()).id;
@@ -510,7 +510,7 @@ describe("command framing", () => {
     const buffers = fakeBuffers();
     let id = "";
     const pane = {
-      format: { session_id: "$1" },
+      format: { pane_pid: "8523", session_id: "$1" },
       id: "%1",
       cmd: async () => {
         id = dispatchedFrame(buffers.source()).id;
@@ -526,6 +526,7 @@ describe("command framing", () => {
     } as unknown as ToolContext;
 
     const result = await runFramedCommand(context, pane, "touch STARTED", 1_000, controller.signal);
+    expect(result.pending?.interruptiblePid).toBeUndefined();
     let settled = false;
     void result.settled.then(() => {
       settled = true;
@@ -881,6 +882,21 @@ describe("command framing", () => {
     }));
 
     await expect(result.settled).resolves.toBeUndefined();
+  });
+
+  test.each([
+    ["matching replacement PIDs", ["8524", "8524"], true],
+    ["conflicting replacement PIDs", ["8524", "8523"], false],
+    ["one missing PID", ["8524", undefined], false],
+  ] as const)("uses %s to check whether a pane respawned", async (_name, pids, settled) => {
+    const panes = pids.map((pid) => ({ dead: false, format: { pane_pid: pid }, id: "%97" }));
+    const { id, result, tail } = await startCancelledCommand("%97", async () => ({
+      authority,
+      identity: detachedIdentity,
+      snapshot: { panes: { toArray: () => panes } } as unknown as ServerSnapshot,
+    }));
+
+    expect(await settlesBeforeMarker(result, tail, id)).toBe(settled);
   });
 
   test("settles when the captured daemon PID no longer exists", async () => {

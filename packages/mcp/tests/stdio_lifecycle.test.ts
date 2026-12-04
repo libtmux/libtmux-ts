@@ -7,6 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import {
   deadlineMs,
   makeTestDirectory,
@@ -16,7 +17,7 @@ import {
   type TestServer,
 } from "../../libtmux/src/_internal/test/testkit.js";
 import { testControl, tmuxReaches } from "../../libtmux/tests/support/tmux_release.js";
-import { structured, withServer } from "./support/server_harness.js";
+import { serverFor, structured, withServer } from "./support/server_harness.js";
 
 // start_program needs tmux 3.8.
 const testProgram = tmuxReaches("3.8") ? test : test.skip;
@@ -34,7 +35,7 @@ async function withProgram(
     readonly stderr: () => string;
   }) => Promise<void>,
   script?: string,
-  toolsets = "inspect",
+  toolsets: string | null = "inspect",
 ): Promise<void> {
   const executable = runtime === "bun" ? process.execPath : await resolveNode22();
   const entry = new URL(
@@ -48,7 +49,7 @@ async function withProgram(
     HOME: home,
     LIBTMUX_SOCKET_PATH: fixture.socketPath,
     LIBTMUX_TMUX_BIN: fixture.tmuxExecutable,
-    LIBTMUX_TOOLSETS: toolsets,
+    ...(toolsets === null ? {} : { LIBTMUX_TOOLSETS: toolsets }),
     XDG_CACHE_HOME: join(home, "cache"),
     XDG_CONFIG_HOME: join(home, "config"),
     XDG_DATA_HOME: join(home, "data"),
@@ -56,6 +57,11 @@ async function withProgram(
   };
   delete environment.TMUX;
   delete environment.TMUX_PANE;
+  if (toolsets === null) {
+    delete environment.LIBTMUX_TOOLSETS;
+    delete environment.LIBTMUX_TOOLS;
+    delete environment.LIBTMUX_EXCLUDE_TOOLS;
+  }
   const child = spawn(
     executable,
     script === undefined
@@ -125,6 +131,76 @@ async function boundedExit(
 }
 
 for (const runtime of ["bun", "node"] as const) {
+  for (const recovery of ["C-c", "C-d", "respawn"] as const) {
+    testControl(
+      `${runtime} can recover a timed-out shell command with ${recovery} using default tools`,
+      async () => {
+        await withServer(async (fixture) => {
+          // A login shell can still be running a startup job at the first preflight.
+          const server = serverFor(fixture);
+          await server.setGlobalOption("session", "default-shell", "/bin/sh");
+          await server.setGlobalOption(
+            "session",
+            "default-command",
+            "ENV=/dev/null exec /bin/sh -i",
+          );
+          await withProgram(
+            fixture,
+            runtime,
+            async ({ client }) => {
+              const created = await client.callTool({
+                name: "create_session",
+                arguments: { name: "recover" },
+              });
+              const { paneId } = structured<{ paneId: string }>(created);
+              const run = (command: string, timeoutMs: number) =>
+                client.callTool({
+                  name: "run_shell_command",
+                  arguments: { command, paneId, timeoutMs },
+                });
+              const ready = await run(":", 2_000);
+              expect(ready.structuredContent, JSON.stringify(ready.content)).toMatchObject({
+                outcome: "completed",
+              });
+              const timed = await run("cat", 1_000);
+              expect(timed.structuredContent).toMatchObject({
+                outcome: "timed_out",
+                paneId,
+                stillRunning: true,
+              });
+              const recovered = await client.callTool(
+                recovery === "respawn"
+                  ? { name: "respawn_pane", arguments: { killFirst: true, paneId } }
+                  : { name: "send_keys", arguments: { enter: false, keys: recovery, paneId } },
+              );
+              expect(
+                recovered.isError,
+                JSON.stringify([timed.content, recovered.content]),
+              ).not.toBe(true);
+
+              const after = await run("printf '%s\\n' recovered", 2_000);
+              expect(after.structuredContent, JSON.stringify(after.content)).toMatchObject({
+                exitStatus: 0,
+                outcome: "completed",
+                output: "recovered",
+                paneId,
+              });
+              const guidance = (timed as CallToolResult).content.find(
+                (item) => item.type === "text",
+              );
+              expect(guidance?.text).toContain(
+                recovery === "respawn" ? "killFirst=true" : `keys="${recovery}"`,
+              );
+            },
+            undefined,
+            null,
+          );
+        });
+      },
+      15_000,
+    );
+  }
+
   for (const state of ["active", "completed"] as const) {
     testControl(
       `${runtime} stdin EOF closes the ${state} live wait and preserves the keeper`,
