@@ -159,19 +159,18 @@ export async function runCommandsResult(
   options: PinnedCommandOptions & { readonly noStart?: true } = {},
   scheduling?: CommandScheduling,
 ): Promise<CommandResult> {
-  const { noStart, timeoutMs, ...rest } = options;
+  const { timeoutMs, ...rest } = options;
   const deadline = deadlineFor(runtime, commands, timeoutMs);
   const flat = commands.flat();
   const daemon = guardFor(runtime, flat, options.daemon);
   let raw: RawCommandResult;
   try {
-    const request = prepareInvocationRequest(runtime.connection, commands, {
-      ...rest,
-      ...(daemon === undefined ? {} : { daemonGuard: daemon }),
-      ...(deadline === undefined ? {} : { timeoutMs: deadline }),
-    });
     raw = await runtime.transport.execute(
-      noStart === true ? { ...request, globalArgs: ["-N", ...request.globalArgs] } : request,
+      prepareInvocationRequest(runtime.connection, commands, {
+        ...rest,
+        ...(daemon === undefined ? {} : { daemonGuard: daemon }),
+        ...(deadline === undefined ? {} : { timeoutMs: deadline }),
+      }),
       scheduling,
     );
   } catch (error) {
