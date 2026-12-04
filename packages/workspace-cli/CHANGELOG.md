@@ -32,6 +32,11 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 
 ## Unreleased
 
+**Breaking.** Native `tmux-workspace load` uses the pane's Enter and delay
+defaults for every command. A command's `enter`, `sleep_before`, or
+`sleep_after` applies to that command alone. Set a value on the pane to use it
+throughout its command list. (#304)
+
 ## 0.1.4 (2026-11-22)
 
 ### `@libtmux/workspace-cli`

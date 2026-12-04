@@ -353,6 +353,85 @@ test("native metadata and empty extensions preserve enter false command control"
   });
 });
 
+test("an unset command enter uses the pane default after enter false", async () => {
+  await fixture(async (_server, root, run) => {
+    const source = join(root, "enter-default.json");
+    const marker = join(root, "submitted");
+    await writeFile(
+      source,
+      JSON.stringify({
+        session_name: "enter-default",
+        start_directory: root,
+        windows: [
+          {
+            panes: [
+              {
+                enter: true,
+                shell_command: [{ cmd: ": ; ", enter: false }, "printf executed > submitted"],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    const loaded = await run(["load", source, "-d", "--json"]);
+    expect(loaded.code, loaded.stderr).toBe(0);
+    const deadline = Date.now() + 3000;
+    // eslint-disable-next-line no-await-in-loop -- The load returns before the shell writes the receipt.
+    while (Date.now() < deadline && !(await Bun.file(marker).exists())) await Bun.sleep(10);
+    expect(await readFile(marker, "utf8").catch(() => "")).toBe("executed");
+  });
+}, 15_000);
+
+test("command delay overrides leave later commands using the pane defaults", async () => {
+  await fixture(async (_server, root, run) => {
+    const source = join(root, "delay-defaults.json");
+    const marker = join(root, "timestamps");
+    const cmd = `'${process.execPath}' -e 'process.stdout.write(Date.now() + "\\n")' >> timestamps`;
+    await writeFile(
+      source,
+      JSON.stringify({
+        session_name: "delay-defaults",
+        start_directory: root,
+        windows: [
+          {
+            panes: [
+              {
+                sleep_before: 0.6,
+                sleep_after: 0.6,
+                shell_command: [
+                  { cmd, sleep_before: null, sleep_after: null },
+                  { cmd, sleep_before: 0, sleep_after: null },
+                  { cmd, sleep_after: 0 },
+                  { cmd, sleep_before: null },
+                  { cmd, sleep_before: 0, sleep_after: 0 },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    const loaded = await run(["load", source, "-d", "--json"]);
+    expect(loaded.code, loaded.stderr).toBe(0);
+    const deadline = Date.now() + 3000;
+    let stamps: number[] = [];
+    /* eslint-disable no-await-in-loop -- Wait for all five timestamps from the pane. */
+    while (Date.now() < deadline && stamps.length < 5) {
+      const text = await readFile(marker, "utf8").catch(() => "");
+      stamps = text.trim().split("\n").filter(Boolean).map(Number);
+      if (stamps.length < 5) await Bun.sleep(10);
+    }
+    /* eslint-enable no-await-in-loop */
+    expect(stamps).toHaveLength(5);
+    const gaps = stamps.slice(1).map((stamp, index) => stamp - stamps[index]!);
+    expect(gaps[0]).toBeLessThan(400);
+    expect(gaps[1]).toBeGreaterThan(400);
+    expect(gaps[2]).toBeLessThan(400);
+    expect(gaps[3]).toBeGreaterThan(400);
+  });
+}, 15_000);
+
 extensionTest("Python plugin output stays separate from native ownership records", async () => {
   await fixture(async (server, root, run) => {
     await writeFile(
