@@ -851,7 +851,7 @@ export interface ProgramResult extends ProgramExit {
    * bytes as written, use {@link Server.spawn} with `stream: true`.
    */
   readonly output: string;
-  /** What the program wrote to stderr, as written, when `separateStderr` was set. */
+  /** The program's stderr as UTF-8 text, including a leading U+FEFF, when `separateStderr` was set. */
   readonly stderr?: string;
   /** Whether the program exited with status 0. */
   readonly success: boolean;
