@@ -553,6 +553,23 @@ pane, whoever started it, through tmux 3.8's events.
   wakes another. A busy pane is read at most every 50 ms, and a quiet one once
   a second, which also notices a pane that died.
 
+### Pane exit reporting
+
+On tmux builds before 3.6 linked with `libutempter`, a retained pane can
+briefly report an empty `pane_dead_status` after its process exits. An
+unpatched daemon can keep that status pending until another child exits.
+tmux 3.6 includes the upstream SIGCHLD fix. A distribution can backport it,
+so the package revision and linkage matter alongside `tmux -V`.
+
+On your socket, supply the path and pane ID to read both fields together.
+
+```sh
+tmux -S "$socket" display-message -p -t "$pane" '#{pane_dead}|#{pane_dead_status}'
+```
+
+A result of `1|` means tmux has marked the pane dead and has yet to report
+its exit status. A result of `1|0` records a successful exit.
+
 ## Watching
 
 Each `watch()` or `connect()` owns a real attached tmux client until it closes.
