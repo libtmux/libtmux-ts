@@ -406,6 +406,17 @@ export interface CaptureOptions extends CommandOptions {
   readonly start?: number;
 }
 
+/** Which physical rows to read, with tmux's history-entry times. */
+export type CaptureRowsOptions = Omit<CaptureOptions, "joinWrapped">;
+
+/** One physical display row from {@link Pane.captureRows}. */
+export interface CapturedRow {
+  /** Seconds since the Unix epoch when tmux moved the row to history, or null when unavailable. */
+  readonly historyEnteredAt: number | null;
+  /** The row's text, without the timestamp prefix. */
+  readonly text: string;
+}
+
 export interface SaveBufferOptions extends CommandOptions {
   /** Append to the file rather than replacing it, tmux's `-a`. */
   readonly append?: boolean;

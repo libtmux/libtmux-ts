@@ -18,6 +18,7 @@ import { MINIMUM_TMUX } from "./minimum.js";
 export type CapabilityId =
   | "buffer-delete-named"
   | "buffer-rename"
+  | "capture-history-time"
   | "clipboard-query"
   | "control-mode"
   | "layout-json"
@@ -177,6 +178,16 @@ export const CAPABILITIES: readonly CapabilityRecord[] = [
     error: "errors.VersionTooLowError",
     apis: ["pane.Pane.waitForExit", "pane.Pane.waitForCommand"],
     commands: [{ command: "wait-for", flags: ["-E", "-F", "-v"] }],
+  },
+  {
+    id: "capture-history-time",
+    name: "Capture history-entry times",
+    summary: "Read each physical pane row with the time it entered tmux scrollback.",
+    since: "3.8",
+    handling: "refuse",
+    error: "errors.VersionTooLowError",
+    apis: ["pane.Pane.captureRows"],
+    commands: [{ command: "capture-pane", flags: ["-I"] }],
   },
   {
     id: "clipboard-query",
