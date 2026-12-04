@@ -42,11 +42,6 @@ function deadlineFor(
   return waitsOnPerson ? undefined : runtime.timeoutMs;
 }
 
-interface ExecutedCommand {
-  readonly raw: RawCommandResult;
-  readonly result: CommandResult;
-}
-
 /** Options for a command meant for one daemon, whichever this runtime last reached. */
 export interface PinnedCommandOptions extends CommandOptions {
   /**
@@ -71,7 +66,7 @@ async function executeCommand(
   args: readonly string[],
   options: PinnedCommandOptions,
   rawOutput = false,
-): Promise<ExecutedCommand> {
+): Promise<RawCommandResult> {
   const { timeoutMs, ...rest } = options;
   const deadline = deadlineFor(runtime, [args], timeoutMs);
   const daemon = guardFor(runtime, args, options.daemon);
@@ -89,8 +84,8 @@ async function executeCommand(
     if (error instanceof TmuxServerRestartedError) observeDaemonRefusal(runtime, daemon);
     throw error;
   }
-  const result = adaptRawResult(raw);
-  if (result.exitCode !== 0) {
+  if (raw.exitCode !== 0) {
+    const result = adaptRawResult(raw);
     const target = args.indexOf("-t");
     throw new TmuxCommandError({
       args,
@@ -100,7 +95,7 @@ async function executeCommand(
       ...(target === -1 ? {} : { target: args[target + 1] }),
     });
   }
-  return { raw, result };
+  return raw;
 }
 
 /**
@@ -130,7 +125,7 @@ export async function runCommandResult(
   args: readonly string[],
   options: PinnedCommandOptions = {},
 ): Promise<CommandResult> {
-  return (await executeCommand(runtime, args, options)).result;
+  return adaptRawResult(await executeCommand(runtime, args, options));
 }
 
 /** Run one tmux command and return its unmodified stdout bytes. */
@@ -139,7 +134,7 @@ export async function runCommandBytes(
   args: readonly string[],
   options: PinnedCommandOptions = {},
 ): Promise<Uint8Array> {
-  return new Uint8Array((await executeCommand(runtime, args, options, true)).raw.stdout);
+  return new Uint8Array((await executeCommand(runtime, args, options, true)).stdout);
 }
 
 /**
