@@ -281,8 +281,37 @@ async function archiveRound(client: Client, match: Match): Promise<string> {
   return delta.output;
 }
 
+function rankTeams(
+  teams: readonly string[],
+  matches: readonly Match[],
+  scores: readonly (Score | undefined)[],
+) {
+  const table = new Map(teams.map((team) => [team, { team, points: 0, difference: 0, scored: 0 }]));
+  for (const [index, match] of matches.entries()) {
+    const score = scores[index];
+    if (score?.id !== match.id)
+      throw new Error("Missing rendered score for match " + String(match.id));
+    for (const [team, goals, conceded] of [
+      [match.home, score.home, score.away],
+      [match.away, score.away, score.home],
+    ] as const) {
+      const row = table.get(team)!;
+      row.points += goals > conceded ? 3 : Number(goals === conceded);
+      row.difference += goals - conceded;
+      row.scored += goals;
+    }
+  }
+  return [...table.values()].sort(
+    (left, right) =>
+      right.points - left.points ||
+      right.difference - left.difference ||
+      right.scored - left.scored,
+  );
+}
+
 export async function playTournament(client: Client, teamCount: 3 | 8) {
-  const matches = await seedBoards(client, roster.slice(0, teamCount));
+  const teams = roster.slice(0, teamCount);
+  const matches = await seedBoards(client, teams);
   const baseline = matches.map(({ id }) => ({ id, home: 0, away: 0 }));
   await expectBoards(client, matches, baseline);
   const first = matches[0];
@@ -300,7 +329,7 @@ export async function playTournament(client: Client, teamCount: 3 | 8) {
   }));
   const delta = await archiveRound(client, last);
   const final = await expectBoards(client, matches, expected);
-  return { ...final, matches, delta };
+  return { ...final, matches, delta, standings: rankTeams(teams, matches, final.scores) };
 }
 
 async function main(): Promise<void> {
@@ -320,13 +349,17 @@ async function main(): Promise<void> {
       LIBTMUX_TMUX_CONFIG: configFile,
     });
     try {
-      const { matches, scores, batchSizes } = await playTournament(client, teamCount);
+      const { matches, scores, batchSizes, standings } = await playTournament(client, teamCount);
       for (const [index, score] of scores.entries()) {
         const match = matches[index];
         if (match === undefined || score === undefined) throw new Error("Missing result");
         console.log(
           match.home + " " + String(score.home) + "–" + String(score.away) + " " + match.away,
         );
+      }
+      console.log("Standings");
+      for (const [index, row] of standings.entries()) {
+        console.log(`${index + 1}. ${row.team}  ${row.points} pts`);
       }
       console.log("Ordered read batches: " + batchSizes.join(" + "));
       console.log(
