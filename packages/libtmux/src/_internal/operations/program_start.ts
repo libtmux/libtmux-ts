@@ -49,6 +49,7 @@ import {
 } from "./program.js";
 import { leaseTimer, startRenewal, type Lease } from "./program_lease.js";
 import { markSequences } from "./program_stream.js";
+import { shellQuote } from "./shell_quote.js";
 
 /**
  * Finds `$0` as `exec` would, and names why it cannot run. `exec` searches
@@ -109,10 +110,6 @@ function literalDirectory(path: string): string {
 /** A command as `pipe-pane` takes it: tmux expands it as a format and with strftime. */
 function literalPipe(command: string): string {
   return command.replaceAll("#", "##").replaceAll("%", "%%");
-}
-
-function shellQuote(value: string): string {
-  return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
 /** Where the program runs, refusing a placement its options do not fit. */

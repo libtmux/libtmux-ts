@@ -21,6 +21,7 @@ import {
   unsetOption,
 } from "./_internal/operations/options.js";
 import { capturePane, clearHistory, pipePane, sendKeys } from "./_internal/operations/pane_io.js";
+import { runPaneShell } from "./_internal/operations/pane_shell.js";
 import {
   waitForPaneCommand,
   waitForPaneExit,
@@ -59,6 +60,7 @@ import type { CommandOptions } from "./common.js";
 import type { AliasedFields, PaneAliasMap, RowWithIdentities } from "./field_types.js";
 import type { Server } from "./server.js";
 import type { Session } from "./session.js";
+import type { ShellCommandOptions, ShellCommandResult } from "./shell-command.js";
 import type {
   CaptureOptions,
   ChooseTreeOptions,
@@ -464,6 +466,35 @@ export class Pane {
    */
   waitForExit(options?: ProgramWaitOptions): Promise<ProgramExit> {
     return waitForPaneExit(runtimeForHandle(this), this.id, options);
+  }
+
+  /**
+   * Run one framed command in this pane's existing POSIX shell.
+   *
+   * The command inherits the shell's directory, variables and functions.
+   * It runs in a subshell, so changes leave the interactive shell where it was.
+   * An exit status requires the command's own frame. A shell's OSC 133
+   * completion is additional evidence while the observation is open.
+   *
+   * Read `outcome` and `outputComplete` before using the bounded output.
+   * Another writer can change shell state or print between the markers.
+   * `foreignOutputSuspected` reports foreign framing when visible. A timeout
+   * or cancellation stops waiting. The shell can still execute input that
+   * tmux already accepted. Check `delivery` before sending another command.
+   *
+   * @throws TypeError for an invalid command or deadline.
+   * @throws LibTmuxError for an unsupported shell or synchronized pane.
+   * @throws TmuxServerRestartedError if the handle's daemon has changed.
+   * @throws TmuxCommandError if tmux refuses the dispatch.
+   *
+   * ```ts
+   * const session = await server.newSession({ shellCommand: "exec sh -i" });
+   * const result = await session.activePane?.runCommand("printf 'hello'");
+   * result?.output; // "hello"
+   * ```
+   */
+  runCommand(command: string, options?: ShellCommandOptions): Promise<ShellCommandResult> {
+    return runPaneShell(this, command, options);
   }
 
   /**

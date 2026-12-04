@@ -129,6 +129,12 @@
       "import": "./dist/engine.js",
       "default": "./dist/engine.js"
     },
+    "./shell-command": {
+      "types": "./dist/shell-command.d.ts",
+      "bun": "./src/shell-command.ts",
+      "import": "./dist/shell-command.js",
+      "default": "./dist/shell-command.js"
+    },
     "./testing": {
       "types": "./dist/testing.d.ts",
       "bun": "./src/testing.ts",
