@@ -44,6 +44,8 @@ import type {
   SetHookOptions,
   SetOptionOptions,
   WindowTarget,
+  HookBindingName,
+  HookName,
 } from "./types.js";
 import type { Window } from "./window.js";
 
@@ -232,7 +234,7 @@ export class Session {
    * hooks.get("window-linked")?.[0];
    * ```
    */
-  showHooks(): Promise<ReadonlyMap<string, readonly string[]>> {
+  showHooks(): Promise<ReadonlyMap<HookName<"session">, readonly string[]>> {
     return showHooks(runtimeForHandle(this), "session", this.id);
   }
 
@@ -247,7 +249,11 @@ export class Session {
    * await session.setHook("window-linked", "display-message 'twice'", { append: true });
    * ```
    */
-  setHook(name: string, command: string, options?: SetHookOptions): Promise<void> {
+  setHook(
+    name: HookBindingName<"session">,
+    command: string,
+    options?: SetHookOptions,
+  ): Promise<void> {
     return setHook(runtimeForHandle(this), "session", this.id, name, command, options);
   }
 
@@ -258,7 +264,7 @@ export class Session {
    * await session.unsetHook("window-linked");
    * ```
    */
-  unsetHook(name: string): Promise<void> {
+  unsetHook(name: HookBindingName<"session">): Promise<void> {
     return unsetHook(runtimeForHandle(this), "session", this.id, name);
   }
 
