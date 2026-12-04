@@ -48,3 +48,15 @@ export async function waitForScreenMarker(pane: Pane, marker: string): Promise<P
   }
   throw new Error(`the pane screen never showed ${marker}`);
 }
+
+/** Read recorded history-entry times as UTC dates on tmux 3.8 or newer. */
+export async function readPaneHistory(
+  pane: Pane,
+): Promise<readonly { time: string; text: string }[]> {
+  const rows = await pane.captureRows({ start: -100 });
+  return rows.flatMap(({ historyEnteredAt, text }) =>
+    historyEnteredAt === null
+      ? []
+      : [{ time: new Date(historyEnteredAt * 1000).toISOString(), text }],
+  );
+}

@@ -903,6 +903,19 @@ const first = await screens.next();
 if (!first.done) console.log(first.value.lines.join("\n"));
 ```
 
+On tmux 3.8 or newer, `Pane.captureRows` returns physical rows and each
+recorded history-entry time in Unix seconds. Blank rows and wrapped
+segments remain separate. The timestamp records when tmux moved the row
+into scrollback. The program may have printed it earlier.
+
+```ts
+if (await server.versionAtLeast("3.8")) {
+  const rows = await pane.captureRows({ start: -100 });
+  const first = rows.find((row) => row.historyEnteredAt !== null);
+  console.log(first?.text);
+}
+```
+
 ### [`Pane.enterCopyMode`][ref-pane-entercopymode]: copy mode needs no client
 
 A detached pane enters and leaves copy mode like any other:
