@@ -269,6 +269,13 @@ async function windowAt(
 ): Promise<{ readonly created: boolean; readonly window: Window }> {
   const existing = session.windows.at(index);
   if (existing === undefined) {
+    const lastIndex = session.windows.at(-1)?.index ?? -1;
+    if (lastIndex === 2_147_483_647) {
+      throw new RangeError("cannot append after tmux window index 2147483647");
+    }
+    const baseIndex = Number(
+      (await session.showResolvedOptions(acquisition)).get("base-index") ?? 0,
+    );
     const firstPane = desired.panes[0];
     const directory =
       firstPane === undefined
@@ -277,6 +284,7 @@ async function windowAt(
     return {
       created: true,
       window: await session.newWindow({
+        index: Math.max(baseIndex, lastIndex + 1),
         ...(desired.window_name === undefined ? {} : { name: desired.window_name }),
         ...(directory === undefined ? {} : { startDirectory: directory }),
         ...acquisition,
