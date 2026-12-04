@@ -20,8 +20,11 @@ are application limits, separate from tmux's parser.
 
 ## Differences from tmuxp
 
-One default differs from tmuxp on purpose: a window that names no `layout` tiles
-its panes, where tmuxp stacks them by halving the last one.
+A native load tiles a window that names no `layout`. tmuxp stacks its panes by
+halving the last one.
+
+Native loads apply [command overrides](#command-settings) once. tmuxp carries
+them forward.
 
 Explicit `layout` and `focus` agree with tmuxp, and so does the pane left active
 when nothing sets `focus`: the last pane created in the focused window.
@@ -98,6 +101,13 @@ Pane readiness waits apply before sending commands, whatever the pane's shell
 is. Empty panes skip the wait, including with
 `workspace_builder_options.pane_readiness: always`.
 
+## Command settings
+
+A pane's `enter`, `sleep_before`, and `sleep_after` provide defaults for each of
+its commands. A command object can override a default for that command alone.
+`enter: false` types a command without pressing Enter. A delay of `null` or
+`0` skips the corresponding wait.
+
 ## Window index reservation
 
 Explicit `window_index` values reserve their slots before implicit windows are
@@ -111,9 +121,9 @@ appears as `renumber_restore_error` in the load result.
 ## Unsupported fields
 
 Native `load` rejects unsupported fields before any input runs scripts or
-changes tmux. The diagnostic includes the field path. For example,
-`entter: false` in a command is an error; use `enter: false` to leave that
-command unsubmitted.
+changes tmux. The diagnostic includes the field path. For example, a command
+with `entter: false` fails validation. Use `enter: false` to type the command
+without pressing Enter.
 
 A key starting with `x-`, at any scope, is the exception: it is accepted,
 ignored at load, and left alone by `convert`. The refusal for any other unknown

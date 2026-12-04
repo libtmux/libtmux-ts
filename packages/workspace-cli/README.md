@@ -242,7 +242,8 @@ A workspace arranges windows and panes for a task
 - [Session][wsconfig-session] sets the name, shared options and environment.
 - [Windows][wsconfig-windows] sets indexes, layouts and option timing.
 - [Panes][wsconfig-panes] defines commands, launch shells and focus.
-- [Commands][wsconfig-commands] controls ordering, Enter and delays.
+- [Commands][wsconfig-commands] controls ordering, Enter and delays. Each
+  command starts with the [pane defaults](docs/contracts.md#command-settings).
 - [Environment][wsconfig-environment] separates loader settings from pane
   variables.
 - [Directories][wsconfig-directories] explains discovery and working
@@ -263,7 +264,8 @@ accepts these fields:
 
 - **[Unknown fields fail](docs/contracts.md#unsupported-fields).** `load`
   rejects an unsupported field before any input runs a script, and names its
-  path. `entter: false` is an error; `enter: false` leaves a command unsent.
+  path. `entter: false` is an error. `enter: false` types the command without
+  pressing Enter.
 - **[`x-` keys](docs/contracts.md#unsupported-fields).** A key starting with
   `x-`, at any scope, is accepted, ignored at load and left alone by
   [`convert`][cli-convert].
