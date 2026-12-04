@@ -269,10 +269,33 @@ descendants are stopped. Remaining capture streams close after group cleanup.
 patterns as literal text; `-w` applies whole-word matching to the complete
 expression. Python-specific regex syntax is outside the native search contract.
 
+## Workspace shorthand
+
+Native `load` creates one window when `windows` is omitted or null. A null
+list entry creates one window in that position. Each inherits the session
+directory, history setting and before commands. An explicit `windows: []`
+refuses a session with zero windows. Omitted, null and empty `panes` each
+create the one pane tmux gives a window.
+
+A command can be a string or a mapping with `cmd`, `enter`, `sleep_before`
+and `sleep_after`. A pane can be that mapping directly. `search pane:…`
+matches the command text, including before commands. `ls --tree` groups files
+by directory. `ls --full` and `convert` show the source document, so an
+implicit window stays implicit there.
+
+The TypeScript `@libtmux/workspace` reconciler requires an explicit nonempty
+`windows` array in its model. A custom Python builder owns its window list.
+Outside tmux, load named files with `-d` to create separate sessions.
+`--append` requires a current pane to identify the destination session.
+
 ## Python shell
 
 [`shell`][cli-shell] uses an interpreter with tmuxp 1.74.0 installed. Set
 `TMUX_WORKSPACE_PYTHON` to choose its executable; otherwise it uses `python3`.
+
+The bridge uses the pinned tmuxp interpreter's shell behavior. Create the
+target session with `load -d` before opening the Python shell. This CLI exposes
+no `shell --yes` creation option.
 
 Code passed with `-c` runs in tmuxp's Python context. An interactive shell needs
 a controlling terminal.
