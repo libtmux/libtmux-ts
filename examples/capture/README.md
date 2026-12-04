@@ -18,7 +18,9 @@ $ bun install
 $ bun test examples/capture
 ```
 
-Needs tmux 3.3a or newer.
+Reading a pane needs tmux 3.3a. The named-buffer round trip needs tmux 3.4
+to delete the buffer by name. The inventory screen comparison needs tmux 3.8.
+The test command runs the examples supported by the installed tmux.
 
 ## What it shows
 
