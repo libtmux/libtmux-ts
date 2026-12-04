@@ -109,6 +109,10 @@ high-level work that finished,
 [`requiresReplan`][wsref-workspaceapplyerror-requiresreplan] is always true:
 callers must rediscover tmux structure before deciding what to do next.
 
+Startup input goes directly to each declared pane, including in synchronized
+windows. The builder preserves embedded line feeds and appends a carriage return
+to submit each command.
+
 `paneInputDelivery` is a frozen record keyed by the pane IDs observed on the
 daemon for this apply. Each pane ID has an entry per resolved placement with
 startup inputs. `windowIndex` and `paneIndex` are zero-based positions in the

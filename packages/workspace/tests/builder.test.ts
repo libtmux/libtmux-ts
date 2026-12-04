@@ -665,6 +665,35 @@ windows:
     });
   }, 90_000);
 
+  test("reports the appended pane as the recipient when a previous pane has focus", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const source = {
+        session_name: "delivery",
+        windows: [{ window_name: "main", panes: [{}, {}] }],
+      };
+      const session = await applyWorkspace(server, source);
+      const window = session.windows.one();
+      const previous = new Set(window.panes.map((pane) => pane.id));
+      await window.panes.at(0)!.select();
+      const receipt = await applyWorkspace(server, {
+        ...source,
+        windows: [
+          { window_name: "main", panes: [{}, {}, { shell_command: "true" }] },
+          { window_name: "broken", options: { "unknown-test-option": 1 }, panes: [{}] },
+        ],
+      }).catch((error: unknown) => error);
+      if (!(receipt instanceof WorkspaceApplyError)) throw new Error("expected a partial apply");
+      const added = (await window.refreshed()).panes
+        .toArray()
+        .filter((pane) => !previous.has(pane.id));
+      expect(added).toHaveLength(1);
+      expect(receipt.paneInputDelivery).toEqual({
+        [added[0]!.id]: [{ windowIndex: 0, paneIndex: 2, inputs: ["acknowledged"] }],
+      });
+    });
+  });
+
   test("reports known unsent startup inputs when a window option fails", async () => {
     await withServer(async (fixture) => {
       const server = serverFor(fixture);
@@ -739,6 +768,37 @@ windows:
     });
   }, 90_000);
 
+  test("startup input stays in its new pane when the window synchronizes input", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const marker = await markerPath("synchronized");
+      const window = { window_name: "main", panes: [{}, {}] };
+      const workspace = { session_name: "synchronized", windows: [window] };
+      await applyWorkspace(server, workspace);
+      const session = await applyWorkspace(server, {
+        ...workspace,
+        windows: [
+          {
+            ...window,
+            options: { "synchronize-panes": true },
+            panes: [...window.panes, { shell_command: 'echo "$TMUX_PANE" >> ' + marker }],
+          },
+        ],
+      });
+      const grown = session.windows.one();
+      const added = grown.panes.at(-1);
+      if (added === undefined) throw new Error("missing new pane");
+      await grown.setOption("synchronize-panes", "off");
+      for (const pane of grown.panes) {
+        // eslint-disable-next-line no-await-in-loop -- Drain each shell before counting its effects.
+        await drain(server, workspace.session_name, marker, Number(pane.index));
+      }
+      expect((await readMarker(marker)).filter((value) => value.startsWith("%"))).toEqual([
+        added.id,
+      ]);
+    });
+  }, 60_000);
+
   test.each([
     ["not_started", "unsent"],
     ["indeterminate", "indeterminate"],
@@ -753,7 +813,10 @@ windows:
           engine: {
             ...transport,
             async execute(request) {
-              if (flattenInvocation(request).includes(attempted)) {
+              const branch = flattenInvocation(request).find((arg) => arg.includes(attempted));
+              if (branch !== undefined) {
+                expect(branch).toContain("set-buffer");
+                expect(branch).toContain("paste-buffer");
                 if (delivery === "indeterminate") await transport.execute(request);
                 throw new TmuxTransportError("timeout during startup input", {
                   delivery,
@@ -767,6 +830,7 @@ windows:
           socketPath: fixture.socketPath,
           tmuxBin: fixture.tmuxExecutable,
         });
+        await server.setBuffer("keep", "existing");
         const error = await applyWorkspace(server, {
           session_name: "startup-timeout",
           windows: [
@@ -779,6 +843,8 @@ windows:
         }).catch((cause: unknown) => cause);
         if (!(error instanceof WorkspaceApplyError)) throw new Error("expected a failed apply");
         expect(error.cause).toMatchObject({ delivery, kind: "timeout" });
+        expect(await server.listBuffers()).toEqual(["keep"]);
+        expect(await server.showBuffer("keep")).toEqual(["existing"]);
 
         const pane = (await server.snapshot()).sessions
           .one({ name: "startup-timeout" })
@@ -790,7 +856,7 @@ windows:
         await drain(server, "startup-timeout", marker);
         const lines = await readMarker(marker);
         expect(lines).toContain("confirmed");
-        expect(lines.includes("attempted")).toBe(delivery === "indeterminate");
+        expect(lines.includes("attempted")).toBe(expected === "indeterminate");
         expect(lines).not.toContain("unsent");
       });
     },

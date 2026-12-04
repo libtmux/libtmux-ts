@@ -162,7 +162,8 @@ exists. Two details make a second apply safe:
 ### [`commands`][wsref-applyworkspaceoptions-commands]: choose which panes run commands
 
 The [`CommandPolicy`][wsref-commandpolicy] decides when `shell_command` and
-`shell_command_before` are sent.
+`shell_command_before` are sent. Each command goes to its declared pane, even
+when `synchronize-panes` is enabled.
 
 - `"create-only"`, the default, sends them only to panes this apply created.
 - [`{ commands: "always" }`][wsref-applyworkspaceoptions-commands] sends them
@@ -308,7 +309,7 @@ resolved. Each entry follows the declaration order for that placement, with
 `shell_command_before` first.
 
 This example fixes a window option, reapplies the topology, and explicitly
-resends the known-unsent input to the surviving pane. It prints `recovered`
+replays its one startup input after confirming it was unsent. It prints `recovered`
 after observing the shell's marker.
 
 ```ts
@@ -340,7 +341,7 @@ try {
     const session = await applyWorkspace(server, workspace);
     const pane = session.windows.one().panes.one();
     if (error.paneInputDelivery[pane.id]?.[0]?.inputs[0] !== "unsent") throw error;
-    await pane.sendKeys(input, { literal: true });
+    await applyWorkspace(server, workspace, { commands: "always" });
 
     for (let i = 0; i < 100; i += 1) {
       const output = await readFile(marker, "utf8").catch(() => "");
