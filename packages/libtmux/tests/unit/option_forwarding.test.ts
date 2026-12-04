@@ -194,15 +194,17 @@ describe("command option forwarding", () => {
     });
     const server = new Server({ engine });
 
-    // The version check spends part of a deadline, so it happens before the one under test.
-    await server.version();
+    const unlimited = new Server({ engine, timeoutMs: null });
+    const bounded = new Server({ engine, timeoutMs: 7 });
+    // An uncached version probe spends part of the configured deadline.
+    await Promise.all([server.version(), unlimited.version(), bounded.version()]);
     await server.cmd("list-sessions");
     await server.cmd("list-sessions", [], { timeoutMs: null });
     await server.cmd("wait-for", ["ltx-channel"]);
     await server.cmd("wait", ["ltx-channel"]);
     await server.cmd("display-popup", [], { timeoutMs: 9 });
-    await new Server({ engine, timeoutMs: null }).cmd("list-sessions");
-    await new Server({ engine, timeoutMs: 7 }).cmd("list-sessions");
+    await unlimited.cmd("list-sessions");
+    await bounded.cmd("list-sessions");
 
     expect(requests.map((request) => request.timeoutMs)).toEqual([
       30_000,
