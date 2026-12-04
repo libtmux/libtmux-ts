@@ -18,6 +18,7 @@ import {
   OutputLostError,
   ProgramStartError,
   ServerNotLocalError,
+  StreamLimitError,
   TmuxServerRestartedError,
   TmuxTransportError,
   VersionTooLowError,
@@ -1654,6 +1655,41 @@ setInterval(() => undefined, 1000);`,
         let whole = "";
         for await (const chunk of fits.stream()) whole += chunk;
         expect(whole).toBe("12345");
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "maxStreamBytes measures copied bytes before UTF-8 decoding",
+    async () => {
+      await withServer(async (server) => {
+        const cases = [
+          ["caf\\351", 4, "caf\ufffd"],
+          ["caf\\351", 5, "caf\ufffd"],
+          ["caf\\303\\251", 4, "caf"],
+          ["caf\\303\\251", 5, "café"],
+          ["\\357\\273\\277X", 1, ""],
+        ] as const;
+        for (const [format, limit, expected] of cases) {
+          const argv = ["/usr/bin/printf", format] as const;
+          const direct = spawnSync(argv[0], [argv[1]]);
+          expect(direct.status).toBe(0);
+          // eslint-disable-next-line no-await-in-loop -- exercise one byte limit at a time.
+          await using program = await server.spawn(argv, { stream: true, maxStreamBytes: limit });
+          let text = "";
+          const reading = (async () => {
+            for await (const chunk of program.stream()) text += chunk;
+          })();
+          if (direct.stdout.byteLength > limit) {
+            // eslint-disable-next-line no-await-in-loop -- same.
+            await expect(reading).rejects.toBeInstanceOf(StreamLimitError);
+          } else {
+            // eslint-disable-next-line no-await-in-loop -- same.
+            await reading;
+          }
+          expect(text).toBe(expected);
+        }
       });
     },
     40_000,
