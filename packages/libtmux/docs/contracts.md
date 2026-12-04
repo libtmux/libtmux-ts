@@ -714,6 +714,26 @@ To wait for a single event, `find` takes the first match and answers
 `undefined` on its deadline. It raises instead when the connection ends, so the
 `undefined` a caller reports on is only ever the thing not happening:
 
+### Retain pane output with cursors
+
+`PaneTail.open` owns a fresh stream from `server.watch` or
+`connected.subscribe()` attached to the pane's session. It retains the last
+256 KiB by default. Each reader saves its own cursor. The cursor counts bytes
+of filtered UTF-8 text written since the tail opened, including output that
+later disappeared from the terminal. A carriage return used for a redraw
+starts a new text line.
+
+`read(cursor)` returns retained text and `missedBytes` if the buffer trimmed
+part of it. The tail's generation ends when the stream reports dropped
+events, target output pauses, the attached session changes or the observer
+ends or reconnects. `endReason` identifies the cause. `await using` closes the
+subscription and releases its readers. Each new tail gets its own generation
+and refuses previous cursors.
+
+When control mode is unavailable or the tail ends, `Pane.capture()` gives a
+fresh screen sample. A screen sample has no stream cursor. It reflects the
+pane at capture time, while the retained tail reflects received output.
+
 ## Observing
 
 [`TmuxInvocationReport`](https://libtmux.org/en/ts/latest/reference/common-tmuxinvocationreport/) is exported for a typed collector. Every command

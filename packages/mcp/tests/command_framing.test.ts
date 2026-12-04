@@ -13,9 +13,9 @@ import {
   type Pane,
   type ServerSnapshot,
 } from "libtmux";
+import { PaneTail, type PaneTailChange } from "libtmux/pane-tail";
 import { isPaneInputConflict, reserveFramedCommand, runFramedCommand } from "../src/command.js";
 import type { InputAuthority, ToolContext } from "../src/context.js";
-import { PaneTail, type PaneTailChange } from "../src/pane_tail.js";
 import { resolvePolicy } from "../src/policy.js";
 
 describe("command framing", () => {

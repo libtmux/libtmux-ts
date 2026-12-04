@@ -206,6 +206,7 @@ invocations a snapshot and a hundred queries make.
   - [`Pane.waitForExit`: wait for a pane you did not start](#panewaitforexit-wait-for-a-pane-you-did-not-start)
 - [Watch tmux change](#watch-tmux-change)
   - [`Server.watch`: hear changes as they happen](#serverwatch-hear-changes-as-they-happen)
+  - [`PaneTail.open`: retain output with a cursor](#panetailopen-retain-output-with-a-cursor)
   - [`pauseAfterSeconds`: pace a busy pane](#pauseafterseconds-pace-a-busy-pane)
   - [`Server.connect`: pair commands with the observer](#serverconnect-pair-commands-with-the-observer)
   - [Subscribing to a format](#subscribing-to-a-format)
@@ -1481,6 +1482,22 @@ Set `outputBytes: true` on `watch` or `connect` to receive each output event's
 owned `Uint8Array` in `event.bytes`, including invalid UTF-8 and NUL. `data`
 remains decoded text. `maxBufferedOutputBytes` defaults to 1 MiB per subscriber;
 `droppedOutputBytes` counts discarded raw bytes. A gap cannot be replayed.
+
+### `PaneTail.open`: retain output with a cursor
+
+Each reader saves its own cursor. When retained text ages out, a read
+reports how many filtered UTF-8 bytes it missed.
+
+```ts
+import { PaneTail } from "libtmux";
+
+await using tail = await PaneTail.open(server.watch({ target: session.id }), pane.id);
+const cursor = tail.cursor;
+const arriving = tail.changed(5_000);
+await pane.sendKeys("hello");
+await arriving;
+tail.read(cursor);
+```
 
 ### [`pauseAfterSeconds`][ref-watchoptions]: pace a busy pane
 
