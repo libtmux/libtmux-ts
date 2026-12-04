@@ -6,7 +6,7 @@
  * adds on top of it are filled in with bun:test's meaning, so a test reads the
  * same whichever runtime runs it.
  */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
 function isEmpty(value: unknown): boolean {
   if (typeof value === "string" || Array.isArray(value) || ArrayBuffer.isView(value)) {
@@ -49,3 +49,4 @@ expect.extend({
 });
 
 export { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test };
+export const spyOn = vi.spyOn;
