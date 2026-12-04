@@ -1,6 +1,7 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import manifest from "../../package.json" with { type: "json" };
 import { packageRoot } from "../package_root.js";
 
 /**
@@ -14,6 +15,24 @@ import { packageRoot } from "../package_root.js";
  */
 
 const typeScriptExecutable = fileURLToPath(new URL("../../node_modules/.bin/tsc", import.meta.url));
+
+// Examples can run before dist exists, so resolve the published names through
+// the source exports. The generated modules sit two levels below the package.
+const packageSourcePaths = Object.fromEntries(
+  Object.entries(manifest.exports).map(([subpath, target]) => {
+    const specifier = subpath === "." ? manifest.name : `${manifest.name}/${subpath.slice(2)}`;
+    const source = typeof target === "string" ? target : target.bun;
+    return [specifier, [`../../${source.slice(2)}`]] as const;
+  }),
+);
+
+function sourceImport(line: string): string {
+  return line.replace(/(["'])(libtmux(?:\/[^"']*)?)\1/u, (_match, _quote, specifier: string) => {
+    const source = packageSourcePaths[specifier]?.[0];
+    if (source === undefined) throw new Error(`Unknown libtmux entrypoint: ${specifier}`);
+    return JSON.stringify(source.replace(/\.ts$/u, ".js"));
+  });
+}
 
 /**
  * Names an example may use without introducing them.
@@ -221,9 +240,7 @@ export function splitForExecution(
       body.push(line);
       continue;
     }
-    const rewritten = line
-      .replace(/"libtmux"/u, '"../../src/index.js"')
-      .replace(/"libtmux\/([\w-]+)"/u, '"../../src/$1.js"');
+    const rewritten = sourceImport(line);
     const named = /^import \{([^}]*)\} from (.*)$/u.exec(rewritten);
     if (named === null) {
       imports.push(rewritten);
@@ -260,14 +277,7 @@ function split(
   const body: string[] = [];
   for (const line of code.split("\n")) {
     if (/^import\s/u.test(line)) {
-      // Resolved to source, not to `dist`. A README block imports the package
-      // the way a reader does, and compiling that against the built output
-      // would make this gate depend on a build having run first — which is how
-      // `libtmux/engine` typechecked here and failed in CI, where the check
-      // runs before the build.
-      const rewritten = line
-        .replace(/"libtmux"/u, '"../../src/index.js"')
-        .replace(/"libtmux\/([\w-]+)"/u, '"../../src/$1.js"');
+      const rewritten = sourceImport(line);
       // One line per import. A wrapped one leaves its specifiers in the body,
       // and the errors that produces name the prose around the block rather
       // than the import that caused them.
@@ -351,11 +361,7 @@ export async function typecheckExamples(
           strict: true,
           target: "esnext",
           types: ["bun"],
-          ...(standalone
-            ? {
-                paths: { libtmux: ["../../src/index.ts"], "libtmux/*": ["../../src/*.ts"] },
-              }
-            : {}),
+          ...(standalone ? { paths: packageSourcePaths } : {}),
         },
         files,
       }),
