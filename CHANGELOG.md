@@ -48,6 +48,9 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+The Linux and Node test suites now verify command deadlines independently of a
+fresh client’s initial tmux version probe. (#311)
+
 ## 0.1.4 (2026-11-22)
 
 Versions: `libtmux` 0.1.4, `@libtmux/mcp` 0.1.4, `@libtmux/workspace` 0.1.4 and
