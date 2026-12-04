@@ -49,6 +49,17 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+### Added
+
+- `Program.streamBytes` yields owned byte chunks from the terminal copy, with
+  invalid UTF-8 and NUL intact. (#299)
+
+### Fixed
+
+- `Program.stream` applies `maxStreamBytes` to copied output before UTF-8
+  decoding, so a byte-order mark and invalid UTF-8 count at their original size.
+  (#299)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`
