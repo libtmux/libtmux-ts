@@ -45,6 +45,11 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 
 ## Unreleased
 
+`get_server_info` returns `libraryFeatures` and `libraryWorkarounds` in text
+and structured results. The version, daemon PID and counts come from one
+snapshot. `tools/list` and `tmux://capabilities` describe the configured MCP
+surface. (#225)
+
 ## 0.1.4 (2026-11-22)
 
 ### `@libtmux/mcp`

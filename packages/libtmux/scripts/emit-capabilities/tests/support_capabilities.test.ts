@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
+import { CATALOGUE_UPDATES } from "../../../src/_generated/tmux_catalogue.js";
 import { parseTmuxVersion } from "../../../src/_internal/runtime/tmux_version.js";
 import {
   CAPABILITIES,
@@ -23,6 +24,16 @@ describe("support.capabilities", () => {
 
   test("names the floor the package enforces", () => {
     expect(capabilityManifest().floor.minimum).toBe(MINIMUM_TMUX);
+  });
+
+  test("covers the supported release matrix with pinned sources", async () => {
+    const matrix = await readFile(
+      new URL("../../../../../.github/ci-matrix.txt", import.meta.url),
+      "utf8",
+    );
+    const supported = [...matrix.matchAll(/^supported (\S+)$/gmu)].map((row) => row[1]!);
+    expect(CATALOGUE_UPDATES.map(({ release }) => release)).toEqual(supported);
+    for (const update of CATALOGUE_UPDATES) expect(update.revision).toMatch(/^[a-f0-9]{40}$/u);
   });
 
   test("keeps ids unique and kebab-case", () => {

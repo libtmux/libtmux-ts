@@ -43,6 +43,7 @@ import {
   runtimeForHandle,
   targetOf,
 } from "./_internal/runtime/live_handle.js";
+import type { TmuxOptionInput, TmuxOptionMap } from "./capabilities.js";
 import type { CommandOptions } from "./common.js";
 import type { AliasedFields, RowWithIdentities, WindowAliasMap } from "./field_types.js";
 import type { Pane } from "./pane.js";
@@ -305,7 +306,7 @@ export class Window {
    * options.get("automatic-rename");
    * ```
    */
-  showOptions(options?: CommandOptions): Promise<ReadonlyMap<string, string>> {
+  showOptions(options?: CommandOptions): Promise<TmuxOptionMap<"window">> {
     return showOptions(runtimeForHandle(this), "window", this.id, options);
   }
 
@@ -320,7 +321,7 @@ export class Window {
    * (await window.showResolvedOptions()).get("main-pane-width");
    * ```
    */
-  showResolvedOptions(options?: CommandOptions): Promise<ReadonlyMap<string, string>> {
+  showResolvedOptions(options?: CommandOptions): Promise<TmuxOptionMap<"window">> {
     return showResolvedOptions(runtimeForHandle(this), "window", this.id, options);
   }
 
@@ -331,7 +332,11 @@ export class Window {
    * await window.setOption("automatic-rename", "off");
    * ```
    */
-  setOption(name: string, value: string, options?: SetOptionOptions): Promise<void> {
+  setOption(
+    name: TmuxOptionInput<"window">,
+    value: string,
+    options?: SetOptionOptions,
+  ): Promise<void> {
     return setOption(runtimeForHandle(this), "window", this.id, name, value, options);
   }
 
@@ -342,7 +347,7 @@ export class Window {
    * await window.unsetOption("automatic-rename");
    * ```
    */
-  unsetOption(name: string): Promise<void> {
+  unsetOption(name: TmuxOptionInput<"window">): Promise<void> {
     return unsetOption(runtimeForHandle(this), "window", this.id, name);
   }
 
