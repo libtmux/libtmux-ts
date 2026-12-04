@@ -127,6 +127,9 @@ in the second, and none of the three is readable any other way.
 `showResolvedOptions` answers the other question: what governs this object,
 with its own values and everything it inherits resolved into one map.
 
+The option maps preserve spaces and asterisks in user option names. tmux's
+line-based listing cannot delimit a user option name containing a newline.
+
 ## Batching
 
 Creating things one at a time costs two tmux invocations per mutation: one runs

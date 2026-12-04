@@ -401,4 +401,26 @@ describe("option reads", () => {
       );
     });
   }, 30_000);
+
+  test("keeps literal spaces and asterisks in user option names", async () => {
+    await withServer(async (fixture) => {
+      const session = (await serverFor(fixture).snapshot()).sessions.one();
+      const options = [
+        ["@stage", "source"],
+        ["@stage*", "publish"],
+        ["@stage cost", "publish"],
+        ["@stage price", 'quoted "value" and a space'],
+        ["@stage \\ ", "ending in space "],
+        ["@stage 'name", ""],
+      ] as const;
+      for (const [name, value] of options) {
+        // eslint-disable-next-line no-await-in-loop -- write each literal name to the same scope.
+        await session.setOption(name, value);
+      }
+      const own = await session.showOptions();
+      for (const [name, value] of options) {
+        expect(own.get(name)).toBe(value);
+      }
+    });
+  }, 30_000);
 });
