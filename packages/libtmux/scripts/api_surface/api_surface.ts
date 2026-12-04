@@ -20,6 +20,7 @@ export const SOURCES = [
   "src/pane.ts",
   "src/pane_tail.ts",
   "src/program.ts",
+  "src/activity_journal.ts",
   "src/client.ts",
   "src/selection.ts",
 ];

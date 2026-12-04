@@ -1,3 +1,9 @@
+export {
+  ActivityJournal,
+  type ActivityJournalOptions,
+  type ActivityJournalSnapshot,
+  type JournalEntry,
+} from "./activity_journal.js";
 export { Client } from "./client.js";
 export { Pane, type PanePlans } from "./pane.js";
 export { Program } from "./program.js";
