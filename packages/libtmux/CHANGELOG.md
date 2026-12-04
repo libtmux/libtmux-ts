@@ -49,6 +49,11 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+### Fixed
+
+- `Server.run` and `Server.spawn` search the program's working directory when
+  `PATH` is empty or ends in an empty component. (#332)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`
