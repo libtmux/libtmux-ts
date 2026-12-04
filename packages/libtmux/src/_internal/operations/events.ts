@@ -21,8 +21,7 @@ import { isPaneId, isSessionId, isWindowId } from "../runtime/ids.js";
 import { capabilitySince, hasCapability } from "../support/capabilities.js";
 import { quoteCommand } from "../transport/lexer.js";
 import { uniqueUnknownCommand } from "../transport/refusal.js";
-import { runCommand, runCommandList, runCommands } from "./command.js";
-import { literalFormat } from "./options.js";
+import { literalFormat, runCommand, runCommands, runCommandsResult } from "./command.js";
 
 const ARM_TIMEOUT_MS = 10_000;
 
@@ -120,7 +119,7 @@ export async function armNativeEvent(
   options.signal?.addEventListener("abort", cancel, { once: true });
   if (options.signal?.aborted === true) cancel();
   let failure: unknown;
-  const lines = runCommandList(
+  const lines = runCommandsResult(
     runtime,
     [
       ...lock,

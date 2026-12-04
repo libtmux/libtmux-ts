@@ -134,7 +134,7 @@ async function waitOnPane<T>(
 ): Promise<T> {
   const { signal, timeoutMs } = options;
   requireCount("timeoutMs", timeoutMs, MAX_TIMER_MS);
-  if (isAborted(signal)) throw cancelled(signal);
+  if (signal?.aborted === true) throw cancelled(signal);
   const daemon = await requirePaneWait(runtime, signal);
   const deadline = timeoutMs === undefined ? Infinity : performance.now() + timeoutMs;
   const stop = new AbortController();
@@ -252,7 +252,7 @@ export async function waitForPaneText(
 ): Promise<string> {
   const { daemon, signal, timeoutMs } = options;
   requireCount("timeoutMs", timeoutMs, MAX_TIMER_MS);
-  if (isAborted(signal)) throw cancelled(signal);
+  if (signal?.aborted === true) throw cancelled(signal);
   const matches =
     typeof pattern === "string"
       ? (line: string): boolean => line.includes(pattern)

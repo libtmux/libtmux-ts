@@ -191,9 +191,6 @@ export async function runCommandsResult(
   return result;
 }
 
-/** Run a tmux command list when the caller needs stderr as well as stdout. */
-export const runCommandList = runCommandsResult;
-
 /** The configured executable's own version: the tmux a command on a cold socket starts. */
 export async function executableTmuxVersion(
   runtime: RuntimeContext,
