@@ -9,6 +9,48 @@ import { describeStartupFailure } from "../src/server.js";
 import { describeStartup } from "../src/startup.js";
 import { serverFor, structured, withClient, withServer } from "./support/server_harness.js";
 
+test("pane corners follow the visible layout through zoom and restore", async () => {
+  await withServer(async (fixture) => {
+    await withClient(fixture, async (client) => {
+      const created = structured<{ paneId: string; windowId: string }>(
+        await client.callTool({ name: "create_session", arguments: { name: "corners" } }),
+      );
+      const split = structured<{ pane: { id: string } }>(
+        await client.callTool({ name: "split_window", arguments: { paneId: created.paneId } }),
+      );
+      const checkCorners = async (zoomed: boolean): Promise<void> => {
+        const resized = await client.callTool({
+          name: "resize_pane",
+          arguments: { paneId: split.pane.id, zoom: zoomed },
+        });
+        expect(resized.isError).not.toBe(true);
+        await Promise.all(
+          ["top-left", "top-right", "bottom-left", "bottom-right"].map(async (corner) => {
+            const target = `${created.windowId}.{${corner}}`;
+            const native = await fixture.executeText([
+              "display-message",
+              "-p",
+              "-t",
+              target,
+              "#{pane_id}",
+            ]);
+            const result = structured<{ pane: { id: string } }>(
+              await client.callTool({
+                name: "find_pane_by_position",
+                arguments: { corner, windowId: created.windowId },
+              }),
+            );
+            expect(result.pane.id).toBe(native.stdout[0]!);
+            if (zoomed) expect(result.pane.id).toBe(split.pane.id);
+          }),
+        );
+      };
+      await checkCorners(true);
+      await checkCorners(false);
+    });
+  });
+});
+
 testControl(
   "the stdio server executes the retained capability surface end to end",
   async () => {
