@@ -49,6 +49,14 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+`ownSession`, `ownWindow` and `ownPane` return scoped ownership receipts.
+Adoption is explicit. Cleanup checks the receipt inside tmux before acting,
+including after daemon replacement. (#63)
+
+`findOrCreateSession`, `findOrCreateWindow` and `findOrCreatePane` return
+an owner for a new resource or a borrowed handle for an existing one.
+`withOwned` disposes an owner when its callback returns or throws. (#63)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`
