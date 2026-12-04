@@ -591,9 +591,8 @@ export function registerTargetTools(registry: ToolRegistry, context: ToolContext
   const readBatchOperationSchemas = eligibleReadBatchTools.map((tool) =>
     z
       .object({
-        arguments: z
-          .object(registry.nativeInputShape(tool))
-          .strict()
+        arguments: registry
+          .nativeInputSchema(tool)
           .optional()
           .describe(
             `Arguments for \`${tool}\`, exactly the shape it takes when called on its own.`,

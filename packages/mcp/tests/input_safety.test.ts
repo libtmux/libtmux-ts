@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { TmuxTransportError, type ServerSnapshot } from "libtmux";
+import { z } from "zod";
 import type { CallerIdentity } from "../src/caller.js";
 import { isPaneInputConflict, reserveFramedCommand } from "../src/command.js";
 import type { InputAuthority, ToolContext } from "../src/context.js";
@@ -56,8 +57,8 @@ function collectInputHandlers(context: ToolContext): ReadonlyMap<string, InputHa
 function collectTargetHandlers(context: ToolContext): ReadonlyMap<string, InputHandler> {
   const handlers = new Map<string, InputHandler>();
   const registry = {
-    nativeInputShape(): object {
-      return {};
+    nativeInputSchema(): z.ZodObject {
+      return z.strictObject({});
     },
     registerTool(name: string, _config: unknown, handler: InputHandler): object {
       handlers.set(name, handler);
