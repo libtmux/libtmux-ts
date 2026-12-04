@@ -784,10 +784,11 @@ test("resize_pane treats zoom as a state rather than passing tmux's toggle throu
           name: "create_session",
         }),
       );
-      await client.callTool({
-        arguments: { paneId: created.paneId, vertical: true },
+      const split = await client.callTool({
+        arguments: { paneId: created.paneId, direction: "below" },
         name: "split_window",
       });
+      expect(split.isError, JSON.stringify(split.content)).not.toBe(true);
 
       const zoomed = async (): Promise<boolean> =>
         structured<{ window: { zoomed: boolean } }>(

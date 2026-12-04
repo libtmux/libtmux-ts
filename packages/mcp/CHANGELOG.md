@@ -45,6 +45,9 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 
 ## Unreleased
 
+MCP tools reject unknown argument names before running a call. Tool discovery
+and batched reads advertise the same strict input schemas. (#302)
+
 ## 0.1.4 (2026-11-22)
 
 ### `@libtmux/mcp`

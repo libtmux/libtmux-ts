@@ -174,6 +174,36 @@ async function withClient(
   }
 }
 
+test("discovery and calls reject unknown top-level tool arguments", async () => {
+  await withClient(
+    { LIBTMUX_TOOLSETS: Object.keys(TOOLS_BY_TOOLSET).join(",") },
+    async (client) => {
+      const { tools } = await client.listTools();
+      expect(
+        tools
+          .filter((tool) => tool.inputSchema.additionalProperties !== false)
+          .map((tool) => tool.name),
+      ).toEqual([]);
+      const args = { pattern: "done", widnowId: "@0" };
+      const requests = [
+        { name: "search_panes", arguments: args },
+        {
+          name: "call_read_tools_batch",
+          arguments: { operations: [{ tool: "search_panes", arguments: args }] },
+        },
+        { name: "create_window", arguments: { session: "$0", widnowId: "@0" } },
+      ];
+      const replies = await Promise.all(requests.map((request) => client.callTool(request)));
+      for (const result of replies) {
+        expect(result.isError).toBe(true);
+        const text = JSON.stringify(result.content);
+        expect(text).toContain("-32602");
+        expect(text).toContain("widnowId");
+      }
+    },
+  );
+});
+
 test("one manifest governs every toolset subset, selection, metadata, and reporting", async () => {
   expect(() => resolvePolicy({ LIBTMUX_SAFETY: "readonly" })).toThrow(
     /LIBTMUX_SAFETY.*LIBTMUX_TOOLSETS/u,
