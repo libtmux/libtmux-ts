@@ -5,6 +5,7 @@ import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { TmuxTransportError, type Pane, type ServerSnapshot } from "libtmux";
+import { PaneTail, type PaneTailChange } from "libtmux/pane-tail";
 import { isPaneInputConflict, reserveFramedCommand, runFramedCommand } from "../src/command.js";
 import {
   frame,
@@ -15,7 +16,6 @@ import {
   withoutForeignFraming,
 } from "../src/command_frame.js";
 import type { InputAuthority, ToolContext } from "../src/context.js";
-import { PaneTail, type PaneTailChange } from "../src/pane_tail.js";
 import { resolvePolicy } from "../src/policy.js";
 
 describe("command framing", () => {

@@ -203,6 +203,7 @@ invocations a snapshot and a hundred queries make.
   - [`Pane.waitForExit`: wait for a pane you did not start](#panewaitforexit-wait-for-a-pane-you-did-not-start)
 - [Watch tmux change](#watch-tmux-change)
   - [`Server.watch`: hear changes as they happen](#serverwatch-hear-changes-as-they-happen)
+  - [`PaneTail.open`: retain output with a cursor](#panetailopen-retain-output-with-a-cursor)
   - [`pauseAfterSeconds`: pace a busy pane](#pauseafterseconds-pace-a-busy-pane)
   - [`Server.connect`: pair commands with the observer](#serverconnect-pair-commands-with-the-observer)
   - [Subscribing to a format](#subscribing-to-a-format)
@@ -1358,6 +1359,22 @@ try {
   operation where `lib` lacks `ESNext.Disposable`.
 - A consumer that falls behind loses its oldest events; `events.dropped` counts
   them and `bufferSize` sets the bound. [More](docs/contracts.md#watching).
+
+### `PaneTail.open`: retain output with a cursor
+
+Each reader saves its own cursor. When retained text ages out, a read
+reports how many filtered UTF-8 bytes it missed.
+
+```ts
+import { PaneTail } from "libtmux";
+
+await using tail = await PaneTail.open(server.watch({ target: session.id }), pane.id);
+const cursor = tail.cursor;
+const arriving = tail.changed(5_000);
+await pane.sendKeys("hello");
+await arriving;
+tail.read(cursor);
+```
 
 ### [`pauseAfterSeconds`][ref-watchoptions]: pace a busy pane
 

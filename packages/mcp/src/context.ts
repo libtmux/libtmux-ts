@@ -8,6 +8,7 @@
 
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { ServerSnapshot } from "libtmux";
+import type { PaneTail } from "libtmux/pane-tail";
 import type { Server } from "libtmux/server";
 import {
   readCallerEnvironment,
@@ -18,7 +19,6 @@ import {
   type ServerAuthority,
 } from "./caller.js";
 import { LiveHub } from "./live.js";
-import type { PaneTail } from "./pane_tail.js";
 import type { Policy } from "./policy.js";
 import { fail } from "./results.js";
 import { pinTmuxRoute, type PinnedTmuxRoute } from "./route.js";
