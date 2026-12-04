@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { isColdEndpoint, isServerGone } from "../../src/_internal/operations/command.js";
 import { releaseAtLeast } from "../../src/_internal/runtime/tmux_version.js";
 import {
   VersionCheckTransport,
@@ -13,6 +14,7 @@ import type {
   RawCommandResult,
 } from "../../src/_internal/transport/types.js";
 import {
+  LibTmuxError,
   TmuxServerRestartedError,
   TmuxTransportError,
   VersionTooLowError,
@@ -276,6 +278,30 @@ describe("version probe", () => {
     expect(caught).toBeInstanceOf(TmuxTransportError);
     expect(caught).toMatchObject({ delivery: "not_started", kind: "protocol" });
     expect((caught as Error).message).toBe("cannot reach tmux: something unexpected");
+  });
+
+  test("recognizes a daemon exit during an in-flight probe or guarded listing", () => {
+    const { marker, request: probe } = daemonProbe({ executable: "tmux", globalArgs: [] });
+    let failure: unknown;
+    try {
+      interpretProbe(answer(probe, 1, "server exited unexpectedly\n"), marker);
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure).toBeInstanceOf(TmuxTransportError);
+    expect(isColdEndpoint(failure)).toBe(false);
+    expect(isServerGone(failure)).toBe(true);
+    expect(isServerGone(new LibTmuxError("server exited unexpectedly"))).toBe(true);
+    expect(isServerGone(new LibTmuxError("tmux command failed with status 1"))).toBe(false);
+    expect(
+      isServerGone(
+        new TmuxTransportError("server exited unexpectedly", {
+          kind: "cancelled",
+          delivery: "not_started",
+        }),
+      ),
+    ).toBe(false);
   });
 
   test("does not take another marker's refusal for its own", () => {

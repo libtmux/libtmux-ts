@@ -3,6 +3,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { access, mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isServerGone } from "../../src/_internal/operations/command.js";
 import { leaseTimer } from "../../src/_internal/operations/program_lease.js";
 import {
   prepareRunRoot,
@@ -648,6 +649,40 @@ describe("program runs", () => {
   );
 
   testProgram(
+    "run and streaming spawn name exit-unattached on a departing daemon",
+    async () => {
+      await withServer(async (_server, directory, fixture) => {
+        const configFile = join(directory, "exit-unattached.conf");
+        await writeFile(configFile, "set -g exit-unattached on\n");
+        const options = {
+          configFile,
+          environment: fixture.controllerEnvironment,
+          tmuxBin: fixture.tmuxExecutable,
+        };
+        const run = new Server({ ...options, socketPath: join(directory, "run") });
+        const stream = new Server({ ...options, socketPath: join(directory, "stream") });
+        try {
+          const results = await Promise.allSettled([
+            run.run(["echo", "hi"]),
+            stream.spawn(["echo", "hi"], { stream: true }),
+          ]);
+          for (const result of results) {
+            expect(result.status).toBe("rejected");
+            if (result.status === "rejected") {
+              expect(result.reason).toBeInstanceOf(LibTmuxError);
+              expect((result.reason as Error).message).toContain("exit-unattached");
+            }
+          }
+        } finally {
+          if (await run.isAlive()) await run.kill();
+          if (await stream.isAlive()) await stream.kill();
+        }
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
     "a client whose locale is not UTF-8 reads tmux's answers whole",
     async () => {
       await withServer(async (_server, directory, fixture) => {
@@ -712,15 +747,23 @@ describe("program runs", () => {
           socketPath: join(directory, "lone"),
           tmuxBin: fixture.tmuxExecutable,
         });
-        try {
-          // A larger output keeps the server exiting longer, which is when the next run meets it.
-          for (let run = 0; run < 30; run += 1) {
-            // eslint-disable-next-line no-await-in-loop -- each run follows the last one's exit.
-            expect((await lone.run(["seq", "1", "200000"])).exitCode).toBe(0);
-          }
-        } finally {
-          if (await lone.isAlive()) await lone.kill();
-        }
+        await runWithCleanup(
+          async () => {
+            // A larger output keeps the server exiting longer, which is when the next run meets it.
+            for (let run = 0; run < 30; run += 1) {
+              // eslint-disable-next-line no-await-in-loop -- each run follows the last one's exit.
+              expect((await lone.run(["seq", "1", "200000"])).exitCode).toBe(0);
+            }
+          },
+          async () => {
+            try {
+              await lone.kill();
+            } catch (error) {
+              // The last run can take this private daemon down before cleanup reaches it.
+              if (!isServerGone(error)) throw error;
+            }
+          },
+        );
       });
     },
     120_000,
