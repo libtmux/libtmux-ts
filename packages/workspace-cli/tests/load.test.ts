@@ -387,7 +387,7 @@ test("command delay overrides leave later commands using the pane defaults", asy
   await fixture(async (_server, root, run) => {
     const source = join(root, "delay-defaults.json");
     const marker = join(root, "timestamps");
-    const cmd = `'${process.execPath}' -e 'console.log(Date.now())' >> timestamps`;
+    const cmd = `'${process.execPath}' -e 'process.stdout.write(Date.now() + "\\n")' >> timestamps`;
     await writeFile(
       source,
       JSON.stringify({
