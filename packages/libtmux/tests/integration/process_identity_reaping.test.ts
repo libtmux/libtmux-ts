@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
+  awaitProcessExit,
   parseProcStatStartTime,
   readDaemonIdentity,
   readProcessIdentity,
@@ -47,6 +48,25 @@ async function waitForProcessState(
 }
 
 describe("process identity", () => {
+  test("waits for a recorded process through normal exit", async () => {
+    const child = spawn(process.execPath, ["-e", "process.stdin.resume()"], {
+      stdio: ["pipe", "ignore", "ignore"],
+    });
+    const exited = once(child, "exit");
+    try {
+      if (child.pid === undefined) throw new Error("child PID is missing");
+      const identity = await readProcessIdentity(child.pid);
+      if (identity === undefined) throw new Error("child exited before observation");
+      expect(await awaitProcessExit(identity, 20)).toBe(false);
+      child.stdin.end();
+      await exited;
+      expect(await awaitProcessExit(identity, 20)).toBe(true);
+    } finally {
+      child.stdin.end();
+      await exited;
+    }
+  });
+
   test("parses field 22 after the final parenthesis without numeric coercion", () => {
     const line =
       "91 (tmux: odd ) server) S " +
