@@ -95,7 +95,12 @@ test("the CLI exits on interrupt with an unread stdout pipe", async () => {
   await writeFile(join(root, "dev.json"), '{"session_name":"dev","windows":[]}');
   await writeFile(
     script,
-    `require("node:fs").writeFileSync(${JSON.stringify(marker)}, String(process.pid));process.stdout.write("x".repeat(16 * 1024 * 1024));setInterval(()=>{},1000);`,
+    `const fs = require("node:fs");
+const ready = ${JSON.stringify(marker)};
+fs.writeFileSync(ready + ".tmp", String(process.pid));
+fs.renameSync(ready + ".tmp", ready);
+process.stdout.write("x".repeat(16 * 1024 * 1024));
+setInterval(() => {}, 1000);`,
   );
   const cli = Bun.spawn(
     [
@@ -118,6 +123,7 @@ test("the CLI exits on interrupt with an unread stdout pipe", async () => {
     // eslint-disable-next-line no-await-in-loop -- Wait for the owned editor before interrupting its CLI.
     while (!(await Bun.file(marker).exists()) && Date.now() < deadline) await Bun.sleep(10);
     const editorPid = Number(await readFile(marker, "utf8"));
+    expect(editorPid).toBeGreaterThan(0);
     await Bun.sleep(50);
     cli.kill("SIGINT");
     expect(await Promise.race([cli.exited, Bun.sleep(1500).then(() => -1)])).toBe(130);
