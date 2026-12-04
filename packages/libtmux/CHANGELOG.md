@@ -94,6 +94,9 @@ probe with no local file raises `ServerNotLocalError`. (#337)
 when the pane's application enables them. It also accepts `timeoutMs` and
 `signal`. (#275)
 
+`Window.resize` documents the switch to manual sizing and how to restore the
+inherited policy. (#345)
+
 ### Fixed
 
 - `Server.run` and `Server.spawn` search the program's working directory when
