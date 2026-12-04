@@ -51,6 +51,11 @@ and batched reads advertise the same strict input schemas. (#302)
 `search_panes` documents its session filter and how to read a pane in a
 particular window. (#314)
 
+`get_server_info` returns `libraryFeatures` and `libraryWorkarounds` in text
+and structured results. The version, daemon PID and counts come from one
+snapshot. `tools/list` and `tmux://capabilities` describe the configured MCP
+surface. (#225)
+
 `find_pane_by_position` returns the visible pane for every corner of a zoomed
 window. (#338)
 
