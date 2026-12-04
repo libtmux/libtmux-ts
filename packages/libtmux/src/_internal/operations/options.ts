@@ -2,7 +2,7 @@ import type { CommandOptions } from "../../common.js";
 import { OPTION_SCOPE_FLAG_MAP, type OptionScope } from "../../constants.js";
 import type { SetOptionOptions } from "../../types.js";
 import type { RuntimeContext } from "../runtime/context.js";
-import { literalFormat, runCommand } from "./command.js";
+import { literalFormat, runCommand, runCommands } from "./command.js";
 
 function scopeArguments(scope: OptionScope): readonly string[] {
   const flag = OPTION_SCOPE_FLAG_MAP[scope];
@@ -132,9 +132,8 @@ export async function showOptions(
  * This resolves the two, so `history-limit` and `default-shell` have an answer
  * on any object rather than only on whichever scope happens to hold them.
  *
- * tmux marks an inherited entry by suffixing the name with `*`, which is
- * stripped here: the name is the option's, and where it came from is answered
- * by whether `showOptions` also reports it.
+ * Bulk `show-options -A` resolves built-ins and lists only local user options.
+ * Read user options from their parent tables in the same tmux command list.
  */
 export async function showResolvedOptions(
   runtime: RuntimeContext,
@@ -142,17 +141,34 @@ export async function showResolvedOptions(
   target?: string | null,
   commandOptions: CommandOptions = {},
 ): Promise<ReadonlyMap<string, string>> {
-  const lines = await runCommand(
-    runtime,
-    ["show-options", "-A", ...scopeArguments(scope), ...(target == null ? [] : ["-t", target])],
-    commandOptions,
-  );
+  const targetArgs = target == null ? [] : ["-t", target];
+  const own = ["show-options", "-A", ...scopeArguments(scope), ...targetArgs];
+  // A bare dash cannot be an option record, which starts with a name.
+  const boundary = "-";
+  const commands =
+    scope === "server"
+      ? [own]
+      : [
+          ["show-options", "-g", ...scopeArguments(scope === "session" ? "session" : "window")],
+          ...(scope === "pane" ? [["show-options", "-w", ...targetArgs]] : []),
+          ["display-message", "-p", "--", boundary],
+          own,
+        ];
+  const lines = await runCommands(runtime, commands, commandOptions);
 
   const options = new Map<string, string>();
+  let parentTable = scope !== "server";
   for (const line of lines) {
+    if (line === boundary) {
+      parentTable = false;
+      continue;
+    }
+    const userOption = line.startsWith("@");
+    if (parentTable && !userOption) continue;
     const parsed = parseNameValueLine(line);
     if (parsed === undefined) continue;
-    options.set(parsed[0].endsWith("*") ? parsed[0].slice(0, -1) : parsed[0], parsed[1]);
+    const [name, value] = parsed;
+    options.set(!userOption && name.endsWith("*") ? name.slice(0, -1) : name, value);
   }
   return options;
 }
