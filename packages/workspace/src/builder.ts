@@ -394,7 +394,7 @@ async function focusRequested(
   for (const [index, desired] of workspace.windows.entries()) {
     const window = current.windows.at(index);
     if (window === undefined) continue;
-    const paneIndex = desired.panes.findIndex((entry) => paneWantsFocus(entry));
+    const paneIndex = desired.panes.findLastIndex(paneWantsFocus);
     if (paneIndex >= 0) {
       const pane = window.panes.at(paneIndex);
       // eslint-disable-next-line no-await-in-loop -- Selection is ordered; the last one wins.
