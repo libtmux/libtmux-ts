@@ -74,6 +74,12 @@ command options so callers can cancel layout and focus requests.
 `Window.rename` accepts command options to cancel a pending rename or set
 its deadline.
 
+`Server.newSession` names `destroy-unattached` when that option removes the
+new session. `Server.newSession`, `Server.run` and `Server.spawn` name
+`exit-unattached` when it shuts down the daemon. The diagnosis retains any
+underlying error. A failed streaming probe surfaces its failure. A successful
+probe with no local file raises `ServerNotLocalError`. (#337)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`
