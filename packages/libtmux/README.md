@@ -1360,21 +1360,43 @@ try {
 - A consumer that falls behind loses its oldest events; `events.dropped` counts
   them and `bufferSize` sets the bound. [More](docs/contracts.md#watching).
 
-### `PaneTail.open`: retain output with a cursor
+### [`PaneTail.open`](src/pane_tail.ts): retain output with a cursor
 
-Each reader saves its own cursor. When retained text ages out, a read
-reports how many filtered UTF-8 bytes it missed.
+`libtmux/pane-tail` follows a pane's filtered text from the time the tail opens.
+Pass a fresh [`Server.watch`][ref-server-watch] stream for its session. The watch
+requires tmux 3.7 or newer. [`Pane.capture`][ref-pane-capture] reads the screen.
 
 ```ts
-import { PaneTail } from "libtmux";
+import { Server } from "libtmux";
+import { PaneTail } from "libtmux/pane-tail";
 
-await using tail = await PaneTail.open(server.watch({ target: session.id }), pane.id);
-const cursor = tail.cursor;
-const arriving = tail.changed(5_000);
-await pane.sendKeys("hello");
-await arriving;
-tail.read(cursor);
+const server = new Server({ socketName: `libtmux-tail-${process.pid}`, configFile: "/dev/null" });
+try {
+  const session = await server.newSession({ name: "tail", shellCommand: "cat" });
+  const pane = session.panes.one();
+  await using tail = await PaneTail.open(server.watch({ target: session.id }), pane.id);
+
+  const cursor = tail.cursor;
+  const arriving = tail.changed(5_000);
+  await pane.sendKeys("x", { enter: false, literal: true });
+  const change = await arriving;
+  if (change !== "changed") throw new Error(`Waiting for output ended with ${change}`);
+
+  const next = tail.read(cursor);
+  console.log(next.text, next.missedBytes); // x 0
+  console.log(tail.read(next.cursor).text === ""); // true
+} finally {
+  await server.kill();
+}
 ```
+
+Save the returned cursor for the next read of the same tail. `maxBytes` bounds
+retention to 256 KiB by default. `missedBytes` counts the filtered UTF-8 bytes
+evicted between the saved cursor and the retained text.
+
+`await using` closes the watch. The tail ends on a reconnect or dropped events
+and records the cause in `endReason`.
+[More about pane-tail cursors](docs/contracts.md#retain-pane-output-with-cursors).
 
 ### [`pauseAfterSeconds`][ref-watchoptions]: pace a busy pane
 
@@ -2211,6 +2233,8 @@ constant surface. Each model is also its own subpath:
 
 - `libtmux/server`, `libtmux/session`, `libtmux/window`, `libtmux/pane`,
   `libtmux/program`, `libtmux/client` and `libtmux/selection`.
+- `libtmux/pane-tail` to
+  [follow pane output with a cursor](#panetailopen-retain-output-with-a-cursor).
 - `libtmux/constants`, `libtmux/common` and `libtmux/errors`, as supporting
   subpaths.
 - `libtmux/testing`, to [record and replay](#test-your-own-code) a server's
