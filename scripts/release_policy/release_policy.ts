@@ -69,6 +69,10 @@ export function assertSemanticVersion(value: string): void {
   parseSemanticVersion(value);
 }
 
+export function isPrerelease(version: string): boolean {
+  return parseSemanticVersion(version).prerelease !== undefined;
+}
+
 export function compareSemanticVersions(leftValue: string, rightValue: string): number {
   const left = parseSemanticVersion(leftValue);
   const right = parseSemanticVersion(rightValue);
