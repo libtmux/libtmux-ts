@@ -2,7 +2,7 @@ import type { CommandOptions, CommandResult } from "../../common.js";
 import type { DaemonGuard } from "../../engine.js";
 import { LibTmuxError, TmuxCommandError, TmuxServerRestartedError } from "../../errors.js";
 import type { TmuxVersion } from "../../types.js";
-import { invalidateRuntimeEpoch, lastObservedDaemon } from "../runtime/context.js";
+import { lastObservedDaemon, observeDaemonRefusal } from "../runtime/context.js";
 import type { RuntimeContext } from "../runtime/context.js";
 import { parseTmuxVersion } from "../runtime/tmux_version.js";
 import { executableProbe, executableVersion, requireCoreVersion } from "../support/versions.js";
@@ -76,10 +76,7 @@ async function executeCommand(
       }),
     );
   } catch (error) {
-    // The daemon this runtime believed in is gone. Moving the epoch on is what
-    // makes every other handle from it refuse locally, instead of each one
-    // learning the same thing from tmux one command at a time.
-    if (error instanceof TmuxServerRestartedError) invalidateRuntimeEpoch(runtime);
+    if (error instanceof TmuxServerRestartedError) observeDaemonRefusal(runtime, daemon);
     throw error;
   }
   const result = adaptRawResult(raw);
@@ -152,7 +149,7 @@ export async function runCommands(
       }),
     );
   } catch (error) {
-    if (error instanceof TmuxServerRestartedError) invalidateRuntimeEpoch(runtime);
+    if (error instanceof TmuxServerRestartedError) observeDaemonRefusal(runtime, daemon);
     throw error;
   }
   const result = adaptRawResult(raw);
