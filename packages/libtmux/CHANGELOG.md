@@ -49,6 +49,11 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+- `Pane.runCommand` uses a pane's existing POSIX shell and reports the
+  framed command's exit status and retained output. It reports suspected
+  outside writing and whether tmux may have accepted the input at timeout
+  or cancellation. (#289)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`
