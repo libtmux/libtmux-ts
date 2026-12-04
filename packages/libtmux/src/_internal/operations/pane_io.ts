@@ -1,5 +1,12 @@
-import type { CaptureOptions, SendKeysOptions } from "../../types.js";
+import { LibTmuxError, VersionTooLowError } from "../../errors.js";
+import type {
+  CapturedRow,
+  CaptureOptions,
+  CaptureRowsOptions,
+  SendKeysOptions,
+} from "../../types.js";
 import type { RuntimeContext } from "../runtime/context.js";
+import { capabilitySince, hasCapability } from "../support/capabilities.js";
 import { runCommand, runCommands } from "./command.js";
 
 /**
@@ -35,6 +42,18 @@ export async function sendKeys(
   await runCommands(runtime, [text, ["send-keys", ...at, "Enter"]], options);
 }
 
+function captureArguments(paneId: string | null, options: CaptureRowsOptions): string[] {
+  return [
+    "capture-pane",
+    "-p",
+    ...(paneId == null ? [] : ["-t", paneId]),
+    ...(options.alternateScreen === true ? ["-a"] : []),
+    ...(options.escapeSequences === true ? ["-e"] : []),
+    ...(options.start === undefined ? [] : ["-S", String(options.start)]),
+    ...(options.end === undefined ? [] : ["-E", String(options.end)]),
+  ];
+}
+
 /** Capture a pane's contents as lines, without the trailing blank line tmux emits. */
 export async function capturePane(
   runtime: RuntimeContext,
@@ -43,21 +62,52 @@ export async function capturePane(
 ): Promise<readonly string[]> {
   const lines = await runCommand(
     runtime,
-    [
-      "capture-pane",
-      "-p",
-      ...(paneId == null ? [] : ["-t", paneId]),
-      ...(options.alternateScreen === true ? ["-a"] : []),
-      ...(options.escapeSequences === true ? ["-e"] : []),
-      ...(options.joinWrapped === true ? ["-J"] : []),
-      ...(options.start === undefined ? [] : ["-S", String(options.start)]),
-      ...(options.end === undefined ? [] : ["-E", String(options.end)]),
-    ],
+    [...captureArguments(paneId, options), ...(options.joinWrapped === true ? ["-J"] : [])],
     options,
   );
   let end = lines.length;
   while (lines[end - 1] === "") end -= 1;
   return end === lines.length ? lines : Object.freeze(lines.slice(0, end));
+}
+
+/** Read the timestamp prefix from each physical row, before any text. */
+export async function capturePaneRows(
+  runtime: RuntimeContext,
+  paneId: string,
+  options: CaptureRowsOptions = {},
+): Promise<readonly CapturedRow[]> {
+  const capability = "capture-history-time";
+  const { daemon, tmuxVersion } = await runtime.capabilities.bind(options.signal);
+  if (!hasCapability(capability, tmuxVersion)) {
+    const since = capabilitySince(capability).raw;
+    throw new VersionTooLowError({
+      criteriaName: "capture history-entry times",
+      delivery: "not_started",
+      remedy: `Upgrade tmux to ${since} or newer and restart the server`,
+      serverVersion: tmuxVersion.raw,
+      since,
+    });
+  }
+  const rows = await runCommand(runtime, [...captureArguments(paneId, options), "-I"], {
+    ...options,
+    daemon,
+  });
+  return Object.freeze(
+    rows.map((row) => {
+      const separator = row.indexOf(" ");
+      const prefix = row.slice(0, separator);
+      const seconds = Number(prefix);
+      if (separator < 1 || !/^\d+$/u.test(prefix) || !Number.isSafeInteger(seconds)) {
+        throw new LibTmuxError("tmux returned an invalid capture timestamp", {
+          subcommand: "capture-pane",
+        });
+      }
+      return Object.freeze({
+        historyEnteredAt: seconds === 0 ? null : seconds,
+        text: row.slice(separator + 1),
+      });
+    }),
+  );
 }
 
 /** Discard a pane's scrollback history. */

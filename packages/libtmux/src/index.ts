@@ -21,7 +21,9 @@ export {
 
 export type {
   AbortLike,
+  CapturedRow,
   CaptureOptions,
+  CaptureRowsOptions,
   ConnectOptions,
   ConnectionOptions,
   CmdOptions,

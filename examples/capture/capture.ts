@@ -1,4 +1,4 @@
-import type { Server } from "libtmux";
+import type { Pane, Server } from "libtmux";
 
 /**
  * Move text through a tmux buffer, and read what a pane is showing.
@@ -38,4 +38,16 @@ export async function readPane(server: Server): Promise<readonly string[]> {
   const pane = session.activePane;
   if (pane === undefined) throw new Error("a new session always has one pane");
   return pane.capture({ start: -100 });
+}
+
+/** Read recorded history-entry times as UTC dates on tmux 3.8 or newer. */
+export async function readPaneHistory(
+  pane: Pane,
+): Promise<readonly { time: string; text: string }[]> {
+  const rows = await pane.captureRows({ start: -100 });
+  return rows.flatMap(({ historyEnteredAt, text }) =>
+    historyEnteredAt === null
+      ? []
+      : [{ time: new Date(historyEnteredAt * 1000).toISOString(), text }],
+  );
 }

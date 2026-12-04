@@ -8,6 +8,7 @@ import {
   TestServer,
   makeTestDirectory,
 } from "../../src/_internal/test/testkit.js";
+import { VersionTooLowError } from "../../src/errors.js";
 import type { Pane } from "../../src/pane.js";
 import { Server } from "../../src/server.js";
 
@@ -189,6 +190,69 @@ describe("pane input and capture", () => {
       // the visible region rather than erroring.
       const afterClear = await pane.capture({ start: -50 });
       expect(afterClear.length).toBeGreaterThan(0);
+    });
+  }, 40_000);
+
+  test("captures each retained physical row with its history-entry time on tmux 3.8", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      await server.setGlobalOption("session", "history-limit", "8");
+      const before = Math.floor(Date.now() / 1000);
+      const { activePane: pane } = await server.newSession({
+        name: "history-time",
+        height: 4,
+        width: 12,
+        shellCommand:
+          "stty -echo; printf 'pruned\\n1\\n2\\n3\\n4\\n5\\n6\\n7\\n8\\n9\\n" +
+          "\\n123456789ABCwrapped\\n  123 epoch\\nlast\\nVISIBLE'; " +
+          "read -r phase; printf '\\033[?1049hALT'; read -r phase; printf '\\033[?1049l'; exec cat",
+      });
+      if (pane === undefined) throw new Error("a new session has one pane");
+      await captureUntil(pane, (lines) => lines.includes("VISIBLE"));
+      const joined = await pane.capture({ start: -100, joinWrapped: true });
+      expect(joined).toContain("123456789ABCwrapped");
+      if (!(await server.versionAtLeast("3.8"))) {
+        await expect(pane.captureRows()).rejects.toBeInstanceOf(VersionTooLowError);
+        return;
+      }
+
+      const rows = await pane.captureRows({ start: -100 });
+      expect(rows.map(({ text }) => text)).toEqual([
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "",
+        "123456789ABC",
+        "wrapped",
+        "  123 epoch",
+        "last",
+        "VISIBLE",
+      ]);
+      const after = Math.floor(Date.now() / 1000);
+      for (const row of rows.slice(0, 8)) {
+        expect(row.historyEnteredAt ?? 0).toBeGreaterThanOrEqual(before);
+        expect(row.historyEnteredAt ?? 0).toBeLessThanOrEqual(after);
+      }
+      expect(rows.slice(8).map(({ historyEnteredAt }) => historyEnteredAt)).toEqual([
+        null,
+        null,
+        null,
+        null,
+      ]);
+      expect(await pane.captureRows({ start: -2, end: -1 })).toEqual(rows.slice(6, 8));
+
+      await pane.sendKeys("first");
+      await captureUntil(pane, (lines) => lines.some((line) => line.endsWith("ALT")));
+      expect((await pane.captureRows()).some(({ text }) => text === "")).toBe(true);
+      expect(await pane.captureRows({ alternateScreen: true, start: -100 })).toEqual(rows.slice(8));
+
+      await pane.sendKeys("second");
+      await captureUntil(pane, (lines) => lines.includes("VISIBLE"));
+      await pane.clearHistory();
+      expect(await pane.captureRows({ start: -100 })).toEqual(rows.slice(8));
     });
   }, 40_000);
 
