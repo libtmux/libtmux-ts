@@ -2107,20 +2107,22 @@ assertSupportedTmux("3.4"); // returns; throws VersionTooLowError below the floo
 
 ### Features above the floor
 
-Ordinary operations need tmux 3.3a on the running daemon. A feature that
-needs more refuses on an older daemon with `VersionTooLowError` before it
-sends anything, and the rest of the package keeps working there.
+Ordinary operations need tmux 3.3a on the running daemon. When a feature needs
+a newer daemon, catch `VersionTooLowError` to read the required and running
+versions. When a particular release mishandles the supplied arguments, the
+guard throws `TmuxTransportError` with `kind: "protocol"`. Both refusals carry
+`delivery: "not_started"` because the guard stops the requested command before dispatch.
 
-| Feature                                                                          | Needs           | Below that                             |
-| -------------------------------------------------------------------------------- | --------------- | -------------------------------------- |
-| [`run`][ref-server-run], [`spawn`][ref-server-spawn]; MCP `run_program`          | 3.8             | refused before any session is made     |
-| `watch`, `connect`, `withConnection`; the MCP server's live streams              | 3.7             | refused before any client attaches     |
-| `deleteBuffer`, a buffer rename, MCP `paste_text`                                | 3.4             | refused, no buffer touched             |
-| [`runShell`][ref-server-runshell] returning the command's output                 | 3.5             | refused; `cmd("run-shell", …)` runs it |
-| a layout string for `select-layout` that is not a preset or checksummed          | 3.4             | refused before it can crash tmux       |
-| `break-pane` without `-n`, or `-n` without `-P`, and names containing `:` or `.` | not exactly 3.7 | refused on 3.7 only                    |
-| `split-window -p`, as literal argv                                               | not exactly 3.4 | refused on 3.4 only                    |
-| `refresh-client -l`, as literal argv ([why 3.6a][tmux-3-6a-changes])             | 3.6a            | refused before it can stop tmux        |
+| Feature                                                                                                 | Available on                       | Refusal                                                      |
+| ------------------------------------------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------ |
+| [`run`][ref-server-run], [`spawn`][ref-server-spawn], MCP `run_program`                                 | 3.8 and newer                      | `VersionTooLowError` before creating a session               |
+| `watch`, `connect`, `withConnection`, the MCP server's live streams                                     | 3.7 and newer                      | `VersionTooLowError` before attaching a client               |
+| `deleteBuffer`, buffer rename, MCP `paste_text`                                                         | 3.4 and newer                      | `VersionTooLowError` before changing a buffer                |
+| [`runShell`][ref-server-runshell] returning output                                                      | 3.5 and newer                      | `VersionTooLowError`; `cmd("run-shell", …)` can still run it |
+| `refresh-client -l` as literal argv ([tmux change][tmux-3-6a-changes])                                  | 3.6a and newer                     | `VersionTooLowError` before querying the terminal            |
+| `select-layout` with a layout other than a preset or checksummed layout                                 | 3.4 and newer                      | `TmuxTransportError`                                         |
+| `break-pane` without `-n`, or with `-n` and no `-P`; names containing `:` or `.` passed as literal argv | Every supported release except 3.7 | `TmuxTransportError`                                         |
+| `split-window -p` as literal argv                                                                       | Every supported release except 3.4 | `TmuxTransportError`; use `-l N%` on 3.4                     |
 
 The guard reads each command's own argv. A command carried inside a string tmux
 parses itself, such as an `if-shell` body, a hook or a key binding, is sent as
