@@ -49,6 +49,9 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+The support notes document delayed native exit status on older tmux builds
+linked with `libutempter`. (#313)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`

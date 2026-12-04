@@ -2003,7 +2003,9 @@ pane moves, so the session is resolved through `$TMUX_PANE`.
 ## tmux versions
 
 - tmux 3.3a and newer. The format registry withholds newer fields from an older
-  server, so each version is asked only for the fields it has.
+  server, so each version is asked only for the fields it has. On builds before
+  3.6 linked with `libutempter`, a retained pane can report an empty exit
+  status until tmux processes another child exit.
 - Release candidates are not supported:
   [why](https://libtmux.org/en/tmux/guides/tmux-support/#release-candidates).
 
