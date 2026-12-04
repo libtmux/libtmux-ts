@@ -111,6 +111,12 @@
       "import": "./dist/program.js",
       "default": "./dist/program.js"
     },
+    "./activity-journal": {
+      "types": "./dist/activity_journal.d.ts",
+      "bun": "./src/activity_journal.ts",
+      "import": "./dist/activity_journal.js",
+      "default": "./dist/activity_journal.js"
+    },
     "./client": {
       "types": "./dist/client.d.ts",
       "bun": "./src/client.ts",
