@@ -449,8 +449,9 @@ for that commit to pass the supported Bun, Node, package, and boundary tmux
 (`scope: edges`) gates. Set `GITHUB_EVENT_NAME=workflow_dispatch` when running
 the coordinator locally to use its dry-run mode without an npm identity.
 
-The release coordinator first requires every package version and internal
-`libtmux` dependency to agree. It then builds every npm tarball and reads
+After changing the package versions and internal `libtmux` dependencies, run
+`bun install --lockfile-only`. The release coordinator checks those versions and
+ranges against the release packages in `bun.lock` before packing. It then builds every npm tarball and reads
 every package, target version, integrity digest, and dist-tag before publishing
 any of them. It publishes those exact tarballs, then checks all registry
 artifacts and tags again. A partial rerun skips an existing version only when
