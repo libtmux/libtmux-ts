@@ -25,6 +25,11 @@ export const SOURCES = [
 
 const ROOT_SOURCES = [
   {
+    file: "src/pane.ts",
+    functions: ["waitForAnyPaneText", "waitForAllPaneText"],
+    types: [],
+  },
+  {
     file: "src/selection.ts",
     functions: ["encodeWhereDocument", "decodeWhereDocument"],
     types: [],

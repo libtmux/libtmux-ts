@@ -16,7 +16,56 @@ not that it is unpublished.
 
 ## Functions
 
-[`encodeWhereDocument`](#encodewheredocument) · [`decodeWhereDocument`](#decodewheredocument) · [`isSafeInteger`](#issafeinteger) · [`safeInteger`](#safeinteger) · [`isTmuxName`](#istmuxname) · [`isSplitSize`](#issplitsize) · [`splitSize`](#splitsize)
+[`waitForAnyPaneText`](#waitforanypanetext) · [`waitForAllPaneText`](#waitforallpanetext) · [`encodeWhereDocument`](#encodewheredocument) · [`decodeWhereDocument`](#decodewheredocument) · [`isSafeInteger`](#issafeinteger) · [`safeInteger`](#safeinteger) · [`isTmuxName`](#istmuxname) · [`isSplitSize`](#issplitsize) · [`splitSize`](#splitsize)
+
+### `waitForAnyPaneText`
+
+```ts
+function waitForAnyPaneText(
+  panes: readonly Pane[],
+  pattern: string | RegExp,
+  options: PaneTextGroupOptions = {},
+): Promise<AnyPaneTextResult>;
+```
+
+Return the first matching pane and an outcome for every input slot.
+
+The first successful observation ends the group's owned reads. A failed pane
+leaves the others eligible, and duplicate panes retain distinct positions.
+@throws TypeError if a timeout or concurrency value is outside the accepted range.
+
+```ts
+import { waitForAnyPaneText } from "libtmux";
+
+const ready = await server.newSession({ shellCommand: "printf 'ready\\n'; sleep 30" });
+const result = await waitForAnyPaneText(ready.panes.toArray(), "ready");
+if (result.outcome === "matched") result.match.observation; // "ready"
+```
+
+### `waitForAllPaneText`
+
+```ts
+function waitForAllPaneText(
+  panes: readonly Pane[],
+  pattern: string | RegExp,
+  options: PaneTextGroupOptions = {},
+): Promise<AllPaneTextResult>;
+```
+
+Observe matching text in each pane and return every slot in input order.
+
+A missing pane retains its typed error. Expiry can return earlier matches,
+failures, and unfinished reads together. Captures are independent samples of
+each rendered screen.
+@throws TypeError if a timeout or concurrency value is outside the accepted range.
+
+```ts
+import { waitForAllPaneText } from "libtmux";
+
+const work = await server.newSession({ shellCommand: "printf 'ready\\n'; sleep 30" });
+const result = await waitForAllPaneText(work.panes.toArray(), "ready");
+result.outcomes[0]?.status; // "complete"
+```
 
 ### `encodeWhereDocument`
 
