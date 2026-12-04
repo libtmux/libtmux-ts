@@ -657,14 +657,11 @@ acquired at, so a mutation you need the result of is two calls:
 ```ts
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-change" });
-try {
+await Server.withPrivate(async (server) => {
   const session = await server.newSession({
     name: "work",
     windowName: "editor",
   });
-await Server.withPrivate(async (server) => {
-  const session = await server.newSession({ name: "work", windowName: "editor" });
   const window = session.windows.one({ name: "editor" });
 
   await window.rename("build");
@@ -2367,9 +2364,6 @@ that error.
 ```ts
 import { Server, TmuxCommandError } from "libtmux";
 
-const server = new Server({ socketName: `ltx-errors-${crypto.randomUUID()}` });
-try {
-  await server.newSession({ name: "work" });
 await Server.withPrivate(async (server) => {
   const session = await server.newSession({ name: "work" });
   const pane = session.panes.one();
@@ -2641,11 +2635,8 @@ version after a restart. The immutable report names the minimum release,
 availability and reason for each feature:
 
 ```ts
-import { randomUUID } from "node:crypto";
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: `ltx-version-${randomUUID()}` });
-try {
 await Server.withPrivate(async (server) => {
   await server.newSession({ name: "work" });
   const report = await server.capabilities();
