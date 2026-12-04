@@ -83,8 +83,7 @@ server of its own and stops it on the way out:
 ```ts
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-demo" });
-try {
+await Server.withPrivate(async (server) => {
   const session = await server.newSession({ name: "work" });
   const editor = await session.newWindow({ name: "editor" });
   await editor.split();
@@ -94,9 +93,7 @@ try {
   const found = snapshot.windows.where({ name: "editor" }).one();
   console.log(found.panes.length);
   // 2
-} finally {
-  await server.kill();
-}
+});
 ```
 
 Save as `quickstart.ts` and run it with Node 22 (`--experimental-strip-types`
@@ -393,17 +390,14 @@ $ bun add libtmux
 ```ts
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-package" });
-try {
+await Server.withPrivate(async (server) => {
   const session = await server.newSession({ name: "work" });
   const editor = await session.newWindow({ name: "editor" });
   await editor.split();
 
   await editor.panes.at(0)?.sendKeys("echo hello");
   const lines = await editor.panes.at(0)?.capture();
-} finally {
-  await server.kill();
-}
+});
 ```
 
 Read next: [Snapshots](packages/libtmux/README.md#read-what-tmux-holds) ·
@@ -511,8 +505,7 @@ $ bun add @libtmux/workspace libtmux
 import { applyWorkspace } from "@libtmux/workspace";
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-workspace" });
-try {
+await Server.withPrivate(async (server) => {
   const devPane = { shell_command: "bun dev", focus: true };
   await applyWorkspace(server, {
     session_name: "api",
@@ -521,9 +514,7 @@ try {
       { window_name: "server", panes: [devPane] },
     ],
   });
-} finally {
-  await server.kill();
-}
+});
 ```
 
 Read next: [The config shape](packages/workspace/README.md#describe-a-session) ·
@@ -569,53 +560,6 @@ workspace.
 
 ```console
 $ bun test examples
-```
-
-## How work is arranged
-
-Observation, planning and concurrency compose around one command engine.
-[The full table](packages/libtmux/README.md#choosing-how-work-is-arranged) has
-more.
-
-| Mode       | Turn it on                                        | When to use it                                      |
-| ---------- | ------------------------------------------------- | --------------------------------------------------- |
-| connected  | [`await server.connect()`][ref-server-connect]    | Pairing commands with a persistent event observer   |
-| watching   | [`server.watch()`][ref-server-watch]              | Reacting to a change rather than polling to find it |
-| pipeline   | [`server.pipeline([…])`][ref-server-pipeline]     | Ordered commands when printed output is enough      |
-| planned    | `.plan` + [`server.batch([…])`][ref-server-batch] | Ordered mutations that must return typed handles    |
-| concurrent | `Promise.all`                                     | Independent work that may safely overlap            |
-
-- Twelve windows cost 25 tmux invocations one at a time, 13 through
-  [`pipeline`][ref-server-pipeline] and 14 through [`batch`][ref-server-batch].
-  Each count includes the query that reads the result back.
-- A snapshot is one invocation whatever the server's size, and querying it is
-  none.
-- [The benchmarks](packages/libtmux/docs/benchmarks.md) add wall-clock time and
-  say why `Promise.all` buys nothing over doing the same work in order.
-
-```console
-$ bun packages/libtmux/scripts/bench-modes.ts
-```
-
-### [`maxInFlight`][ref-serveroptions]: bound the tmux processes
-
-Every invocation is a tmux client process, so a `Promise.all` over a whole
-server starts that many. `maxInFlight` caps them. A custom
-[`TmuxEngine`][ref-tmuxengine] runs tmux over SSH or in a container instead.
-
-```ts
-import { Server } from "libtmux";
-
-const server = new Server({ socketName: "libtmux-bounded", maxInFlight: 4 });
-try {
-  const session = await server.newSession({ name: "work" });
-  const names = ["a", "b", "c", "d", "e", "f"];
-  await Promise.all(names.map(async (name) => session.newWindow({ name })));
-  console.log((await server.snapshot()).windows.count());
-  // 7
-} finally {
-  await server.kill();
-}
 ```
 
 ## What it leaves out
