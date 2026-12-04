@@ -350,14 +350,12 @@ function sessionDimensions(context: CLIContext): { width?: number; height?: numb
   return { width, height };
 }
 async function send(pane: Pane, spec: PaneSpec, context: CLIContext): Promise<void> {
-  let enter = spec.data.enter ?? true;
-  let before = spec.data.sleep_before ?? null;
-  let after = spec.data.sleep_after ?? null;
   for (const command of spec.commands) {
     context.signal?.throwIfAborted();
-    if (command.enter !== undefined) enter = command.enter;
-    if (command.sleep_before !== undefined) before = command.sleep_before;
-    if (command.sleep_after !== undefined) after = command.sleep_after;
+    const enter = command.enter ?? spec.data.enter ?? true;
+    const before =
+      command.sleep_before === undefined ? spec.data.sleep_before : command.sleep_before;
+    const after = command.sleep_after === undefined ? spec.data.sleep_after : command.sleep_after;
     if (before) await sleep(Number(before) * 1000, undefined, { signal: context.signal });
     await pane.sendKeys((spec.suppress ? " " : "") + command.cmd, {
       enter: Boolean(enter),
