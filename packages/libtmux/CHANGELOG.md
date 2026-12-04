@@ -49,6 +49,10 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+- `waitForAnyPaneText` and `waitForAllPaneText` accept an ordered list of panes
+  and return one outcome per slot. Both preserve duplicate panes, typed
+  failures, and observations made before cancellation or expiry. (#317)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`
