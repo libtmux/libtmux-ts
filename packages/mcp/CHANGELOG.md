@@ -45,6 +45,9 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 
 ## Unreleased
 
+`search_panes` documents its session filter and how to read a pane in a
+particular window. (#314)
+
 ## 0.1.4 (2026-11-22)
 
 ### `@libtmux/mcp`
