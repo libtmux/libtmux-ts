@@ -199,6 +199,7 @@ invocations a snapshot and a hundred queries make.
   - [`orphanAfterMs`: end it with this process](#orphanafterms-end-it-with-this-process)
 - [Type into a pane and wait](#type-into-a-pane-and-wait)
   - [`Pane.sendKeys`: type, then read what it said](#panesendkeys-type-then-read-what-it-said)
+  - [`Pane.waitForCapture`: wait for text on screen](#panewaitforcapture-wait-for-text-on-screen)
   - [`Server.watch`: wait for a pane to print something](#serverwatch-wait-for-a-pane-to-print-something)
   - [`Pane.waitForStable`: wait for the visible screen to settle](#panewaitforstable-wait-for-the-visible-screen-to-settle)
   - [`Server.connect`: act, then wait, with an observer](#serverconnect-act-then-wait-with-an-observer)
@@ -1348,21 +1349,47 @@ try {
 - The keys and the Enter travel as two commands in one invocation, so nothing
   interleaves between them. [Details](docs/contracts.md#waiting-and-recipes).
 
-On tmux 3.3a or newer, `pane.waitForCapture` returns the screen sample that
-matched a literal string. This command prints the marker only after the
-shell runs it.
+### [`Pane.waitForCapture`](docs/api.md#panewaitforcapture): wait for text on screen
+
+[`Pane.capture`][ref-pane-capture] reads the screen once. After
+[`Pane.sendKeys`][ref-pane-sendkeys], wait for the capture that contains the
+text you expect.
 
 ```ts
-await pane.sendKeys("printf 'build %s\\n' complete");
-const sample = await pane.waitForCapture({ present: "build complete" }, { timeoutMs: 5_000 });
-const completed = sample.lines.find((line) => line.trim() === "build complete");
+import { randomUUID } from "node:crypto";
+import { Server } from "libtmux";
+
+const server = new Server({
+  socketName: `ltx-${randomUUID()}`,
+  configFile: "/dev/null",
+});
+try {
+  const session = await server.newSession({
+    name: "build",
+    shellCommand: "sh",
+    environment: { ENV: "/dev/null", PS1: "$ " },
+  });
+  const pane = session.panes.one();
+  const marker = "build complete";
+
+  const before = await pane.capture();
+  console.log(before.some((line) => line.includes(marker))); // false
+
+  // printf assembles the marker after the shell echoes the command.
+  await pane.sendKeys("printf '\\nbuild %s\\n' complete", { literal: true });
+  const wait = { timeoutMs: 5_000 };
+  const { lines: after } = await pane.waitForCapture({ present: marker }, wait);
+  console.log(after.find((line) => line.includes(marker))); // build complete
+} finally {
+  await server.kill();
+}
 ```
 
-Use `{ absent: "building" }` to wait for a sample without that text. A
-repaint can come and go between reads. On timeout or cancellation,
-`PaneCaptureWaitError.lastObservation` holds the latest successful
-capture, if there was one. Its `cause` identifies what ended the wait.
-[Capture predicates](docs/contracts.md#captured-screen-predicates)
+Use `{ absent: "building" }` to wait for a capture without that text.
+Changes between reads can go unseen. `PaneCaptureWaitError` carries the cause
+and the latest successful capture in `lastObservation`, when available.
+
+More: [Capture predicates](docs/contracts.md#captured-screen-predicates).
 
 ### [`Server.watch`][ref-server-watch]: wait for a pane to print something
 
