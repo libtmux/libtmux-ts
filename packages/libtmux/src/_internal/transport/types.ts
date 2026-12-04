@@ -1,5 +1,6 @@
 import type { CommandResult, DeliveryStatus, OperationStatus } from "../../common.js";
 import type {
+  DaemonGuard,
   TmuxCommand,
   TmuxCommandResult,
   TmuxEngine,
@@ -41,7 +42,7 @@ export function snapshotInvocationRequest(request: CommandRequest): CommandReque
     ...(request.daemonGuard === undefined
       ? {}
       : {
-          daemonGuard: Object.freeze({
+          daemonGuard: Object.freeze<DaemonGuard>({
             pid: request.daemonGuard.pid,
             startTime: request.daemonGuard.startTime,
             ...(request.daemonGuard.generation === undefined
