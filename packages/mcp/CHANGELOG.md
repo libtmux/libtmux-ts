@@ -73,6 +73,10 @@ and the screen captured when live output is unavailable.
 `resize_window` now describes how resizing sets the window’s sizing policy to
 `manual` and how to restore its inherited policy. (#345)
 
+- `create_session`, `create_window` and `split_window` compare the working
+  directory with the original request when its path contains `#`.
+  `split_window` can inherit a path containing `#` from its source pane. (#288)
+
 - After `run_shell_command` times out, `send_keys` accepts one nonliteral
   `C-c` or `C-d` with `enter: false` once the server sees the wrapper
   start in that process. The input cohort must contain only that pane.
