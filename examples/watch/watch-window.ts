@@ -48,9 +48,6 @@ try {
     await events.close();
   }
 } finally {
-  try {
-    if (await server.isAlive()) await server.kill();
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
+  if (await server.isAlive()) await server.kill();
+  await rm(directory, { recursive: true, force: true });
 }

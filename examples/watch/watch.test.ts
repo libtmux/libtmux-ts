@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,6 +30,64 @@ describe("watch", () => {
         expect(child.text().trim()).toBe("window-add\nREADY");
         expect(await readdir(directory)).toEqual([]);
       } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    },
+    30_000,
+  );
+
+  test.skipIf(!tmuxAtLeast("3.7"))(
+    "the README recipe preserves its socket when tmux refuses shutdown",
+    async () => {
+      const tmux = Bun.which("tmux");
+      if (tmux === null) throw new Error("tmux is required to test shutdown");
+      const directory = await mkdtemp(join(tmpdir(), "ltx-watch-refusal-test-"));
+      const recovery = join(directory, "r");
+      const record = join(directory, "socket");
+      try {
+        // A second link lets the test reap the daemon even when the recipe loses its address.
+        await writeFile(
+          join(directory, "tmux"),
+          `#!/bin/sh
+for argument; do
+  if [ "$previous" = "-S" ]; then socket="$argument"; fi
+  case "$argument" in -S?*) socket="\${argument#-S}" ;; esac
+  if [ "$argument" = "kill-server" ]; then
+    case "$socket" in "$TMPDIR"/ltx-watch-example-*/s) ;; *) exit 2 ;; esac
+    ln "$socket" "$LTX_WATCH_RECOVERY" || exit 2
+    printf '%s\n' "$socket" > "$LTX_WATCH_SOCKET"
+    printf '%s\n' 'test refused watch shutdown' >&2
+    exit 1
+  fi
+  previous="$argument"
+done
+exec "$LTX_WATCH_TMUX" "$@"
+`,
+          { mode: 0o700 },
+        );
+        const source = fileURLToPath(new URL("./watch-window.ts", import.meta.url));
+        const child = await Bun.$`${process.execPath} ${source}`
+          .env({
+            ...process.env,
+            LTX_WATCH_RECOVERY: recovery,
+            LTX_WATCH_SOCKET: record,
+            LTX_WATCH_TMUX: tmux,
+            PATH: `${directory}:${process.env["PATH"] ?? ""}`,
+            TMPDIR: directory,
+          })
+          .quiet()
+          .nothrow();
+
+        expect(child.exitCode).toBe(1);
+        expect(child.text().trim()).toBe("window-add\nREADY");
+        expect(child.stderr.toString()).toContain("test refused watch shutdown");
+        const address = (await Bun.file(record).text()).trim();
+        const server = new Server({ socketPath: address, tmuxBin: tmux });
+        expect((await server.snapshot()).sessions.one().name).toBe("work");
+      } finally {
+        if ((await readdir(directory)).includes("r")) {
+          await Bun.$`${tmux} -S ${recovery} kill-server`.quiet();
+        }
         await rm(directory, { recursive: true, force: true });
       }
     },
