@@ -615,8 +615,13 @@ run_shell_command  paneId=%1  command='make test'  timeoutMs=60000
   csh, and PowerShell are refused, even with `force`.
 - The command runs in a subshell: its `cd`, `export`, functions, and traps do
   not reach the parent shell.
-- A `timed_out` outcome means the command may still be running. Keep observing
-  it; do not run it again.
+- If `timed_out` leaves `stillRunning: true`, wait for the command to finish or
+  recover the pane. To interrupt the command, call `send_keys` with
+  `keys: "C-c"` and `enter: false`. For a program reading terminal input, use
+  `keys: "C-d"` and `enter: false` to send EOF.
+- If the command keeps running, `respawn_pane` with `killFirst: true` replaces
+  its process and keeps the pane ID. After the command ends or the pane
+  restarts, a new `run_shell_command` can use the same pane.
 - The pane is checked twice and the command dispatched once. That is not an
   atomic tmux transaction, so another process can still race the final check.
 - [Framing and checks](docs/contracts.md#run_shell_command-framing-and-checks)

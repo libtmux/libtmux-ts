@@ -438,8 +438,16 @@ It is a correctness protocol for a trusted interactive shell and gives no
 protection against a hostile one. It trusts the selected tmux executable, the daemon and
 its loaded configuration, and the supported foreground shell.
 
-For `run-and-check`, a `timed_out` outcome means the command may still be
-running. Continue observing it; do not run the command again.
+When a command times out with `stillRunning: true`, its reservation stays in
+place until the wrapper reports completion or its pane process ends.
+`send_keys` can send one nonliteral `C-c` or `C-d` with `enter: false` once
+the server has seen the wrapper start in that process. The usual pane checks
+still apply and the configured input cohort must contain only that pane.
+
+`respawn_pane` with `killFirst: true` replaces the process and retires its
+reservation after a timeout or cancellation, even if the wrapper never
+reported completion. Both recovery tools hold the pane through the operation. Use
+`run_shell_command` again once the pane's shell is ready for another command.
 
 ## Echo and waiting
 

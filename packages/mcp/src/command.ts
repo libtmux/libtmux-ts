@@ -1,14 +1,22 @@
 import type { AbortLike, Pane } from "libtmux";
-import { runFramedShellCommand, type FramedResult } from "libtmux/shell-command";
+import { runFramedShellCommand, type ShellCommandResult } from "libtmux/shell-command";
 import { sameInputAuthority, type InputAuthority, type ToolContext } from "./context.js";
-import { dispatchPaneKeys } from "./pane_input.js";
+import { dispatchPaneKeys, paneProcessId } from "./pane_input.js";
 import { effectiveWaitMs } from "./policy.js";
 
-export type { FramedResult } from "libtmux/shell-command";
+interface PendingSettlement {
+  readonly interruptiblePid: string | undefined;
+  stop(): void;
+}
+
+export type FramedResult = ShellCommandResult & {
+  readonly pending?: PendingSettlement;
+  readonly settled: Promise<void>;
+};
 
 export interface FramedCommandReservation {
   release(): void;
-  settleWith(settled: Promise<void>): void;
+  settleWith(settled: Promise<void>, pending?: PendingSettlement): void;
 }
 
 export interface PaneInputConflict {
@@ -22,7 +30,9 @@ export type PaneInputReservation = FramedCommandReservation | PaneInputConflict;
 interface ActiveInput {
   readonly description: string;
   readonly kind: "input" | "run";
-  readonly token: symbol;
+  finished: boolean;
+  recovering: boolean;
+  pending?: PendingSettlement;
 }
 
 const activeInputs = new Map<string, ActiveInput>();
@@ -56,18 +66,28 @@ export function reservePaneInput(
   }));
   for (const { key, paneId } of keys) {
     const active = activeInputs.get(key);
-    if (active !== undefined) return { description: active.description, kind: active.kind, paneId };
+    if (active !== undefined) {
+      return {
+        description: active.description,
+        kind: active.recovering ? "input" : active.kind,
+        paneId,
+      };
+    }
   }
-  const token = Symbol(description);
-  for (const { key } of keys) activeInputs.set(key, { description, kind, token });
+  const active: ActiveInput = { description, finished: false, kind, recovering: false };
+  for (const { key } of keys) activeInputs.set(key, active);
   const release = (): void => {
+    active.finished = true;
+    // A recovery call still has input in flight even if the old wrapper settles.
+    if (active.recovering) return;
     for (const { key } of keys) {
-      if (activeInputs.get(key)?.token === token) activeInputs.delete(key);
+      if (activeInputs.get(key) === active) activeInputs.delete(key);
     }
   };
   return {
     release,
-    settleWith: (settled) => {
+    settleWith: (settled, pending) => {
+      if (pending !== undefined) active.pending = pending;
       // Both branches release: a rejection is settlement failing, not the
       // command succeeding, and either way nothing else ever frees this pane.
       void settled.then(release, release);
@@ -75,8 +95,38 @@ export function reservePaneInput(
   };
 }
 
+/** Borrow a returned run's reservation while an explicit recovery is in flight. */
+export function reservePaneRecovery(
+  authority: InputAuthority,
+  pane: Pane,
+  action: "send_keys" | "respawn_pane",
+): { isPending(): boolean; replaced(): void; release(): void } | undefined {
+  const key = paneInputKey(authority, pane.id);
+  const active = activeInputs.get(key);
+  const pending = active?.pending;
+  if (active === undefined || pending === undefined || active.recovering) return undefined;
+  if (
+    action === "send_keys" &&
+    (pending.interruptiblePid === undefined || pending.interruptiblePid !== paneProcessId(pane))
+  ) {
+    return undefined;
+  }
+  active.recovering = true;
+  return {
+    isPending: () => !active.finished,
+    replaced: () => {
+      active.finished = true;
+      pending.stop();
+    },
+    release: () => {
+      active.recovering = false;
+      if (active.finished && activeInputs.get(key) === active) activeInputs.delete(key);
+    },
+  };
+}
+
 export function isPaneInputConflict(
-  reservation: PaneInputReservation,
+  reservation: Pick<FramedCommandReservation, "release"> | PaneInputConflict,
 ): reservation is PaneInputConflict {
   return "paneId" in reservation;
 }
@@ -92,13 +142,21 @@ export function reserveFramedCommand(
 
 function observedPaneState(
   snapshot: Awaited<ReturnType<ToolContext["snapshot"]>>,
-  paneId: string,
+  target: Pane,
 ): "alive" | "gone" | "unknown" {
-  const panes = snapshot.panes.toArray().filter((pane) => pane.id === paneId);
-  if (panes.length === 0) return "gone";
-  const dead = panes[0]?.dead;
-  if (typeof dead !== "boolean" || panes.some((pane) => pane.dead !== dead)) return "unknown";
-  return dead ? "gone" : "alive";
+  const panes = snapshot.panes.toArray().filter((pane) => pane.id === target.id);
+  const first = panes[0];
+  if (first === undefined) return "gone";
+  if (typeof first.dead !== "boolean" || panes.some((pane) => pane.dead !== first.dead)) {
+    return "unknown";
+  }
+  if (first.dead) return "gone";
+  const originalPid = paneProcessId(target);
+  const currentPid = paneProcessId(first);
+  if (currentPid === undefined || originalPid === undefined || currentPid === originalPid) {
+    return "alive";
+  }
+  return panes.every((pane) => paneProcessId(pane) === currentPid) ? "gone" : "unknown";
 }
 
 function localProcessEnded(rawPid: string): boolean {
@@ -115,7 +173,7 @@ function localProcessEnded(rawPid: string): boolean {
 
 async function capturedPaneState(
   context: ToolContext,
-  paneId: string,
+  pane: Pane,
   authority: InputAuthority | undefined,
   signal: AbortLike,
 ): Promise<"alive" | "gone" | "unknown"> {
@@ -123,16 +181,16 @@ async function capturedPaneState(
     if (authority !== undefined && typeof context.observeInput === "function") {
       const current = await context.observeInput(signal);
       if (!sameInputAuthority(authority, current.authority)) return "gone";
-      return observedPaneState(current.snapshot, paneId);
+      return observedPaneState(current.snapshot, pane);
     }
-    return observedPaneState(await context.snapshot(signal), paneId);
+    return observedPaneState(await context.snapshot(signal), pane);
   } catch {
     return authority !== undefined && localProcessEnded(authority.pid) ? "gone" : "unknown";
   }
 }
 
 /** Run the shared framing with this server's input authority and live pane tail. */
-export function runFramedCommand(
+export async function runFramedCommand(
   context: ToolContext,
   pane: Pane,
   command: string,
@@ -142,7 +200,8 @@ export function runFramedCommand(
   beforeDispatch?: (signal: AbortLike) => Promise<Pane>,
   authority?: InputAuthority,
 ): Promise<FramedResult> {
-  return runFramedShellCommand(
+  let dispatchedPane = pane;
+  const { pending, ...result } = await runFramedShellCommand(
     pane,
     command,
     {
@@ -153,13 +212,15 @@ export function runFramedCommand(
     {
       ...(beforeDispatch === undefined ? {} : { beforeDispatch }),
       buffers: context.tmux,
-      checkPane: (request) => capturedPaneState(context, pane.id, authority, request),
-      dispatch: (target, keys, request) =>
-        dispatchPaneKeys(target, keys, {
+      checkPane: (request) => capturedPaneState(context, dispatchedPane, authority, request),
+      dispatch: (target, keys, request) => {
+        dispatchedPane = target;
+        return dispatchPaneKeys(target, keys, {
           ...(authority === undefined ? {} : { identity: authority }),
           literal: true,
           ...request,
-        }),
+        });
+      },
       openTranscript: async (request) => {
         if (!context.policy.liveEnabled) return undefined;
         const tail = await context.hub.tail(pane.format.session_id, pane.id, request);
@@ -174,4 +235,15 @@ export function runFramedCommand(
       settlementProbeTimeoutMs: context.policy.commandTimeoutMs,
     },
   );
+  if (pending === undefined) return result;
+  return {
+    ...result,
+    pending: {
+      interruptiblePid:
+        result.outcome === "timed_out" && pending.startObserved
+          ? paneProcessId(dispatchedPane)
+          : undefined,
+      stop: () => pending.stop(),
+    },
+  };
 }
