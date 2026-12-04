@@ -95,6 +95,10 @@ checking its permissions and location. (#297)
 MCP timing tests keep their elapsed-time bounds when the system clock changes
 during echo or program output. (#326)
 
+`TestServer` starts ordinary owned panes in a non-login `/bin/sh` by default.
+Fixtures can supply an explicit environment for native shell startup. MCP
+staging and live-output checks wait for the observation they assert. (#341)
+
 ### Examples
 
 `examples/quickstart/quickstart.ts` runs directly on Bun and on Node 22.18 or
