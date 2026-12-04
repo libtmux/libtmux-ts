@@ -48,6 +48,11 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+- The tag workflow publishes the core package notes to GitHub Releases after
+  all four npm artifacts pass verification. Reruns update the existing release.
+  Packing requires a nonempty core changelog section for the tagged version.
+  (#306)
+
 ## 0.1.4 (2026-11-22)
 
 Versions: `libtmux` 0.1.4, `@libtmux/mcp` 0.1.4, `@libtmux/workspace` 0.1.4 and
