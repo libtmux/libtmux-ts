@@ -73,6 +73,7 @@ and CI coverage for it is highly limited.
 [Find sessions, windows, and panes](#find-sessions-windows-and-panes) ·
 [Change sessions, windows, and panes](#change-sessions-windows-and-panes) ·
 [Run several commands at once](#run-several-commands-at-once) ·
+[Own and reuse tmux resources](#own-and-reuse-tmux-resources) ·
 [Run a program and read its output](#run-a-program-and-read-its-output) ·
 [Type into a pane and wait](#type-into-a-pane-and-wait) ·
 [Watch tmux change](#watch-tmux-change) ·
@@ -184,6 +185,10 @@ invocations a snapshot and a hundred queries make.
   - [`Server.batch`: plan, then run](#serverbatch-plan-then-run)
   - [`Server.pipeline`: raw arguments, one result each](#serverpipeline-raw-arguments-one-result-each)
   - [`Server.newSession`: build a workspace](#servernewsession-build-a-workspace)
+- [Own and reuse tmux resources](#own-and-reuse-tmux-resources)
+  - [`ownSession` and `withOwned`: clean up a temporary workspace](#ownsession-and-withowned-clean-up-a-temporary-workspace)
+  - [`findOrCreatePane`: reuse a pane by role](#findorcreatepane-reuse-a-pane-by-role)
+  - [`adoptPane`: take over cleanup after a handoff](#adoptpane-take-over-cleanup-after-a-handoff)
 - [Run a program and read its output](#run-a-program-and-read-its-output)
   - [`Server.run`: one call, only the output](#serverrun-one-call-only-the-output)
   - [`Server.spawn`: drive it, then wait](#serverspawn-drive-it-then-wait)
@@ -222,6 +227,7 @@ invocations a snapshot and a hundred queries make.
   - [`TmuxCommandError`: tmux said no](#tmuxcommanderror-tmux-said-no)
   - [`TmuxTransportError`: no answer](#tmuxtransporterror-no-answer)
   - [`TmuxServerRestartedError`: the daemon is gone](#tmuxserverrestartederror-the-daemon-is-gone)
+  - [`TmuxAcquisitionError`: retry a failed rollback](#tmuxacquisitionerror-retry-a-failed-rollback)
   - [`Server.isAlive`: ask without raising](#serverisalive-ask-without-raising)
   - [`LibTmuxError`: the base class](#libtmuxerror-the-base-class)
   - [Query errors: `NoMatchError` and its relatives](#query-errors-nomatcherror-and-its-relatives)
@@ -987,6 +993,112 @@ const [logs, shell] = await server.batch([
 await logs.selectLayout("even-horizontal");
 shell.name; // "shell"
 ```
+
+## Own and reuse tmux resources
+
+An owner couples a handle with responsibility for destroying its tmux
+resource. Dispose it with `await using` or a callback. Call `owner.release()`
+to retrieve the handle and leave the resource alive.
+
+### [`ownSession`](docs/api.md#ownsession) and [`withOwned`](docs/api.md#withowned): clean up a temporary workspace
+
+[`ownWindow`](docs/api.md#ownwindow) and [`ownPane`](docs/api.md#ownpane) let
+you give each part of the workspace a narrower lifetime.
+
+```ts
+import { Server, ownPane, ownSession, ownWindow, withOwned } from "libtmux";
+
+const server = new Server({ socketName: `ltx-${crypto.randomUUID()}` });
+try {
+  const preview = await ownSession(server, { name: "preview" });
+  await withOwned(preview, async (session) => {
+    await using window = await ownWindow(session, { name: "checks" });
+    await using pane = await ownPane(window.value);
+    console.log(pane.value.id); // e.g. "%2"
+  });
+  console.log(preview.state.status); // "cleaned"
+} finally {
+  if (await server.isAlive()) await server.kill();
+}
+```
+
+`withOwned` awaits disposal even if the callback throws. If both fail, its
+`AggregateError` holds the callback error first.
+[Disposal and release](docs/lifecycle.md)
+
+### [`findOrCreatePane`](docs/api.md#findorcreatepane): reuse a pane by role
+
+[`findOrCreateSession`](docs/api.md#findorcreatesession) and
+[`findOrCreateWindow`](docs/api.md#findorcreatewindow) match exact names.
+A pane matches an application value in a pane user option.
+
+```ts
+import { Server, findOrCreatePane } from "libtmux";
+import { findOrCreateSession, findOrCreateWindow } from "libtmux/lifecycle";
+
+const server = new Server({ socketName: `ltx-${crypto.randomUUID()}` });
+try {
+  await server.newSession({ name: "work", windowName: "shell" });
+  const work = await findOrCreateSession(server, "work");
+  await using sessionOwner = work.created ? work.owner : undefined;
+
+  const build = await findOrCreateWindow(work.value, "build");
+  await using windowOwner = build.created ? build.owner : undefined;
+
+  const role = { option: "@build_role", value: "diagnostics" };
+  const diagnostics = await findOrCreatePane(build.value, role);
+  await using paneOwner = diagnostics.created ? diagnostics.owner : undefined;
+  const again = await findOrCreatePane(build.value, role);
+  await using otherOwner = again.created ? again.owner : undefined;
+
+  console.log(work.created, build.created, diagnostics.created, again.created);
+  // false true true false
+  console.log(diagnostics.value.id === again.value.id); // true
+} finally {
+  await server.kill();
+}
+```
+
+A reused handle is borrowed. The `created` branch carries the owner.
+Calls on the same parent object serialize in this library instance. Other
+clients can race, and multiple window or pane matches raise
+[`MultipleMatchesError`][ref-multiplematcheserror].
+[Matching and reuse](docs/lifecycle.md#adopt-or-reuse-an-existing-resource)
+
+### [`adoptPane`](docs/api.md#adoptpane): take over cleanup after a handoff
+
+Adoption accepts responsibility for the current object with an exact ID on
+the selected server. [`adoptSession`](docs/api.md#adoptsession) and
+[`adoptWindow`](docs/api.md#adoptwindow) take over larger resources.
+Disposing an adopted window destroys all its links and panes.
+
+```ts
+import { Server, withOwned } from "libtmux";
+import { adoptPane } from "libtmux/lifecycle";
+
+const server = new Server({ socketName: `ltx-${crypto.randomUUID()}` });
+try {
+  const work = await server.newSession({ name: "work" });
+  const window = work.windows.one();
+  const shell = window.panes.one();
+  const handedOff = await window.split();
+
+  await withOwned(await adoptPane(server, handedOff.id), async (pane) => {
+    console.log(pane.id); // e.g. "%1"
+  });
+  const { panes } = await server.snapshot();
+  const shellRemains = panes.exists({ id: shell.id });
+  const handoffRemains = panes.exists({ id: handedOff.id });
+  console.log(shellRemains, handoffRemains); // true false
+} finally {
+  await server.kill();
+}
+```
+
+An ID from an earlier snapshot can identify a different resource after a
+server restart. The receipt returned by adoption binds later cleanup to
+the accepted daemon generation.
+[Adoption and receipts](docs/lifecycle.md#adopt-or-reuse-an-existing-resource)
 
 ## Run a program and read its output
 
@@ -1896,6 +2008,41 @@ try {
   conditioned on the daemon's pid and start time.
   [More](docs/contracts.md#errors).
 
+### [`TmuxAcquisitionError`](docs/lifecycle.md#dispose-and-recover-from-a-failed-acquisition): retry a failed rollback
+
+If acquisition fails after accepting a resource receipt, libtmux tries to
+roll back that resource on its daemon. The error keeps the original
+failure in `cause` and reports that attempt in `outcome`.
+
+```ts
+import { Server, TmuxAcquisitionError, ownPane } from "libtmux";
+
+const server = new Server({ socketName: `ltx-${crypto.randomUUID()}` });
+try {
+  const work = await server.newSession({ name: "work" });
+  await using pane = await ownPane(work.windows.one());
+  console.log(pane.value.id); // e.g. "%1"
+} catch (error) {
+  if (!(error instanceof TmuxAcquisitionError)) throw error;
+  if (error.outcome === "rollback_failed") {
+    try {
+      await error.retryCleanup();
+    } catch (cleanupError) {
+      const errors = [error, cleanupError];
+      throw new AggregateError(errors, "Acquisition and cleanup retry failed");
+    }
+  }
+  throw error;
+} finally {
+  if (await server.isAlive()) await server.kill();
+}
+```
+
+`rolled_back` means the resource was cleaned up. With `unknown`, inspect
+a fresh snapshot before trying acquisition again. A cleanup retry requires
+the receipt from a failed rollback.
+[Acquisition errors](docs/lifecycle.md#dispose-and-recover-from-a-failed-acquisition)
+
 ### [`Server.isAlive`][ref-server-isalive]: ask without raising
 
 An unreachable server raises rather than reading as empty, so an empty result
@@ -2233,6 +2380,8 @@ constant surface. Each model is also its own subpath:
   subpaths.
 - `libtmux/testing`, to [record and replay](#test-your-own-code) a server's
   answers.
+- `libtmux/lifecycle` to [own, reuse, and adopt](#own-and-reuse-tmux-resources)
+  sessions, windows, and panes.
 - `libtmux/shell-command` for adapters that supply their own observation
   and pane input policy.
 - `libtmux/engine` for custom execution engines, `libtmux/types` for the full
