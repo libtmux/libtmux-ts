@@ -6,6 +6,8 @@ import {
   type CommandOptions,
   type ConnectionAlias,
   type DaemonEpoch,
+  type DeliveryStatus,
+  type OperationStatus,
   type PaneId,
   type SafeInteger,
   type SessionId,
@@ -1440,3 +1442,46 @@ export interface PlannedOperation<T> {
   /** What `argv` produced, read out of a snapshot taken after it ran. */
   readonly resolve: (snapshot: ServerSnapshot, lines: readonly string[]) => T;
 }
+
+/** One budget and request ceiling for an ordered wait over panes. */
+export interface PaneTextGroupOptions {
+  /** Maximum concurrent tmux reads. Defaults to 4. */
+  readonly concurrency?: number;
+  /** Stop the group's reads and return the evidence collected so far. */
+  readonly signal?: AbortLike;
+  /** One deadline for all slots in milliseconds. Defaults to 30 seconds. */
+  readonly timeoutMs?: number;
+}
+
+interface PaneTextSlot {
+  readonly index: number;
+  readonly pane: Pane;
+}
+
+export interface PaneTextMatch extends PaneTextSlot {
+  readonly delivery: "replied";
+  readonly observation: string;
+  readonly status: "complete";
+}
+
+export interface PaneTextUnfinished extends PaneTextSlot {
+  readonly delivery: DeliveryStatus;
+  readonly error: unknown;
+  readonly status: Exclude<OperationStatus, "complete">;
+}
+
+export type PaneTextOutcome = PaneTextMatch | PaneTextUnfinished;
+
+export interface AllPaneTextResult {
+  /** `settled` means each slot has a terminal observation or error. */
+  readonly outcome: "settled" | "timed_out" | "cancelled";
+  readonly outcomes: readonly PaneTextOutcome[];
+}
+
+export type AnyPaneTextResult =
+  | AllPaneTextResult
+  | {
+      readonly match: PaneTextMatch;
+      readonly outcome: "matched";
+      readonly outcomes: readonly PaneTextOutcome[];
+    };

@@ -11,7 +11,7 @@ import {
 import type { CommandWaitOptions, ProgramExit, ProgramWaitOptions } from "../../types.js";
 import type { RuntimeContext } from "../runtime/context.js";
 import { capabilitySince, hasCapability } from "../support/capabilities.js";
-import { isServerGone, runCommand, runCommands } from "./command.js";
+import { isServerGone, runCommand, runCommands, type PinnedCommandOptions } from "./command.js";
 import { sendKeys } from "./pane_io.js";
 import {
   BACKSTOP_MS,
@@ -278,6 +278,29 @@ export async function waitForPaneCommand(
  * Resolve with the first line of the pane's screen that `pattern` matches.
  * On tmux 3.8 and newer, a waiter armed before the read wakes on pane output.
  */
+/** Read a pane's death flag and its joined screen in the same tmux queue. */
+export async function samplePaneScreen(
+  runtime: RuntimeContext,
+  paneId: string,
+  options: PinnedCommandOptions = {},
+): Promise<{ readonly dead: boolean; readonly screen: readonly string[] }> {
+  const [dead = "", ...screen] = await runCommands(
+    runtime,
+    [
+      ["display-message", "-p", "-t", paneId, "#{pane_dead}"],
+      ["capture-pane", "-p", "-J", "-t", paneId],
+    ],
+    options,
+  ).catch(async (error: unknown) => {
+    if (isServerGone(error)) throw paneGone(paneId);
+    // A gone target's capture fails. Verify its identity before replacing the native error.
+    if (error instanceof TmuxCommandError) await readPane(runtime, paneId, [], options);
+    throw error;
+  });
+  return { dead: dead === "1", screen };
+}
+
+/** Observe a matching line with an event armed before each screen sample. */
 export async function waitForPaneText(
   runtime: RuntimeContext,
   paneId: string,
@@ -356,6 +379,15 @@ export async function waitForPaneText(
       const found = screen.find(matches);
       if (found !== undefined) return found;
       if (dead === "1") throw new LibTmuxError(`${paneId} has exited; its screen will not change`);
+      const { dead, screen } = await samplePaneScreen(runtime, paneId);
+      const found = screen.find(matches);
+      if (found !== undefined) return found;
+      if (dead) throw new LibTmuxError(`${paneId} has exited; its screen will not change`);
+      if (performance.now() >= deadline) {
+        throw new WaitTimeoutError(
+          `${paneId}: after ${String(timeoutMs)}ms, no line matched ${String(pattern)}`,
+        );
+      }
       // eslint-disable-next-line no-await-in-loop -- sleep until output, an abort, or the next read.
       await sleep(
         Math.min(

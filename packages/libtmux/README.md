@@ -203,6 +203,7 @@ invocations a snapshot and a hundred queries make.
   - [`Server.connect`: act, then wait, with an observer](#serverconnect-act-then-wait-with-an-observer)
   - [`Pane.waitForCommand`: a command's status from the shell's marks](#panewaitforcommand-a-commands-status-from-the-shells-marks)
   - [`Pane.waitForExit`: wait for a pane you did not start](#panewaitforexit-wait-for-a-pane-you-did-not-start)
+  - [`waitForAnyPaneText` and `waitForAllPaneText`: wait across panes](#waitforanypanetext-and-waitforallpanetext-wait-across-panes)
 - [Watch tmux change](#watch-tmux-change)
   - [`Server.watch`: hear changes as they happen](#serverwatch-hear-changes-as-they-happen)
   - [`pauseAfterSeconds`: pace a busy pane](#pauseafterseconds-pace-a-busy-pane)
@@ -1396,6 +1397,29 @@ const { exitCode } = await pane.waitForExit({ timeoutMs: 30_000 });
   notices the pane gone, and the event a closing pane fires gets up to a second
   to arrive.
 - Requires tmux 3.8 or newer.
+
+### [`waitForAnyPaneText` and `waitForAllPaneText`](docs/contracts.md#waiting-across-panes): wait across panes
+
+Use one deadline and keep each pane's matching line or typed failure. The
+helpers preserve input order, including duplicate panes.
+
+```ts
+import { Server, waitForAllPaneText, waitForAnyPaneText } from "libtmux";
+
+const server = new Server({ socketName: "libtmux-group-wait" });
+try {
+  const work = await server.newSession({
+    shellCommand: "printf 'ready\\n'; sleep 30",
+  });
+  const panes = work.panes.toArray();
+  const first = await waitForAnyPaneText(panes, "ready", { timeoutMs: 2000 });
+  const all = await waitForAllPaneText(panes, "ready", { timeoutMs: 2000 });
+  if (first.outcome === "matched") first.match.observation; // "ready"
+  all.outcomes[0]?.status; // "complete"
+} finally {
+  await server.kill();
+}
+```
 
 ## Watch tmux change
 

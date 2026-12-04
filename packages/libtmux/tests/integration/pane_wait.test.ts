@@ -16,6 +16,7 @@ import {
   VersionTooLowError,
   WaitTimeoutError,
 } from "../../src/errors.js";
+import { waitForAllPaneText, waitForAnyPaneText } from "../../src/index.js";
 import type { Pane } from "../../src/pane.js";
 import { Server } from "../../src/server.js";
 import { writeTmuxProxy } from "../support/fake_tmux.js";
@@ -111,6 +112,90 @@ async function withDelayedTextPane(
 
 describe("pane waits", () => {
   test("refuses exit and command waits below tmux 3.8", async () => {
+  test("group wait at concurrency one reaches the second pane", async () => {
+    await withServer(async (server) => {
+      const silent = await paneRunning(server, "silent", "sleep 30");
+      const ready = await paneRunning(server, "ready", "printf 'group-ready\\n'; exec sleep 30");
+      const result = await waitForAnyPaneText([silent, ready], "group-ready", {
+        concurrency: 1,
+        timeoutMs: 1000,
+      });
+      expect(result.outcome).toBe("matched");
+      if (result.outcome !== "matched") throw new Error("no pane matched");
+      expect(result.match).toMatchObject({ index: 1, observation: "group-ready", pane: ready });
+      expect(result.outcomes.map(({ status }) => status)).toEqual(["skipped", "complete"]);
+      expect((await server.clients()).count()).toBe(0);
+    });
+  }, 30_000);
+
+  test("group wait keeps duplicate and missing slots with typed causes", async () => {
+    await withServer(async (server) => {
+      const stale = await paneRunning(server, "stale", "sleep 30");
+      const ready = await paneRunning(server, "ready", "printf 'group-ready\\n'; exec sleep 30");
+      await stale.kill();
+      const result = await waitForAllPaneText([ready, stale, ready], /group-ready/gu, {
+        concurrency: 1,
+        timeoutMs: 2000,
+      });
+      expect(result.outcome).toBe("settled");
+      expect(result.outcomes.map(({ status, index }) => [index, status])).toEqual([
+        [0, "complete"],
+        [1, "failed"],
+        [2, "complete"],
+      ]);
+      const missing = result.outcomes[1];
+      if (missing?.status !== "failed") throw new Error("no failure at the missing pane");
+      expect(missing.error).toBeInstanceOf(ObjectNotFoundError);
+      expect(await waitForAllPaneText([], "anything")).toEqual({
+        outcome: "settled",
+        outcomes: [],
+      });
+    });
+  }, 30_000);
+
+  test("group wait returns earlier matches and typed timeout or cancellation", async () => {
+    await withServer(async (server) => {
+      const ready = await paneRunning(server, "ready", "printf 'group-ready\\n'; exec sleep 30");
+      const silent = await paneRunning(server, "silent", "sleep 30");
+      const partial = await waitForAllPaneText([ready, silent], "group-ready", { timeoutMs: 500 });
+      expect(partial.outcome).toBe("timed_out");
+      expect(partial.outcomes[0]).toMatchObject({ observation: "group-ready", status: "complete" });
+      const expired = partial.outcomes[1];
+      if (expired?.status === "complete" || expired === undefined) {
+        throw new Error("the silent wait did not expire");
+      }
+      expect(
+        expired.error instanceof WaitTimeoutError || expired.error instanceof TmuxTransportError,
+      ).toBe(true);
+      const why = new Error("the caller cancelled");
+      const stopped = await waitForAnyPaneText([ready, silent], "group-ready", {
+        signal: AbortSignal.abort(why),
+      });
+      expect(stopped.outcome).toBe("cancelled");
+      for (const slot of stopped.outcomes) {
+        if (slot.status !== "skipped") throw new Error("a cancelled slot was submitted");
+        expect(slot.delivery).toBe("not_started");
+        expect(slot.error).toBeInstanceOf(TmuxTransportError);
+        expect(slot.error).toHaveProperty("cause", why);
+      }
+    });
+  }, 30_000);
+
+  test("group wait can finish with only failed slots", async () => {
+    await withServer(async (server) => {
+      const missing = await paneRunning(server, "missing", "sleep 30");
+      await missing.kill();
+      const result = await waitForAnyPaneText([missing, missing], /^$/u);
+      expect(result.outcome).toBe("settled");
+      expect(result.outcomes).toHaveLength(2);
+      for (const slot of result.outcomes) {
+        if (slot.status !== "failed") throw new Error("a missing screen supplied text");
+        expect(slot.error).toBeInstanceOf(ObjectNotFoundError);
+      }
+    });
+  }, 30_000);
+
+  test("refuse below tmux 3.8", async () => {
     await withServer(async (server) => {
       if (supported) return;
       const pane = await paneRunning(server, "old", "sleep 30");

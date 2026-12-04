@@ -607,6 +607,23 @@ tmux -S "$socket" display-message -p -t "$pane" '#{pane_dead}|#{pane_dead_status
 A result of `1|` means tmux has marked the pane dead and has yet to report
 its exit status. A result of `1|0` records a successful exit.
 
+### Waiting across panes
+
+`waitForAnyPaneText` returns the first observed match and an outcome for
+every input slot. `waitForAllPaneText` waits until every pane matches or
+fails, or the group's deadline or signal ends the wait. Both preserve
+the input order and every occurrence of a duplicate pane.
+
+The group reads pending screens in order, with at most `concurrency`
+reads in flight. A silent pane returns to the back of the sample queue.
+The group cancels and joins only the reads it started. An unsent read
+is `skipped`. A read that may have reached tmux without a reply is
+`unknown`, and failures retain their original error in `error`.
+
+Each match describes one sample of rendered text. The panes may have
+been sampled at different times. A missing pane supplies a failure.
+Use `Pane.waitForCommand` for a shell's command completion status.
+
 ## Watching
 
 Each `watch()` or `connect()` owns a real attached tmux client until it closes.
