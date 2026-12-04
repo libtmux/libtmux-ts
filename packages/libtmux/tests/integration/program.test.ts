@@ -1,6 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
-import { access, mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import {
+  access,
+  mkdir,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isServerGone } from "../../src/_internal/operations/command.js";
@@ -851,6 +860,38 @@ describe("program runs", () => {
         const cut = await starting.catch((error: unknown) => error);
         expect(cut).toMatchObject({ delivery: "indeterminate", kind: "cancelled" });
         expect(await programSessions(server)).toBe(0);
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "searches the program's working directory for empty PATH components",
+    async () => {
+      await withServer(async (server, directory) => {
+        const name = "ltx-path-tool";
+        await symlink("/usr/bin/printf", join(directory, name));
+        const argv = [name, "tool-ok"] as const;
+
+        for (const path of ["/usr/bin:", "", ":/usr/bin", "/usr/bin:."]) {
+          const environment = { PATH: path };
+          const direct = spawnSync("/bin/sh", ["-c", 'exec "$0" "$@"', ...argv], {
+            cwd: directory,
+            env: environment,
+            encoding: "utf8",
+          });
+          expect(direct.status).toBe(0);
+          expect(direct.stdout).toBe("tool-ok");
+          // eslint-disable-next-line no-await-in-loop -- exercise one search path at a time.
+          expect(await server.run(argv, { startDirectory: directory, environment })).toMatchObject({
+            exitCode: direct.status,
+            output: direct.stdout,
+          });
+        }
+
+        await expect(
+          server.run(argv, { startDirectory: directory, environment: { PATH: "/usr/bin" } }),
+        ).rejects.toMatchObject({ reason: "not-found", exitCode: 127 });
       });
     },
     40_000,

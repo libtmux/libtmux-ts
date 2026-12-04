@@ -62,6 +62,7 @@ import { shellQuote } from "./shell_quote.js";
  * Finds `$0` as `exec` would, and names why it cannot run. `exec` searches
  * `PATH` past builtins, which `command -v` reports instead, so this walks it,
  * and a file it finds but cannot execute is 126 unless a later one can run.
+ * The extra colon keeps the final field, even when `PATH` ends in an empty one.
  * What `exec` meets after that, such as a script's missing interpreter, it
  * reports itself as a status.
  */
@@ -69,8 +70,8 @@ const FIND =
   '[ -n "$ltx_e" ] || case $0 in ' +
   '*/*) if [ ! -e "$0" ]; then ltx_e=127 ltx_r=not-found; ' +
   'elif [ -d "$0" ] || [ ! -x "$0" ]; then ltx_e=126 ltx_r=not-executable; fi ;; ' +
-  "*) ltx_e=127 ltx_r=not-found; ltx_i=$IFS; IFS=:; set -f; " +
-  'for ltx_d in $PATH; do if [ -f "${ltx_d:-.}/$0" ]; then if [ -x "${ltx_d:-.}/$0" ]; ' +
+  "*) ltx_e=127 ltx_r=not-found; ltx_p=$PATH:; ltx_i=$IFS; IFS=:; set -f; " +
+  'for ltx_d in $ltx_p; do if [ -f "${ltx_d:-.}/$0" ]; then if [ -x "${ltx_d:-.}/$0" ]; ' +
   "then ltx_e= ltx_r=; break; fi; ltx_e=126 ltx_r=not-executable; fi; done; " +
   "set +f; IFS=$ltx_i ;; esac; " +
   "case $ltx_r in not-found) printf '%s: not found\\n' \"$0\" >&3 ;; " +
