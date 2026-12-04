@@ -39,6 +39,7 @@ class FakeEventStream {
     return {
       [Symbol.asyncDispose]: async () => undefined,
       [Symbol.asyncIterator]: () => this.events(),
+      armTextMatch: () => Promise.reject(new Error("this test stream supplies events")),
       close: async () => {
         this.finish();
       },

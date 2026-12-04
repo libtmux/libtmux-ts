@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createEventStream } from "../../src/_internal/control/stream.js";
 import { parsePaneId } from "../../src/_internal/runtime/ids.js";
+import { OutputLostError, WaitTimeoutError } from "../../src/errors.js";
 import type { TmuxEvent } from "../../src/types.js";
 
 /**
@@ -15,6 +16,124 @@ import type { TmuxEvent } from "../../src/types.js";
 
 const event: TmuxEvent = { kind: "sessions-changed" };
 const pane0 = parsePaneId("%0");
+
+describe("armed pane text", () => {
+  test("matches only post-arm decoded output from the target pane", async () => {
+    const ready = Promise.withResolvers<void>();
+    const sink = createEventStream(
+      () => Promise.resolve(),
+      2,
+      () => ready.promise,
+    );
+    const pattern = "abab\uFFFD";
+    sink.push({ data: pattern, kind: "output", paneId: pane0 });
+    const arming = sink.stream.armTextMatch(pane0, pattern, { timeoutMs: 1_000 });
+    sink.push({ data: pattern, kind: "output", paneId: pane0 });
+    ready.resolve();
+    const armed = await arming;
+
+    sink.push({ data: "xababab", kind: "output", paneId: pane0 });
+    sink.push({ data: pattern, kind: "output", paneId: parsePaneId("%1") });
+    sink.push({ data: "\uFFFD", kind: "output", paneId: pane0 });
+
+    expect(await armed.matched).toEqual({ data: "\uFFFD", kind: "output", paneId: pane0 });
+    expect(sink.stream.dropped).toBeGreaterThan(0);
+    await sink.stream.close();
+  });
+
+  test("ends a cancelled match and leaves the stream usable", async () => {
+    const sink = createEventStream(() => Promise.resolve(), 4);
+    const controller = new AbortController();
+    const reason = new Error("no reply needed");
+    const { matched } = await sink.stream.armTextMatch(pane0, "ready", {
+      signal: controller.signal,
+      timeoutMs: 1_000,
+    });
+    controller.abort(reason);
+    await expect(matched).rejects.toMatchObject({
+      cause: reason,
+      delivery: "not_started",
+      kind: "cancelled",
+    });
+
+    const listening = sink.stream.find((item) => item.kind === "sessions-changed");
+    sink.push(event);
+    expect(await listening).toBe(event);
+  });
+
+  test("spends the deadline while waiting for the stream to attach", async () => {
+    const ready = Promise.withResolvers<void>();
+    const sink = createEventStream(
+      () => Promise.resolve(),
+      4,
+      () => ready.promise,
+    );
+    await expect(
+      sink.stream.armTextMatch(pane0, "ready", { timeoutMs: 15 }),
+    ).rejects.toBeInstanceOf(WaitTimeoutError);
+    ready.resolve();
+
+    const { matched } = await sink.stream.armTextMatch(pane0, "ready", { timeoutMs: 1_000 });
+    sink.push({ data: "ready", kind: "output", paneId: pane0 });
+    expect(await matched).toMatchObject({ data: "ready" });
+    await sink.stream.close();
+  });
+
+  test("bounds registrations during attachment and frees cancelled slots", async () => {
+    const ready = Promise.withResolvers<void>();
+    let readinessChecks = 0;
+    const sink = createEventStream(
+      () => Promise.resolve(),
+      4,
+      () => {
+        readinessChecks += 1;
+        return ready.promise;
+      },
+    );
+    const controllers = Array.from({ length: 32 }, () => new AbortController());
+    const pending = controllers.map((controller) =>
+      sink.stream
+        .armTextMatch(pane0, "ready", { signal: controller.signal, timeoutMs: 1_000 })
+        .catch((error: unknown) => error),
+    );
+    try {
+      await expect(sink.stream.armTextMatch(pane0, "ready", { timeoutMs: 50 })).rejects.toThrow(
+        /32 pending/u,
+      );
+      for (const controller of controllers) controller.abort();
+      expect(await Promise.all(pending)).toEqual(
+        controllers.map(() => expect.objectContaining({ kind: "cancelled" })),
+      );
+
+      const replacement = sink.stream.armTextMatch(pane0, "ready");
+      expect(readinessChecks).toBe(1);
+      ready.resolve();
+      const { matched } = await replacement;
+      sink.push({ data: "ready", kind: "output", paneId: pane0 });
+      expect(await matched).toMatchObject({ data: "ready" });
+    } finally {
+      for (const controller of controllers) controller.abort();
+      await Promise.allSettled(pending);
+      await sink.stream.close();
+    }
+  });
+
+  test("rejects gaps for the target pane and preserves the stream failure", async () => {
+    const sink = createEventStream(() => Promise.resolve(), 8);
+    const pane1 = parsePaneId("%1");
+    const [lost, waiting] = await Promise.all([
+      sink.stream.armTextMatch(pane0, "ready", { timeoutMs: 1_000 }),
+      sink.stream.armTextMatch(pane1, "ready", { timeoutMs: 1_000 }),
+    ]);
+
+    sink.push({ kind: "pause", paneId: pane0 });
+    await expect(lost.matched).rejects.toBeInstanceOf(OutputLostError);
+    const failure = new Error("connection broke");
+    sink.finish(failure);
+    await expect(waiting.matched).rejects.toBe(failure);
+    await sink.stream.close();
+  });
+});
 
 describe("event stream lifetime", () => {
   test("bounds raw bytes and counts both byte and event overflow", async () => {

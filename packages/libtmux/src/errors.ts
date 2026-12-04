@@ -442,9 +442,8 @@ export class StreamLimitError extends LibTmuxError {
 }
 
 /**
- * A program's output ended without the run's end mark: tmux removed the pane
- * before reading its last output, or something killed its process group.
- * What arrived was yielded first.
+ * A program's output copy ended early or a pane text match lost continuity.
+ * For a program, the stream yields all received output before raising.
  */
 export class OutputLostError extends LibTmuxError {
   static override readonly code: LibTmuxErrorCode = "OutputLostError";
