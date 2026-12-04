@@ -86,6 +86,62 @@ async function fixture(
   );
 }
 
+test.each([
+  ["omitted", {}],
+  ["null", { windows: null }],
+  ["bare", { windows: [null] }],
+])(
+  "load creates the implicit window for %s windows and inherits the session directory",
+  async (name, config) => {
+    await fixture(async (server, directory, run) => {
+      await writeFile(
+        join(directory, "blank.json"),
+        JSON.stringify({
+          session_name: name,
+          start_directory: directory,
+          ...config,
+        }),
+      );
+      const result = await run(["load", "blank.json", "-d", "--json"]);
+      expect(result.code, result.stderr).toBe(0);
+      const session = (await server.snapshot()).sessions.one({ name });
+      expect(session.windows.count()).toBe(1);
+      expect(session.panes.one().currentPath).toBe(directory);
+    });
+  },
+);
+
+test("load accepts an unwrapped command mapping with its enter policy", async () => {
+  await fixture(async (server, directory, run) => {
+    const cmd = "printf held > a && mv a b";
+    const resultPath = join(directory, "b");
+    await writeFile(
+      join(directory, "pane.json"),
+      JSON.stringify({
+        session_name: "mapped",
+        start_directory: directory,
+        windows: [{ panes: [{ cmd, enter: false }] }],
+      }),
+    );
+    const result = await run(["load", "pane.json", "-d", "--json"]);
+    expect(result.code, result.stderr).toBe(0);
+    const pane = (await server.snapshot()).sessions.one({ name: "mapped" }).panes.one();
+    const deadline = performance.now() + 5000;
+    /* eslint-disable no-await-in-loop -- Wait for the staged command, then its atomic file write after Enter. */
+    while (!(await pane.capture()).join("\n").includes(cmd) && performance.now() < deadline) {
+      await Bun.sleep(25);
+    }
+    expect((await pane.capture()).join("\n")).toContain(cmd);
+    expect(await Bun.file(resultPath).exists()).toBe(false);
+    await pane.sendKeys("Enter", { literal: false, enter: false });
+    const submitted = performance.now() + 5000;
+    while (!(await Bun.file(resultPath).exists()) && performance.now() < submitted)
+      await Bun.sleep(25);
+    /* eslint-enable no-await-in-loop */
+    expect(await readFile(resultPath, "utf8")).toBe("held");
+  });
+});
+
 test("load starts the tmux server itself when the socket has no daemon", async () => {
   const directory = await makeTestDirectory("ltx-workspace-cli-cold-");
   const socketPath = join(directory, "sock");
