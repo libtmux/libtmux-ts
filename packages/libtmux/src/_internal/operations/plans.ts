@@ -12,6 +12,7 @@ import {
 import type { Window } from "../../window.js";
 import { quoteCommand } from "../transport/lexer.js";
 import { uniqueUnknownCommand } from "../transport/refusal.js";
+import { literalFormat } from "./command.js";
 import { assertName } from "./names.js";
 
 function requireIdentity(lines: readonly string[], command: string): string {
@@ -37,10 +38,14 @@ function newSessionArgs(options: NewSessionOptions): readonly string[] {
     "-P",
     "-F",
     "#{session_id}",
-    ...(options.name === undefined ? [] : ["-s", assertName("session", options.name)]),
+    ...(options.name === undefined
+      ? []
+      : ["-s", literalFormat(assertName("session", options.name))]),
     ...(options.groupWith === undefined ? [] : ["-t", options.groupWith]),
-    ...(options.windowName === undefined ? [] : ["-n", assertName("window", options.windowName)]),
-    ...(options.startDirectory === undefined ? [] : ["-c", options.startDirectory]),
+    ...(options.windowName === undefined
+      ? []
+      : ["-n", literalFormat(assertName("window", options.windowName))]),
+    ...(options.startDirectory === undefined ? [] : ["-c", literalFormat(options.startDirectory)]),
     ...Object.entries(options.environment ?? {}).flatMap(([name, value]) => [
       "-e",
       `${name}=${value}`,
@@ -74,9 +79,11 @@ function newWindowArgs(sessionId: string | null, options: NewWindowOptions): rea
     "-F",
     "#{window_id}",
     ...(target == null ? [] : ["-t", target]),
-    ...(options.name === undefined ? [] : ["-n", assertName("window", options.name)]),
+    ...(options.name === undefined
+      ? []
+      : ["-n", literalFormat(assertName("window", options.name))]),
     ...(options.direction === undefined ? [] : [WINDOW_DIRECTION_FLAG_MAP[options.direction]]),
-    ...(options.startDirectory === undefined ? [] : ["-c", options.startDirectory]),
+    ...(options.startDirectory === undefined ? [] : ["-c", literalFormat(options.startDirectory)]),
     ...Object.entries(options.environment ?? {}).flatMap(([name, value]) => [
       "-e",
       `${name}=${value}`,
@@ -106,7 +113,7 @@ function splitWindowArgs(target: string | null, options: SplitOptions): readonly
       : PANE_DIRECTION_FLAG_MAP[options.direction]),
     ...(target == null ? [] : ["-t", target]),
     ...(options.size === undefined ? [] : ["-l", renderSplitSize(options.size)]),
-    ...(options.startDirectory === undefined ? [] : ["-c", options.startDirectory]),
+    ...(options.startDirectory === undefined ? [] : ["-c", literalFormat(options.startDirectory)]),
     ...Object.entries(options.environment ?? {}).flatMap(([name, value]) => [
       "-e",
       `${name}=${value}`,

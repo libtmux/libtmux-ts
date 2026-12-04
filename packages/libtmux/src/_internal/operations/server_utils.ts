@@ -5,8 +5,7 @@ import { isAbsolute } from "node:path";
 import { TmuxCommandError, TmuxTransportError } from "../../errors.js";
 import type { SaveBufferOptions } from "../../types.js";
 import type { RuntimeContext } from "../runtime/context.js";
-import { isColdEndpoint, runCommand, runCommandBytes } from "./command.js";
-import { literalFormat } from "./options.js";
+import { isColdEndpoint, literalFormat, runCommand, runCommandBytes } from "./command.js";
 import { adaptRawResult, prepareCommandRequest } from "./request.js";
 
 /**

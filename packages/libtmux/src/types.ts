@@ -94,7 +94,7 @@ export interface NewSessionOptions extends CommandOptions {
    */
   readonly height?: number;
   /**
-   * The session's name, tmux's `-s`.
+   * The session's literal name, tmux's `-s`. A `#` stays part of the name.
    *
    * Empty names, `:`, `.`, control characters and DEL are refused, because the
    * supported servers do not agree on them: 3.3a through 3.6b rewrite a
@@ -111,6 +111,7 @@ export interface NewSessionOptions extends CommandOptions {
    * closes, unless `remain-on-exit` says otherwise.
    */
   readonly shellCommand?: string;
+  /** Literal working directory for the first pane. */
   readonly startDirectory?: string;
   /** Columns for the session's first window. See `height`. */
   readonly width?: number;
@@ -151,7 +152,7 @@ export interface NewWindowOptions extends CommandOptions {
    */
   readonly index?: number;
   /**
-   * The window's name.
+   * The window's literal name. A `#` stays part of the name.
    *
    * Refuses what a session name refuses, and for the same reason: the
    * supported servers do not store a delimiter identically.
@@ -165,6 +166,7 @@ export interface NewWindowOptions extends CommandOptions {
    * closes, unless `remain-on-exit` says otherwise.
    */
   readonly shellCommand?: string;
+  /** Literal working directory for the new pane. */
   readonly startDirectory?: string;
 }
 
@@ -300,6 +302,7 @@ export interface SplitOptions extends CommandOptions {
    * of the choices. Combining this with `vertical` throws `TypeError`.
    */
   readonly direction?: PaneDirection;
+  /** Literal working directory for the new pane. */
   readonly startDirectory?: string;
   /**
    * A command for tmux to run in place of the default shell.
@@ -706,6 +709,7 @@ export interface IfShellOptions extends CommandOptions {
 export interface RespawnOptions extends CommandOptions {
   /** Replace a target that is still running rather than only a dead one. */
   readonly kill?: boolean;
+  /** Literal working directory for the restarted command. */
   readonly startDirectory?: string;
   /**
    * Variables to set in the respawned process, tmux's `-e`.

@@ -3,8 +3,9 @@ import { TmuxCommandError, VersionTooLowError } from "../../errors.js";
 import type { IfShellOptions, JoinOptions, RespawnOptions, RunShellOptions } from "../../types.js";
 import type { RuntimeContext } from "../runtime/context.js";
 import { workaroundApplies, workaroundFixedIn } from "../support/capabilities.js";
-import { runCommand } from "./command.js";
+import { literalFormat, runCommand } from "./command.js";
 import { assertName } from "./names.js";
+import { renameWindow } from "./topology.js";
 
 /** Run a shell command through tmux and return whatever it printed. */
 export async function runShell(
@@ -90,7 +91,9 @@ export async function respawnPane(
     [
       "respawn-pane",
       ...(options.kill === true ? ["-k"] : []),
-      ...(options.startDirectory === undefined ? [] : ["-c", options.startDirectory]),
+      ...(options.startDirectory === undefined
+        ? []
+        : ["-c", literalFormat(options.startDirectory)]),
       ...Object.entries(options.environment ?? {}).flatMap(([name, value]) => [
         "-e",
         `${name}=${value}`,
@@ -122,7 +125,9 @@ export async function respawnWindow(
     [
       "respawn-window",
       ...(options.kill === true ? ["-k"] : []),
-      ...(options.startDirectory === undefined ? [] : ["-c", options.startDirectory]),
+      ...(options.startDirectory === undefined
+        ? []
+        : ["-c", literalFormat(options.startDirectory)]),
       ...Object.entries(options.environment ?? {}).flatMap(([name, value]) => [
         "-e",
         `${name}=${value}`,
@@ -170,15 +175,7 @@ export async function breakPane(
   if (!renames || windowName === undefined) return;
   const created = printed[0];
   if (created === undefined || created === "") return;
-  // `--` guards the name the same way `renameWindow` does; this renders its
-  // own argv rather than calling that operation, so it needs its own guard.
-  await runCommand(runtime, [
-    "rename-window",
-    "-t",
-    created,
-    "--",
-    assertName("window", windowName),
-  ]);
+  await renameWindow(runtime, created, windowName);
 }
 
 /**

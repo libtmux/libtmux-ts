@@ -272,6 +272,47 @@ testControl(
   60_000,
 );
 
+test("preserves hashes in MCP window names and inherited split directories", async () => {
+  await withServer(async (fixture) => {
+    const directory = await mkdtemp(join(tmpdir(), "ltx-mcp-##-"));
+    try {
+      await withClient(
+        fixture,
+        async (client) => {
+          const created = structured<{ session: { id: string } }>(
+            await client.callTool({ arguments: { name: "notes" }, name: "create_session" }),
+          );
+          const answer = await client.callTool({
+            arguments: {
+              name: "C## notes",
+              session: created.session.id,
+              startDirectory: directory,
+            },
+            name: "create_window",
+          });
+          const window = structured<{ paneId: string; window: { name: string } }>(answer);
+          const split = structured<{ pane: { cwd: string } }>(
+            await client.callTool({ arguments: { paneId: window.paneId }, name: "split_window" }),
+          );
+
+          expect({
+            name: window.window.name,
+            reportedFallback: JSON.stringify(answer.content).includes("was not used"),
+            splitDirectory: split.pane.cwd,
+          }).toEqual({
+            name: "C## notes",
+            reportedFallback: false,
+            splitDirectory: directory,
+          });
+        },
+        { LIBTMUX_MCP_LIVE: "0" },
+      );
+    } finally {
+      await rm(directory, { recursive: true });
+    }
+  });
+}, 40_000);
+
 // `tile`/`even-h` are unique preset prefixes tmux's own `select-layout`
 // applies (`layout_set_lookup`), so `select_layout`'s "ignored" heuristic
 // must recognise a prefix form rather than only the full preset names.

@@ -1894,7 +1894,7 @@ later.windows.count();
 rename(name: string): Promise<void>
 ```
 
-Rename this session.
+Give this session a literal name. A `#` stays part of the name.
 
 Refuses a name the supported servers would not store identically.
 
@@ -2281,7 +2281,7 @@ await window.kill();
 rename(name: string): Promise<void>
 ```
 
-Rename this window.
+Give this window a literal name. A `#` stays part of the name.
 
 Refuses a name the supported servers would not store identically.
 
@@ -2900,7 +2900,7 @@ await pane.select();
 setTitle(title: string): Promise<void>
 ```
 
-Set this pane's title.
+Set this pane's title as literal text. A `#` stays part of the title.
 
 The title is what `#{pane_title}` reports and what a `pane-border-format`
 draws; a program running in the pane can also set it through the terminal,
@@ -2987,6 +2987,8 @@ breakOut(windowName?: string): Promise<void>
 ```
 
 Move this pane out into a window of its own, in the session it is in.
+
+The new window's name is literal.
 
 tmux places a break with no destination in whichever session is current,
 which is the attached one rather than this pane's.

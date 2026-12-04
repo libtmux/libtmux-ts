@@ -6,7 +6,7 @@ import type { RuntimeContext } from "../runtime/context.js";
 import { tmuxVersionAtLeast } from "../runtime/tmux_version.js";
 import { capabilitySince } from "../support/capabilities.js";
 import { quoteCommand } from "../transport/lexer.js";
-import { runCommand, runCommands } from "./command.js";
+import { literalFormat, runCommand, runCommands } from "./command.js";
 import { parseClassicLayout, type ClassicLayoutParse, type LayoutRejection } from "./layout.js";
 import { assertName } from "./names.js";
 import { planRemoveWindowPlacement } from "./plans.js";
@@ -29,7 +29,7 @@ export async function renameWindow(
     "rename-window",
     ...target(windowId),
     "--",
-    assertName("window", name),
+    literalFormat(assertName("window", name)),
   ]);
 }
 
@@ -401,7 +401,7 @@ export async function setPaneTitle(
   id: string | null,
   title: string,
 ): Promise<void> {
-  await runCommand(runtime, ["select-pane", ...target(id), "-T", title]);
+  await runCommand(runtime, ["select-pane", ...target(id), "-T", literalFormat(title)]);
 }
 
 /** Step a window through its layouts, in either direction. */
