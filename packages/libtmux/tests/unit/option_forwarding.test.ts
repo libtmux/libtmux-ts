@@ -79,6 +79,29 @@ function skipBalanced(text: string, from: number, open: string, close: string): 
 const FORWARDS =
   /[(,]\s*options\s*[,)]|\.\.\.options\b|options\??\.(?:signal|timeoutMs)|\boptions,\s*$|\{\s*timeoutMs\s*,\s*\.\.\.(\w+)\s*\}\s*=\s*options\b[\s\S]*?\.\.\.\1\b/mu;
 
+/** A wait can own its caller's cancellation and deadline instead of forwarding the bag. */
+function consumesWaitOptions(body: string): boolean {
+  const binding = /\bconst\s*\{([^{}]+)\}\s*=\s*options[ \t]*(?:;|$)/mu.exec(body);
+  if (binding === null) return false;
+
+  const fields = binding[1]!;
+  const signal = /(?:^|,)\s*signal(?:\s*:\s*([\w$]+))?\s*(?=,|$)/u.exec(fields);
+  const timeout = /(?:^|,)\s*timeoutMs(?:\s*:\s*([\w$]+))?\s*(?=,|$)/u.exec(fields);
+  if (signal === null || timeout === null) return false;
+
+  const uses = body.slice(binding.index + binding[0].length);
+  const listeners = /(?<![\w$.])([\w$]+)\??\.addEventListener\(\s*["']abort["']/gu;
+  const timers = /\bsetTimeout\(/gu;
+  return (
+    [...uses.matchAll(listeners)].some((match) => match[1] === (signal[1] ?? "signal")) &&
+    [...uses.matchAll(timers)].some((match) => {
+      const open = match.index + match[0].length - 1;
+      const args = uses.slice(open + 1, skipBalanced(uses, open, "(", ")") - 1);
+      return /,\s*([\w$]+)\s*,?\s*$/u.exec(args)?.[1] === (timeout[1] ?? "timeoutMs");
+    })
+  );
+}
+
 const TAKES_OPTIONS = /\boptions\??\s*:\s*[A-Za-z]*Options\b/u;
 
 /**
@@ -109,6 +132,16 @@ function unsignalledReads(body: string): string[] {
 }
 
 describe("command option forwarding", () => {
+  test("recognizes cancellation and a timer for renamed wait options", () => {
+    const binding = "const { daemon, signal: $caller, timeoutMs: duration } = options;\n";
+    const abort = '$caller?.addEventListener("abort", onAbort, { once: true });';
+    const timer = "setTimeout(() => stop.abort(expired), duration);";
+
+    expect(consumesWaitOptions(binding + abort + timer)).toBe(true);
+    expect(consumesWaitOptions(binding + timer)).toBe(false);
+    expect(consumesWaitOptions(binding + abort + timer.replace("duration", "30000"))).toBe(false);
+  });
+
   /**
    * `CommandOptions` carries `signal` and `timeoutMs`, and a method that
    * accepts them and drops them type-checks perfectly while doing nothing:
@@ -141,7 +174,7 @@ describe("command option forwarding", () => {
       for (const declaration of declarations(relative, text)) {
         if (!TAKES_OPTIONS.test(declaration.parameters) || !RUNS.test(declaration.body)) continue;
         checked.push(`${declaration.file}:${declaration.name}`);
-        if (!FORWARDS.test(declaration.body)) {
+        if (!FORWARDS.test(declaration.body) && !consumesWaitOptions(declaration.body)) {
           dropped.push(`${declaration.file}:${declaration.name}`);
         }
         for (const read of unsignalledReads(declaration.body)) {
