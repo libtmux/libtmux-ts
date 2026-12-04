@@ -489,15 +489,12 @@ programs running inside them.
 Use those when identity continuity matters instead of killing and recreating
 topology.
 
-A detached session has no client to size it, so tmux gives it 80 columns and
-every program in it formats to that.
+[`create_session`][tool-create_session] accepts a terminal width and height.
+Set them before starting a program that formats its output to the terminal.
 
-[`create_session`][tool-create_session] takes `width` and `height`, and
-[`resize_window`][tool-resize_window] changes one afterwards —
-[`resize_pane`][tool-resize_pane] only redistributes space inside a window.
-
-A program that formats to its terminal width truncates at the source, where no
-capture option recovers the columns.
+[`resize_window`][tool-resize_window] sets the window’s local `window-size` to
+`manual`. To restore the inherited policy, unset `window-size` at window scope
+in tmux. [`resize_pane`][tool-resize_pane] redistributes cells inside the window.
 
 ## Settings and environment tools
 

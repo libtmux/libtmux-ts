@@ -49,6 +49,9 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+`Window.resize` documents the switch to manual sizing and how to restore the
+inherited policy. (#345)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`
