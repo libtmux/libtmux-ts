@@ -92,8 +92,8 @@ uses tmux’s `pane_current_command` format. A missing value is reported as
 | Resize a 32-column window to 72 columns             | tmux reflows a 50-digit line, which then fits in one row.                                                       |
 | Redraw an alternate-screen application              | The second frame replaces the first in a visible capture.                                                       |
 
-The pane waits need tmux 3.8. On an older supported tmux the diagnostic reports
-`VersionTooLowError` and exits. A nonzero drop count limits what can be inferred
+Command completion needs tmux 3.8. On an older supported tmux the diagnostic
+reports `VersionTooLowError` and exits. A nonzero drop count limits what can be inferred
 from the received stream. The check runs against Linux Bash in emacs editing
 mode. A fill operation would need to know the editing mode and the cursor
 position. A mouse operation would also need the application's enabled mouse
