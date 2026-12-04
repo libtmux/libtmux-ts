@@ -49,6 +49,9 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+- `ActivityJournal` records bounded invocation metadata and control events,
+  with opt-in text capture, local epochs and loss counters. (#315)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`
