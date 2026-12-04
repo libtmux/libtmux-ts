@@ -179,6 +179,7 @@ describe("package contract", () => {
 
     // The root entrypoint is the surface a consumer actually imports.
     expect(Object.keys(await import("../../src/index.js")).toSorted()).toEqual([
+      "ActivityJournal",
       "Client",
       "LibTmuxError",
       "LibTmuxException",
@@ -302,6 +303,7 @@ describe("package contract", () => {
       "./pane-set",
       "./pane-tail",
       "./program",
+      "./activity-journal",
       "./client",
       "./selection",
       "./engine",
@@ -368,6 +370,12 @@ describe("package contract", () => {
       bun: "./src/pane_tail.ts",
       import: "./dist/pane_tail.js",
       default: "./dist/pane_tail.js",
+    });
+    expect(packageManifest.exports["./activity-journal"]).toEqual({
+      types: "./dist/activity_journal.d.ts",
+      bun: "./src/activity_journal.ts",
+      import: "./dist/activity_journal.js",
+      default: "./dist/activity_journal.js",
     });
     for (const model of ["server", "session", "window", "pane", "client", "selection", "engine"]) {
       expect(packageManifest.exports[`./${model}`]).toEqual({

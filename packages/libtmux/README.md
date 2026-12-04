@@ -221,6 +221,7 @@ invocations a snapshot and a hundred queries make.
   - [`TmuxEngine`: put tmux behind SSH, a container, or a daemon](#tmuxengine-put-tmux-behind-ssh-a-container-or-a-daemon)
   - [`Server.withConnection`: a connection for one block](#serverwithconnection-a-connection-for-one-block)
   - [`onInvocation`: see what it runs](#oninvocation-see-what-it-runs)
+  - [Record a bounded activity journal](#record-a-bounded-activity-journal)
   - [Deadlines and cancellation: `timeoutMs` and `signal`](#deadlines-and-cancellation-timeoutms-and-signal)
 - [Options and hooks](#options-and-hooks)
   - [`Session.setOption`: read and write options and hooks](#sessionsetoption-read-and-write-options-and-hooks)
@@ -2052,6 +2053,38 @@ reports[0]?.durationMs;
 [`examples/observe/`](https://github.com/libtmux/libtmux-ts/blob/master/examples/observe/README.md) runs this against a
 real server, and counts its own reports to check the two costs above.
 
+### Record a bounded activity journal
+
+`ActivityJournal` keeps command metadata and received pane events in memory.
+Its default limits are 256 entries and 65,536 UTF-8 bytes of serialized
+entries. Supply a `capture` callback to retain selected argument text, output
+or error messages. An oversized entry consumes a sequence number and increments
+`discarded.oversized`. Queue overflow, disconnects and a pane’s pause and resume are recorded as gaps. The pane ID identifies which pane lost output during a pause.
+
+<!-- runs: examples/observe/observe.test.ts -->
+
+```ts
+import { ActivityJournal, Server } from "libtmux";
+
+const { socketPath } = server;
+if (socketPath === undefined) {
+  throw new Error("this example needs a socket-path server");
+}
+const journal = new ActivityJournal({ source: "worker" });
+try {
+  const tracked = new Server({ socketPath, onInvocation: journal.onInvocation });
+  await tracked.snapshot();
+  const page = journal.read({ after: 0, limit: 10 });
+} finally {
+  await journal.close();
+}
+```
+
+Pass `live.subscribe()` to `journal.consume()` to record an existing control
+connection. Closing the journal releases that subscription. Sequence numbers
+and epochs are local to the recorder. `startingDaemon` records the identity
+supplied at construction. A reconnect begins another epoch.
+
 ### Deadlines and cancellation: `timeoutMs` and `signal`
 
 Every command gets 30 seconds unless the server or the call says otherwise.
@@ -2655,6 +2688,7 @@ constant surface. Each model is also its own subpath:
   `libtmux/program`, `libtmux/client` and `libtmux/selection`.
 - `libtmux/pane-tail` to
   [follow pane output with a cursor](#panetailopen-retain-output-with-a-cursor).
+- Import `ActivityJournal` from `libtmux/activity-journal` to retain command reports and pane events.
 - `libtmux/constants`, `libtmux/common` and `libtmux/errors`, as supporting
   subpaths.
 - `libtmux/capabilities` for [offline feature and catalogue queries](#native-capabilities-with-tmuxcatalogue).
