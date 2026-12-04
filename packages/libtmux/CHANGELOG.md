@@ -70,6 +70,12 @@ release. (#225)
 scope. `TmuxOptionName` also admits caller-defined `@` options and array
 elements. (#225)
 
+`hookNames` lists native hooks by scope and tmux release. `setHook`,
+`unsetHook`, and `showHooks` type their names by scope. TypeScript callers
+must narrow a general `string` before passing it to `setHook` or `unsetHook`.
+User hook names start with `@`. `Server.showHooks` also reads native global
+window hooks. (#325)
+
 - `Server.newSession` can resolve a session on a replacement daemon while a
   stopped program's last read is refused. The old read no longer invalidates
   handles from the replacement daemon. (#293)
