@@ -362,6 +362,36 @@ test("convert machine stdout preserves the document and performs no guessed writ
   );
 });
 
+test("search reads command text from singleton mappings and inherited before commands", async () => {
+  await writeFile(
+    join(root, ".tmuxp/commands.json"),
+    JSON.stringify({
+      session_name: "discover",
+      shell_command_before: { cmd: "session-prepare" },
+      windows: [
+        null,
+        {
+          shell_command_before: { cmd: "window-prepare" },
+          panes: [
+            { cmd: "run-editor", enter: false },
+            { shell_command: { cmd: "run-server", sleep_after: 1 } },
+          ],
+        },
+      ],
+    }),
+  );
+  const result = await run([
+    "search",
+    "pane:run-editor",
+    "pane:run-server",
+    "pane:window-prepare",
+    "pane:session-prepare",
+    "--json",
+  ]);
+  expect(result.code, result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout)).toMatchObject([{ name: "commands" }]);
+});
+
 test("search combines qualified fields and returns a stable empty array", async () => {
   await writeFile(
     join(root, ".tmuxp/dev.yaml"),

@@ -1,4 +1,5 @@
 import { discover, type FileContext, type Json, type WorkspaceRecord } from "./documents.ts";
+import { commandEntries, paneDocument } from "./normalize.ts";
 import { CliError } from "./output.ts";
 
 const aliases: Record<string, string> = {
@@ -35,21 +36,31 @@ function extract(record: WorkspaceRecord): Record<string, string[]> {
     window: [],
     pane: [],
   };
+  const appendCommands = (value: Json | undefined) => {
+    for (const entry of commandEntries(value)) {
+      const text =
+        typeof entry === "string"
+          ? entry
+          : entry && typeof entry === "object" && !Array.isArray(entry)
+            ? entry.cmd
+            : undefined;
+      if (typeof text === "string") result.pane!.push(text);
+    }
+  };
+  appendCommands(record.config?.shell_command_before);
   const windows = record.config?.windows;
   if (!Array.isArray(windows)) return result;
   for (const window of windows) {
     if (!window || typeof window !== "object" || Array.isArray(window)) continue;
     if (window.window_name) result.window!.push(pythonString(window.window_name));
-    if (Array.isArray(window.panes))
-      for (const pane of window.panes) {
-        if (typeof pane === "string") result.pane!.push(pane);
-        else if (pane && typeof pane === "object" && !Array.isArray(pane)) {
-          const commands = pane.shell_command;
-          if (typeof commands === "string") result.pane!.push(commands);
-          else if (Array.isArray(commands))
-            result.pane!.push(...commands.filter(Boolean).map(pythonString));
-        }
-      }
+    appendCommands(window.shell_command_before);
+    if (!Array.isArray(window.panes)) continue;
+    for (const value of window.panes) {
+      if (typeof value === "boolean" || typeof value === "number") continue;
+      const pane = paneDocument(value);
+      appendCommands(pane.shell_command_before);
+      appendCommands(pane.shell_command);
+    }
   }
   return result;
 }

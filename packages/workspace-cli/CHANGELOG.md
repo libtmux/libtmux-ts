@@ -32,6 +32,9 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 
 ## Unreleased
 
+- `load` accepts implicit windows and unwrapped pane command mappings.
+  `search` finds command text in those mappings and in before commands. (#335)
+
 ## 0.1.4 (2026-11-22)
 
 ### `@libtmux/workspace-cli`

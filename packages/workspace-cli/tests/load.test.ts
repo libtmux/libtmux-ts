@@ -86,6 +86,60 @@ async function fixture(
   );
 }
 
+test.each([
+  ["omitted", {}],
+  ["null", { windows: null }],
+  ["bare", { windows: [null] }],
+])(
+  "load creates the implicit window for %s windows and inherits the session directory",
+  async (name, config) => {
+    await fixture(async (server, directory, run) => {
+      await writeFile(
+        join(directory, "blank.json"),
+        JSON.stringify({
+          session_name: name,
+          start_directory: directory,
+          ...config,
+        }),
+      );
+      const result = await run(["load", "blank.json", "-d", "--json"]);
+      expect(result.code, result.stderr).toBe(0);
+      const session = (await server.snapshot()).sessions.one({ name });
+      expect(session.windows.count()).toBe(1);
+      expect(session.panes.one().currentPath).toBe(directory);
+    });
+  },
+);
+
+test("load accepts an unwrapped command mapping with its enter policy", async () => {
+  await fixture(async (server, directory, run) => {
+    const cmd = "printf held > a";
+    const resultPath = join(directory, "b");
+    await writeFile(
+      join(directory, "pane.json"),
+      JSON.stringify({
+        session_name: "mapped",
+        start_directory: directory,
+        windows: [{ panes: [{ cmd, enter: false }] }],
+      }),
+    );
+    const result = await run(["load", "pane.json", "-d", "--json"]);
+    expect(result.code, result.stderr).toBe(0);
+    const window = (await server.snapshot()).sessions.one({ name: "mapped" }).windows.one();
+    await window.resize({ width: 24 });
+    const pane = window.panes.one();
+    expect(await Bun.file(resultPath).exists()).toBe(false);
+    // The suffix can move the file only if it reaches the same command line.
+    await pane.sendKeys(" && mv a b", { literal: true });
+    const submitted = performance.now() + 5000;
+    /* eslint-disable no-await-in-loop -- Wait for the submitted command to rename its output. */
+    while (!(await Bun.file(resultPath).exists()) && performance.now() < submitted)
+      await Bun.sleep(25);
+    /* eslint-enable no-await-in-loop */
+    expect(await readFile(resultPath, "utf8")).toBe("held");
+  });
+});
+
 test("load starts the tmux server itself when the socket has no daemon", async () => {
   const directory = await makeTestDirectory("ltx-workspace-cli-cold-");
   const socketPath = join(directory, "sock");
@@ -318,7 +372,7 @@ test("native metadata and empty extensions preserve enter false command control"
     const before = (await server.snapshot()).sessions.one({ name: "fixture" });
     const source = join(root, "controls.json");
     const marker = join(root, "command-ran");
-    const cmd = "printf executed > command-ran";
+    const cmd = "printf executed > staged";
     await writeFile(
       source,
       JSON.stringify({
@@ -341,10 +395,11 @@ test("native metadata and empty extensions preserve enter false command control"
     });
     expect(child.code, child.stdout + child.stderr).toBe(0);
     const snapshot = await server.snapshot();
-    const pane = snapshot.sessions.one({ name: "controls" }).windows.at(0)!.panes.at(0)!;
-    expect((await pane.capture()).join("\n")).toContain(cmd);
+    const window = snapshot.sessions.one({ name: "controls" }).windows.one();
+    await window.resize({ width: 24 });
+    const pane = window.panes.one();
     expect(await Bun.file(marker).exists()).toBe(false);
-    await pane.sendKeys("Enter", { literal: false, enter: false });
+    await pane.sendKeys(" && mv staged command-ran", { literal: true });
     const deadline = Date.now() + 5000;
     // eslint-disable-next-line no-await-in-loop -- Observe the submitted command's side effect.
     while (Date.now() < deadline && !(await Bun.file(marker).exists())) await Bun.sleep(10);
