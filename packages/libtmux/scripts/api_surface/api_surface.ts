@@ -167,7 +167,8 @@ function signatureAt(lines: readonly string[], index: number): string {
   for (let at = index; at < lines.length && at < index + 12; at += 1) {
     const line = lines[at] ?? "";
     collected.push(line.trim());
-    if (/[{;]\s*$/u.test(line)) break;
+    // A return type can contain its own braces and member terminators.
+    if (/^ {2}\S.*(?:;|[^:<]\s+\{)\s*$/u.test(line)) break;
   }
   return collected
     .join(" ")

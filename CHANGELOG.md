@@ -48,6 +48,9 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+The example-width check covers the READMEs, runnable TypeScript examples and
+generated API reference. The examples fit in 80 columns. (#52)
+
 ## 0.1.4 (2026-11-22)
 
 Versions: `libtmux` 0.1.4, `@libtmux/mcp` 0.1.4, `@libtmux/workspace` 0.1.4 and

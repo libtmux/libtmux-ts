@@ -312,7 +312,9 @@ $ LIBTMUX_TOOLSETS=inspect,execute npx -y @libtmux/mcp@0.1.4
 inclusions makes a smaller purpose-built surface:
 
 ```console
-$ LIBTMUX_TOOLSETS= LIBTMUX_TOOLS=list_sessions,capture_pane npx -y @libtmux/mcp@0.1.4
+$ LIBTMUX_TOOLSETS= \
+    LIBTMUX_TOOLS=list_sessions,capture_pane \
+    npx -y @libtmux/mcp@0.1.4
 ```
 
 - Exclusions always win, including inside
@@ -507,7 +509,10 @@ calls it with a stdin:
 <!-- runs: examples/mcp-agent/mcp-agent.ts -->
 
 ```ts
-const ran = await callTool<CommandResult>(client, "run_program", { argv, input });
+const ran = await callTool<CommandResult>(client, "run_program", {
+  argv,
+  input,
+});
 ```
 
 - `argv` runs as given: no shell parses it, so `$HOME` and `*` reach the program
@@ -561,19 +566,27 @@ interface Read {
   readonly outputComplete: boolean;
   readonly text: string;
 }
-const { programId } = await callTool<{ programId: string }>(client, "start_program", { argv });
+const { programId } = await callTool<{ programId: string }>(
+  client,
+  "start_program",
+  { argv },
+);
 let text = "";
 let read: Read;
 try {
   read = await callTool<Read>(client, "read_program", { programId });
   text = read.text;
   while (!read.ended) {
-    read = await callTool<Read>(client, "read_program", { cursor: read.cursor, programId });
+    read = await callTool<Read>(client, "read_program", {
+      cursor: read.cursor,
+      programId,
+    });
     text += read.text;
   }
 } finally {
-  // A failed stop must not hide a failed read; the lifetime ends the program either way.
-  await callTool(client, "stop_program", { programId }).catch(() => undefined);
+  // Keep the read error if stopping fails. The lease ends the program.
+  const stopping = callTool(client, "stop_program", { programId });
+  await stopping.catch(() => undefined);
 }
 ```
 
@@ -824,7 +837,9 @@ set_history_limit  lines=10000
 explicitly selected server does not get by default. Name it to opt in:
 
 ```console
-$ LIBTMUX_SOCKET=agent LIBTMUX_TOOLSETS=inspect,teardown npx -y @libtmux/mcp@0.1.4
+$ LIBTMUX_SOCKET=agent \
+    LIBTMUX_TOOLSETS=inspect,teardown \
+    npx -y @libtmux/mcp@0.1.4
 ```
 
 - These tools refuse to end the pane hosting the MCP process unless `force`
