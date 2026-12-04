@@ -89,6 +89,9 @@ live process and verifies its cleanup. (#328)
 newer. It creates a private server, prints the window rename and cleans up its
 socket. (#336)
 
+- Release preparation checks the package versions and internal `libtmux` ranges
+  in `bun.lock` before packing the release. (#301)
+
 ### Development
 
 - Run the quickstart, capture, agent, and workspace examples on a tmux server
