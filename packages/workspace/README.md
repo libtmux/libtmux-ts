@@ -76,8 +76,7 @@ way out:
 import { applyWorkspace } from "@libtmux/workspace";
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-workspace" });
-try {
+await Server.withPrivate(async (server) => {
   await applyWorkspace(server, {
     session_name: "api",
     windows: [
@@ -89,9 +88,7 @@ try {
       },
     ],
   });
-} finally {
-  await server.kill();
-}
+});
 ```
 
 [`applyWorkspace`][wsref-applyworkspace] resolves to the

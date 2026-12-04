@@ -138,8 +138,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-mcp-demo" });
-try {
+await Server.withPrivate(async (server) => {
   await server.newSession({ name: "work" });
 
   const client = new Client({ name: "example", version: "0.0.0" });
@@ -155,9 +154,7 @@ try {
   console.log(tools.some((tool) => tool.name === "list_sessions"));
   // true
   await client.close();
-} finally {
-  await server.kill();
-}
+});
 ```
 
 More: [Embedding it](#embedding-it) covers the defaults and the settings an

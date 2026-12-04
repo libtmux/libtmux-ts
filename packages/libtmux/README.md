@@ -93,8 +93,7 @@ pane. The program starts a tmux server of its own and stops it on the way out:
 ```ts
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-quickstart" });
-try {
+await Server.withPrivate(async (server) => {
   const session = await server.newSession({ name: "work" });
   const editor = await session.newWindow({ name: "editor" });
   await editor.split();
@@ -104,9 +103,7 @@ try {
 
   console.log(window.panes.length); // 2
   await window.panes.at(0)?.sendKeys("echo hello");
-} finally {
-  await server.kill();
-}
+});
 ```
 
 - With no `socketName` or `socketPath`, `new Server()` drives the server your own
@@ -269,8 +266,7 @@ windows, panes and clients.
 ```ts
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-snapshot" });
-try {
+await Server.withPrivate(async (server) => {
   await server.newSession({ name: "work" });
   const snapshot = await server.snapshot();
 
@@ -278,9 +274,7 @@ try {
   snapshot.windows; // Selection<Window>
   snapshot.panes; // Selection<Pane>
   snapshot.clients; // Selection<Client>
-} finally {
-  await server.kill();
-}
+});
 ```
 
 Reading a property issues no tmux command.
@@ -342,17 +336,14 @@ predicate, and `.map()` returns an array:
 ```ts
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-find" });
-try {
+await Server.withPrivate(async (server) => {
   await server.newSession({ name: "work" });
   const snapshot = await server.snapshot();
 
   snapshot.panes.where({ currentCommand: "vim" });
   snapshot.panes.filter((pane) => pane.currentCommand?.startsWith("v") === true);
   snapshot.panes.map((pane) => pane.id); // an array, not a Selection
-} finally {
-  await server.kill();
-}
+});
 ```
 
 - Most programs need only equality and a relation: [`one({ id })`][ref-selection-one]
@@ -628,17 +619,14 @@ acquired at, so a mutation you need the result of is two calls:
 ```ts
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-change" });
-try {
+await Server.withPrivate(async (server) => {
   const session = await server.newSession({ name: "work", windowName: "editor" });
   const window = session.windows.one({ name: "editor" });
 
   await window.rename("build");
   window.name; // still "editor": the instant this handle was read at
   (await window.refreshed()).name; // "build"
-} finally {
-  await server.kill();
-}
+});
 ```
 
 ### [`Session.newWindow`][ref-session-newwindow] and [`Window.split`][ref-window-split]: the everyday calls
@@ -911,16 +899,13 @@ commands in order and resolves all of them from one final snapshot:
 ```ts
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-batch" });
-try {
+await Server.withPrivate(async (server) => {
   const session = await server.newSession({ name: "work" });
   const [first, second] = await server.batch([
     session.plan.newWindow({ name: "editor" }),
     session.plan.newWindow({ name: "logs" }),
   ]);
-} finally {
-  await server.kill();
-}
+});
 ```
 
 `first` and `second` are [`Window`][ref-window] handles, typed one by one. A
@@ -996,16 +981,13 @@ recipes are excerpts of
 ```ts
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-run" });
-try {
+await Server.withPrivate(async (server) => {
   await server.newSession({ name: "work" });
   const result = await server.run(["git", "--version"], { timeoutMs: 10_000 });
 
   result.success; // true
   result.output.startsWith("git version"); // true
-} finally {
-  await server.kill();
-}
+});
 ```
 
 - By default the program runs in a detached session of its own, removed before
@@ -1203,8 +1185,7 @@ integration suite runs against a real tmux server.
 ```ts
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-type" });
-try {
+await Server.withPrivate(async (server) => {
   const session = await server.newSession({ name: "work" });
   const pane = session.panes.one();
 
@@ -1212,9 +1193,7 @@ try {
 
   const lines = await pane.capture();
   const changed = lines.filter((line) => line.trim() !== "").length;
-} finally {
-  await server.kill();
-}
+});
 ```
 
 - [`capture()`][ref-pane-capture] reads the visible pane; pass `start` to reach
@@ -1334,8 +1313,7 @@ Each `watch()` or `connect()` owns a real attached tmux client until it closes:
 ```ts
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-watch" });
-try {
+await Server.withPrivate(async (server) => {
   const session = await server.newSession({ name: "work" });
   await using events = server.watch({ target: session.id });
   await events.ready(); // attached; changes from here on are announced
@@ -1344,9 +1322,7 @@ try {
     if (event.kind === "window-add") console.log("opened", event.windowId);
     if (event.kind === "output") process.stdout.write(event.data);
   }
-} finally {
-  await server.kill();
-}
+});
 ```
 
 - Events are a discriminated union, so `event.kind` narrows the rest of the
@@ -1687,8 +1663,7 @@ await lines.catch(() => undefined);
 ```ts
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-options" });
-try {
+await Server.withPrivate(async (server) => {
   const session = await server.newSession({ name: "work" });
   const window = session.windows.one();
   const pane = session.panes.one();
@@ -1722,9 +1697,7 @@ try {
   await server.setHook("after-new-window", "display-message again", { append: true });
   await server.showHooks();
   await server.unsetHook("after-new-window");
-} finally {
-  await server.kill();
-}
+});
 ```
 
 - Typed option and hook methods treat names as literal data, including `#`. Use
@@ -1744,8 +1717,7 @@ carries the global environment and [`Session`][ref-session] its own:
 ```ts
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-environment" });
-try {
+await Server.withPrivate(async (server) => {
   const session = await server.newSession({ name: "work" });
 
   await session.setEnvironment("DATABASE_URL", "postgres://localhost/dev");
@@ -1754,9 +1726,7 @@ try {
   await session.unsetEnvironment("DATABASE_URL");
   await session.removeEnvironment("SSH_AUTH_SOCK");
   await server.setEnvironment("EDITOR", "vim");
-} finally {
-  await server.kill();
-}
+});
 ```
 
 A variable is in one of three states, which is why the value type is
@@ -1791,8 +1761,7 @@ A failing tmux command raises it with its parts:
 ```ts
 import { Server, TmuxCommandError } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-errors" });
-try {
+await Server.withPrivate(async (server) => {
   const session = await server.newSession({ name: "work" });
   const pane = session.panes.one();
 
@@ -1806,9 +1775,7 @@ try {
       error.target; // the -t target, when there was one
     }
   }
-} finally {
-  await server.kill();
-}
+});
 ```
 
 ### [`TmuxTransportError`][ref-tmuxtransporterror]: no answer
@@ -2015,8 +1982,7 @@ once per connection and cached, so asking repeatedly costs nothing:
 ```ts
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-version" });
-try {
+await Server.withPrivate(async (server) => {
   await server.newSession({ name: "work" });
   const version = await server.version(); // { major, minor, suffix, raw }
 
@@ -2024,9 +1990,7 @@ try {
   if (await server.versionAtLeast("3.4")) {
     await server.deleteBuffer("scratch"); // needs tmux 3.4
   }
-} finally {
-  await server.kill();
-}
+});
 ```
 
 - `raw` is tmux's own string, so a development form such as `next-3.8` survives
