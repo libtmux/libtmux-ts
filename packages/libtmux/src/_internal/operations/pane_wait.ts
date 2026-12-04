@@ -279,7 +279,7 @@ export async function waitForPaneCommand(
  * On tmux 3.8 and newer, a waiter armed before the read wakes on pane output.
  */
 /** Read a pane's death flag and its joined screen in the same tmux queue. */
-export async function samplePaneScreen(
+export async function samplePaneText(
   runtime: RuntimeContext,
   paneId: string,
   options: PinnedCommandOptions = {},
@@ -380,6 +380,7 @@ export async function waitForPaneText(
       if (found !== undefined) return found;
       if (dead === "1") throw new LibTmuxError(`${paneId} has exited; its screen will not change`);
       const { dead, screen } = await samplePaneScreen(runtime, paneId);
+      const { dead, screen } = await samplePaneText(runtime, paneId);
       const found = screen.find(matches);
       if (found !== undefined) return found;
       if (dead) throw new LibTmuxError(`${paneId} has exited; its screen will not change`);
