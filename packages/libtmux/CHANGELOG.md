@@ -49,6 +49,10 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+- `Server.newSession` can resolve a session on a replacement daemon while a
+  stopped program's last read is refused. The old read no longer invalidates
+  handles from the replacement daemon. (#293)
+
 `Server.kill()` waits for the original daemon to leave the endpoint. An
 immediate new session can reuse the socket. A confirmation timeout after the
 native reply reports `delivery: "replied"`. (#333)
