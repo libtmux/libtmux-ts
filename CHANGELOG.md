@@ -139,6 +139,9 @@ The generated API reference reads the public root exports, including renamed
 declarations. Deprecated exception aliases carry the deprecation information
 from their declarations. (#195)
 
+The example-width check covers the READMEs, runnable TypeScript examples and
+generated API reference. The examples fit in 80 columns. (#52)
+
 ### Development
 
 - Run the quickstart, capture, agent, and workspace examples on a tmux server
