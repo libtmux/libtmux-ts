@@ -267,23 +267,41 @@ result each. More:
 ### [`Server.watch`][ref-server-watch]: control mode, no polling
 
 `watch()` holds one persistent `tmux -C` connection and yields each change as
-tmux announces it. Open it, await `ready()`, then act:
+tmux announces it. This worker echoes a lowercase request in uppercase.
 
 ```ts
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-watch" });
+const server = new Server({ socketName: `libtmux-watch-${process.pid}`, configFile: "/dev/null" });
 try {
   const session = await server.newSession({ name: "work" });
-  await using events = server.watch({ target: session.id });
-  await events.ready();
+  const events = server.watch({ target: session.id });
+  try {
+    await events.ready();
+    const worker = await session.newWindow({
+      name: "build",
+      shellCommand: "exec awk '{ print toupper($0); fflush() }'",
+    });
+    const pane = worker.panes.one();
+    await pane.sendKeys("ready", { literal: true });
 
-  await session.newWindow({ name: "build" });
-  const opened = await events.find((event) => event.kind === "window-add", {
-    timeoutMs: 10_000,
-  });
-  console.log(opened?.kind);
-  // window-add
+    let output = "";
+    const reply = await events.find(
+      (event) => {
+        if (event.kind === "window-add" && event.windowId === worker.id) console.log(event.kind);
+        if (event.kind !== "output" || event.paneId !== pane.id) return false;
+        output += event.data;
+        return /^READY(?=\r?\n)/mu.test(output);
+      },
+      { timeoutMs: 5_000 },
+    );
+    if (!reply) throw new Error("The worker did not answer");
+    console.log(output.trim().split(/\r?\n/u).at(-1));
+    // window-add
+    // READY
+  } finally {
+    await events.close();
+  }
 } finally {
   await server.kill();
 }
