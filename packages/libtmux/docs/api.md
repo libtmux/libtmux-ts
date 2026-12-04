@@ -2744,6 +2744,7 @@ is sampled while it is active. History counts against `maxCells`.
 @throws UnsupportedCellCaptureError for another release, a custom engine,
 or an unrecognized export.
 @throws RangeError when tmux's export exceeds the cell or parser byte limit.
+@throws TmuxTransportError for an abort after fetch (`delivery: "replied"`).
 
 ```ts
 const release = (await server.version()).raw;
