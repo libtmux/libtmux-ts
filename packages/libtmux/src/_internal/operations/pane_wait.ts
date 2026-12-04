@@ -1,20 +1,19 @@
 // Waiting on any pane through tmux's own events: its program's exit, a shell command's end, or text.
-import { randomUUID } from "node:crypto";
-import {
-  LibTmuxError,
-  TmuxObjectNotFoundError,
-  VersionTooLowError,
-  WaitTimeoutError,
-} from "../../errors.js";
-import type { CommandWaitOptions, ProgramExit, ProgramWaitOptions } from "../../types.js";
+import type { DaemonGuard } from "../../engine.js";
+import { LibTmuxError, TmuxObjectNotFoundError, WaitTimeoutError } from "../../errors.js";
+import type {
+  AbortLike,
+  CommandWaitOptions,
+  ProgramExit,
+  ProgramWaitOptions,
+} from "../../types.js";
 import type { RuntimeContext } from "../runtime/context.js";
-import { capabilitySince, hasCapability } from "../support/capabilities.js";
-import { isServerGone, runCommand, runCommands } from "./command.js";
+import { isServerGone, runCommands } from "./command.js";
+import { armNativeEvent, eventFields, requireEventCapability } from "./events.js";
 import { sendKeys } from "./pane_io.js";
 import {
   BACKSTOP_MS,
   cancelled,
-  drainChannel,
   isAborted,
   paneGone,
   MAX_TIMER_MS,
@@ -24,8 +23,6 @@ import {
   sleep,
 } from "./program.js";
 
-/** How long arming waits for tmux to register the waiter. */
-const ARM_MS = 10_000;
 /** How long a pane found gone may take to deliver the event its closing fired. */
 const DELIVERY_MS = 1000;
 /** The least time between two reads of a busy pane's screen. */
@@ -33,78 +30,33 @@ const TEXT_ROUND_MS = 50;
 
 type Payload = ReadonlyMap<string, string>;
 
-/**
- * The last of the payloads a `wait-for -E -v` client printed, one per event it
- * checked, each with sorted keys: a key not after the one before starts the next.
- * tmux prints values raw, so only a session name holding a newline could split one.
- */
-export function lastPayload(lines: readonly string[]): Payload {
-  let block = new Map<string, string>();
-  let previous = "";
-  for (const line of lines) {
-    const at = line.indexOf("=");
-    if (at < 1) continue;
-    const key = line.slice(0, at);
-    if (key <= previous) block = new Map();
-    block.set(key, line.slice(at + 1));
-    previous = key;
-  }
-  return block;
+function requirePaneWait(runtime: RuntimeContext, signal?: AbortLike): Promise<DaemonGuard> {
+  return requireEventCapability(runtime, "pane-wait", "pane wait", signal);
 }
 
-async function requirePaneWait(runtime: RuntimeContext): Promise<void> {
-  const { tmuxVersion } = await runtime.capabilities.bind();
-  if (hasCapability("pane-wait", tmuxVersion)) return;
-  throw new VersionTooLowError({
-    criteriaName: "pane wait",
-    delivery: "not_started",
-    remedy: "Upgrade tmux to 3.8 or newer and restart the server",
-    serverVersion: tmuxVersion.raw,
-    since: capabilitySince("pane-wait").raw,
-  });
-}
-
-/**
- * Register a waiter for `event` and return once tmux has it: one list signals a
- * channel, then waits. `fired` is wrapped, since awaiting it would await the event.
- */
+/** Arm a native event filtered to this pane. Pane waits also check current state. */
 async function arm(
   runtime: RuntimeContext,
+  daemon: DaemonGuard,
   paneId: string,
   event: string,
-  stop: AbortSignal,
+  signal: AbortSignal,
 ): Promise<{ readonly fired: Promise<Payload | undefined> }> {
-  const armed = `libtmux-wait-${randomUUID()}`;
-  let failure: unknown;
-  const fired = runCommands(
-    runtime,
-    [
-      ["wait-for", "-S", armed],
-      ["wait-for", "-E", "-v", "-F", `#{==:#{pane},${paneId}}`, event],
-    ],
-    { signal: stop, timeoutMs: null },
-  ).then(lastPayload, (error: unknown) => {
-    failure = error;
-    return undefined;
-  });
-  // The arming wait stops only once the list can no longer signal, which a
-  // failed list cannot: a waiter stopped first would leave the channel woken.
-  const giveUp = new AbortController();
-  void fired.then(() => {
-    if (failure !== undefined) giveUp.abort();
-  });
   try {
-    await runCommand(runtime, ["wait-for", armed], { signal: giveUp.signal, timeoutMs: ARM_MS });
+    const { lines } = await armNativeEvent(runtime, daemon, event, {
+      filter: `#{==:#{pane},${paneId}}`,
+      signal,
+    });
+    return {
+      fired: lines.then(
+        (payload) => eventFields(event, payload),
+        () => undefined,
+      ),
+    };
   } catch (error) {
-    // A server that exited with the pane, its last, took the pane with it.
-    if (failure !== undefined && !stop.aborted) {
-      throw isServerGone(failure) ? paneGone(paneId) : failure;
-    }
-    if (!stop.aborted) throw isServerGone(error) ? paneGone(paneId) : error;
-    // Cancelled: a list that signalled left the channel woken, which one more wait consumes.
-    drainChannel(runtime, armed);
+    if (signal.aborted) return { fired: Promise.resolve(undefined) };
+    throw isServerGone(error) ? paneGone(paneId) : error;
   }
-  return { fired };
 }
 
 /** How a pane's program ended, from a `pane-exited` or `pane-died` payload. */
@@ -155,14 +107,14 @@ async function waitOnPane<T>(
   const { signal, timeoutMs } = options;
   requireCount("timeoutMs", timeoutMs, MAX_TIMER_MS);
   if (isAborted(signal)) throw cancelled(signal);
-  await requirePaneWait(runtime);
+  const daemon = await requirePaneWait(runtime, signal);
   const deadline = timeoutMs === undefined ? Infinity : performance.now() + timeoutMs;
   const stop = new AbortController();
   const onAbort = (): void => stop.abort();
   options.signal?.addEventListener("abort", onAbort, { once: true });
   try {
     const waiters = await Promise.all(
-      wait.events.map((event) => arm(runtime, paneId, event, stop.signal)),
+      wait.events.map((event) => arm(runtime, daemon, paneId, event, stop.signal)),
     );
     if (isAborted(signal)) throw cancelled(signal);
     let found: T | undefined;
@@ -274,7 +226,7 @@ export async function waitForPaneText(
   const { signal, timeoutMs } = options;
   requireCount("timeoutMs", timeoutMs, MAX_TIMER_MS);
   if (isAborted(signal)) throw cancelled(signal);
-  await requirePaneWait(runtime);
+  const daemon = await requirePaneWait(runtime, signal);
   const matches =
     typeof pattern === "string"
       ? (line: string): boolean => line.includes(pattern)
@@ -298,7 +250,7 @@ export async function waitForPaneText(
       if (fired === undefined) {
         round = new AbortController();
         // eslint-disable-next-line no-await-in-loop -- armed before the read it follows.
-        ({ fired } = await arm(runtime, paneId, "pane-activity", round.signal));
+        ({ fired } = await arm(runtime, daemon, paneId, "pane-activity", round.signal));
         const woken = new AbortController();
         wake = woken;
         void fired.then(() => woken.abort());

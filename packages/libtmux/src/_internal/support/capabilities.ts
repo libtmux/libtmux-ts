@@ -20,9 +20,11 @@ export type CapabilityId =
   | "buffer-rename"
   | "clipboard-query"
   | "control-mode"
+  | "format-monitor"
   | "layout-json"
   | "layout-mirrored-main"
   | "layout-without-checksum"
+  | "native-events"
   | "pane-wait"
   | "program-run";
 
@@ -165,6 +167,32 @@ export const CAPABILITIES: readonly CapabilityRecord[] = [
       { command: "wait-for", flags: ["-E", "-F"] },
       { command: "respawn-pane", flags: ["-k"] },
       { command: "pipe-pane", flags: ["-O"] },
+    ],
+  },
+  {
+    id: "format-monitor",
+    name: "Format monitors",
+    summary: "Sample a tmux format once a second and observe changes from an owned hook monitor.",
+    since: "3.8",
+    handling: "refuse",
+    error: "errors.VersionTooLowError",
+    apis: ["server.Server.createFormatMonitor", "server.Server.showFormatMonitors"],
+    commands: [
+      { command: "set-hook", flags: ["-B", "-T", "-u"] },
+      { command: "show-hooks", flags: ["-B", "-F"] },
+    ],
+  },
+  {
+    id: "native-events",
+    name: "Native event waits",
+    summary: "Arm a waiter for a tmux event and fire user events with target attribution.",
+    since: "3.8",
+    handling: "refuse",
+    error: "errors.VersionTooLowError",
+    apis: ["server.Server.armEvent", "server.Server.fireEvent"],
+    commands: [
+      { command: "wait-for", flags: ["-E", "-F", "-v", "-l"] },
+      { command: "set-hook", flags: ["-E"] },
     ],
   },
   {
