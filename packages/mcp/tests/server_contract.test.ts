@@ -3,11 +3,30 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { testControl } from "../../libtmux/tests/support/tmux_release.js";
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import {
+  controlSupported,
+  testControl,
+  tmuxAtLeast,
+} from "../../libtmux/tests/support/tmux_release.js";
 import { buildInstructions } from "../src/instructions.js";
 import { describeStartupFailure } from "../src/server.js";
 import { describeStartup } from "../src/startup.js";
 import { serverFor, structured, withClient, withServer } from "./support/server_harness.js";
+
+async function waitForScreen(client: Client, paneId: string, pattern: RegExp): Promise<void> {
+  const deadline = performance.now() + 8_000;
+  let screen = "";
+  while (performance.now() < deadline) {
+    // eslint-disable-next-line no-await-in-loop -- each capture observes a later screen.
+    const reply = await client.callTool({ arguments: { paneId }, name: "capture_pane" });
+    screen = structured<{ text: string }>(reply).text;
+    if (pattern.test(screen)) return;
+    // eslint-disable-next-line no-await-in-loop -- poll until the output arrives.
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  expect(screen).toMatch(pattern);
+}
 
 testControl(
   "the stdio server executes the retained capability surface end to end",
@@ -451,134 +470,179 @@ testControl(
 // The trailer that removes the private mkdtemp directory (`command.ts`
 // `deliverFramedScript`) runs only once the sourced script exits, so a call
 // that returns first, or finds its pane killed, removes the directory itself.
-test("a run past its timeout no longer needs its private directory", async () => {
-  await withServer(async (fixture) => {
-    await fixture.executeText(["set-option", "-g", "default-command", "sh"]);
-    const scratchTmp = await mkdtemp(join(tmpdir(), "ltxscratch-"));
-    try {
-      await withClient(
-        fixture,
-        async (client) => {
-          const created = structured<{ paneId: string }>(
-            await client.callTool({
-              arguments: { height: 24, name: "outlives", width: 80 },
-              name: "create_session",
-            }),
-          );
-          const result = structured<{ outcome: string }>(
-            await client.callTool({
-              arguments: { command: "sleep 3", paneId: created.paneId, timeoutMs: 1_000 },
+// tmux before 3.4 receives inline input and never creates the staged file.
+const testStagedCommand = test.skipIf(!tmuxAtLeast("3.4"));
+
+testStagedCommand(
+  "a run past its timeout no longer needs its private directory",
+  async () => {
+    await withServer(async (fixture) => {
+      const scratchTmp = await mkdtemp(join(tmpdir(), "ltxscratch-"));
+      try {
+        await withClient(
+          fixture,
+          async (client) => {
+            const created = structured<{ paneId: string }>(
+              await client.callTool({
+                arguments: { height: 24, name: "outlives", width: 80 },
+                name: "create_session",
+              }),
+            );
+            const reply = await client.callTool({
+              arguments: {
+                command: "echo run-started; sleep 3",
+                paneId: created.paneId,
+                timeoutMs: 1_000,
+              },
               name: "run_shell_command",
-            }),
-          );
-          expect(result.outcome).toBe("timed_out");
-          // The shell holds the script open once it starts, so nothing waits on its trailer.
-          const leftover = await readdir(scratchTmp);
-          expect(leftover.filter((name) => name.startsWith("ltx-"))).toEqual([]);
-        },
-        { TMPDIR: scratchTmp },
-      );
-    } finally {
-      await rm(scratchTmp, { force: true, recursive: true });
-    }
-  });
-}, 20_000);
+            });
+            expect(reply.isError, JSON.stringify(reply.content)).not.toBe(true);
+            const result = structured<{ outcome: string; output: string }>(reply);
+            expect(result.outcome).toBe("timed_out");
+            expect(result.output).toMatch(/^run-started$/mu);
+            // The shell holds the script open once it starts, so nothing waits on its trailer.
+            const leftover = await readdir(scratchTmp);
+            expect(leftover.filter((name) => name.startsWith("ltx-"))).toEqual([]);
+          },
+          { TMPDIR: scratchTmp },
+        );
+      } finally {
+        await rm(scratchTmp, { force: true, recursive: true });
+      }
+    });
+  },
+  20_000,
+);
 
-test("a run its shell never read takes its private directory once the pane goes", async () => {
-  await withServer(async (fixture) => {
-    await fixture.executeText(["set-option", "-g", "default-command", "sh"]);
-    const scratchTmp = await mkdtemp(join(tmpdir(), "ltxscratch-"));
-    const scripts = async (): Promise<string[]> =>
-      (await readdir(scratchTmp)).filter((name) => name.startsWith("ltx-"));
-    try {
-      await withClient(
-        fixture,
-        async (client) => {
-          const created = structured<{ paneId: string }>(
-            await client.callTool({
-              arguments: { height: 24, name: "unread", width: 80 },
-              name: "create_session",
-            }),
-          );
-          // A shell busy with builtins still reads as a shell, so the command is typed and
-          // waits unread: it may yet run, and its script must stay while the pane does.
-          await fixture.executeText([
-            "send-keys",
-            "-t",
-            created.paneId,
-            "while :; do :; done",
-            "Enter",
-          ]);
-          await new Promise((resolve) => setTimeout(resolve, 300));
-          const result = structured<{ outcome: string; stillRunning: boolean }>(
-            await client.callTool({
-              arguments: { command: "true", paneId: created.paneId, timeoutMs: 1_000 },
+testStagedCommand(
+  "a run its shell never read takes its private directory once the pane goes",
+  async () => {
+    await withServer(async (fixture) => {
+      await fixture.executeText(["set-option", "-g", "default-command", "sh"]);
+      const scratchTmp = await mkdtemp(join(tmpdir(), "ltxscratch-"));
+      const scripts = async (): Promise<string[]> =>
+        (await readdir(scratchTmp)).filter((name) => name.startsWith("ltx-"));
+      try {
+        await withClient(
+          fixture,
+          async (client) => {
+            const created = structured<{ paneId: string }>(
+              await client.callTool({
+                arguments: { height: 24, name: "unread", width: 80 },
+                name: "create_session",
+              }),
+            );
+            // A shell busy with builtins still reads as a shell, so the command is typed and
+            // waits unread: it may yet run, and its script must stay while the pane does.
+            await fixture.executeText([
+              "send-keys",
+              "-t",
+              created.paneId,
+              "printf '%s\\n' ready-for-timeout; while :; do :; done",
+              "Enter",
+            ]);
+            await waitForScreen(client, created.paneId, /^ready-for-timeout$/mu);
+            const result = structured<{ outcome: string; stillRunning: boolean }>(
+              await client.callTool({
+                arguments: { command: "true", paneId: created.paneId, timeoutMs: 1_000 },
+                name: "run_shell_command",
+              }),
+            );
+            expect(result).toMatchObject({ outcome: "timed_out", stillRunning: true });
+            expect(await scripts()).toHaveLength(1);
+
+            await fixture.executeText(["kill-pane", "-t", created.paneId]);
+            const deadline = performance.now() + 8_000;
+            // eslint-disable-next-line no-await-in-loop -- each poll follows the previous observation.
+            while ((await scripts()).length > 0 && performance.now() < deadline) {
+              // eslint-disable-next-line no-await-in-loop -- the monitor samples liveness over time.
+              await new Promise((resolve) => setTimeout(resolve, 200));
+            }
+            expect(await scripts()).toEqual([]);
+          },
+          { TMPDIR: scratchTmp },
+        );
+      } finally {
+        await rm(scratchTmp, { force: true, recursive: true });
+      }
+    });
+  },
+  20_000,
+);
+
+testStagedCommand(
+  "a pane killed mid-run reports its outcome and takes its private directory",
+  async () => {
+    await withServer(async (fixture) => {
+      const scratchTmp = await mkdtemp(join(tmpdir(), "ltxscratch-"));
+      try {
+        await withClient(
+          fixture,
+          async (client) => {
+            const created = structured<{ paneId: string }>(
+              await client.callTool({
+                arguments: { height: 24, name: "kill-mid-run", width: 80 },
+                name: "create_session",
+              }),
+            );
+            const cursor = controlSupported
+              ? structured<{ cursor: string }>(
+                  await client.callTool({
+                    arguments: { paneId: created.paneId },
+                    name: "capture_since",
+                  }),
+                ).cursor
+              : undefined;
+            const running = client.callTool({
+              arguments: {
+                command: "echo one; echo two; sleep 30",
+                paneId: created.paneId,
+                timeoutMs: 15_000,
+              },
               name: "run_shell_command",
-            }),
-          );
-          expect(result).toMatchObject({ outcome: "timed_out", stillRunning: true });
-          expect(await scripts()).toHaveLength(1);
+            });
+            // The fixture removes the pane from outside the MCP client. Wait for
+            // both output lines to appear on its screen before doing so.
+            if (cursor === undefined) {
+              await waitForScreen(client, created.paneId, /^one\ntwo$/mu);
+            } else {
+              const observed = await client.callTool({
+                arguments: { cursor, paneId: created.paneId, patterns: ["two"], timeoutMs: 8_000 },
+                name: "wait_for_text",
+              });
+              expect(structured<{ outcome: string }>(observed).outcome).toBe("matched");
+            }
+            await fixture.executeText(["kill-pane", "-t", created.paneId]);
+            const killed = performance.now();
 
-          await fixture.executeText(["kill-pane", "-t", created.paneId]);
-          const deadline = performance.now() + 8_000;
-          // eslint-disable-next-line no-await-in-loop -- each poll follows the previous observation.
-          while ((await scripts()).length > 0 && performance.now() < deadline) {
-            // eslint-disable-next-line no-await-in-loop -- the monitor samples liveness over time.
-            await new Promise((resolve) => setTimeout(resolve, 200));
-          }
-          expect(await scripts()).toEqual([]);
-        },
-        { TMPDIR: scratchTmp },
-      );
-    } finally {
-      await rm(scratchTmp, { force: true, recursive: true });
-    }
-  });
-}, 20_000);
+            const reply = await running;
+            expect(reply.isError, JSON.stringify(reply.content)).not.toBe(true);
+            const result = structured<{ outcome: string; output: string; outputComplete: boolean }>(
+              reply,
+            );
+            expect(result.outcome).toBe("pane_died");
+            if (controlSupported) {
+              expect(result.output).toBe("one\ntwo\n");
+            } else {
+              // A removed pane has no grid from which to recover unsampled rows.
+              expect(result.outputComplete).toBe(false);
+            }
+            // Answered once the pane is seen gone, not at the timeout.
+            expect(performance.now() - killed).toBeLessThan(5_000);
+          },
+          { TMPDIR: scratchTmp },
+        );
 
-test("a pane killed mid-run returns what it printed and takes its private directory", async () => {
-  await withServer(async (fixture) => {
-    await fixture.executeText(["set-option", "-g", "default-command", "sh"]);
-    const scratchTmp = await mkdtemp(join(tmpdir(), "ltxscratch-"));
-    try {
-      await withClient(
-        fixture,
-        async (client) => {
-          const created = structured<{ paneId: string }>(
-            await client.callTool({
-              arguments: { height: 24, name: "kill-mid-run", width: 80 },
-              name: "create_session",
-            }),
-          );
-          const running = client.callTool({
-            arguments: {
-              command: "echo one; echo two; sleep 30",
-              paneId: created.paneId,
-              timeoutMs: 15_000,
-            },
-            name: "run_shell_command",
-          });
-          await new Promise((resolve) => setTimeout(resolve, 500));
-          await fixture.executeText(["kill-pane", "-t", created.paneId]);
-          const killed = performance.now();
-
-          const result = structured<{ outcome: string; output: string }>(await running);
-          expect(result.outcome).toBe("pane_died");
-          expect(result.output).toBe("one\ntwo\n");
-          // Answered once the pane is seen gone, not at the timeout.
-          expect(performance.now() - killed).toBeLessThan(5_000);
-        },
-        { TMPDIR: scratchTmp },
-      );
-
-      // The trailer that would remove it runs only in the pane, so the run that saw it die does.
-      const leftover = await readdir(scratchTmp);
-      expect(leftover.filter((name) => name.startsWith("ltx-"))).toEqual([]);
-    } finally {
-      await rm(scratchTmp, { force: true, recursive: true });
-    }
-  });
-}, 20_000);
+        // The trailer that would remove it runs only in the pane, so the run that saw it die does.
+        const leftover = await readdir(scratchTmp);
+        expect(leftover.filter((name) => name.startsWith("ltx-"))).toEqual([]);
+      } finally {
+        await rm(scratchTmp, { force: true, recursive: true });
+      }
+    });
+  },
+  20_000,
+);
 test.each(["prefix", "mirrored", "uppercase-saved", "pruned-saved"] as const)(
   "select_layout reports native readback for %s input",
   async (form) => {
