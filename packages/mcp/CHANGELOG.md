@@ -58,6 +58,11 @@ particular window. (#314)
 backward. If the pane dies while a timed-out command still owns a staged
 script, cleanup checks pane liveness on its usual cadence. (#327)
 
+`get_server_info` returns `libraryFeatures` and `libraryWorkarounds` in text
+and structured results. The version, daemon PID and counts come from one
+snapshot. `tools/list` and `tmux://capabilities` describe the configured MCP
+surface. (#225)
+
 `find_pane_by_position` returns the visible pane for every corner of a zoomed
 window. (#338)
 
