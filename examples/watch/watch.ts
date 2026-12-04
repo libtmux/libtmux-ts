@@ -1,4 +1,4 @@
-import type { TmuxEvent } from "libtmux";
+import type { FormatMonitorChange, Pane, TmuxEvent } from "libtmux";
 import type { Server } from "libtmux/server";
 
 /**
@@ -151,4 +151,33 @@ export async function stopWaiting(server: Server): Promise<{
   await live.close();
 
   return { onClose: await armed, onDeadline };
+}
+
+/** Wait for a second controller to announce that a build is ready. */
+export async function announceBuildReady(
+  reader: Server,
+  producer: Pane,
+): Promise<string | undefined> {
+  await using pending = await reader.armEvent("@build-ready", {
+    filter: `#{==:#{pane},${producer.id}}`,
+    payload: "fields",
+    timeoutMs: 5_000,
+  });
+  await producer.server.fireEvent("@build-ready", { target: producer.id });
+  return (await pending.result).fields?.get("pane");
+}
+
+/** Read the next sampled change to a pane's application phase. */
+export async function watchPanePhase(
+  pane: Pane,
+  startWork: () => Promise<void>,
+): Promise<FormatMonitorChange> {
+  await using monitor = await pane.server.createFormatMonitor({
+    at: { scope: "pane", target: pane.id },
+    target: { pane: pane.id },
+    format: "#{@build-phase}",
+  });
+  await using pending = await monitor.arm({ timeoutMs: 10_000 });
+  await startWork();
+  return await pending.result;
 }

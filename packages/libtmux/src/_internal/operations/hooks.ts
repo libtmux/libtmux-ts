@@ -7,7 +7,10 @@ import { hookFitsScope, isNativeHook, nativeHookTable } from "../support/hook_na
 import { literalFormat, runCommand } from "./command.js";
 import { parseNameValueLine } from "./options.js";
 
-function scopeArguments(scope: HookScope, target: string | null | undefined): readonly string[] {
+export function hookScopeArguments(
+  scope: HookScope,
+  target: string | null | undefined,
+): readonly string[] {
   const flag = HOOK_SCOPE_FLAG_MAP[scope];
   return [...(flag === "" ? [] : [flag]), ...(target == null ? [] : ["-t", target])];
 }
@@ -28,7 +31,7 @@ export async function showHooks<Scope extends HookScope>(
   target?: string | null,
 ): Promise<ReadonlyMap<HookName<Scope>, readonly string[]>> {
   const daemon = scope === "server" ? (await runtime.capabilities.bind()).daemon : undefined;
-  const ordinary = runCommand(runtime, ["show-hooks", ...scopeArguments(scope, target)], {
+  const ordinary = runCommand(runtime, ["show-hooks", ...hookScopeArguments(scope, target)], {
     daemon,
   });
   // The unqualified -g listing reads only global session hooks. The global
@@ -92,7 +95,7 @@ export async function setHook(
     [
       "set-hook",
       ...(options.append === true ? ["-a"] : []),
-      ...scopeArguments(scope, target),
+      ...hookScopeArguments(scope, target),
       // `--` keeps a name or command starting with `-` from being read as
       // one of set-hook's own flags.
       "--",
@@ -114,7 +117,7 @@ export async function unsetHook(
   // `--` keeps a name starting with `-` from being read as a flag.
   await runCommand(
     runtime,
-    ["set-hook", "-u", ...scopeArguments(scope, target), "--", literalFormat(name)],
+    ["set-hook", "-u", ...hookScopeArguments(scope, target), "--", literalFormat(name)],
     { daemon },
   );
 }

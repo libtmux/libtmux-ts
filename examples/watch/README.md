@@ -62,3 +62,15 @@ panes. A sequence gap identifies missing output between them. A new epoch
 marks time without a connection even if the sequence is consecutive. Pause and
 resume records name the affected pane. The final counters also cover output
 dropped after the last retained notification.
+
+## Watch a native event or format on tmux 3.8
+
+`announceBuildReady` waits for registration before a second controller fires
+`@build-ready`. The payload identifies the producer pane in tmux. The waiter
+sees events that arrive after registration.
+
+`watchPanePhase` samples a pane's build phase once a second and returns the
+previous and new sampled values. The test lets tmux establish its first sample
+before the worker changes phase. Registration confirms that the monitor was
+installed. tmux uses the first sample as its baseline and can miss changes
+between samples. The scope owns the monitor until the handle is disposed.

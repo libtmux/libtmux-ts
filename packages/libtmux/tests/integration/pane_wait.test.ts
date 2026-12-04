@@ -39,6 +39,7 @@ async function withServer(
         const server = new Server({
           environment: fixture.controllerEnvironment,
           ...(onInvocation === undefined ? {} : { onInvocation }),
+          maxInFlight: 1,
           socketPath: fixture.socketPath,
           tmuxBin: fixture.tmuxExecutable,
         });
@@ -640,4 +641,207 @@ describe("pane waits", () => {
       expect(waiters).toEqual([]);
     });
   }, 40_000);
+});
+
+describe("native events", () => {
+  testWait(
+    "arms before an immediate event and keeps only admitted fields",
+    async () => {
+      await withServer(async (server) => {
+        const pane = await paneRunning(server, "selected", "sleep 30");
+        const wrong = await paneRunning(server, "rejected", "sleep 30");
+        await using wait = await server.armEvent("@run-ready", {
+          filter: `#{==:#{pane},${pane.id}}`,
+          payload: "fields",
+          timeoutMs: 5000,
+        });
+        await server.fireEvent("@run-ready", { target: wrong.id });
+        await server.fireEvent("@run-ready", { target: wrong.id });
+        await server.fireEvent("@run-ready", { target: pane.id });
+        const event = await wait.result;
+        expect(event.name).toBe("@run-ready");
+        expect(event.fields?.get("pane")).toBe(pane.id);
+        expect(event.fields?.get("session")).toBe(pane.session?.id);
+        expect(event.lines.filter((line) => line === `pane=${wrong.id}`)).toHaveLength(2);
+      });
+    },
+    40_000,
+  );
+  test("binds the event and monitor floors to the daemon", async () => {
+    await withServer(async (server) => {
+      if (await server.versionAtLeast("3.8")) return;
+      await expect(server.armEvent("@too-old")).rejects.toBeInstanceOf(VersionTooLowError);
+      await expect(server.fireEvent("@too-old")).rejects.toBeInstanceOf(VersionTooLowError);
+      await expect(server.showFormatMonitors()).rejects.toBeInstanceOf(VersionTooLowError);
+      await expect(
+        server.createFormatMonitor({
+          format: "#{session_name}",
+          target: "session",
+        }),
+      ).rejects.toBeInstanceOf(VersionTooLowError);
+    });
+  }, 40_000);
+
+  testWait(
+    "cancels before registration and removes a blocked client",
+    async () => {
+      await withServer(async (server) => {
+        const early = new AbortController();
+        const earlyReason = new Error("consumer stopped during registration");
+        const pending = server.armEvent("@before-registration", { signal: early.signal });
+        early.abort(earlyReason);
+        await expect(pending).rejects.toMatchObject({ kind: "cancelled", cause: earlyReason });
+
+        const controller = new AbortController();
+        await using wait = await server.armEvent("@cancelled", { signal: controller.signal });
+        expect(await server.cmd("wait-for", ["-E", "-l", "@cancelled"])).toHaveLength(1);
+        const reason = new Error("consumer stopped waiting");
+        controller.abort(reason);
+        await expect(wait.result).rejects.toMatchObject({ kind: "cancelled", cause: reason });
+        await wait.close();
+        expect(await server.cmd("wait-for", ["-E", "-l", "@cancelled"])).toEqual([]);
+      });
+    },
+    40_000,
+  );
+
+  testWait(
+    "a native wake without an event cannot fabricate delivery",
+    async () => {
+      await withServer(async (server) => {
+        await using wait = await server.armEvent("@forced-wake", { timeoutMs: 5000 });
+        const [client] = await server.cmd("wait-for", ["-E", "-l", "@forced-wake"]);
+        if (client === undefined) throw new Error("the native waiter did not register");
+        await server.cmd("wait-for", ["-E", "-w", client, "@forced-wake"]);
+        await expect(wait.result).rejects.toThrow(/before an event arrived/u);
+      });
+    },
+    40_000,
+  );
+
+  testWait(
+    "a daemon shutdown cannot make a rejected event look matched",
+    async () => {
+      await withServer(async (server) => {
+        await using wait = await server.armEvent("@rejected", { filter: "0", timeoutMs: 5000 });
+        await server.fireEvent("@rejected");
+        expect(await server.cmd("wait-for", ["-E", "-l", "@rejected"])).toHaveLength(1);
+        await server.kill();
+        await expect(wait.result).rejects.toThrow(/before a matching event arrived/u);
+      });
+    },
+    40_000,
+  );
+
+  testWait(
+    "returns a matching session-closed event from the daemon's final session",
+    async () => {
+      await withServer(async (server) => {
+        const session = (await server.snapshot()).sessions.one();
+        await using wait = await server.armEvent("session-closed", {
+          filter: "1",
+          payload: "fields",
+          timeoutMs: 5000,
+        });
+        await session.kill();
+        expect((await wait.result).fields?.get("session")).toBe(session.id);
+      });
+    },
+    40_000,
+  );
+
+  testWait(
+    "reports a removed event target and leaves the wait cancellable",
+    async () => {
+      await withServer(async (server) => {
+        const pane = await paneRunning(server, "removed", "sleep 30");
+        await using wait = await server.armEvent("@removed", { timeoutMs: 5000 });
+        await pane.kill();
+        await expect(server.fireEvent("@removed", { target: pane.id })).rejects.toBeInstanceOf(
+          ObjectNotFoundError,
+        );
+        await wait.close();
+        await expect(wait.result).rejects.toMatchObject({ kind: "cancelled" });
+      });
+    },
+    40_000,
+  );
+
+  testWait(
+    "gives a multiline event its native transcript",
+    async () => {
+      await withServer(async (server) => {
+        const pane = await paneRunning(server, "multiline", "cat");
+        await using wait = await server.armEvent("after-send-keys", { timeoutMs: 5000 });
+        await pane.sendKeys("line\nvalue=looks-like-field", { literal: true, enter: false });
+        const received = await wait.result;
+        expect(received.fields).toBeUndefined();
+        expect(received.lines).toContain("event=after-send-keys");
+        expect(received.lines).toContain("value=looks-like-field");
+      });
+    },
+    40_000,
+  );
+});
+
+describe("format monitors", () => {
+  testWait(
+    "samples changes with exact multiline values and protects borrowed state",
+    async () => {
+      await withServer(async (server) => {
+        const pane = await paneRunning(server, "monitored", "sleep 30");
+        const at = { scope: "pane", target: pane.id } as const;
+        await pane.setOption("@phase", "0");
+        const format = "#{@phase}";
+        await using monitor = await server.createFormatMonitor({
+          at,
+          format,
+          target: { pane: pane.id },
+          when: "true",
+        });
+        expect(await server.showFormatMonitors()).toHaveLength(0);
+        expect(await server.showFormatMonitors(at)).toMatchObject([
+          { name: monitor.name, format, target: { pane: pane.id }, when: "true", fireCount: 0 },
+        ]);
+        await using other = await server.createFormatMonitor({
+          at,
+          format,
+          target: { pane: pane.id },
+        });
+        await using wait = await monitor.arm({ timeoutMs: 8000 });
+        await new Promise((resolve) => setTimeout(resolve, 1100));
+        expect(
+          (await server.showFormatMonitors(at)).find(({ name }) => name === monitor.name)
+            ?.fireCount,
+        ).toBe(0);
+        await pane.setOption("@phase", "");
+        await new Promise((resolve) => setTimeout(resolve, 1100));
+        expect(
+          (await server.showFormatMonitors(at)).find(({ name }) => name === monitor.name)
+            ?.fireCount,
+        ).toBe(0);
+        const value = "hello\nvalue=forged\nevent=@looks-real\t~0A";
+        await pane.setOption("@phase", value);
+        expect(await wait.result).toMatchObject({ last: "", value, pane: pane.id });
+        const cancelled = new AbortController();
+        const reason = new Error("consumer stopped sampling");
+        await using pending = await monitor.arm({ signal: cancelled.signal });
+        cancelled.abort(reason);
+        await expect(pending.result).rejects.toMatchObject({ kind: "cancelled", cause: reason });
+        await monitor.replace({ format: "new }:#{@phase}", target: { pane: pane.id } });
+        expect(
+          (await server.showFormatMonitors(at)).find(({ name }) => name === monitor.name),
+        ).toMatchObject({
+          format: "new }:#{@phase}",
+          when: "change",
+          fireCount: 0,
+        });
+        await pane.setHook(monitor.name, "display-message borrowed");
+        await monitor.close();
+        expect((await server.showFormatMonitors(at)).map(({ name }) => name)).toEqual([other.name]);
+        expect((await pane.showHooks()).get(monitor.name)).toEqual(["display-message borrowed"]);
+      });
+    },
+    40_000,
+  );
 });
