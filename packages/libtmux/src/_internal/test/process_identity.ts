@@ -244,6 +244,24 @@ export async function readProcessIdentity(pid: number): Promise<ProcessIdentity 
   }
 }
 
+/** Wait for the recorded process to exit within the supplied time in milliseconds. */
+export async function awaitProcessExit(
+  identity: ProcessIdentity,
+  boundMs: number,
+): Promise<boolean> {
+  // The executable link can disappear before /proc reports the process as exited.
+  const deadline = performance.now() + boundMs;
+  while (performance.now() < deadline) {
+    // eslint-disable-next-line no-await-in-loop -- each observation is bounded by one monotonic deadline.
+    const current = await readProcessIdentity(identity.pid);
+    if (current === undefined || current.startIdentity !== identity.startIdentity) return true;
+    // eslint-disable-next-line no-await-in-loop -- yielding permits the process exit notification to run.
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  const current = await readProcessIdentity(identity.pid);
+  return current === undefined || current.startIdentity !== identity.startIdentity;
+}
+
 export async function readDaemonIdentity(pid: number): Promise<DaemonIdentity | undefined> {
   const identity = await readProcessIdentity(pid);
   if (identity === undefined) return undefined;

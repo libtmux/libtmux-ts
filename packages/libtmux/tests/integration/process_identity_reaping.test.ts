@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { lstat, readFile, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  awaitProcessExit,
   parseProcStatStartTime,
   procStatExited,
   readDaemonIdentity,
@@ -28,6 +29,25 @@ import {
 } from "../support/tmux_cleanup.js";
 
 describe("process identity", () => {
+  test("waits for a recorded process through normal exit", async () => {
+    const child = spawn(process.execPath, ["-e", "process.stdin.resume()"], {
+      stdio: ["pipe", "ignore", "ignore"],
+    });
+    const exited = once(child, "exit");
+    try {
+      if (child.pid === undefined) throw new Error("child PID is missing");
+      const identity = await readProcessIdentity(child.pid);
+      if (identity === undefined) throw new Error("child exited before observation");
+      expect(await awaitProcessExit(identity, 20)).toBe(false);
+      child.stdin.end();
+      await exited;
+      expect(await awaitProcessExit(identity, 20)).toBe(true);
+    } finally {
+      child.stdin.end();
+      await exited;
+    }
+  });
+
   test("parses field 22 after the final parenthesis without numeric coercion", () => {
     const line =
       "91 (tmux: odd ) server) S " +
