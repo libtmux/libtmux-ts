@@ -32,6 +32,8 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 
 ## Unreleased
 
+Fish path completions handle escaped spaces with fish 3.3.1 and newer. (#295)
+
 ## 0.1.4 (2026-11-22)
 
 ### `@libtmux/workspace-cli`
