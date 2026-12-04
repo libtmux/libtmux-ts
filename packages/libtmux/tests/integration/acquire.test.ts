@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
-import { join } from "node:path";
+import { access, rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { executeGuardedListGroup } from "../../src/_internal/codec/guarded_listing.js";
 import {
   acquireServerCapabilities,
@@ -530,3 +530,23 @@ describe("server graph acquisition", () => {
     });
   }, 30_000);
 });
+
+test("concurrent private scopes can reuse session names and remove only their own sockets", async () => {
+  let outerSocket = "";
+  let innerSocket = "";
+  const failure = new Error("inner workload");
+  await Server.withPrivate(async (outer) => {
+    outerSocket = outer.socketPath!;
+    await outer.newSession({ name: "work", shellCommand: "cat" });
+    const result = Server.withPrivate(async (inner) => {
+      innerSocket = inner.socketPath!;
+      expect(innerSocket).not.toBe(outerSocket);
+      await inner.newSession({ name: "work", shellCommand: "cat" });
+      throw failure;
+    });
+    await expect(result).rejects.toBe(failure);
+    await expect(access(dirname(innerSocket))).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await outer.hasSession("work")).toBe(true);
+  });
+  await expect(access(dirname(outerSocket))).rejects.toMatchObject({ code: "ENOENT" });
+}, 10_000);
