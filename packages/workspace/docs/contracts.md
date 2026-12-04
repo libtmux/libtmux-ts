@@ -15,6 +15,9 @@ section per topic. The README links to the matching section from each rule.
 Commands use `create-only` policy by default: `shell_command` and
 `shell_command_before` run only in panes this apply created.
 
+When expanding a window, applying appends new panes in declaration order. A
+later prune removes surplus panes from the end of that order.
+
 Pass [`{ commands: "always" }`][wsref-applyworkspaceoptions-commands] only for
 commands that are safe to repeat.
 
