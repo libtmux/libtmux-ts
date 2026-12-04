@@ -121,7 +121,7 @@ export async function runCommand(
 export async function runCommandBytes(
   runtime: RuntimeContext,
   args: readonly string[],
-  options: CommandOptions = {},
+  options: PinnedCommandOptions = {},
 ): Promise<Uint8Array> {
   return new Uint8Array((await executeCommand(runtime, args, options, true)).raw.stdout);
 }

@@ -8,6 +8,7 @@ import {
   TestServer,
   makeTestDirectory,
 } from "../../src/_internal/test/testkit.js";
+import { UnsupportedCellCaptureError } from "../../src/errors.js";
 import type { Pane } from "../../src/pane.js";
 import { Server } from "../../src/server.js";
 
@@ -61,6 +62,44 @@ async function captureUntil(
 }
 
 describe("pane input and capture", () => {
+  test("reads typed grid columns only on known diagnostic formats", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = await server.newSession({
+        name: "cells",
+        width: 18,
+        height: 6,
+        shellCommand: "stty -echo; printf '界é🙂\\134)\n'; read -r hold",
+      });
+      const pane = session.panes.one();
+      await captureUntil(pane, (lines) => lines.includes("界é🙂\\)"));
+      const version = (await server.cmd("display-message", ["-p", "#{version}"]))[0];
+      if (version !== "3.8" && version !== "3.8a") {
+        await expect(pane.captureCells()).rejects.toBeInstanceOf(UnsupportedCellCaptureError);
+        expect((await pane.capture())[0]).toBe("界é🙂\\)");
+        return;
+      }
+      await expect(pane.captureCells({ maxCells: 107 })).rejects.toThrow(/maxCells/u);
+      const grid = await pane.captureCells({ maxCells: 108 });
+      expect(grid.columns).toBe(18);
+      expect(grid.rows).toHaveLength(6);
+      expect(
+        grid.rows[0]
+          ?.slice(0, 7)
+          .map(({ glyph, width, continuation }) => [glyph, width, continuation]),
+      ).toEqual([
+        ["界", 2, false],
+        ["", 0, true],
+        ["é", 1, false],
+        ["🙂", 2, false],
+        ["", 0, true],
+        ["\\", 1, false],
+        [")", 1, false],
+      ]);
+      expect(Object.isFrozen(grid.rows[0]?.[0]?.foreground)).toBe(true);
+    });
+  }, 40_000);
+
   test("sends literal text and captures it back", async () => {
     await withServer(async (fixture) => {
       const pane = (await serverFor(fixture).snapshot()).panes.one();
