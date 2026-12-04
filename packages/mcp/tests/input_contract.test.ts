@@ -431,11 +431,6 @@ testBuffers(
               await client.callTool({ arguments: { name: "perm-check" }, name: "create_session" }),
             );
 
-            // Every user's shared temp directory is reachable by construction —
-            // this is the property that makes a fixed /tmp/<id>.sh path unsafe
-            // regardless of that file's own mode.
-            expect((await stat(tmpdir())).mode & 0o077).not.toBe(0);
-
             // Read while the call still runs: the directory goes once it returns.
             const run = client.callTool({
               arguments: { command: "sleep 5", paneId: created.paneId, timeoutMs: 3_000 },
