@@ -69,6 +69,14 @@ tmux 3.8 or newer. (#319)
   and return one outcome per slot. Both preserve duplicate panes, typed
   failures, and observations made before cancellation or expiry. (#317)
 
+- `PaneTail.open` retains bounded, filtered pane output on tmux 3.7 or newer.
+  Each reader resumes from its own cursor. `missedBytes` counts evicted bytes
+  and `endReason` reports why the tail closed. The API reference
+  includes examples for reading, waiting and closing a tail. (#316)
+
+- `libtmux/pane-tail` exports `TextFilter` to strip terminal escapes across
+  output chunks. (#316)
+
 ### `libtmux`
 
 `Pane.historyAdded`, `Pane.historyCollected`, `Pane.historyGeneration`,
