@@ -7,11 +7,7 @@ export interface PaneReport {
   readonly sessionAgeMs: number;
 }
 
-/**
- * Read a server without parsing anything out of a string.
- *
- * Every step here appears in README.md.
- */
+/** Read a server without parsing anything out of a string. */
 export async function reportPanes(server: Server): Promise<PaneReport> {
   const session = await server.newSession({ name: "fields" });
   await session.newWindow({ name: "second" });
