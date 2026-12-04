@@ -48,6 +48,14 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+The [word-count
+example](examples/watch/README.md#count-words-in-a-worker-pane) sends a
+request to a worker window and reads its reply through a control-mode stream. (#270)
+
+[Standalone programs](examples/README.md#run-one-capability) exercise typed
+navigation, key input, program completion, window management and layout on
+private tmux servers. (#270)
+
 ## 0.1.4 (2026-11-22)
 
 Versions: `libtmux` 0.1.4, `@libtmux/mcp` 0.1.4, `@libtmux/workspace` 0.1.4 and
