@@ -1224,6 +1224,22 @@ try {
 - The keys and the Enter travel as two commands in one invocation, so nothing
   interleaves between them. [Details](docs/contracts.md#waiting-and-recipes).
 
+On tmux 3.3a or newer, `pane.waitForCapture` returns the screen sample that
+matched a literal string. This command prints the marker only after the
+shell runs it.
+
+```ts
+await pane.sendKeys("printf 'build %s\\n' complete");
+const sample = await pane.waitForCapture({ present: "build complete" }, { timeoutMs: 5_000 });
+const completed = sample.lines.find((line) => line.trim() === "build complete");
+```
+
+Use `{ absent: "building" }` to wait for a sample without that text. A
+repaint can come and go between reads. On timeout or cancellation,
+`PaneCaptureWaitError.lastObservation` holds the latest successful
+capture, if there was one. Its `cause` identifies what ended the wait.
+[Capture predicates](docs/contracts.md#captured-screen-predicates)
+
 ### [`Server.watch`][ref-server-watch]: wait for a pane to print something
 
 Polling a pane either misses output between reads or spends a command on each
