@@ -393,7 +393,8 @@ export function paneLine(view: PaneView): string {
     view.omittedMetadataBytes === 0
       ? ""
       : ` [${String(view.omittedMetadataBytes)} metadata bytes omitted]`;
-  return `${view.id}  ${placements}${omitted} ${view.windowName}.${String(view.index)}  ${view.command}  ${view.cwd}${suffix}${metadata}`;
+  const geometry = `${String(view.width)}x${String(view.height)} at (${String(view.left)},${String(view.top)})`;
+  return `${view.id}  ${placements}${omitted} ${view.windowName}.${String(view.index)}  ${geometry}  ${view.command}  ${view.cwd}${suffix}${metadata}`;
 }
 
 export function sessionLine(view: SessionView): string {
