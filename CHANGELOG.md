@@ -89,6 +89,10 @@ live process and verifies its cleanup. (#328)
 newer. It creates a private server, prints the window rename and cleans up its
 socket. (#336)
 
+The README quickstart states each example's tmux floor. On tmux 3.7 and
+newer, the `Server.watch` recipe waits for its worker and reply on a
+private server. A refused shutdown leaves its address available. (#273)
+
 ### Development
 
 - Run the quickstart, capture, agent, and workspace examples on a tmux server
