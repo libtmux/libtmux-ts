@@ -48,6 +48,9 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+The Linux workflow runs its test commands beside an outer private tmux server
+and checks that they leave its socket and sessions alone. (#143)
+
 The Linux Bun checks now allow 35 minutes for runner setup and package tests.
 (#309)
 
