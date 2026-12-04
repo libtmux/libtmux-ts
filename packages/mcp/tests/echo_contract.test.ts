@@ -108,16 +108,16 @@ async function runS2(
   let waitPromise: ReturnType<Client["callTool"]>;
   let start: number;
   if (waitFirst) {
-    start = Date.now();
+    start = performance.now();
     waitPromise = wait();
     await send();
   } else {
     await send();
-    start = Date.now();
+    start = performance.now();
     waitPromise = wait();
   }
   const waited = structured<Waited>(await waitPromise);
-  return { elapsedMs: Date.now() - start, marker, waited };
+  return { elapsedMs: performance.now() - start, marker, waited };
 }
 
 for (const waitFirst of [true, false]) {
