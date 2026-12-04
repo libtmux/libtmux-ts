@@ -500,5 +500,20 @@ export const boundable: readonly Promise<unknown>[] = [
   cancelServer.newSession({ timeoutMs: 1_000 }),
 ];
 
+declare const hookServer: Server;
+declare const hookSession: Session;
+declare const hookPane: Pane;
+declare const hookWindow: Window;
+void hookServer.setHook("window-renamed", "display-message hi");
+void hookSession.setHook("after-new-window[4]", "display-message hi");
+void hookPane.setHook("@custom", "display-message hi");
+void hookWindow.setHook("pane-title-changed", "display-message hi");
+// @ts-expect-error The pane cannot store a session hook.
+void hookPane.setHook("after-new-window", "display-message hi");
+// @ts-expect-error Built-in hooks use their full names.
+void hookServer.setHook("window-renmaed", "display-message hi");
+// @ts-expect-error The session's hook map has no window hook key.
+void hookSession.showHooks().then((hooks) => hooks.get("window-renamed"));
+
 // @ts-expect-error Bounded capture accepts a deadline or signal for the read.
 void cancelPane.captureBounded({ byteLimit: 1_000, lineLimit: 1, stdin: "text" });
