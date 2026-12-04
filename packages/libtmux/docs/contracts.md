@@ -830,6 +830,9 @@ command transport caps fetched output at 64 MiB, including stderr. The
 parser limit applies after that fetch. The export samples cells at one
 point and omits the terminal parser state used to process subsequent output.
 
+The command deadline covers the native fetch. Large reads yield during
+decoding, and an abort during decoding carries `delivery: "replied"`.
+
 [`TmuxInvocationReport`](https://libtmux.org/en/ts/latest/reference/common-tmuxinvocationreport/) is exported for a typed collector. Every command
 reports, including the identity read and four listings behind `snapshot()`,
 the version probe, and commands a custom engine executed. The report carries

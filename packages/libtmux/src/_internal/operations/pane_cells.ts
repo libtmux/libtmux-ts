@@ -1,7 +1,8 @@
+import { scheduler } from "node:timers/promises";
 import type { PaneRef } from "../../common.js";
-import { UnsupportedCellCaptureError } from "../../errors.js";
+import { TmuxTransportError, UnsupportedCellCaptureError } from "../../errors.js";
 import type { Pane } from "../../pane.js";
-import type { CaptureCellsOptions, PaneCell, PaneCellCapture } from "../../types.js";
+import type { AbortLike, CaptureCellsOptions, PaneCell, PaneCellCapture } from "../../types.js";
 import {
   logicalRefForHandle,
   originGraphForHandle,
@@ -13,6 +14,7 @@ const QUALIFIED_RELEASES = new Set(["3.8", "3.8a"]);
 const DEFAULT_MAX_CELLS = 16_384;
 const MAX_CELLS = 65_536;
 const MAX_PARSE_BYTES = 8 * 1024 * 1024;
+const CELLS_PER_TURN = 512;
 const LIMIT_RECORD = "libtmux-cell-limit";
 const GRID = /^G (\d+)x(\d+) \((\d+)\/(\d+)\)$/u;
 const LINE =
@@ -132,12 +134,25 @@ function parseCell(record: string, row: number, column: number, columns: number)
   });
 }
 
+function checkCaptureSignal(signal: AbortLike | undefined): void {
+  if (signal?.aborted === true) {
+    throw new TmuxTransportError("cell capture cancelled", {
+      cause: signal.reason,
+      delivery: "replied",
+      kind: "cancelled",
+      subcommand: "capture-pane",
+    });
+  }
+}
+
 /** Validate the diagnostic grammar before accepting any grid as a sample. */
-export function parsePaneCells(
+export async function parsePaneCells(
   output: Uint8Array,
   target: PaneRef,
   maxCells: number,
-): PaneCellCapture {
+  signal?: AbortLike,
+): Promise<PaneCellCapture> {
+  checkCaptureSignal(signal);
   if (output.byteLength > MAX_PARSE_BYTES) throw new RangeError("tmux cell export exceeds 8 MiB");
   const records = decode(output, "UTF-8").split("\n");
   if (records.at(-1) === "") records.pop();
@@ -159,12 +174,20 @@ export function parsePaneCells(
   if (records.length !== 2 + totalRows * (columns + 1)) throw invalid("grid length");
   const rows: (readonly PaneCell[])[] = [];
   let next = 2;
+  let cellsThisTurn = 0;
   for (let row = 0; row < totalRows; row += 1) {
     const line = LINE.exec(records[next++]!);
     const expected = row < historyRows ? "-" : String(row - historyRows);
     if (line === null || Number(line[1]) !== row || line[2] !== expected) throw invalid("line");
     const visible: PaneCell[] = [];
     for (let column = 0; column < columns; column += 1) {
+      if (cellsThisTurn === CELLS_PER_TURN) {
+        // eslint-disable-next-line no-await-in-loop -- Yield between bounded slices of cell work.
+        await scheduler.yield();
+        checkCaptureSignal(signal);
+        cellsThisTurn = 0;
+      }
+      cellsThisTurn += 1;
       const cell = parseCell(records[next++]!, row, column, columns);
       if (row >= historyRows) visible.push(cell);
     }
@@ -217,5 +240,5 @@ export async function capturePaneCells(
     ],
     { ...options, daemon },
   );
-  return parsePaneCells(output, target, maxCells);
+  return parsePaneCells(output, target, maxCells, options.signal);
 }
