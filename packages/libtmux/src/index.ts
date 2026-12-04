@@ -1,5 +1,5 @@
 export { Client } from "./client.js";
-export { Pane, type PanePlans } from "./pane.js";
+export { Pane, waitForAllPaneText, waitForAnyPaneText, type PanePlans } from "./pane.js";
 export { PaneSet, type PaneSetOptions, type PaneSetOutcome } from "./pane_set.js";
 export { Program } from "./program.js";
 export { Server, type DaemonIdentity, type ServerOptions } from "./server.js";
@@ -36,6 +36,12 @@ export {
 } from "./selection.js";
 
 export type {
+  AllPaneTextResult,
+  AnyPaneTextResult,
+  PaneTextGroupOptions,
+  PaneTextMatch,
+  PaneTextOutcome,
+  PaneTextUnfinished,
   AbortLike,
   ArmedEventWait,
   ArmedMonitorWait,

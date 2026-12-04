@@ -89,6 +89,8 @@ describe("generated API reference", () => {
     expect(rootEntries).toEqual([
       "`capabilityManifest`",
       "`tmuxCatalogue`",
+      "`waitForAnyPaneText`",
+      "`waitForAllPaneText`",
       "`encodeWhereDocument`",
       "`decodeWhereDocument`",
       "`isSafeInteger`",
