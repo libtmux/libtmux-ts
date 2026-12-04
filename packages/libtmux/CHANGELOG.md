@@ -49,6 +49,11 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+### Fixed
+
+- `Server.run` preserves a leading U+FEFF in `stderr` when
+  `separateStderr` is set. (#334)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`
