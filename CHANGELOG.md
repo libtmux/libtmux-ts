@@ -89,6 +89,9 @@ live process and verifies its cleanup. (#328)
 newer. It creates a private server, prints the window rename and cleans up its
 socket. (#336)
 
+The example-width check covers the READMEs, runnable TypeScript examples and
+generated API reference. The examples fit in 80 columns. (#52)
+
 ### Development
 
 - Run the quickstart, capture, agent, and workspace examples on a tmux server
