@@ -1,8 +1,13 @@
 import { randomUUID } from "node:crypto";
+import { lookupFormatField } from "./_internal/codec/format_registry.js";
 import { createConnectedServer } from "./_internal/control/connected_server.js";
 import { ControlConnection, watchServer } from "./_internal/control/connection.js";
 import { observerBoundTransport } from "./_internal/control/observer_transport.js";
-import { acquireServerCapabilities, acquireServerGraph } from "./_internal/operations/acquire.js";
+import {
+  acquireServerCapabilities,
+  acquireServerGraph,
+  acquireServerVersion,
+} from "./_internal/operations/acquire.js";
 import {
   getEnvironment,
   removeEnvironment,
@@ -75,6 +80,7 @@ import type {
 } from "./common.js";
 import type { DaemonGuard, TmuxEngine } from "./engine.js";
 import { LibTmuxError, VersionTooLowError } from "./errors.js";
+import type { FormatFieldName } from "./field_types.js";
 import { Pane } from "./pane.js";
 import type { Program } from "./program.js";
 import type { Selection } from "./selection.js";
@@ -99,6 +105,7 @@ import type {
   SetOptionOptions,
   SpawnOptions,
   TmuxEventStream,
+  TmuxFormatSupport,
   TmuxVersion,
   WatchOptions,
 } from "./types.js";
@@ -312,7 +319,7 @@ async function checkServerVersion(runtime: RuntimeContext): Promise<DaemonGuard>
  * client while it is open, and each refuses a server built with an `engine`.
  *
  * - Alive: {@link Server.isAlive}, {@link Server.checkAlive}
- * - Version: {@link Server.version}, {@link Server.versionAtLeast}
+ * - Version: {@link Server.version}, {@link Server.versionAtLeast}, {@link Server.formatSupport}
  * - Daemon: {@link Server.daemonIdentity}
  * - Built from: {@link Server.socketName}, {@link Server.socketPath},
  *   {@link Server.configFile}, {@link Server.colors}, {@link Server.tmuxBin}
@@ -1253,6 +1260,40 @@ export class Server {
    */
   async versionAtLeast(minimum: string): Promise<boolean> {
     return tmuxVersionAtLeast(await this.version(), parseTmuxVersion(minimum));
+  }
+
+  /**
+   * Check whether the connected daemon provides a known format field.
+   *
+   * This reads daemon identity before using the version recorded for that
+   * daemon. If tmux restarts during the read, it rebinds and tries once more.
+   * A supported field can still be empty in a particular row. Like
+   * {@link Server.capabilities}, the live read retains native aliases and hooks.
+   *
+   * @throws TypeError for an unknown format token.
+   * @throws LibTmuxError if the daemon cannot be identified or changes repeatedly.
+   * @throws VersionTooLowError if the daemon predates the library's minimum.
+   * @throws TmuxServerRestartedError if a control observer reaches a different daemon.
+   * @throws TmuxTransportError if transport fails or the supplied signal aborts it.
+   *
+   * ```ts
+   * const support = await server.formatSupport("pane_output_generation");
+   * if (support.supported) console.log(support.version);
+   * ```
+   */
+  async formatSupport(
+    token: FormatFieldName,
+    options: SnapshotOptions = {},
+  ): Promise<TmuxFormatSupport> {
+    const field = lookupFormatField(token);
+    if (field === undefined) throw new TypeError(`unknown tmux format field ${token}`);
+    const version = await acquireServerVersion(runtimeForServer(this), options.signal);
+    return Object.freeze({
+      scope: field.scope,
+      since: field.since.raw,
+      supported: tmuxVersionAtLeast(version, field.since),
+      version: version.raw,
+    });
   }
 
   /**

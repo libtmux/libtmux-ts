@@ -138,6 +138,12 @@ export interface PanePlans {
  * {@link WaitTimeoutError} and leaves the pane as it was. `pipeTo` sends
  * everything the pane writes to a shell command as well.
  *
+ * On tmux 3.8, `historyAdded`, `historyCollected` and `historyGeneration`
+ * describe the pane's history grid. `outputGeneration` is a `bigint` that
+ * advances on each processed chunk, and `lastOutputTime` holds epoch seconds
+ * as a `Date`. `modalFlag` records whether the pane is modal. Check support
+ * with {@link Server.formatSupport}.
+ *
  * - Capture: {@link Pane.capture}
  * - Wait: {@link Pane.waitForText}, {@link Pane.waitForCommand},
  *   {@link Pane.waitForExit}

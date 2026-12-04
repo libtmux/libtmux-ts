@@ -88,6 +88,7 @@ export type {
   TmuxEvent,
   TmuxEventStream,
   TmuxExitEvent,
+  TmuxFormatSupport,
   TmuxLayoutChangeEvent,
   TmuxMessageEvent,
   TmuxOutputEvent,

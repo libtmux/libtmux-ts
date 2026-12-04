@@ -484,6 +484,41 @@ bytes their own way.
   `stream({ signal })` ends the stream, and
   the program runs on.
 
+## Pane output and history fields
+
+These fields are available on tmux 3.8 and later. Use
+`server.formatSupport("pane_output_generation")` to check the connected daemon.
+On older releases the raw and decoded fields read `null`, and a criterion on
+one throws `VersionTooLowError`.
+
+| Handle accessor          | Native format            | Meaning                                                                                    |
+| ------------------------ | ------------------------ | ------------------------------------------------------------------------------------------ |
+| `pane.historyAdded`      | `history_added`          | Lines scrolled into the pane's history grid.                                               |
+| `pane.historyCollected`  | `history_collected`      | Oldest lines discarded at the history limit.                                               |
+| `pane.historyGeneration` | `history_generation`     | Increments when tmux clears or reflows the grid.                                           |
+| `pane.outputGeneration`  | `pane_output_generation` | Increments when tmux processes a chunk of pane output, including writes without a newline. |
+| `pane.lastOutputTime`    | `pane_last_output_time`  | The last output time, at one-second resolution, as a `Date`.                               |
+| `pane.modalFlag`         | `pane_modal_flag`        | Whether the pane is the window's modal pane.                                               |
+| `window.modalPane`       | `window_modal_pane`      | The modal pane's ID, or `null` while the window has none.                                  |
+
+The history counters are unsigned C integers returned as numbers. The pane
+output counter is an unsigned 64-bit `bigint`. A criterion accepts a `bigint`
+or canonical unsigned decimal text. Serialized criteria use that text so
+round trips retain every digit.
+
+Wait for pane output and then call `Pane.refreshed()` to read the new state.
+Each read is its own observation of tmux. An output generation change can
+tell you to capture again. The capture contains the text still in the pane.
+Use `historyCollected` to detect trimming and `historyGeneration` to detect
+that the grid was cleared or reflowed between reads.
+
+A supported field can be empty. Before any output, `pane.lastOutputTime`
+is `null`. Without a modal pane, `window.modalPane` is `null`. The native
+`format` entries in those cases hold `""`. The snapshot requests the new
+pane fields in pane rows and the modal ID in window rows.
+
+[Run the observation example](../../../examples/fields/README.md#observe-pane-output).
+
 ## Pane waits
 
 `Pane.waitForExit`, `Pane.waitForCommand` and `Pane.waitForText` wait on any
