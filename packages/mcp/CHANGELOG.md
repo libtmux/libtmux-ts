@@ -58,6 +58,13 @@ window. (#338)
 client cancels a request. This includes the initial screen used to seed a cursor
 and the screen captured when live output is unavailable.
 
+- After `run_shell_command` times out, `send_keys` accepts one nonliteral
+  `C-c` or `C-d` with `enter: false` once the server sees the wrapper
+  start in that process. The input cohort must contain only that pane.
+  `respawn_pane` with `killFirst: true` replaces the process after a timeout
+  or cancellation and frees the same pane for a new command. It refuses
+  panes in human-owned modes. (#294)
+
 ## 0.1.4 (2026-11-22)
 
 ### `@libtmux/mcp`
