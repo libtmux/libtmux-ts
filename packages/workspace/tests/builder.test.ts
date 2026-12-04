@@ -85,6 +85,21 @@ async function readMarker(path: string): Promise<readonly string[]> {
   return (await file.text()).split("\n").filter((line) => line.length > 0);
 }
 
+async function waitForMarker(
+  path: string,
+  done: (lines: readonly string[]) => boolean,
+): Promise<readonly string[]> {
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    // eslint-disable-next-line no-await-in-loop -- Wait for the pane to write its receipt.
+    const lines = await readMarker(path);
+    if (done(lines)) return lines;
+    // eslint-disable-next-line no-await-in-loop -- Poll the receipt until the command runs.
+    await Bun.sleep(50);
+  }
+  throw new Error(`pane never finished writing ${path}`);
+}
+
 /**
  * Wait until every keystroke already sent to `session`'s first pane has run.
  *
@@ -107,14 +122,7 @@ async function drain(
   });
   const sentinel = `sentinel-${String(await readMarker(marker).then((lines) => lines.length))}`;
   await pane.sendKeys(`echo ${sentinel} >> ${marker}`);
-  const deadline = Date.now() + 15_000;
-  while (Date.now() < deadline) {
-    // eslint-disable-next-line no-await-in-loop -- Polling for an external process's effect; the whole point is one read after another.
-    if ((await readMarker(marker)).includes(sentinel)) return;
-    // eslint-disable-next-line no-await-in-loop -- Same: the wait is the loop.
-    await Bun.sleep(50);
-  }
-  throw new Error(`pane never ran the ${sentinel} sentinel`);
+  await waitForMarker(marker, (lines) => lines.includes(sentinel));
 }
 
 function ranCount(lines: readonly string[]): number {
@@ -216,6 +224,104 @@ describe("workspace builder", () => {
     } finally {
       await rm(root, { force: true, recursive: true });
     }
+  }, 60_000);
+
+  test("pairs each pane's startup command with its declared directory", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const root = await makeTestDirectory("ltx-ws-pane-directories-");
+      markerDirectories.push(root);
+      const directories = ["api", "docs", "site"].map((name) => join(root, name));
+      await Promise.all(directories.map((path) => mkdir(path)));
+      const session = await applyWorkspace(server, {
+        session_name: "pane-directories",
+        windows: [
+          {
+            panes: directories.map((start_directory) => ({
+              shell_command: `pwd > '${start_directory}.receipt'`,
+              start_directory,
+            })),
+            window_name: "main",
+          },
+        ],
+      });
+
+      const actual = await Promise.all(
+        directories.map((path) => waitForMarker(`${path}.receipt`, (lines) => lines.length > 0)),
+      );
+      expect(actual).toEqual(directories.map((path) => [path]));
+      expect(session.panes.map((pane) => pane.format.pane_current_path)).toEqual(directories);
+    });
+  }, 60_000);
+
+  test.each([
+    ["first", 0],
+    ["middle", 1],
+  ] as const)(
+    "sends appended startup input with the %s pane selected",
+    async (_label, index) => {
+      await withServer(async (fixture) => {
+        const server = serverFor(fixture);
+        const marker = await markerPath("recipient");
+        const workspace = {
+          session_name: "pane-delivery",
+          windows: [{ panes: [{}, {}, {}], window_name: "main" }],
+        };
+        const original = (await applyWorkspace(server, workspace)).windows.one();
+        const originalIds = new Set(original.panes.map(({ id }) => id));
+        await original.panes.at(index)!.select();
+
+        const grown = await applyWorkspace(server, {
+          ...workspace,
+          windows: [
+            {
+              window_name: "main",
+              panes: [{}, {}, {}, { shell_command: `printf '%s\\n' "$TMUX_PANE" > '${marker}'` }],
+            },
+          ],
+        });
+        const added = grown.panes.filter(({ id }) => !originalIds.has(id)).one();
+        expect(await waitForMarker(marker, (lines) => lines.length > 0)).toEqual([added.id]);
+      });
+    },
+    60_000,
+  );
+
+  test("prunes the appended pane and keeps the original worker", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const marker = await markerPath("worker");
+      const workspace = {
+        session_name: "pane-worker",
+        windows: [
+          {
+            panes: [{}, { shell_command: `printf '%s\\n' "$$" > '${marker}'; exec /bin/sleep 60` }],
+            window_name: "main",
+          },
+        ],
+      };
+      const original = (await applyWorkspace(server, workspace)).windows.one();
+      const first = original.panes.at(0)!;
+      const worker = original.panes.at(1)!;
+      expect(await waitForMarker(marker, (lines) => lines.length > 0)).toEqual([
+        String(worker.format.pane_pid),
+      ]);
+      await first.select();
+      const grown = (
+        await applyWorkspace(server, {
+          ...workspace,
+          windows: [{ panes: [{}, {}, {}], window_name: "main" }],
+        })
+      ).windows.one();
+      const added = grown.panes.filter(({ id }) => id !== first.id && id !== worker.id).one();
+
+      const plan = await planWorkspace(server, workspace);
+      const restored = await applyWorkspace(server, workspace);
+      expect(plan.removesPanes.flatMap(({ paneIds }) => paneIds)).toEqual([added.id]);
+      expect(restored.panes.map(({ id }) => id)).toEqual([first.id, worker.id]);
+      const retained = restored.panes.one({ id: worker.id });
+      expect(retained.format.pane_pid).toBe(worker.format.pane_pid);
+    });
   }, 60_000);
 
   test("applies finite numeric and boolean YAML option values", async () => {
