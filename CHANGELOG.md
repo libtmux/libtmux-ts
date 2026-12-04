@@ -51,6 +51,10 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 Linux test fixtures now finish cleanup when another worker has already
 removed the same run’s empty owner escrow. (#412)
 
+`bun run --cwd packages/libtmux capabilities:catalogue /path/to/tmux`
+regenerates the native catalogue from a local tmux checkout. Each release
+records its source revision. (#225)
+
 The Linux workflow runs its test commands beside an outer private tmux server
 and checks that they leave its socket and sessions alone. (#143)
 
