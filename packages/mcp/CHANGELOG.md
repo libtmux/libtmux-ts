@@ -45,6 +45,9 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 
 ## Unreleased
 
+`resize_window` now describes how resizing sets the window’s sizing policy to
+`manual` and how to restore its inherited policy. (#345)
+
 ## 0.1.4 (2026-11-22)
 
 ### `@libtmux/mcp`
