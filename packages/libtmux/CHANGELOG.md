@@ -49,6 +49,10 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+`Pane.pasteBuffer` accepts `{ bracketed: true }` to request paste delimiters
+when the pane's application enables them. It also accepts `timeoutMs` and
+`signal`. (#275)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`
