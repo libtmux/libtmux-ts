@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { AbortLike } from "libtmux";
 import { TextFilter } from "./text.js";
 
 /** How much of a pane's output one tail retains. */
@@ -148,7 +149,7 @@ export class PaneTail {
    * The result distinguishes output, timeout, cancellation, and a stream that
    * ended. A reader must not infer those states from an unchanged cursor.
    */
-  changed(timeoutMs: number, signal?: AbortSignal): Promise<PaneTailChange> {
+  changed(timeoutMs: number, signal?: AbortLike): Promise<PaneTailChange> {
     this.#touched = Date.now();
     if (signal?.aborted === true) return Promise.resolve("cancelled");
     if (this.#endReason !== undefined) return Promise.resolve("closed");

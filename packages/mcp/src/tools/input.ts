@@ -17,6 +17,7 @@ import {
   VersionTooLowError,
   type Pane,
 } from "libtmux";
+import { shellCommandSupport } from "libtmux/shell-command";
 import { z } from "zod";
 import {
   isPaneInputConflict,
@@ -58,24 +59,6 @@ const INHERIT_TIMEOUT_MS = 10_000;
 const MAX_INPUT_BYTES = 1_048_576;
 
 /**
- * Shells whose syntax the command framing is written in.
- *
- * `run_shell_command` uses POSIX subshells, positional parameters, `printf`, and `$?`.
- * fish, csh, and PowerShell do not share that grammar, so a command framed for
- * them fails to parse and the wait runs to its deadline against a syntax error.
- */
-const POSIX_SHELLS = new Set(["ash", "bash", "dash", "ksh", "mksh", "sh", "zsh"]);
-
-/**
- * Shells the framing cannot address, named so the refusal can say which.
- *
- * Separate from "not a shell at all": one wants `send_keys`, the other wants a
- * different pane, and telling them apart is the difference between one more
- * call and several.
- */
-const OTHER_SHELLS = new Set(["csh", "elvish", "fish", "ion", "nu", "pwsh", "tcsh", "xonsh"]);
-
-/**
  * Run `command` in a pane's idle POSIX shell through the framing, holding the
  * pane's input for the run, or answer why it cannot be run there.
  */
@@ -103,10 +86,15 @@ async function runInShell(
       timeoutMs,
       signal,
       true,
-      async () => {
+      async (request) => {
         let final: ReturnType<typeof runPreflight>;
         try {
-          const finalPlan = planPaneInput(await context.observeInput(), paneId, force, "run in");
+          const finalPlan = planPaneInput(
+            await context.observeInput(request),
+            paneId,
+            force,
+            "run in",
+          );
           if (isFailure(finalPlan)) throw RUN_TRANSITION;
           final = runPreflight(finalPlan, paneId);
         } catch {
@@ -249,11 +237,6 @@ async function inheritedEnvironment(
   return sourced;
 }
 
-/** tmux reports a login shell as `-zsh`; the leading dash is not part of it. */
-function shellName(command: string): string {
-  return command.replace(/^-/, "");
-}
-
 function commandFollowups(policy: Policy, paneId: string): string[] {
   const offered = (name: string): boolean => policy.tools === undefined || policy.tools.has(name);
   return [
@@ -282,13 +265,13 @@ function runPreflight(plan: PaneInputPlan, paneId: string): ReturnType<typeof fa
     });
   }
 
-  const rawCommand = pane.currentCommand;
-  const running = shellName(typeof rawCommand === "string" ? rawCommand : "");
-  if (!POSIX_SHELLS.has(running)) {
+  const { kind, name: running } = shellCommandSupport(pane.currentCommand);
+  if (kind !== "supported") {
     return fail({
-      hint: OTHER_SHELLS.has(running)
-        ? "Use send_keys, or run the command in a pane running sh, bash, dash, or zsh."
-        : "Use send_keys if input belongs to that program, or choose a pane at a supported POSIX shell prompt.",
+      hint:
+        kind === "unsupported"
+          ? "Use send_keys, or run the command in a pane running sh, bash, dash, or zsh."
+          : "Use send_keys if input belongs to that program, or choose a pane at a supported POSIX shell prompt.",
       reason:
         running === ""
           ? `Pane ${paneId} has no trusted foreground shell state.`

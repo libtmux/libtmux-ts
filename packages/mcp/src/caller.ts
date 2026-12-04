@@ -9,7 +9,7 @@
 
 import { stat } from "node:fs/promises";
 import { isAbsolute, normalize } from "node:path";
-import type { ServerSnapshot } from "libtmux";
+import type { AbortLike, ServerSnapshot } from "libtmux";
 import type { Server } from "libtmux/server";
 import { assertSafeRouteValue } from "./route.js";
 
@@ -159,7 +159,7 @@ function sameSocketIdentity(
 /** Read one daemon's physical socket and complete process generation together. */
 export async function readServerAuthority(
   tmux: Server,
-  signal?: AbortSignal,
+  signal?: AbortLike,
 ): Promise<ServerAuthority> {
   const lines = await tmux.cmd("display-message", ["-p", AUTHORITY_FORMAT], {
     ...(signal === undefined ? {} : { signal }),
