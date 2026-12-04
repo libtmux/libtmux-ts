@@ -49,6 +49,8 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+The API reference shows the complete mapped return type of `Server.batch`. (#52)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`
@@ -753,7 +755,9 @@ seeing anything at the moment backpressure began.
 
 Before:
 
-    if (event.kind === "output" || event.kind === "extended-output") read(event.data);
+    if (event.kind === "output" || event.kind === "extended-output") {
+      read(event.data);
+    }
 
 After:
 
