@@ -72,8 +72,7 @@ server of its own and stops it on the way out:
 ```ts
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-demo" });
-try {
+await Server.withPrivate(async (server) => {
   const session = await server.newSession({ name: "work" });
   const editor = await session.newWindow({ name: "editor" });
   await editor.split();
@@ -83,9 +82,7 @@ try {
   const found = snapshot.windows.where({ name: "editor" }).one();
   console.log(found.panes.length);
   // 2
-} finally {
-  await server.kill();
-}
+});
 ```
 
 Save as `quickstart.ts` and run it with Node 22 (`--experimental-strip-types`
@@ -103,188 +100,6 @@ $ bun quickstart.ts
 
 More: [`examples/quickstart`](examples/quickstart) runs the same calls and adds
 a pane action and a failed command.
-
-## Find sessions, windows and panes
-
-### [`Server.snapshot`][ref-server-snapshot]: read the server once
-
-`new Server()` reaches the server your own `tmux` command does. A snapshot
-reads it once, then answers every query without another tmux call:
-
-```ts
-import { Server } from "libtmux";
-
-const server = new Server();
-const snapshot = await server.snapshot();
-
-const editors = snapshot.panes.where({ currentCommand: "vim" });
-console.log(editors.count(), editors.at(0)?.session?.name);
-```
-
-### [`Selection.where`][ref-selection-where]: criteria as data
-
-[`.where()`][ref-selection-where] takes declarative, serializable criteria;
-[`.filter()`][ref-selection-filter] takes an ordinary predicate. They are
-[never overloaded into each other](packages/libtmux/README.md#find-sessions-windows-and-panes).
-
-```ts
-// Equality, string operators, AND/OR/NOT, and regular expressions as data.
-snapshot.sessions.where({
-  AND: [
-    { name: { startsWith: "prod" } },
-    { windows: { some: { name: { regex: { pattern: "^log", flags: "" } } } } },
-  ],
-});
-
-// Quantifiers over relations: some / every / none, and is / isNot.
-snapshot.windows.where({ session: { is: { name: "work" } } });
-
-// Case-insensitive when you ask for it.
-snapshot.sessions.where({ name: { contains: "API", mode: "insensitive" } });
-```
-
-More: [every field and operator](packages/libtmux/docs/criteria.md).
-
-### [`Selection`][ref-selection]: immutable, ordered, iterable
-
-It is not an `Array`:
-
-```ts
-selection.length;
-selection.at(-1);
-selection.toArray();
-[...selection];
-
-selection.one({ name: "work" }); // throws NoMatchError / MultipleMatchesError
-selection.oneOrUndefined({ name: "work" });
-selection.exists({ name: "work" });
-```
-
-### [`encodeWhereDocument`][ref-encodewheredocument]: store a query
-
-Criteria are data. `encodeWhereDocument` writes a model-tagged query;
-[`decodeWhereDocument`][ref-decodewheredocument] validates one read from a
-config file, MCP call, or CLI.
-
-## Refresh an object
-
-### [`Window.refreshed`][ref-window-refreshed]: read a handle again
-
-A `Session`, `Window` or `Pane` you hold is what tmux said when it was read.
-`refreshed()` reads it again and returns a new handle, and the handle you called
-it on stays as it was. [`Session`][ref-session] and [`Pane`][ref-pane] have it too.
-
-```ts
-import { Server } from "libtmux";
-
-const server = new Server({ socketName: "libtmux-refresh" });
-try {
-  await server.newSession({ name: "work", windowName: "editor" });
-  const window = (await server.snapshot()).windows.one({ name: "editor" });
-
-  await window.rename("build");
-  console.log(window.name, (await window.refreshed()).name);
-  // editor build
-} finally {
-  await server.kill();
-}
-```
-
-## Type into a pane
-
-### [`Pane.sendKeys`][ref-pane-sendkeys] and [`Pane.capture`][ref-pane-capture]: type, then read
-
-[`Window.split`][ref-window-split] makes the pane and
-[`Pane.resize`][ref-pane-resize] sets its height. `sendKeys` returns when tmux
-has the keys, so read until `cat` has echoed them:
-
-```ts
-import { Server } from "libtmux";
-
-const server = new Server({ socketName: "libtmux-pane" });
-try {
-  const session = await server.newSession({ name: "work" });
-  const pane = await session.windows.one().split({ shellCommand: "cat" });
-  await pane.resize({ height: 5 });
-
-  await pane.sendKeys("hello");
-  let lines = await pane.capture();
-  while (lines.length === 0) lines = await pane.capture();
-  console.log(lines[0], (await pane.refreshed()).height);
-  // hello 5
-} finally {
-  await server.kill();
-}
-```
-
-More: [options and hooks](packages/libtmux/README.md#options-and-hooks), from
-[`Session.setOption`][ref-session-setoption] to
-[`Server.setHook`][ref-server-sethook].
-
-## Run several commands at once
-
-### [`Server.batch`][ref-server-batch]: plan, then run
-
-[`plan`][ref-session-plan] describes a mutation without running it. `batch` runs
-the planned commands in order and resolves each to a typed handle, from one
-final snapshot:
-
-```ts
-import { Server } from "libtmux";
-
-const server = new Server({ socketName: "libtmux-batch" });
-try {
-  const session = await server.newSession({ name: "work" });
-  const [editor, logs] = await server.batch([
-    session.plan.newWindow({ name: "editor" }),
-    session.plan.newWindow({ name: "logs" }),
-  ]);
-  const [pane] = await server.batch([editor.plan.split()]);
-
-  await pane.sendKeys("echo hello");
-  console.log(editor.name, logs.name);
-  // editor logs
-} finally {
-  await server.kill();
-}
-```
-
-[`pipeline`][ref-server-pipeline] runs raw tmux arguments the same way, one
-result each. More:
-[batching](packages/libtmux/README.md#run-several-commands-at-once).
-
-## Watch tmux change
-
-### [`Server.watch`][ref-server-watch]: control mode, no polling
-
-`watch()` holds one persistent `tmux -C` connection and yields each change as
-tmux announces it. Open it, await `ready()`, then act:
-
-```ts
-import { Server } from "libtmux";
-
-const server = new Server({ socketName: "libtmux-watch" });
-try {
-  const session = await server.newSession({ name: "work" });
-  await using events = server.watch({ target: session.id });
-  await events.ready();
-
-  await session.newWindow({ name: "build" });
-  const opened = await events.find((event) => event.kind === "window-add", {
-    timeoutMs: 10_000,
-  });
-  console.log(opened?.kind);
-  // window-add
-} finally {
-  await server.kill();
-}
-```
-
-- Needs tmux 3.7 or newer.
-- [`Server.connect`][ref-server-connect] pairs the same observer with a server's
-  commands, and [`waitFor`][ref-connected-waitfor] waits for a state to hold.
-
-More: [watching](packages/libtmux/README.md#watch-tmux-change).
 
 ## Packages
 
@@ -336,17 +151,14 @@ $ bun add libtmux
 ```ts
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-package" });
-try {
+await Server.withPrivate(async (server) => {
   const session = await server.newSession({ name: "work" });
   const editor = await session.newWindow({ name: "editor" });
   await editor.split();
 
   await editor.panes.at(0)?.sendKeys("echo hello");
   const lines = await editor.panes.at(0)?.capture();
-} finally {
-  await server.kill();
-}
+});
 ```
 
 Read next: [Snapshots](packages/libtmux/README.md#read-what-tmux-holds) ·
@@ -454,8 +266,7 @@ $ bun add @libtmux/workspace libtmux
 import { applyWorkspace } from "@libtmux/workspace";
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-workspace" });
-try {
+await Server.withPrivate(async (server) => {
   const devPane = { shell_command: "bun dev", focus: true };
   await applyWorkspace(server, {
     session_name: "api",
@@ -464,9 +275,7 @@ try {
       { window_name: "server", panes: [devPane] },
     ],
   });
-} finally {
-  await server.kill();
-}
+});
 ```
 
 Read next: [The config shape](packages/workspace/README.md#describe-a-session) ·
@@ -512,53 +321,6 @@ workspace.
 
 ```console
 $ bun test examples
-```
-
-## How work is arranged
-
-Observation, planning and concurrency compose around one command engine.
-[The full table](packages/libtmux/README.md#choosing-how-work-is-arranged) has
-more.
-
-| Mode       | Turn it on                                        | When to use it                                      |
-| ---------- | ------------------------------------------------- | --------------------------------------------------- |
-| connected  | [`await server.connect()`][ref-server-connect]    | Pairing commands with a persistent event observer   |
-| watching   | [`server.watch()`][ref-server-watch]              | Reacting to a change rather than polling to find it |
-| pipeline   | [`server.pipeline([…])`][ref-server-pipeline]     | Ordered commands when printed output is enough      |
-| planned    | `.plan` + [`server.batch([…])`][ref-server-batch] | Ordered mutations that must return typed handles    |
-| concurrent | `Promise.all`                                     | Independent work that may safely overlap            |
-
-- Twelve windows cost 25 tmux invocations one at a time, 13 through
-  [`pipeline`][ref-server-pipeline] and 14 through [`batch`][ref-server-batch].
-  Each count includes the query that reads the result back.
-- A snapshot is one invocation whatever the server's size, and querying it is
-  none.
-- [The benchmarks](packages/libtmux/docs/benchmarks.md) add wall-clock time and
-  say why `Promise.all` buys nothing over doing the same work in order.
-
-```console
-$ bun packages/libtmux/scripts/bench-modes.ts
-```
-
-### [`maxInFlight`][ref-serveroptions]: bound the tmux processes
-
-Every invocation is a tmux client process, so a `Promise.all` over a whole
-server starts that many. `maxInFlight` caps them. A custom
-[`TmuxEngine`][ref-tmuxengine] runs tmux over SSH or in a container instead.
-
-```ts
-import { Server } from "libtmux";
-
-const server = new Server({ socketName: "libtmux-bounded", maxInFlight: 4 });
-try {
-  const session = await server.newSession({ name: "work" });
-  const names = ["a", "b", "c", "d", "e", "f"];
-  await Promise.all(names.map(async (name) => session.newWindow({ name })));
-  console.log((await server.snapshot()).windows.count());
-  // 7
-} finally {
-  await server.kill();
-}
 ```
 
 ## What it leaves out
