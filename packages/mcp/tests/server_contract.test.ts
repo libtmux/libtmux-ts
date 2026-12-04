@@ -840,7 +840,16 @@ test("resize_pane sets zoom state and list_panes reports corresponding geometry"
 
       type Geometry = { id: string; left: number; top: number; width: number; height: number };
       const geometry = async (): Promise<Geometry[]> => {
-        const { panes } = await call<{ panes: Geometry[] }>("list_panes", { window: windowId });
+        const reply = await client.callTool({
+          name: "list_panes",
+          arguments: { window: windowId },
+        });
+        const { panes } = structured<{ panes: Geometry[] }>(reply);
+        expect(reply.isError).not.toBe(true);
+        const text = JSON.stringify(reply.content);
+        for (const pane of panes) {
+          expect(text).toContain(`${pane.width}x${pane.height} at (${pane.left},${pane.top})`);
+        }
         const native = await fixture.executeText([
           "list-panes",
           "-t",
