@@ -784,6 +784,23 @@ describe("program runs", () => {
   );
 
   testProgram(
+    "separateStderr preserves a leading U+FEFF",
+    async () => {
+      await withServer(async (server) => {
+        const argv = ["/bin/sh", "-c", "printf '\\357\\273\\277header\\n' >&2"] as const;
+        const direct = spawnSync(argv[0], argv.slice(1), { encoding: "utf8" });
+        expect(direct.status).toBe(0);
+        expect(direct.stderr).toBe("\ufeffheader\n");
+        expect(await server.run(argv, { separateStderr: true })).toMatchObject({
+          exitCode: 0,
+          stderr: direct.stderr,
+        });
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
     "a signal ends a stream and leaves the program running",
     async () => {
       await withServer(async (server) => {
