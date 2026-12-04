@@ -51,17 +51,10 @@ function parseCursor(cursor: string): ParsedCursor | undefined {
 }
 
 /**
- * A pane's output as readable text with an absolute UTF-8 byte cursor.
+ * Follow a pane's filtered output with a bounded buffer and a resumable cursor.
  *
- * The cursor counts bytes seen since the tail opened, so a reader that
- * says where it got to is told exactly what arrived after that and nothing
- * else. Anchoring on a live stream rather than on a grid line is what makes
- * this survive `history-limit` trimming, which invalidates a grid anchor
- * silently.
- *
- * What is stored has already been through {@link TextFilter}: the raw form is
- * escape sequences a reader cannot use, and filtering on the way in is what
- * keeps the filter's state in step with the stream.
+ * Cursors count UTF-8 bytes after {@link TextFilter} and survive tmux history
+ * trimming. {@link read} reports any bytes a saved cursor can no longer reach.
  */
 export class PaneTail implements AsyncDisposable {
   #chunks: Buffer[] = [];
@@ -80,9 +73,24 @@ export class PaneTail implements AsyncDisposable {
   #events: TmuxEventStream | undefined;
   #collecting: Promise<void> | undefined;
   #sourceError: unknown;
+
+  /**
+   * The ID of the pane whose output this tail follows.
+   *
+   * ```ts
+   * import { PaneTail } from "libtmux";
+   * const tail = new PaneTail("%1");
+   * console.log(tail.paneId); // "%1"
+   * ```
+   */
   readonly paneId: string;
 
-  /** Construct a tail whose owner supplies its output and continuity. */
+  /**
+   * Construct a tail and feed output with {@link append}.
+   *
+   * The caller tracks continuity and closes the tail when its source stops.
+   * @throws RangeError when the byte limit is negative or not a safe integer.
+   */
   constructor(paneId: string, limit: number = DEFAULT_TAIL_BYTES) {
     if (!Number.isSafeInteger(limit) || limit < 0) {
       throw new RangeError("pane tail limit must be a non-negative safe integer");
@@ -93,20 +101,30 @@ export class PaneTail implements AsyncDisposable {
   }
 
   /**
-   * Retain decoded output from a stream attached to the pane's session.
+   * Start collecting live pane output from a control stream.
    *
-   * Give it a fresh stream from `Server.watch` or `ConnectedServer.subscribe`.
-   * The tail consumes the stream and closes it when disposed or when it
-   * detects loss. Use `pane.capture()` for a separate snapshot of the screen.
+   * Pass a fresh stream from `Server.watch` or `ConnectedServer.subscribe`
+   * attached to the pane's session. Opening waits for the stream to be ready.
+   * The tail owns the stream and closes it on disposal or loss of continuity.
+   * Control mode requires tmux 3.7 or newer.
    *
    * ```ts
    * import { PaneTail } from "libtmux";
-   * await using tail = await PaneTail.open(server.watch({ target: session.id }), pane.id);
-   * const before = tail.cursor;
-   * await pane.sendKeys("hello");
-   * await tail.changed(5_000);
-   * tail.read(before);
+   * if (await server.versionAtLeast("3.7")) {
+   *   await using tail = await PaneTail.open(server.watch({ target: session.id }), pane.id);
+   *   const before = tail.cursor;
+   *   const update = tail.changed(1_000);
+   *   await pane.sendKeys("printf '%s\\n' tail-ready");
+   *   if (await update === "changed") console.log(tail.read(before).text);
+   * } else {
+   *   console.log((await pane.capture()).join("\n"));
+   * }
    * ```
+   *
+   * @throws QueryValidationError when the pane ID is invalid.
+   * @throws RangeError when the retention limit is negative or not a safe integer.
+   * @throws VersionTooLowError when the daemon is older than tmux 3.7.
+   * @throws AggregateError when setup and stream cleanup both fail.
    */
   static async open(
     events: TmuxEventStream,
@@ -163,21 +181,65 @@ export class PaneTail implements AsyncDisposable {
     }
   }
 
-  /** The offset a reader should quote to be told only what comes next. */
+  /**
+   * A bookmark at the current end of this tail's filtered output.
+   *
+   * Save it before waiting and pass it to {@link read} to resume from that point.
+   *
+   * ```ts
+   * import { PaneTail } from "libtmux";
+   * const tail = new PaneTail("%1");
+   * const before = tail.cursor;
+   * tail.append("ready");
+   * console.log(tail.read(before).text); // "ready"
+   * ```
+   */
   get cursor(): string {
     return `ltxc1.${this.#generation}.${String(this.#end)}`;
   }
 
-  /** Why this tail can no longer receive output, if it has ended. */
+  /**
+   * Why collection stopped. A running tail has no end reason.
+   *
+   * ```ts
+   * import { PaneTail } from "libtmux";
+   * const tail = new PaneTail("%1");
+   * tail.close("expired");
+   * console.log(tail.endReason); // "expired"
+   * ```
+   */
   get endReason(): PaneTailEndReason | undefined {
     return this.#endReason;
   }
 
-  /** The underlying observer failure, when the stream supplied one. */
+  /**
+   * The error recorded while reading or closing the source, if any.
+   *
+   * Await disposal before checking for errors during shutdown.
+   *
+   * ```ts
+   * import { PaneTail } from "libtmux";
+   * const tail = new PaneTail("%1");
+   * await tail[Symbol.asyncDispose]();
+   * console.log(tail.sourceError ?? tail.endReason); // "closed"
+   * ```
+   */
   get sourceError(): unknown {
     return this.#sourceError;
   }
 
+  /**
+   * Feed terminal output into a manually owned tail.
+   *
+   * Readable text wakes pending readers. A closed tail ignores further output.
+   *
+   * ```ts
+   * import { PaneTail } from "libtmux";
+   * const tail = new PaneTail("%1");
+   * tail.append("\x1b[32mready\x1b[0m");
+   * console.log(tail.read().text); // "ready"
+   * ```
+   */
   append(raw: string): void {
     if (this.#endReason !== undefined) return;
     const data = this.#filter.push(raw);
@@ -192,7 +254,20 @@ export class PaneTail implements AsyncDisposable {
     for (const wake of waiting) wake("changed");
   }
 
-  /** End this stream and release every reader waiting on it. */
+  /**
+   * End collection and wake pending readers with `"closed"`.
+   *
+   * Retained text stays readable. Use `await using` to wait for the source to
+   * finish closing at the end of the scope.
+   *
+   * ```ts
+   * import { PaneTail } from "libtmux";
+   * const tail = new PaneTail("%1");
+   * const update = tail.changed(1_000);
+   * tail.close();
+   * console.log(await update); // "closed"
+   * ```
+   */
   close(reason: PaneTailEndReason = "closed"): void {
     if (this.#endReason !== undefined) return;
     this.#endReason = reason;
@@ -204,7 +279,19 @@ export class PaneTail implements AsyncDisposable {
     });
   }
 
-  /** End the tail and join its observer. */
+  /**
+   * Close the tail and wait for its output collector to finish.
+   *
+   * ```ts
+   * import { PaneTail } from "libtmux";
+   * const tail = new PaneTail("%1");
+   * {
+   *   await using output = tail;
+   *   output.append("ready");
+   * }
+   * console.log(tail.read().text); // "ready"
+   * ```
+   */
   async [Symbol.asyncDispose](): Promise<void> {
     this.close();
     await this.#collecting;
@@ -243,15 +330,19 @@ export class PaneTail implements AsyncDisposable {
   }
 
   /**
-   * Resolve when more output arrives, when `timeoutMs` passes, or when `signal`
-   * aborts.
+   * Wait for the next chunk of readable text.
    *
-   * Lets a reader wait on the stream itself rather than re-asking it, which is
-   * what makes a wait cost nothing while nothing is happening. The signal is
-   * what lets a caller that has gone away stop it early.
+   * Begin the wait before the action that produces output. The timeout is in
+   * milliseconds. The result distinguishes timeout, cancellation, and closure.
+   * Aborting the signal ends only this wait.
    *
-   * The result distinguishes output, timeout, cancellation, and a stream that
-   * ended. A reader must not infer those states from an unchanged cursor.
+   * ```ts
+   * import { PaneTail } from "libtmux";
+   * const tail = new PaneTail("%1");
+   * const update = tail.changed(1_000);
+   * tail.append("ready");
+   * console.log(await update); // "changed"
+   * ```
    */
   changed(timeoutMs: number, signal?: AbortLike): Promise<PaneTailChange> {
     this.#touched = Date.now();
@@ -280,15 +371,37 @@ export class PaneTail implements AsyncDisposable {
   }
 
   /**
-   * How long since anything read this tail.
+   * Measure reader inactivity in milliseconds using `Date.now()`.
    *
-   * Reading is what keeps a tail alive; a pane writing into one nobody is
-   * watching is not a reason to hold a connection open for it.
+   * Reading or starting a wait resets the idle time. A pending wait reports
+   * zero, and incoming pane output leaves the idle time alone.
+   *
+   * ```ts
+   * import { PaneTail } from "libtmux";
+   * const tail = new PaneTail("%1");
+   * const update = tail.changed(1_000);
+   * console.log(tail.idleMs(Date.now())); // 0
+   * tail.close();
+   * await update;
+   * ```
    */
   idleMs(now: number): number {
     return this.#waiters.size > 0 ? 0 : now - this.#touched;
   }
 
+  /**
+   * Check a cursor before passing it to {@link read}.
+   *
+   * A missing cursor or one from this tail at or before its end is usable.
+   * {@link read} reports any bytes that fell out of retention.
+   *
+   * ```ts
+   * import { PaneTail } from "libtmux";
+   * const saved = new PaneTail("%1").cursor;
+   * const next = new PaneTail("%1");
+   * console.log(next.cursorProblem(saved)?.kind); // "different_stream"
+   * ```
+   */
   cursorProblem(from: string | undefined): PaneCursorProblem | undefined {
     if (from === undefined) return undefined;
     const parsed = parseCursor(from);
@@ -299,12 +412,22 @@ export class PaneTail implements AsyncDisposable {
   }
 
   /**
-   * What arrived after `from`.
+   * Read retained text after a cursor, or start at the oldest retained byte.
    *
-   * `missedBytes` is what could not be returned before this read reached it —
-   * normally because it fell out of the buffer. A caller-supplied cursor inside
-   * a multibyte character also skips to the next boundary instead of returning
-   * replacement text. Cursors returned by this class are always boundaries.
+   * Save the returned cursor for the next read. `missedBytes` counts filtered
+   * UTF-8 bytes lost to retention or skipped to reach a character boundary.
+   *
+   * ```ts
+   * import { PaneTail } from "libtmux";
+   * const tail = new PaneTail("%1", 2);
+   * const before = tail.cursor;
+   * tail.append("éOK");
+   * const { cursor, missedBytes, text } = tail.read(before);
+   * console.log(text, missedBytes); // OK 2
+   * console.log(tail.read(cursor).text.length); // 0
+   * ```
+   *
+   * @throws RangeError when the cursor is malformed, from another tail, or ahead.
    */
   read(from?: string): PaneTailRead {
     this.#touched = Date.now();
@@ -349,26 +472,6 @@ export class PaneTail implements AsyncDisposable {
   }
 }
 
-/**
- * Turning a pane's byte stream into text worth reading.
- *
- * A pane writes for a terminal, not for a reader: the bytes carry cursor
- * movement, colour, and repaint alongside the characters. A shell that colours
- * its input puts an escape between every pair of letters, so a pattern matched
- * against the raw stream matches only when nothing coloured it.
- *
- * This is not a terminal. It removes the sequences that sit between characters
- * and turns carriage returns into line breaks, so a line rewritten in place
- * reads as a later line rather than running into the one it replaced. What it
- * cannot do is resolve cursor addressing: a program that draws by moving the
- * cursor comes out here in the order it was written, not the order it appears.
- * `capture_pane` reads tmux's rendered grid and is the answer when that matters.
- *
- * Ported from the same filter in libtmux-rs, which this shares a wire format
- * with. Stateful on purpose — tmux splits its notifications wherever it likes,
- * so an escape sequence can straddle two of them.
- */
-
 const ESCAPE = 0x1b;
 const BELL = 0x07;
 const BACKSPACE = 0x08;
@@ -386,7 +489,12 @@ type State =
   | "string-escape"
   | "text";
 
-/** Strips escape sequences from a pane's output, across chunk boundaries. */
+/**
+ * Filter terminal escapes from successive chunks of pane output.
+ *
+ * Text stays in write order, with carriage-return redraws on separate lines.
+ * Use `Pane.capture()` for the rendered grid.
+ */
 export class TextFilter {
   #state: State = "text";
   /** The readable code points on the line currently being emitted. */
@@ -397,6 +505,11 @@ export class TextFilter {
   /** Whether the last byte was a carriage return, which decides the next break. */
   #pendingReturn = false;
 
+  /**
+   * Bound the UTF-8 bytes retained for editing the current line.
+   *
+   * @throws RangeError when the line limit is negative or not a safe integer.
+   */
   constructor(lineLimit: number = 256 * 1024) {
     if (!Number.isSafeInteger(lineLimit) || lineLimit < 0) {
       throw new RangeError("text filter line limit must be a non-negative safe integer");
@@ -404,7 +517,19 @@ export class TextFilter {
     this.#lineLimit = lineLimit;
   }
 
-  /** The readable text of one chunk. */
+  /**
+   * Emit readable text and keep partial escape sequences for the next chunk.
+   *
+   * Use the same filter for the life of a stream.
+   *
+   * ```ts
+   * import { TextFilter } from "libtmux/pane-tail";
+   * const filter = new TextFilter();
+   * const start = filter.push("\x1b[3");
+   * const end = filter.push("2mready\x1b[0m");
+   * console.log(start + end); // "ready"
+   * ```
+   */
   push(chunk: string): string {
     let out = "";
     for (const character of chunk) {

@@ -3397,6 +3397,278 @@ Whether `other` carries the same `%n`, wherever it came from.
 pane.sameTmuxIdAs(await pane.refreshed()); // true
 ```
 
+## PaneTail
+
+Follow a pane's filtered output with a bounded buffer and a resumable cursor.
+
+Cursors count UTF-8 bytes after [`TextFilter`](#textfilter) and survive tmux history
+trimming. [`read`](#panetailread) reports any bytes a saved cursor can no longer reach.
+
+[`paneId`](#panetailpaneid) · [`open`](#panetailopen) · [`cursor`](#panetailcursor) · [`endReason`](#panetailendreason) · [`sourceError`](#panetailsourceerror) · [`append`](#panetailappend) · [`close`](#panetailclose) · [`[Symbol.asyncDispose]`](#panetailsymbolasyncdispose) · [`changed`](#panetailchanged) · [`idleMs`](#panetailidlems) · [`cursorProblem`](#panetailcursorproblem) · [`read`](#panetailread)
+
+### Properties
+
+#### `PaneTail.paneId`
+
+```ts
+readonly paneId: string
+```
+
+The ID of the pane whose output this tail follows.
+
+```ts
+import { PaneTail } from "libtmux";
+const tail = new PaneTail("%1");
+console.log(tail.paneId); // "%1"
+```
+
+#### `PaneTail.cursor`
+
+```ts
+get cursor(): string
+```
+
+A bookmark at the current end of this tail's filtered output.
+
+Save it before waiting and pass it to [`read`](#panetailread) to resume from that point.
+
+```ts
+import { PaneTail } from "libtmux";
+const tail = new PaneTail("%1");
+const before = tail.cursor;
+tail.append("ready");
+console.log(tail.read(before).text); // "ready"
+```
+
+#### `PaneTail.endReason`
+
+```ts
+get endReason(): PaneTailEndReason | undefined
+```
+
+Why collection stopped. A running tail has no end reason.
+
+```ts
+import { PaneTail } from "libtmux";
+const tail = new PaneTail("%1");
+tail.close("expired");
+console.log(tail.endReason); // "expired"
+```
+
+#### `PaneTail.sourceError`
+
+```ts
+get sourceError(): unknown
+```
+
+The error recorded while reading or closing the source, if any.
+
+Await disposal before checking for errors during shutdown.
+
+```ts
+import { PaneTail } from "libtmux";
+const tail = new PaneTail("%1");
+await tail[Symbol.asyncDispose]();
+console.log(tail.sourceError ?? tail.endReason); // "closed"
+```
+
+### Methods
+
+#### `PaneTail.open`
+
+```ts
+static async open( events: TmuxEventStream, paneId: PaneIdInput, options: PaneTailOptions = {}, ): Promise<PaneTail>
+```
+
+Start collecting live pane output from a control stream.
+
+Pass a fresh stream from `Server.watch` or `ConnectedServer.subscribe`
+attached to the pane's session. Opening waits for the stream to be ready.
+The tail owns the stream and closes it on disposal or loss of continuity.
+Control mode requires tmux 3.7 or newer.
+
+@throws QueryValidationError when the pane ID is invalid.
+@throws RangeError when the retention limit is negative or not a safe integer.
+@throws VersionTooLowError when the daemon is older than tmux 3.7.
+@throws AggregateError when setup and stream cleanup both fail.
+
+```ts
+import { PaneTail } from "libtmux";
+if (await server.versionAtLeast("3.7")) {
+  await using tail = await PaneTail.open(server.watch({ target: session.id }), pane.id);
+  const before = tail.cursor;
+  const update = tail.changed(1_000);
+  await pane.sendKeys("printf '%s\\n' tail-ready");
+  if (await update === "changed") console.log(tail.read(before).text);
+} else {
+  console.log((await pane.capture()).join("\n"));
+}
+```
+
+#### `PaneTail.append`
+
+```ts
+append(raw: string): void
+```
+
+Feed terminal output into a manually owned tail.
+
+Readable text wakes pending readers. A closed tail ignores further output.
+
+```ts
+import { PaneTail } from "libtmux";
+const tail = new PaneTail("%1");
+tail.append("\x1b[32mready\x1b[0m");
+console.log(tail.read().text); // "ready"
+```
+
+#### `PaneTail.close`
+
+```ts
+close(reason: PaneTailEndReason = "closed"): void
+```
+
+End collection and wake pending readers with `"closed"`.
+
+Retained text stays readable. Use `await using` to wait for the source to
+finish closing at the end of the scope.
+
+```ts
+import { PaneTail } from "libtmux";
+const tail = new PaneTail("%1");
+const update = tail.changed(1_000);
+tail.close();
+console.log(await update); // "closed"
+```
+
+#### `PaneTail.[Symbol.asyncDispose]`
+
+```ts
+async [Symbol.asyncDispose](): Promise<void>
+```
+
+Close the tail and wait for its output collector to finish.
+
+```ts
+import { PaneTail } from "libtmux";
+const tail = new PaneTail("%1");
+{
+  await using output = tail;
+  output.append("ready");
+}
+console.log(tail.read().text); // "ready"
+```
+
+#### `PaneTail.changed`
+
+```ts
+changed(timeoutMs: number, signal?: AbortLike): Promise<PaneTailChange>
+```
+
+Wait for the next chunk of readable text.
+
+Begin the wait before the action that produces output. The timeout is in
+milliseconds. The result distinguishes timeout, cancellation, and closure.
+Aborting the signal ends only this wait.
+
+```ts
+import { PaneTail } from "libtmux";
+const tail = new PaneTail("%1");
+const update = tail.changed(1_000);
+tail.append("ready");
+console.log(await update); // "changed"
+```
+
+#### `PaneTail.idleMs`
+
+```ts
+idleMs(now: number): number
+```
+
+Measure reader inactivity in milliseconds using `Date.now()`.
+
+Reading or starting a wait resets the idle time. A pending wait reports
+zero, and incoming pane output leaves the idle time alone.
+
+```ts
+import { PaneTail } from "libtmux";
+const tail = new PaneTail("%1");
+const update = tail.changed(1_000);
+console.log(tail.idleMs(Date.now())); // 0
+tail.close();
+await update;
+```
+
+#### `PaneTail.cursorProblem`
+
+```ts
+cursorProblem(from: string | undefined): PaneCursorProblem | undefined
+```
+
+Check a cursor before passing it to [`read`](#panetailread).
+
+A missing cursor or one from this tail at or before its end is usable.
+[`read`](#panetailread) reports any bytes that fell out of retention.
+
+```ts
+import { PaneTail } from "libtmux";
+const saved = new PaneTail("%1").cursor;
+const next = new PaneTail("%1");
+console.log(next.cursorProblem(saved)?.kind); // "different_stream"
+```
+
+#### `PaneTail.read`
+
+```ts
+read(from?: string): PaneTailRead
+```
+
+Read retained text after a cursor, or start at the oldest retained byte.
+
+Save the returned cursor for the next read. `missedBytes` counts filtered
+UTF-8 bytes lost to retention or skipped to reach a character boundary.
+
+@throws RangeError when the cursor is malformed, from another tail, or ahead.
+
+```ts
+import { PaneTail } from "libtmux";
+const tail = new PaneTail("%1", 2);
+const before = tail.cursor;
+tail.append("éOK");
+const { cursor, missedBytes, text } = tail.read(before);
+console.log(text, missedBytes); // OK 2
+console.log(tail.read(cursor).text.length); // 0
+```
+
+## TextFilter
+
+Filter terminal escapes from successive chunks of pane output.
+
+Text stays in write order, with carriage-return redraws on separate lines.
+Use `Pane.capture()` for the rendered grid.
+
+[`push`](#textfilterpush)
+
+### Methods
+
+#### `TextFilter.push`
+
+```ts
+push(chunk: string): string
+```
+
+Emit readable text and keep partial escape sequences for the next chunk.
+
+Use the same filter for the life of a stream.
+
+```ts
+import { TextFilter } from "libtmux/pane-tail";
+const filter = new TextFilter();
+const start = filter.push("\x1b[3");
+const end = filter.push("2mready\x1b[0m");
+console.log(start + end); // "ready"
+```
+
 ## Program
 
 A program started by [`Server.spawn`](#serverspawn), running in a pane of its own.
