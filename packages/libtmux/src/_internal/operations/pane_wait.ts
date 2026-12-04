@@ -8,11 +8,28 @@ import {
   VersionTooLowError,
   WaitTimeoutError,
 } from "../../errors.js";
-import type { CommandWaitOptions, ProgramExit, ProgramWaitOptions } from "../../types.js";
+import type { Pane } from "../../pane.js";
+import type {
+  CommandWaitOptions,
+  PaneStability,
+  PaneStabilityMetric,
+  PaneStabilityOptions,
+  PaneStabilitySample,
+  ProgramExit,
+  ProgramWaitOptions,
+  TmuxEventStream,
+} from "../../types.js";
 import type { RuntimeContext } from "../runtime/context.js";
+import {
+  logicalRefForHandle,
+  originGraphForHandle,
+  runtimeForHandle,
+} from "../runtime/live_handle.js";
+import { parseTmuxVersion } from "../runtime/tmux_version.js";
 import { capabilitySince, hasCapability } from "../support/capabilities.js";
+import { timerDuration } from "../timing.js";
 import { isServerGone, runCommand, runCommands } from "./command.js";
-import { sendKeys } from "./pane_io.js";
+import { samplePaneScreen, sendKeys } from "./pane_io.js";
 import {
   BACKSTOP_MS,
   cancelled,
@@ -380,5 +397,216 @@ export async function waitForPaneText(
     signal?.removeEventListener("abort", onAbort);
     stop.abort();
     await fired;
+  }
+}
+
+interface StabilityRead {
+  readonly completedMonotonicMs: number;
+  readonly height: number;
+  readonly lines: readonly string[];
+  readonly process: string;
+  readonly startedMonotonicMs: number;
+  readonly width: number;
+}
+
+/** Accumulate a span only while adjacent reads agree and remain on schedule. */
+export class SampledStability {
+  readonly #metric: PaneStabilityMetric;
+  readonly #pollIntervalMs: number;
+  #previous: StabilityRead | undefined;
+  #since = 0;
+
+  constructor(metric: PaneStabilityMetric, pollIntervalMs: number) {
+    this.#metric = metric;
+    this.#pollIntervalMs = pollIntervalMs;
+  }
+
+  reset(): void {
+    this.#previous = undefined;
+  }
+
+  observe(sample: StabilityRead): number {
+    const maxGapMs = this.#pollIntervalMs * 2;
+    if (sample.completedMonotonicMs - sample.startedMonotonicMs > maxGapMs) {
+      this.reset();
+      return 0;
+    }
+    const previous = this.#previous;
+    this.#previous = sample;
+    if (
+      previous === undefined ||
+      sample.startedMonotonicMs - previous.completedMonotonicMs > maxGapMs ||
+      previous.process !== sample.process ||
+      (this.#metric === "visible-text-and-geometry" &&
+        (previous.width !== sample.width || previous.height !== sample.height)) ||
+      previous.lines.length !== sample.lines.length ||
+      previous.lines.some((line, index) => line !== sample.lines[index])
+    ) {
+      this.#since = sample.completedMonotonicMs;
+      return 0;
+    }
+    return sample.startedMonotonicMs - this.#since;
+  }
+}
+
+/** Wait for agreeing samples with the pane's daemon pinned for the entire observation. */
+export async function waitForPaneStability(
+  pane: Pane,
+  options: PaneStabilityOptions,
+): Promise<PaneStability> {
+  const { metric, signal } = options;
+  if (metric !== "visible-text" && metric !== "visible-text-and-geometry") {
+    throw new TypeError("metric must be visible-text or visible-text-and-geometry");
+  }
+  const stableForMs = timerDuration("stableForMs", options.stableForMs);
+  const timeoutMs = timerDuration("timeoutMs", options.timeoutMs ?? 30_000);
+  const pollIntervalMs = timerDuration("pollIntervalMs", options.pollIntervalMs ?? 100);
+  if (signal?.aborted === true)
+    throw cancelled(signal, "pane stability wait cancelled", "not_started");
+  const runtime = runtimeForHandle(pane);
+  const { daemon, tmuxVersion } = originGraphForHandle(pane).capture;
+  const target = logicalRefForHandle(pane);
+  if (target.kind !== "pane") throw new TypeError("stability requires a pane handle");
+  const stop = new AbortController();
+  const deadline = performance.now() + timeoutMs;
+  const expired = new WaitTimeoutError(
+    `${target.id}: visible samples did not stabilize within ${String(timeoutMs)} ms`,
+  );
+  const timer = setTimeout(() => stop.abort(expired), timeoutMs);
+  const onAbort = (): void => {
+    if (signal !== undefined) stop.abort(cancelled(signal, "pane stability wait cancelled"));
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
+  let events: TmuxEventStream | undefined;
+  let observing: Promise<void> | undefined;
+  let wake: AbortController | undefined;
+  let dirty = false;
+  let lost = 0;
+  let reportedLoss = 0;
+  const stability = new SampledStability(metric, pollIntervalMs);
+  const wakeRead = (): void => {
+    dirty = true;
+    wake?.abort();
+  };
+  const canWatch =
+    runtime.engine === undefined &&
+    tmuxVersion !== undefined &&
+    hasCapability("control-mode", parseTmuxVersion(tmuxVersion));
+  let watchedSession: string | undefined;
+  let observationError: unknown;
+  const stopWatching = async (): Promise<void> => {
+    const source = events;
+    events = undefined;
+    await source?.close();
+    await observing;
+  };
+  const watchSession = (sessionId: string): void => {
+    watchedSession = sessionId;
+    observationError = undefined;
+    events = pane.server.watch({
+      bufferSize: 64,
+      reconnect: { attempts: 2 },
+      signal: stop.signal,
+      target: sessionId,
+    });
+    const source = events;
+    observing = (async () => {
+      for await (const event of source) {
+        const paneEvent = "paneId" in event && event.paneId === target.id;
+        if (
+          event.kind === "reconnecting" ||
+          event.kind === "reconnected" ||
+          (paneEvent && (event.kind === "pause" || event.kind === "continue"))
+        ) {
+          lost += 1;
+          wakeRead();
+        } else if (paneEvent && event.kind === "output") {
+          wakeRead();
+        }
+      }
+      if (events === source && !stop.signal.aborted) {
+        observationError = new LibTmuxError(`${target.id}: observation ended`);
+        wakeRead();
+      }
+    })().catch((error: unknown) => {
+      if (events === source) {
+        observationError = error;
+        wakeRead();
+      }
+    });
+  };
+  try {
+    while (!stop.signal.aborted) {
+      const continuity = lost + (events?.dropped ?? 0);
+      if (continuity !== reportedLoss) stability.reset();
+      reportedLoss = continuity;
+      dirty = false;
+      const startedMonotonicMs = performance.now();
+      // eslint-disable-next-line no-await-in-loop -- Keep at most one sample in flight.
+      const screen = await samplePaneScreen(runtime, target.id, { daemon, signal: stop.signal });
+      const completedMonotonicMs = performance.now();
+      if (completedMonotonicMs >= deadline) stop.abort(expired);
+      if (stop.signal.aborted) break;
+      const { process, sessionId, ...geometryAndLines } = screen;
+      if (canWatch && watchedSession !== sessionId) {
+        // A pane can outlive the session it was captured in. Its current placement
+        // is part of the same guarded read as its screen.
+        // eslint-disable-next-line no-await-in-loop -- Retire the previous session attachment.
+        await stopWatching();
+        stability.reset();
+        watchSession(sessionId);
+        try {
+          // eslint-disable-next-line no-await-in-loop -- The first counted sample must follow attach.
+          await events?.ready();
+        } catch (error) {
+          observationError = error;
+        }
+        continue;
+      }
+      if (observationError !== undefined) throw observationError;
+      if (events) {
+        try {
+          // eslint-disable-next-line no-await-in-loop -- A reconnect may span a sample.
+          await events.ready();
+        } catch (error) {
+          // Read placement once more before attributing a failed attach to this pane.
+          observationError = error;
+          continue;
+        }
+      }
+      const observation = Object.freeze<PaneStabilitySample>({
+        ...geometryAndLines,
+        target,
+        startedMonotonicMs,
+        completedMonotonicMs,
+      });
+      if (continuity === lost + (events?.dropped ?? 0)) {
+        const observedStableMs = stability.observe({ ...observation, process });
+        if (observedStableMs >= stableForMs) {
+          return Object.freeze<PaneStability>({ metric, observation, observedStableMs });
+        }
+      }
+      wake = new AbortController();
+      const cancelSleep = (): void => wake?.abort();
+      stop.signal.addEventListener("abort", cancelSleep, { once: true });
+      try {
+        // eslint-disable-next-line no-await-in-loop -- An output hint only wakes this read.
+        if (!dirty) await sleep(pollIntervalMs, wake.signal);
+      } finally {
+        stop.signal.removeEventListener("abort", cancelSleep);
+        wake = undefined;
+      }
+      const throttle = Math.min(25, pollIntervalMs) - (performance.now() - completedMonotonicMs);
+      // eslint-disable-next-line no-await-in-loop -- Bound the read rate on a busy pane.
+      if (throttle > 1) await sleep(throttle, stop.signal);
+    }
+    throw stop.signal.reason;
+  } catch (error) {
+    throw stop.signal.aborted ? stop.signal.reason : error;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
+    stop.abort();
+    await stopWatching();
   }
 }

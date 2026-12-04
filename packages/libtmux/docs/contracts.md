@@ -590,6 +590,20 @@ before 3.8.
   wakes another. A busy pane is read at most every 50 ms, and a quiet one once
   a second, which also notices a pane that died.
 
+`Pane.waitForStable` samples the visible screen. Choose `visible-text` to
+compare the returned lines or `visible-text-and-geometry` to compare the
+width and height too. Every result retains an immutable final sample and an
+interval measured from the end of the first agreeing read to the start of
+the last. A blocked program can have a stable visible screen.
+
+A changed pane process, observation loss, or a sample delayed by more
+than two polling intervals restarts the span. New reads keep the handle's
+daemon identity. The wait rejects on expiry, cancellation, or a failed read.
+It owns its local observer where control mode is available. Other engines
+and earlier tmux releases take the same samples by polling their command
+transport. Output can wake a read early, including a redraw whose text
+matches the preceding sample. Text erased between samples can still be missed.
+
 ### Pane exit reporting
 
 On tmux builds before 3.6 linked with `libutempter`, a retained pane can
