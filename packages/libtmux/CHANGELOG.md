@@ -49,6 +49,14 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+- `PaneTail.open` retains bounded, filtered pane output on tmux 3.7 or newer.
+  Each reader resumes from its own cursor. `missedBytes` counts evicted bytes
+  and `endReason` reports why the tail closed. The API reference
+  includes examples for reading, waiting and closing a tail. (#316)
+
+- `libtmux/pane-tail` exports `TextFilter` to strip terminal escapes across
+  output chunks. (#316)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`
