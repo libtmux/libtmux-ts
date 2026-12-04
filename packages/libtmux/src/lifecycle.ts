@@ -253,11 +253,11 @@ function receiptAfterFailure(
 
 async function destroy(runtime: RuntimeContext, receipt: OwnershipReceipt): Promise<void> {
   const { daemon, id, kind } = receipt;
-  const options = { daemon, noStart: true, timeoutMs: cleanupDeadlineMs } as const;
+  const options = { daemon, timeoutMs: cleanupDeadlineMs };
   // IDs are not reissued within one daemon. A guarded absence also resolves an uncertain retry.
   const listing = [`list-${kind}s`, ...(kind === "session" ? [] : ["-a"]), "-F", `#{${kind}_id}`];
-  if ((await runCommands(runtime, [listing], options)).includes(id)) {
-    await runCommands(runtime, [[`kill-${kind}`, "-t", id]], options);
+  if ((await runCommands(runtime, [listing], options, "no-start")).includes(id)) {
+    await runCommands(runtime, [[`kill-${kind}`, "-t", id]], options, "no-start");
   }
 }
 
@@ -385,11 +385,12 @@ async function createOwned<T>(
   let receipt: OwnershipReceipt | undefined;
   let receivedReply = false;
   try {
-    const lines = await runCommands(runtime, commands, {
-      ...options,
-      daemon,
-      ...(start ? {} : { noStart: true }),
-    });
+    const lines = await runCommands(
+      runtime,
+      commands,
+      { ...options, daemon },
+      start ? undefined : "no-start",
+    );
     receivedReply = true;
     receipt = receiptFrom(lines, kind, marker);
     if (receipt === undefined)
@@ -499,7 +500,8 @@ async function adopt<T>(
     const lines = await runCommands(
       runtime,
       [initGeneration(), checkedGeneration([["display-message", "-p", "-t", id, format]])],
-      { ...options, noStart: true },
+      options,
+      "no-start",
     );
     receipt = receiptFrom(lines, kind, marker);
   } catch (error) {
@@ -801,7 +803,8 @@ export async function findOrCreatePane(
       const lines = await runCommands(
         runtime,
         [["show-options", "-p", "-q", "-v", "-t", pane.id, option]],
-        { ...options, noStart: true },
+        options,
+        "no-start",
       );
       if (lines.join("\n") === value) matches.push(pane);
     }
@@ -817,11 +820,12 @@ export async function findOrCreatePane(
       plan,
       options,
       async (receipt) => {
-        await runCommands(runtime, [["set-option", "-p", "-t", receipt.id, option, value]], {
-          ...options,
-          daemon: receipt.daemon,
-          noStart: true,
-        });
+        await runCommands(
+          runtime,
+          [["set-option", "-p", "-t", receipt.id, option, value]],
+          { ...options, daemon: receipt.daemon },
+          "no-start",
+        );
       },
     );
     return created(owner);

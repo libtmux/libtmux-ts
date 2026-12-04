@@ -144,6 +144,16 @@ describe("socketFromEnvironment", () => {
 });
 
 describe("what reaches tmux", () => {
+  test("ignores a no-start property in an ordinary cmd options bag", async () => {
+    const recorded = seen();
+    const server = new Server({ engine: recorded.engine, environment: {} });
+    const options = { noStart: true, timeoutMs: 5_000 };
+
+    await server.cmd("list-sessions", [], options);
+
+    expect(recorded.arguments).toEqual([["-u"]]);
+  });
+
   test("is no -L and no -S when nothing chose a socket", async () => {
     const recorded = seen();
     const server = new Server({
