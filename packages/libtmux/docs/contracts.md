@@ -830,6 +830,11 @@ are the refused commands, the releases they affect, and what happens there:
 - Names containing `:` or `.`: exactly 3.7. tmux answers "invalid window name"
   and changes nothing.
 
+The regular test suite checks the library's refusal before dispatch. End-to-end
+clipboard qualification on a fixed tmux release is opt-in. It needs an attached
+terminal that advertises clipboard support and answers the terminal query.
+A detached test cannot observe that exchange.
+
 On exact tmux 3.7 the guard refuses a direct `break-pane` that has no `-n` and
 a direct `break-pane -n NAME` that has no `-P`. It accepts `break-pane -n NAME
 -P`, which is the supported spelling. Only a nested or key-bound `break-pane`
