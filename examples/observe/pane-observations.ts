@@ -43,12 +43,12 @@ export async function qualifyPaneObservations(tmuxBin = process.env.LIBTMUX_TEST
     };
     if (!(await server.versionAtLeast("3.8"))) {
       try {
-        await pane.waitForText("observe$", { timeoutMs: deadline });
+        await pane.waitForCommand({ send: "true", timeoutMs: deadline });
       } catch (error) {
         if (error instanceof VersionTooLowError) return { ...host, refusal: error.name };
         throw error;
       }
-      throw new Error("this daemon unexpectedly accepted the pane wait");
+      throw new Error("this daemon unexpectedly accepted a command-completion wait");
     }
 
     await pane.waitForText("observe$", { timeoutMs: deadline });
