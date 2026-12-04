@@ -241,7 +241,7 @@ export async function waitForPaneCommand(
 }
 
 /** Read a pane's death flag and its joined screen in the same tmux queue. */
-export async function readPaneScreenState(
+export async function samplePaneText(
   runtime: RuntimeContext,
   paneId: string,
   options: PinnedCommandOptions = {},
@@ -329,7 +329,7 @@ export async function waitForPaneText(
       checkDeadline();
       checkDaemon();
       // eslint-disable-next-line no-await-in-loop -- each read follows the last wake.
-      const { dead, screen } = await readPaneScreenState(runtime, paneId, invocation);
+      const { dead, screen } = await samplePaneText(runtime, paneId, invocation);
       checkDeadline();
       checkDaemon();
       const found = screen.find(matches);
