@@ -45,6 +45,10 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 
 ## Unreleased
 
+`applyWorkspace` appends a new window after existing windows even when an
+earlier tmux index is free. Reapplying the same workspace keeps the existing
+window names and IDs. (#305)
+
 ## 0.1.4 (2026-11-22)
 
 ### `@libtmux/workspace`
