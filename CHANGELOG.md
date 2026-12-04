@@ -48,6 +48,10 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+`bun run --cwd packages/libtmux capabilities:catalogue /path/to/tmux`
+regenerates the native catalogue from a local tmux checkout. Each release
+records its source revision. (#225)
+
 The Linux workflow runs its test commands beside an outer private tmux server
 and checks that they leave its socket and sessions alone. (#143)
 
