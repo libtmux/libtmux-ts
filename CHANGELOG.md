@@ -92,6 +92,9 @@ startup errors while waiting for its readiness marker. (#329)
 The MCP input-contract tests wait for the framed script to appear before
 checking its permissions and location. (#297)
 
+MCP timing tests keep their elapsed-time bounds when the system clock changes
+during echo or program output. (#326)
+
 ### Examples
 
 `examples/quickstart/quickstart.ts` runs directly on Bun and on Node 22.18 or
