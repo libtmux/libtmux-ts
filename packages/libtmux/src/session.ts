@@ -426,7 +426,7 @@ export class Session {
   }
 
   /**
-   * Rename this session.
+   * Give this session a literal name. A `#` stays part of the name.
    *
    * ```ts
    * await session.rename("renamed");

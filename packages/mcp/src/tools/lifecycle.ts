@@ -119,7 +119,7 @@ export function registerLifecycle(mcp: ToolRegistrar, context: ToolContext): voi
         })
         .refine(
           ({ name, startDirectory, windowName }) =>
-            fitsInlineRequest([name, startDirectory, windowName]),
+            fitsInlineRequest([name, startDirectory, windowName], { literalFormat: true }),
           {
             message: `create_session text is too large after tmux quoting; the combined limit is ${String(MAX_INLINE_REQUEST_BYTES)} bytes.`,
           },
@@ -172,9 +172,13 @@ export function registerLifecycle(mcp: ToolRegistrar, context: ToolContext): voi
             .optional()
             .describe("Working directory for the new pane. Defaults to the session's."),
         })
-        .refine(({ name, startDirectory }) => fitsInlineRequest([name, startDirectory]), {
-          message: `create_window text is too large after tmux quoting; the combined limit is ${String(MAX_INLINE_REQUEST_BYTES)} bytes.`,
-        }),
+        .refine(
+          ({ name, startDirectory }) =>
+            fitsInlineRequest([name, startDirectory], { literalFormat: true }),
+          {
+            message: `create_window text is too large after tmux quoting; the combined limit is ${String(MAX_INLINE_REQUEST_BYTES)} bytes.`,
+          },
+        ),
       outputSchema: { paneId: paneIdSchema, window: windowViewSchema },
       title: "Create window",
     },
@@ -220,9 +224,12 @@ export function registerLifecycle(mcp: ToolRegistrar, context: ToolContext): voi
             .optional()
             .describe("Defaults to the directory the pane being split is in."),
         })
-        .refine(({ startDirectory }) => fitsInlineRequest([startDirectory]), {
-          message: `split_window text is too large after tmux quoting; the combined limit is ${String(MAX_INLINE_REQUEST_BYTES)} bytes.`,
-        }),
+        .refine(
+          ({ startDirectory }) => fitsInlineRequest([startDirectory], { literalFormat: true }),
+          {
+            message: `split_window text is too large after tmux quoting; the combined limit is ${String(MAX_INLINE_REQUEST_BYTES)} bytes.`,
+          },
+        ),
       outputSchema: { pane: paneViewSchema },
       title: "Split window",
     },

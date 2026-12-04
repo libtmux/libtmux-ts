@@ -550,17 +550,18 @@ describe("shell execution and pane movement", () => {
     15_000,
   );
 
-  test("breaks a pane out into its own window", async () => {
+  test("breaks a pane out into its own window with a literal name", async () => {
     await withServer(async (fixture) => {
       const server = serverFor(fixture);
       const window = (await server.snapshot()).windows.one();
       const created = await window.split();
 
-      await created.breakOut("broken-out");
+      const name = "C## notes #S";
+      await created.breakOut(name);
 
       const after = await server.snapshot();
-      expect(after.windows.count({ name: "broken-out" })).toBe(1);
-      expect(after.panes.count({ window: { is: { name: "broken-out" } } })).toBe(1);
+      expect(after.windows.count({ name })).toBe(1);
+      expect(after.panes.count({ window: { is: { name } } })).toBe(1);
     });
   }, 40_000);
 

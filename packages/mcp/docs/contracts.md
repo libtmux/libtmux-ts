@@ -612,7 +612,7 @@ tests those sink claims against each schema.
 
 Public capability rows expose the resulting controls: fields that tmux would
 otherwise interpret as formats declare the `double-hash-once` literalization
-strategy.
+strategy. The core library applies it when building the tmux command.
 
 Validated variable names are called out separately because they control a format
 lookup without accepting a free-form format expression.

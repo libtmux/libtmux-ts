@@ -30,6 +30,7 @@ import {
   executableTmuxVersion,
   isColdEndpoint,
   isServerGone,
+  literalFormat,
   runCommand,
   runCommands,
 } from "./command.js";
@@ -110,14 +111,9 @@ const MAX_SIZE = 10_000;
 /** tmux's own ceiling on `history-limit`, `INT_MAX`. */
 const MAX_HISTORY_LIMIT = 2 ** 31 - 1;
 
-/** A directory as tmux's `-c` takes it: tmux expands start directories as formats. */
-function literalDirectory(path: string): string {
-  return path.replaceAll("#", "##");
-}
-
 /** A command as `pipe-pane` takes it: tmux expands it as a format and with strftime. */
 function literalPipe(command: string): string {
-  return command.replaceAll("#", "##").replaceAll("%", "%%");
+  return literalFormat(command).replaceAll("%", "%%");
 }
 
 /** Where the program runs, refusing a placement its options do not fit. */
@@ -275,8 +271,7 @@ async function createBeside(
     "#{session_name}",
     "#{pane_current_path}",
   ]);
-  // tmux expands a start directory as a format; the inherited path is literal.
-  const directory = path === "" ? [] : ["-c", literalDirectory(path)];
+  const directory = path === "" ? [] : ["-c", literalFormat(path)];
   if (placement === "split") {
     const [paneId = ""] = await runCommand(runtime, [
       "split-window",
@@ -358,7 +353,9 @@ function wrapped(
  */
 async function requireShared(runtime: RuntimeContext, directory: string): Promise<void> {
   const probe = join(directory, "shared");
-  await runCommand(runtime, ["run-shell", "--", literalDirectory(`: > ${shellQuote(probe)}`)]);
+  await runCommand(runtime, ["run-shell", "--", literalFormat(`: > ${shellQuote(probe)}`)]).catch(
+    () => undefined,
+  );
   if (!(await exists(probe))) {
     throw new ServerNotLocalError(
       "stream, input and separateStderr need a tmux server that shares this process's temporary directory: a file its shell wrote there never arrived",

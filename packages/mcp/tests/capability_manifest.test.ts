@@ -5,7 +5,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { TmuxEngine } from "libtmux/engine";
 import { Server } from "libtmux/server";
 import type { ToolContext } from "../src/context.js";
-import { MAX_RESULT_BYTES, resolvePolicy } from "../src/policy.js";
+import { MAX_INLINE_REQUEST_BYTES, MAX_RESULT_BYTES, resolvePolicy } from "../src/policy.js";
 import type { ToolRegistrar } from "../src/register.js";
 import { createTmuxMcpServer, serverFromEnvironment } from "../src/server.js";
 import { inspectServerStartup } from "../src/startup.js";
@@ -772,12 +772,20 @@ test("tmux-format-bearing input is literalized exactly once", async () => {
         name: "create_session",
       });
       expect(result.isError).toBe(true);
+
+      const hashes = "#".repeat(Math.floor(MAX_INLINE_REQUEST_BYTES / 3));
+      const oversized = await client.callTool({
+        arguments: { name: hashes, windowName: hashes },
+        name: "create_session",
+      });
+      expect(JSON.stringify(oversized.content)).toContain("combined limit");
     },
     new Server({ engine }),
   );
   expect(commands[0]).toEqual(
     expect.arrayContaining(["session-##{session_name}", "/tmp/##{host}", "window-##H"]),
   );
+  expect(commands).toHaveLength(1);
   expect(commands[0]).not.toEqual(
     expect.arrayContaining(["session-####{session_name}", "/tmp/####{host}", "window-####H"]),
   );
