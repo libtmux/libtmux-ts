@@ -730,6 +730,60 @@ windows:
     });
   }, 60_000);
 
+  test("appends windows after a gap and keeps existing window IDs on reapply", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const workspace = (...names: string[]) => ({
+        options: { "base-index": 4 },
+        session_name: "sparse-windows",
+        windows: names.map((window_name) => ({ window_name })),
+      });
+      const original = await applyWorkspace(server, workspace("fetch", "compile", "send"));
+      const fetchWindow = original.windows.one({ name: "fetch" });
+      const compile = original.windows.one({ name: "compile" });
+      const send = original.windows.one({ name: "send" });
+      expect([compile, send].map(({ index }) => Number(index))).toEqual([4, 5]);
+      await compile.kill();
+
+      const desired = workspace("fetch", "send", "publish", "report");
+      expect((await planWorkspace(server, desired)).createsWindows).toEqual([
+        { name: "publish", position: 2 },
+        { name: "report", position: 3 },
+      ]);
+      const applied = await applyWorkspace(server, desired);
+      expect(applied.windows.map(({ name, index }) => [name, Number(index)])).toEqual([
+        ["fetch", Number(fetchWindow.index)],
+        ["send", Number(send.index)],
+        ["publish", 6],
+        ["report", 7],
+      ]);
+      expect((await planWorkspace(server, desired)).renamesWindows).toEqual([]);
+      const repeated = await applyWorkspace(server, desired);
+      expect(repeated.windows.map(({ id }) => id)).toEqual(applied.windows.map(({ id }) => id));
+      expect(repeated.windows.one({ name: "fetch" }).id).toBe(fetchWindow.id);
+      expect(repeated.windows.one({ name: "send" }).id).toBe(send.id);
+    });
+  }, 60_000);
+
+  test("reports an append past tmux's maximum window index without filling a gap", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = await server.newSession({ name: "max-window-index", windowName: "first" });
+      const last = await session.newWindow({ index: 2_147_483_647, name: "last" });
+      const desired = {
+        session_name: "max-window-index",
+        windows: [{ window_name: "first" }, { window_name: "last" }, { window_name: "new" }],
+      };
+
+      await expect(applyWorkspace(server, desired)).rejects.toMatchObject({
+        failed: { kind: "window", index: 2 },
+        cause: { message: "cannot append after tmux window index 2147483647" },
+      });
+      const after = await session.refreshed();
+      expect(after.windows.map(({ id }) => id)).toEqual([session.windows.one().id, last.id]);
+    });
+  }, 60_000);
+
   test("keeps duplicate window renames distinct in a plan", async () => {
     await withServer(async (fixture) => {
       const server = serverFor(fixture);
