@@ -45,6 +45,10 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 
 ## Unreleased
 
+- `create_session`, `create_window` and `split_window` compare the working
+  directory with the original request when its path contains `#`.
+  `split_window` can inherit a path containing `#` from its source pane. (#288)
+
 ## 0.1.4 (2026-11-22)
 
 ### `@libtmux/mcp`
