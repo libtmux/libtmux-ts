@@ -165,16 +165,19 @@ assert.throws(
   () => nodeFormatCodec.decode(nodeFormatRequest, new TextEncoder().encode("not a frame")),
   (error) => error instanceof FormatProtocolError,
 );
-async function waitForFile(path, timeoutMs = 30000) {
+async function waitForFile(path, timeoutMs = 30000, processEnded) {
   // The probe writes its marker only after driving a deadline to expiry, so
   // this has to clear that deadline with room to spare: it reports that the
   // probe never got there, not that the machine was slow.
   const deadline = Date.now() + timeoutMs;
   for (;;) {
+    const exitError = processEnded?.reason;
     try {
       await readFile(path);
       return;
-    } catch {
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      if (exitError !== undefined) throw exitError;
       if (Date.now() > deadline) {
         throw new Error("readiness marker was not created: " + path);
       }
@@ -667,7 +670,7 @@ async function runControlTimerProbe(mode) {
   const spawnedMarker = fileURLToPath(
     new URL("./control-timer-" + mode + ".spawned", import.meta.url),
   );
-  const timerRoot = fileURLToPath(new URL("./control-timer-" + mode + ".root", import.meta.url));
+  const timerRoot = fileURLToPath(new URL("./ct-root", import.meta.url));
   const newline = String.fromCharCode(10);
   const body = mode === "partial-open"
     ? [
@@ -717,27 +720,26 @@ async function runControlTimerProbe(mode) {
   const child = spawn(executable, [probeScript], { stdio: ["ignore", "pipe", "pipe"] });
   const stderr = [];
   child.stderr.on("data", (chunk) => stderr.push(chunk));
-  const closed = new Promise((resolve, reject) => {
-    child.once("error", reject);
-    child.once("close", (code, signal) => resolve({ code, signal }));
+  const processEnded = new AbortController();
+  child.once("error", (error) => processEnded.abort(error));
+  const closed = new Promise((resolve) => {
+    child.once("close", (code, signal) => {
+      const detail = Buffer.concat(stderr).toString("utf8").trim();
+      processEnded.abort(new Error("control " + mode + " exited before readiness (" + (signal ?? code) + "): " + detail));
+      resolve({ code, signal });
+    });
   });
-  // The partial-open probe publishes its marker only once ControlMode's
-  // registration deadline has expired, so this bound clears that deadline
-  // rather than racing it.
-  await waitForFile(marker, 30000);
-  if (mode === "partial-open") {
-    await access(assertedMarker);
-    await access(registrationMarker);
-    await access(spawnedMarker);
-  }
-  const completedAt = performance.now();
-  // A leaked timer would hold this process for ControlMode's registration
-  // deadline, so exiting well inside that window is what shows nothing retained
-  // it — far enough below to still mean something, far enough above scheduling
-  // noise that a busy machine cannot decide it.
   const exitBound = 1000;
+  let completedAt;
   let outcome;
   try {
+    await waitForFile(marker, 30000, processEnded.signal);
+    if (mode === "partial-open") {
+      await access(assertedMarker);
+      await access(registrationMarker);
+      await access(spawnedMarker);
+    }
+    completedAt = performance.now();
     outcome = await settleWithin(closed, exitBound);
   } finally {
     if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
