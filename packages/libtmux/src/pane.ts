@@ -20,6 +20,7 @@ import {
   showResolvedOptions,
   unsetOption,
 } from "./_internal/operations/options.js";
+import { capturePaneCells } from "./_internal/operations/pane_cells.js";
 import {
   capturePane,
   capturePaneRows,
@@ -77,6 +78,7 @@ import type { ShellCommandOptions, ShellCommandResult } from "./shell-command.js
 import type {
   BoundedCaptureOptions,
   BoundedGridCapture,
+  CaptureCellsOptions,
   CapturedRow,
   CaptureOptions,
   CaptureRowsOptions,
@@ -93,6 +95,7 @@ import type {
   PaneCaptureObservation,
   PaneCapturePredicate,
   PaneCaptureWaitOptions,
+  PaneCellCapture,
   PaneStability,
   PaneStabilityOptions,
   PopupOptions,
@@ -632,6 +635,29 @@ export class Pane {
    */
   captureRows(options?: CaptureRowsOptions): Promise<readonly CapturedRow[]> {
     return capturePaneRows(runtimeForHandle(this), this.id, options);
+  }
+
+  /**
+   * Read the cells of the active tmux grid in terminal columns.
+   *
+   * Available with the built-in command engine and the diagnostic export
+   * in tmux 3.8 and 3.8a. A full-screen program's visible alternate grid
+   * is sampled while it is active. History counts against `maxCells`.
+   *
+   * @throws UnsupportedCellCaptureError for another release, a custom engine,
+   * or an unrecognized export.
+   * @throws RangeError when tmux's export exceeds the cell or parser byte limit.
+   *
+   * ```ts
+   * const release = (await server.version()).raw;
+   * if (release === "3.8" || release === "3.8a") {
+   *   const grid = await pane.captureCells();
+   *   grid.rows[0]?.[0]?.glyph;
+   * }
+   * ```
+   */
+  captureCells(options?: CaptureCellsOptions): Promise<PaneCellCapture> {
+    return capturePaneCells(this, options);
   }
 
   /**

@@ -165,6 +165,7 @@ export type LibTmuxErrorCode =
   | "TmuxObjectNotFoundError"
   | "TmuxServerRestartedError"
   | "TmuxTransportError"
+  | "UnsupportedCellCaptureError"
   | "VersionTooLowError"
   | "WaitTimeoutError";
 
@@ -445,6 +446,11 @@ export class PaneCaptureWaitError extends LibTmuxError {
     super(message, { cause });
     this.lastObservation = lastObservation;
   }
+}
+
+/** Cell capture requires a qualified native export and its bounded local transport. */
+export class UnsupportedCellCaptureError extends LibTmuxError {
+  static override readonly code: LibTmuxErrorCode = "UnsupportedCellCaptureError";
 }
 
 /**
