@@ -14,10 +14,10 @@ import {
   TmuxTransportError,
   WaitTimeoutError,
 } from "libtmux";
+import { captureGridBounded } from "libtmux/shell-command";
 import { z } from "zod";
 import { readServerAuthority } from "../caller.js";
 import { requireLiveCursor, type ToolContext } from "../context.js";
-import { captureGridBounded } from "../grid_capture.js";
 import { liveEcho, withoutEchoes, type PaneServerIdentity } from "../pane_echo.js";
 import type { PaneTailEndReason } from "../pane_tail.js";
 import {

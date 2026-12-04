@@ -12,7 +12,7 @@
  * here sends; without it the connection is invisible to window sizing.
  */
 
-import { VersionTooLowError, type ConnectedServer, type TmuxEvent } from "libtmux";
+import { type AbortLike, VersionTooLowError, type ConnectedServer, type TmuxEvent } from "libtmux";
 import type { Server } from "libtmux/server";
 import { requireActive, waitForAbort } from "./abort.js";
 import { PaneTail, type PaneTailEndReason } from "./pane_tail.js";
@@ -108,7 +108,7 @@ export class LiveHub {
    * session at once would otherwise each spawn a client, and tmux would count
    * both.
    */
-  async #link(sessionId: string, signal?: AbortSignal): Promise<SessionLink> {
+  async #link(sessionId: string, signal?: AbortLike): Promise<SessionLink> {
     if (this.#closed) throw new Error("live connections are closed");
     requireActive(signal);
     const existing = this.#links.get(sessionId);
@@ -285,11 +285,7 @@ export class LiveHub {
    * gone, or one that refuses control mode — so a caller can fall back to
    * capturing rather than fail.
    */
-  async tail(
-    sessionId: string,
-    paneId: string,
-    signal?: AbortSignal,
-  ): Promise<PaneTail | undefined> {
+  async tail(sessionId: string, paneId: string, signal?: AbortLike): Promise<PaneTail | undefined> {
     let link: SessionLink;
     try {
       link = await this.#link(sessionId, signal);
@@ -325,7 +321,7 @@ export class LiveHub {
   async listen(
     sessionId: string,
     listener: (event: TmuxEvent) => void,
-    signal?: AbortSignal,
+    signal?: AbortLike,
   ): Promise<LiveListener | undefined> {
     let link: SessionLink;
     try {
