@@ -1088,14 +1088,17 @@ describe("window and pane topology", () => {
     await withServer(async (fixture) => {
       const server = serverFor(fixture);
       const window = (await server.snapshot()).windows.one();
-      // A window follows its attached clients under the default `window-size`,
-      // which would overwrite the size asked for here before it is read back.
-      await window.setOption("window-size", "manual");
+      const inherited = (await window.showResolvedOptions()).get("window-size");
+      expect(inherited).toBe("latest");
 
       await window.resize({ height: 30, width: 100 });
 
       const size = await window.cmd("display-message", ["-p", "#{window_width}x#{window_height}"]);
       expect(size[0]).toBe("100x30");
+      expect((await window.showResolvedOptions()).get("window-size")).toBe("manual");
+
+      await window.unsetOption("window-size");
+      expect((await window.showResolvedOptions()).get("window-size")).toBe(inherited);
     });
   }, 40_000);
 

@@ -352,10 +352,8 @@ export async function resizePane(
 /**
  * Resize a window, in the same three forms a pane offers plus the client ones.
  *
- * A window's size is normally tmux's to choose: under the default
- * `window-size` it tracks the attached clients, and a resize here is
- * overwritten the next time they change. Setting `window-size manual` is what
- * makes an explicit size stick.
+ * tmux sets the window’s local `window-size` to `manual` on resize.
+ * Unsetting that option restores the inherited sizing policy.
  */
 export async function resizeWindow(
   runtime: RuntimeContext,

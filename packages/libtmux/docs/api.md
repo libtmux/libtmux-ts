@@ -2263,9 +2263,8 @@ resize(options: ResizeWindowOptions): Promise<void>
 
 Resize this window, by a direction, to a size, or to what its clients allow.
 
-Under tmux's default `window-size` a window tracks its attached clients,
-which will overwrite this the next time they change; `window-size manual`
-is what makes a size of your own stick.
+tmux sets the window's local `window-size` to `manual`. Call
+`window.unsetOption("window-size")` to resume its inherited sizing policy.
 
 ```ts
 await window.resize({ height: 30, width: 100 });
