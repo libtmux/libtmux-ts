@@ -148,6 +148,14 @@ value. (#172)
 - `Server.run` and `Server.spawn` search the program's working directory when
   `PATH` is empty or ends in an empty component. (#332)
 
+- `showResolvedOptions` includes inherited user options. Session options fall
+  back to global session options. Window options fall back to global window
+  options. Pane options fall back to their window and then to global window
+  options. (#303)
+
+- `showOptions`, `showGlobalOptions`, and `showResolvedOptions` preserve
+  literal spaces and trailing asterisks in user option names. (#303)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`
