@@ -57,6 +57,49 @@ each call waited. The example sets it to 1 and fires four snapshots at once, so
 three wait. They can finish out of order: use `pipeline` and `batch` for work
 whose order matters.
 
+## Compare the pane screen with received output
+
+Run the diagnostic from the repository root after building the library. It
+starts Bash with its own prompt on a private tmux socket. It removes the socket
+and its sessions when the run finishes.
+
+```console
+$ bun examples/observe/pane-observations.ts
+```
+
+Node 22.18 or later can also run the TypeScript source directly:
+
+```console
+$ node examples/observe/pane-observations.ts
+```
+
+On Linux arm64, Bun 1.4.5 and Node 22.23.2 each completed every case on tmux
+3.8 and 3.8a. Both runtimes reported the expected refusal on tmux 3.3a.
+A separate Vim control on the same two current releases opened a two-line file
+with user configuration disabled. Sending `dd` in normal mode replaced the
+first visible row with the second in all four runs.
+Use `LIBTMUX_TEST_TMUX` to select a local tmux executable. The JSON report
+names the runtime, daemon, pane, dimensions, locale, input policy, observation
+interval and count of dropped events. Reading the current foreground command
+uses tmux’s `pane_current_command` format. A missing value is reported as
+`null`.
+
+| Action                                              | What the diagnostic measures                                                                                    |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Type a command before pressing Enter                | Bash displays its input. The command is cleared before submission.                                              |
+| Write text and erase it immediately                 | The control stream receives the erased text. The captured screen contains the replacement.                      |
+| Wait for a command with and without a prompt marker | The cooperating Bash reports exit status 7. The plain Bash prints its output and the completion wait times out. |
+| Resize a 32-column window to 72 columns             | tmux reflows a 50-digit line, which then fits in one row.                                                       |
+| Redraw an alternate-screen application              | The second frame replaces the first in a visible capture.                                                       |
+
+The pane waits need tmux 3.8. On an older supported tmux the diagnostic reports
+`VersionTooLowError` and exits. A nonzero drop count limits what can be inferred
+from the received stream. The check runs against Linux Bash in emacs editing
+mode. A fill operation would need to know the editing mode and the cursor
+position. A mouse operation would also need the application's enabled mouse
+protocol and its current geometry. This example submits keys directly and reads
+the resulting screen.
+
 ## Where to go next
 
 [`../engine/`](../engine/README.md) replaces the transport entirely, for when
