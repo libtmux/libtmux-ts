@@ -10,6 +10,8 @@ import {
   showEnvironment,
   unsetEnvironment,
 } from "./_internal/operations/environment.js";
+import { armEvent, fireEvent } from "./_internal/operations/events.js";
+import { createFormatMonitor, showFormatMonitors } from "./_internal/operations/format_monitors.js";
 import { setHook, showHooks, unsetHook } from "./_internal/operations/hooks.js";
 import { validateLayouts } from "./_internal/operations/layout.js";
 import { killServer, newSession } from "./_internal/operations/mutations.js";
@@ -80,6 +82,14 @@ import type { Program } from "./program.js";
 import type { Selection } from "./selection.js";
 import { Session } from "./session.js";
 import type {
+  ArmedEventWait,
+  CreateFormatMonitorOptions,
+  EventFireOptions,
+  EventWaitOptions,
+  FormatMonitor,
+  FormatMonitorInfo,
+  FormatMonitorScope,
+  UserEventName,
   CmdOptions,
   ConnectOptions,
   ConnectedServer,
@@ -1128,6 +1138,96 @@ export class Server {
     name: TmuxOptionInput<Scope>,
   ): Promise<void> {
     return unsetOption(runtimeForServer(this), scope, null, name, { global: true });
+  }
+
+  /**
+   * Register a one-shot wait for a native hook or user event.
+   *
+   * Await registration before doing the work that fires the event. A wait
+   * observes events from that point forward. Requires tmux 3.8 or newer.
+   * Dispose the returned wait to cancel it and release its tmux client.
+   * The raw transcript includes events the filter refused. Use
+   * `payload: "fields"` for events with line-safe, stable field layouts.
+   * A native force-wake can end a filtered wait with only rejected payloads.
+   * Keep the waiter's native client free of external wake commands when
+   * using its final payload as evidence that the filter matched.
+   *
+   * @throws VersionTooLowError when the daemon predates tmux 3.8.
+   * @throws TmuxTransportError if registration is cancelled.
+   *
+   * ```ts
+   * if (await server.versionAtLeast("3.8")) {
+   *   await using pending = await server.armEvent("@build-ready", { payload: "fields", timeoutMs: 5_000 });
+   *   await server.fireEvent("@build-ready", { target: pane.id });
+   *   const ready = await pending.result;
+   *   ready.fields?.get("pane");
+   * }
+   * ```
+   */
+  armEvent(name: string, options?: EventWaitOptions): Promise<ArmedEventWait> {
+    return armEvent(runtimeForServer(this), name, options);
+  }
+
+  /**
+   * Fire a user event whose payload identifies the tmux target.
+   *
+   * Requires tmux 3.8 or newer. tmux sends its own target fields to
+   * registered waiters and hooks.
+   *
+   * @throws VersionTooLowError when the daemon predates tmux 3.8.
+   * @throws ObjectNotFoundError if the explicitly named target has gone.
+   *
+   * ```ts
+   * if (await server.versionAtLeast("3.8")) {
+   *   await server.fireEvent("@build-ready", { target: pane.id });
+   * }
+   * ```
+   */
+  fireEvent(name: UserEventName, options?: EventFireOptions): Promise<void> {
+    return fireEvent(runtimeForServer(this), name, options);
+  }
+
+  /**
+   * Register an owned tmux format monitor.
+   *
+   * The first sample establishes a baseline. After that tmux samples once
+   * per second and reports eligible changes to armed waits. Keep the handle
+   * and dispose it when finished. Requires tmux 3.8 or newer.
+   *
+   * @throws VersionTooLowError when the daemon predates tmux 3.8.
+   * @throws ObjectNotFoundError when the scope target does not exist.
+   *
+   * ```ts
+   * if (await server.versionAtLeast("3.8")) {
+   *   await using monitor = await server.createFormatMonitor({
+   *     at: { scope: "pane", target: pane.id },
+   *     format: "#{pane_title}",
+   *     target: { pane: pane.id },
+   *   });
+   *   monitor.name;
+   * }
+   * ```
+   */
+  createFormatMonitor(options: CreateFormatMonitorOptions): Promise<FormatMonitor> {
+    return createFormatMonitor(runtimeForServer(this), options);
+  }
+
+  /**
+   * List monitors stored in one hook table.
+   *
+   * Without a scope this reads the global session table. Pass a session,
+   * window or pane ID to inspect that object's table. Requires tmux 3.8 or
+   * newer.
+   *
+   * ```ts
+   * if (await server.versionAtLeast("3.8")) {
+   *   const monitors = await server.showFormatMonitors({ scope: "pane", target: pane.id });
+   *   monitors.map(({ name }) => name);
+   * }
+   * ```
+   */
+  showFormatMonitors(at?: FormatMonitorScope): Promise<readonly FormatMonitorInfo[]> {
+    return showFormatMonitors(runtimeForServer(this), at);
   }
 
   /**

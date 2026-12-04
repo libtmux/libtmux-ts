@@ -204,6 +204,7 @@ invocations a snapshot and a hundred queries make.
   - [`Pane.waitForExit`: wait for a pane you did not start](#panewaitforexit-wait-for-a-pane-you-did-not-start)
 - [Watch tmux change](#watch-tmux-change)
   - [`Server.watch`: hear changes as they happen](#serverwatch-hear-changes-as-they-happen)
+  - [Wait for a native event or a change in a tmux format](#wait-for-a-native-event-or-a-change-in-a-tmux-format)
   - [`pauseAfterSeconds`: pace a busy pane](#pauseafterseconds-pace-a-busy-pane)
   - [`Server.connect`: pair commands with the observer](#serverconnect-pair-commands-with-the-observer)
   - [Subscribing to a format](#subscribing-to-a-format)
@@ -1389,6 +1390,44 @@ try {
   operation where `lib` lacks `ESNext.Disposable`.
 - A consumer that falls behind loses its oldest events; `events.dropped` counts
   them and `bufferSize` sets the bound. [More](docs/contracts.md#watching).
+
+### Wait for a native event or a change in a tmux format
+
+On tmux 3.8 or newer, `Server.armEvent` registers a one-shot wait before
+another controller calls `Server.fireEvent`. tmux supplies the target
+fields. The default payload is the native transcript. Request line fields
+when values fit on one line and every event has the same field layout.
+With a native filter, the transcript also includes rejected events.
+An external `wait-for -E -w` can end that wait with only rejected payloads.
+
+```ts
+if (await server.versionAtLeast("3.8")) {
+  await using wait = await server.armEvent("@build-ready", {
+    payload: "fields",
+    timeoutMs: 5_000,
+  });
+  await server.fireEvent("@build-ready", { target: pane.id });
+  console.log((await wait.result).fields?.get("pane"));
+}
+```
+
+Use `Server.createFormatMonitor` when tmux should sample a value once a
+second. The first sample establishes its baseline. Arm the monitor before
+the change you want to observe, and dispose it when finished.
+`Server.showFormatMonitors` lists monitors stored directly in one hook
+table.
+
+```ts
+if (await server.versionAtLeast("3.8")) {
+  const at = { scope: "pane", target: pane.id } as const;
+  await using monitor = await server.createFormatMonitor({
+    at,
+    format: "#{pane_title}",
+    target: { pane: pane.id },
+  });
+  console.log((await server.showFormatMonitors(at)).map(({ name }) => name));
+}
+```
 
 ### [`pauseAfterSeconds`][ref-watchoptions]: pace a busy pane
 
