@@ -127,6 +127,9 @@ interrupts the CLI and checks that the editor exits on Linux. (#344)
 The Linux program lease tests wait for the pane process to exit after tmux
 removes its private session or window. (#405)
 
+- In a trusted checkout, `mise exec` selects a development socket for that worktree. The contributor guide covers agent shells and MCP registrations.
+  (#292)
+
 ## 0.1.4 (2026-11-22)
 
 Versions: `libtmux` 0.1.4, `@libtmux/mcp` 0.1.4, `@libtmux/workspace` 0.1.4 and
