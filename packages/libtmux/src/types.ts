@@ -4,6 +4,7 @@ import {
   isSafeInteger,
   type CommandOptions,
   type PaneId,
+  type PaneIdInput,
   type SafeInteger,
   type SessionId,
   type WindowId,
@@ -1185,6 +1186,20 @@ export interface WatchOptions extends ConnectionOptions {
   readonly subscriptions?: readonly FormatSubscription[];
 }
 
+/** Timing and cancellation for an armed pane text match. */
+export interface PaneTextMatchOptions {
+  /** Cancel while arming or matching and leave the stream open. */
+  readonly signal?: AbortLike;
+  /** Time to attach and match. A positive timer-safe integer, default 30 seconds. */
+  readonly timeoutMs?: number;
+}
+
+/** A text match ready to receive pane output. */
+export interface ArmedPaneTextMatch {
+  /** The decoded notification that completed the match. */
+  readonly matched: Promise<TmuxOutputEvent>;
+}
+
 /**
  * A live stream of tmux control-mode events.
  *
@@ -1193,6 +1208,36 @@ export interface WatchOptions extends ConnectionOptions {
  * so a stream is iterated once.
  */
 export interface TmuxEventStream extends AsyncIterable<TmuxEvent>, AsyncDisposable {
+  /**
+   * Register a literal text match before sending input to a pane.
+   *
+   * Await registration before causing the output. The match starts from that
+   * registration and can span notifications. It sees decoded text including
+   * terminal echo, so a match confirms receipt of text. Iteration of the
+   * same stream can continue alongside the match.
+   *
+   * ```ts
+   * await using events = server.watch({ target: session.id });
+   * const { matched } = await events.armTextMatch(pane.id, "words 5");
+   * await pane.sendKeys("count", { literal: true });
+   * await matched;
+   * ```
+   *
+   * @throws QueryValidationError when `paneId` is malformed.
+   * @throws TypeError when `text` is empty, exceeds 4096 UTF-16 code units,
+   * has an unpaired surrogate, or the deadline is invalid.
+   * @throws LibTmuxError when this stream already has 32 pending matches.
+   * @throws WaitTimeoutError when the attach and match exceed the deadline.
+   * @throws TmuxTransportError of kind `cancelled` when `signal` aborts.
+   * @throws OutputLostError when output pauses for the target pane, the
+   * attached session changes, or the observer ends or reconnects. A source
+   * failure is passed through when available.
+   */
+  armTextMatch(
+    paneId: PaneIdInput,
+    text: string,
+    options?: PaneTextMatchOptions,
+  ): Promise<ArmedPaneTextMatch>;
   /** End the connection. Safe to call more than once. */
   close(): Promise<void>;
   /**
