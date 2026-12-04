@@ -49,6 +49,9 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+- `Server.withPrivate` gives a callback a fresh local socket and removes its server when the callback finishes.
+  (#322)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`
