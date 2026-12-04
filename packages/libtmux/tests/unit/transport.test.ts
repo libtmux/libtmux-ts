@@ -5,6 +5,7 @@ import {
   adaptRawResult,
   executeBatch,
   prepareCommandRequest,
+  prepareInvocationRequest,
 } from "../../src/_internal/operations/request.js";
 import { TmuxConnection } from "../../src/_internal/runtime/connection.js";
 import {
@@ -196,16 +197,21 @@ describe("NodeSpawnTransport", () => {
 });
 
 describe("request preparation and batching", () => {
-  test("prepares a no-start command with its connection and deadline", () => {
+  test("prepares a frozen no-start invocation with its connection and deadline", () => {
     const connection = new TmuxConnection({ executable: "/usr/bin/tmux", socketPath: "/ltx-sock" });
     const signal = new AbortController().signal;
-    const options = { noStart: true as const, signal, timeoutMs: 200 };
-    const request = prepareCommandRequest(connection, ["list-sessions"], options);
+    const options = { signal, timeoutMs: 200 };
+    const commands = [["list-sessions"]] as const;
+    const request = prepareInvocationRequest(connection, commands, options, "no-start");
 
+    expect(request.commands).toEqual(commands);
     expect(request.globalArgs).toEqual(["-N", "-u", "-S/ltx-sock"]);
     expect(request.signal).toBe(signal);
     expect(request.timeoutMs).toBe(200);
+    expect(Object.isFrozen(request)).toBe(true);
     expect(Object.isFrozen(request.globalArgs)).toBe(true);
+    expect(Object.isFrozen(request.commands)).toBe(true);
+    expect(Object.isFrozen(request.commands[0])).toBe(true);
   });
 
   test("prepares connection flags and caller arguments without shell syntax", () => {

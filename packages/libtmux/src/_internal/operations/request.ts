@@ -30,7 +30,6 @@ export function connectionArguments(connection: TmuxConnection): string[] {
 /** What a request is built from: the caller's options with the deadline already resolved. */
 type RequestOptions = Omit<CommandOptions, "timeoutMs"> & {
   readonly daemonGuard?: DaemonGuard;
-  readonly noStart?: true;
   readonly rawOutput?: true;
   readonly timeoutMs?: number;
 };
@@ -53,6 +52,7 @@ export function prepareInvocationRequest(
   connection: TmuxConnection,
   commands: readonly (readonly string[])[],
   options: RequestOptions = {},
+  startup?: "no-start",
 ): CommandRequest {
   const [first, ...rest] = commands;
   if (first === undefined) throw new TypeError("tmux invocation must contain a command");
@@ -70,7 +70,7 @@ export function prepareInvocationRequest(
     throw new TypeError("a daemon-guarded invocation cannot carry stdin");
   }
   const globalArgs = connectionArguments(connection);
-  if (options.noStart === true) globalArgs.unshift("-N");
+  if (startup === "no-start") globalArgs.unshift("-N");
   return snapshotInvocationRequest({
     commands: prepared,
     ...(options.daemonGuard === undefined ? {} : { daemonGuard: options.daemonGuard }),

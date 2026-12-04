@@ -8,6 +8,7 @@ import {
   withOwnedRunRoot,
 } from "../../src/_internal/test/testkit.js";
 import { NodeSpawnTransport } from "../../src/_internal/transport/node_spawn_transport.js";
+import type { TmuxInvocationRequest } from "../../src/engine.js";
 import * as libtmux from "../../src/index.js";
 
 async function withFixture(body: (fixture: TestServer) => Promise<void>): Promise<void> {
@@ -33,6 +34,60 @@ function fixtureServer(
 }
 
 describe("resource ownership", () => {
+  test("lets owned creation start tmux and caps no-start cleanup", async () => {
+    const dir = await makeTestDirectory("ltx-lifecycle-");
+    const transport = new NodeSpawnTransport();
+    const requests: TmuxInvocationRequest[] = [];
+    const server = new libtmux.Server({
+      configFile: "/dev/null",
+      socketPath: join(dir, "tmux.sock"),
+      timeoutMs: 5_000,
+      engine: {
+        execute(request) {
+          requests.push(request);
+          return transport.execute(request);
+        },
+      },
+    });
+    const options = { name: "owned", noStart: true };
+    await runWithCleanup(
+      async () => {
+        const acquired = await libtmux.ownSession(server, options).then(
+          (owner) => ({ owner }),
+          (cause: unknown) => ({ cause }),
+        );
+        const creation = requests.find((request) =>
+          request.commands.some(([command]) => command === "start-server"),
+        );
+        expect(creation?.globalArgs[0]).toBe("-u");
+        if ("cause" in acquired) throw acquired.cause;
+
+        // Keep the fixture alive while disposing its owned session.
+        await server.newSession({ name: "borrowed" });
+        await server.version();
+        requests.length = 0;
+        await acquired.owner.dispose();
+        expect(
+          requests
+            .filter((request) =>
+              request.commands.some(
+                ([command]) => command === "list-sessions" || command === "kill-session",
+              ),
+            )
+            .map(({ globalArgs, timeoutMs }) => [globalArgs[0], timeoutMs]),
+        ).toEqual([
+          ["-N", 30_000],
+          ["-N", 30_000],
+        ]);
+        expect(acquired.owner.state).toEqual({ attempts: 1, status: "cleaned" });
+      },
+      async () => {
+        if (await server.isAlive()) await server.kill();
+        await rm(dir, { recursive: true });
+      },
+    );
+  }, 60_000);
+
   test("one concurrent caller owns creation and reuse leaves a borrowed session alive", async () => {
     await withFixture(async (fixture) => {
       const server = fixtureServer(fixture);
