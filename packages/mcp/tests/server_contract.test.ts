@@ -775,51 +775,109 @@ test("describeStartupFailure falls back to the message for an unrecognized failu
   expect(describeStartupFailure("not an error", {})).toBe("not an error");
 });
 
-test("resize_pane treats zoom as a state rather than passing tmux's toggle through", async () => {
+test("resize_pane sets zoom state and list_panes reports corresponding geometry", async () => {
   await withServer(async (fixture) => {
     await withClient(fixture, async (client) => {
-      const created = structured<{ paneId: string; windowId: string }>(
-        await client.callTool({
-          arguments: { height: 30, name: "mcp-zoom", width: 100, windowName: "main" },
-          name: "create_session",
-        }),
+      const call = async <T>(name: string, args: Record<string, unknown>): Promise<T> => {
+        const result = await client.callTool({ name, arguments: args });
+        expect(result.isError, JSON.stringify(result)).not.toBe(true);
+        return structured<T>(result);
+      };
+      const { paneId, windowId } = await call<{ paneId: string; windowId: string }>(
+        "create_session",
+        { name: "mcp-zoom", width: 80, height: 24 },
       );
-      await client.callTool({
-        arguments: { paneId: created.paneId, vertical: true },
-        name: "split_window",
+      const right = await call<{ pane: { id: string } }>("split_window", {
+        paneId,
+        direction: "right",
       });
+      const lower = await call<{ pane: { id: string } }>("split_window", {
+        paneId: right.pane.id,
+        direction: "below",
+      });
+
+      type Geometry = { id: string; left: number; top: number; width: number; height: number };
+      const geometry = async (): Promise<Geometry[]> => {
+        const reply = await client.callTool({
+          name: "list_panes",
+          arguments: { window: windowId },
+        });
+        const { panes } = structured<{ panes: Geometry[] }>(reply);
+        expect(reply.isError).not.toBe(true);
+        const text = JSON.stringify(reply.content);
+        for (const pane of panes) {
+          expect(text).toContain(`${pane.width}x${pane.height} at (${pane.left},${pane.top})`);
+        }
+        const native = await fixture.executeText([
+          "list-panes",
+          "-t",
+          windowId,
+          "-F",
+          "#{pane_id} #{pane_left} #{pane_top} #{pane_width} #{pane_height}",
+        ]);
+        const views = panes.map(({ id, left, top, width, height }) => ({
+          id,
+          left,
+          top,
+          width,
+          height,
+        }));
+        expect(
+          views
+            .map(({ id, left, top, width, height }) => [id, left, top, width, height].join(" "))
+            .sort(),
+        ).toEqual([...native.stdout].sort());
+        return views;
+      };
 
       const zoomed = async (): Promise<boolean> =>
         structured<{ window: { zoomed: boolean } }>(
           await client.callTool({
-            arguments: { windowId: created.windowId },
+            arguments: { windowId },
             name: "get_window_info",
           }),
         ).window.zoomed;
 
       const setZoom = async (zoom: boolean): Promise<void> => {
         const answer = await client.callTool({
-          arguments: { paneId: created.paneId, zoom },
+          arguments: { paneId: lower.pane.id, zoom },
           name: "resize_pane",
         });
         expect(answer.isError, JSON.stringify(answer)).not.toBe(true);
       };
 
       expect(await zoomed()).toBe(false);
+      const tiled = await geometry();
+      const lowerTiled = { id: lower.pane.id, left: 41, top: 13, width: 39, height: 11 };
+      expect(tiled).toContainEqual(lowerTiled);
+      const { pane } = await call<{ pane: Geometry }>("get_pane_info", { paneId: lower.pane.id });
+      expect(pane).toMatchObject(lowerTiled);
+      const { values } = await call<{ values: Record<string, string> }>("get_tmux_variables", {
+        paneId: lower.pane.id,
+        names: ["pane_left", "pane_top"],
+      });
+      expect(values).toEqual({ pane_left: "41", pane_top: "13" });
+
       await setZoom(true);
       expect(await zoomed()).toBe(true);
+      const visible = await geometry();
+      expect(visible).toContainEqual({ id: lower.pane.id, left: 0, top: 0, width: 80, height: 24 });
+      expect(visible.filter(({ id }) => id !== lower.pane.id)).toEqual(
+        tiled.filter(({ id }) => id !== lower.pane.id),
+      );
       // A toggle would undo the first call; a state does not.
       await setZoom(true);
       expect(await zoomed()).toBe(true);
 
       await setZoom(false);
       expect(await zoomed()).toBe(false);
+      expect(await geometry()).toEqual(tiled);
       await setZoom(false);
       expect(await zoomed()).toBe(false);
 
       // tmux unzooms before applying a size, so the two cannot both hold.
       const both = await client.callTool({
-        arguments: { height: 5, paneId: created.paneId, zoom: true },
+        arguments: { height: 5, paneId: lower.pane.id, zoom: true },
         name: "resize_pane",
       });
       expect(both.isError).toBe(true);
