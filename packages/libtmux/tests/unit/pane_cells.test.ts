@@ -15,20 +15,24 @@ test("a diagnostic cell parser refuses ambiguous links, out-of-order records and
   if (target.kind !== "pane") throw new Error("expected pane reference");
   const encoded = new TextEncoder();
   const parse = (records: string) => parsePaneCells(encoded.encode(records), target, 1);
-  const parsed = parse(header + cell);
+  const parsed = await parse(header + cell);
   expect(parsed.rows[0]?.[0]).toMatchObject({
     glyph: "X",
     width: 1,
     link: { uri: "NONE", id: "NONE" },
   });
-  expect(() => parse(header + cell.replace("0,0", "0,1"))).toThrow(UnsupportedCellCaptureError);
-  expect(() => parse(header + cell.replace("1,1,X", "1,1,\\X"))).toThrow(
+  await expect(parse(header + cell.replace("0,0", "0,1"))).rejects.toThrow(
     UnsupportedCellCaptureError,
   );
-  expect(() =>
+  await expect(parse(header + cell.replace("1,1,X", "1,1,\\X"))).rejects.toThrow(
+    UnsupportedCellCaptureError,
+  );
+  await expect(
     parse(header + cell.replace("link=NONE", "link=https://example.invalid/ linkid=one")),
-  ).toThrow(UnsupportedCellCaptureError);
-  expect(() => parse(header)).toThrow(UnsupportedCellCaptureError);
-  expect(() => parse(header.replace("1x1", "2x1") + cell)).toThrow(RangeError);
-  expect(() => parsePaneCells(new Uint8Array(8 * 1024 * 1024 + 1), target, 1)).toThrow(RangeError);
+  ).rejects.toThrow(UnsupportedCellCaptureError);
+  await expect(parse(header)).rejects.toThrow(UnsupportedCellCaptureError);
+  await expect(parse(header.replace("1x1", "2x1") + cell)).rejects.toThrow(RangeError);
+  await expect(parsePaneCells(new Uint8Array(8 * 1024 * 1024 + 1), target, 1)).rejects.toThrow(
+    RangeError,
+  );
 });

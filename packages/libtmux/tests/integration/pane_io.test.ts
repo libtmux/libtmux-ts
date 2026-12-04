@@ -10,6 +10,7 @@ import {
   makeTestDirectory,
 } from "../../src/_internal/test/testkit.js";
 import { NodeSpawnTransport } from "../../src/_internal/transport/node_spawn_transport.js";
+import type { TmuxInvocationObserver, TmuxInvocationReport } from "../../src/common.js";
 import type { TmuxInvocationRequest } from "../../src/engine.js";
 import {
   TmuxServerRestartedError,
@@ -18,9 +19,13 @@ import {
 } from "../../src/errors.js";
 import type { Pane } from "../../src/pane.js";
 import { Server } from "../../src/server.js";
+import { tmuxRelease } from "../support/tmux_release.js";
 
-function serverFor(fixture: TestServer): Server {
+const testCellCapture = tmuxRelease === "3.8" || tmuxRelease === "3.8a" ? test : test.skip;
+
+function serverFor(fixture: TestServer, onInvocation?: TmuxInvocationObserver): Server {
   return new Server({
+    ...(onInvocation === undefined ? {} : { onInvocation }),
     environment: fixture.controllerEnvironment,
     socketPath: fixture.socketPath,
     tmuxBin: fixture.tmuxExecutable,
@@ -74,6 +79,28 @@ function readsGrid(request: TmuxInvocationRequest): boolean {
       command === "capture-pane" ||
       (command === "if-shell" && args.some((arg) => arg.includes("'capture-pane'"))),
   );
+}
+
+function isCellCapture(report: TmuxInvocationReport): boolean {
+  return report.commands.some((args) => args.some((arg) => arg.includes("capture-pane -p -R")));
+}
+
+async function withLargeCellPane(
+  onInvocation: TmuxInvocationObserver,
+  body: (pane: Pane) => Promise<void>,
+): Promise<void> {
+  await withServer(async (fixture) => {
+    const server = serverFor(fixture, onInvocation);
+    const session = await server.newSession({
+      name: "large-cells",
+      width: 80,
+      height: 24,
+      shellCommand: "printf ready; read -r hold",
+    });
+    const pane = session.panes.one();
+    await captureUntil(pane, (lines) => lines.includes("ready"));
+    await body(pane);
+  });
 }
 
 describe("pane input and capture", () => {
@@ -367,6 +394,55 @@ describe("pane input and capture", () => {
       ]);
     });
   }, 40_000);
+
+  testCellCapture(
+    "lets pending work run during a large cell capture",
+    async () => {
+      let callbackRan = false;
+      let callback: Promise<void> | undefined;
+      await withLargeCellPane(
+        (report) => {
+          if (!isCellCapture(report)) return;
+          callback = new Promise((resolve) => {
+            setImmediate(() => {
+              callbackRan = true;
+              resolve();
+            });
+          });
+        },
+        async (pane) => {
+          try {
+            await pane.captureCells();
+            expect(callbackRan).toBe(true);
+          } finally {
+            await callback;
+          }
+        },
+      );
+    },
+    40_000,
+  );
+
+  testCellCapture(
+    "cancels cell decoding after tmux replies",
+    async () => {
+      const controller = new AbortController();
+      const reason = new Error("cancel the grid read");
+      await withLargeCellPane(
+        (report) => {
+          if (isCellCapture(report)) setImmediate(() => controller.abort(reason));
+        },
+        async (pane) => {
+          await expect(pane.captureCells({ signal: controller.signal })).rejects.toMatchObject({
+            cause: reason,
+            delivery: "replied",
+            kind: "cancelled",
+          });
+        },
+      );
+    },
+    40_000,
+  );
 
   test("sends literal text and captures it back", async () => {
     await withServer(async (fixture) => {
