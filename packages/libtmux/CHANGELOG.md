@@ -53,6 +53,12 @@ Entries of that kind from before it existed are listed below.
   Its deadline and cancellation cover setup and each screen read. A daemon
   restart ends the wait. (#330)
 
+### `libtmux`
+
+`Pane.waitForStable` waits for sampled text, with optional geometry,
+to agree for a caller-selected interval and retains the final observation.
+The wait follows the pane across session moves. (#321)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`
