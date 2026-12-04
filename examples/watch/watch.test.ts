@@ -1,20 +1,22 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { tmpdir } from "node:os";
+import { Server } from "../../packages/libtmux/src/server.js";
+import { tmuxAtLeast } from "../../packages/libtmux/tests/support/tmux_release.js";
+import { runsPrograms, withServer } from "../test-support/with-server.js";
 import {
   deadlineMs,
   makeTestDirectory,
   READINESS_DEADLINE_MS,
   READINESS_POLL_INTERVAL_MS,
 } from "../../packages/libtmux/src/_internal/test/testkit.js";
-import { Server } from "../../packages/libtmux/src/server.js";
 import * as proxy from "../../packages/libtmux/tests/support/fake_tmux.js";
 import * as release from "../../packages/libtmux/tests/support/tmux_release.js";
-import { runsPrograms, withServer } from "../test-support/with-server.js";
 import { rawOutputRecords } from "./record-bytes.js";
 import {
   announceBuildReady,
@@ -27,6 +29,28 @@ import {
 } from "./watch.js";
 
 release.describeControl("watch", () => {
+describe("watch", () => {
+  test.skipIf(!tmuxAtLeast("3.7"))(
+    "the README recipe sees the worker open and removes its private directory",
+    async () => {
+      const directory = await mkdtemp(join(tmpdir(), "ltx-watch-example-test-"));
+      try {
+        const source = fileURLToPath(new URL("./watch-window.ts", import.meta.url));
+        const child = await Bun.$`${process.execPath} ${source}`
+          .env({ ...process.env, TMPDIR: directory })
+          .quiet()
+          .nothrow();
+
+        expect(child.exitCode, child.stderr.toString()).toBe(0);
+        expect(child.text().trim()).toBe("window-add\nREADY");
+        expect(await readdir(directory)).toEqual([]);
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    },
+    30_000,
+  );
+
   test("the watch example observes a window opening", async () => {
     await withServer(async (fixture) => {
       const server = new Server({
