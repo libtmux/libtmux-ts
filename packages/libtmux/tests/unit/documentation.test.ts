@@ -94,6 +94,7 @@ describe("generated API reference", () => {
       "`isTmuxName`",
       "`isSplitSize`",
       "`splitSize`",
+      "`hookNames`",
       "`SafeInteger` type",
       "`SplitCellSize` type",
       "`SplitPercentage` type",

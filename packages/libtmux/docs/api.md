@@ -16,7 +16,7 @@ not that it is unpublished.
 
 ## Functions
 
-[`encodeWhereDocument`](#encodewheredocument) · [`decodeWhereDocument`](#decodewheredocument) · [`isSafeInteger`](#issafeinteger) · [`safeInteger`](#safeinteger) · [`isTmuxName`](#istmuxname) · [`isSplitSize`](#issplitsize) · [`splitSize`](#splitsize)
+[`encodeWhereDocument`](#encodewheredocument) · [`decodeWhereDocument`](#decodewheredocument) · [`isSafeInteger`](#issafeinteger) · [`safeInteger`](#safeinteger) · [`isTmuxName`](#istmuxname) · [`isSplitSize`](#issplitsize) · [`splitSize`](#splitsize) · [`hookNames`](#hooknames)
 
 ### `encodeWhereDocument`
 
@@ -144,6 +144,29 @@ Authenticate tmux split geometry or throw.
 ```ts
 import { splitSize } from "libtmux";
 const size = splitSize(20);
+```
+
+### `hookNames`
+
+```ts
+function hookNames<Scope extends HookScope>(
+  scope: Scope,
+  version: TmuxVersion | string,
+): readonly NativeHookName<Scope>[];
+```
+
+List built-in hooks a tmux release can store at a scope.
+
+The server scope includes tmux's global session and global window tables.
+Pass the version from `server.version()` for a running server. On tmux 3.8 or newer,
+user hooks appear in the matching handle's `showHooks()`.
+
+```ts
+import { hookNames } from "libtmux";
+const paneHooks = hookNames("pane", await server.version());
+if (paneHooks.includes("pane-title-changed")) {
+  await pane.setHook("pane-title-changed", "display-message 'title changed'");
+}
 ```
 
 ## Scalar types
