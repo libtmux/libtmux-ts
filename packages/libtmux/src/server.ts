@@ -734,6 +734,7 @@ export class Server {
       connection: runtime.connection,
       connectionAlias: randomUUID() as ConnectionAlias,
       daemonEpoch: 0 as DaemonEpoch,
+      endpointTransport: runtime.endpointTransport,
       ...(runtime.timeoutMs === undefined ? {} : { timeoutMs: runtime.timeoutMs }),
       transport: connectedCommands,
     });
@@ -1351,9 +1352,17 @@ export class Server {
   /**
    * Terminate the tmux server and every session on it.
    *
+   * Resolves once the original daemon has stopped accepting connections or a
+   * successor answers on the socket. The wait shares the command timeout.
+   *
    * ```ts
    * await server.kill();
    * ```
+   *
+   * @throws TmuxCommandError If tmux rejects `kill-server`.
+   * @throws TmuxServerRestartedError If the daemon changes before the command runs.
+   * @throws TmuxTransportError If tmux cannot be reached or shutdown cannot be confirmed.
+   * @throws VersionTooLowError If the daemon is older than the supported minimum.
    */
   kill(): Promise<void> {
     return killServer(runtimeForServer(this));

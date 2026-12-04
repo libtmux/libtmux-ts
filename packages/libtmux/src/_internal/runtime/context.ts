@@ -44,6 +44,7 @@ export interface RuntimeContextOptions {
   readonly daemonEpoch: DaemonEpoch;
   /** The caller's engine, when they supplied one. See {@link RuntimeContext.engine}. */
   readonly engine?: CommandTransport;
+  readonly endpointTransport?: CommandTransport;
   readonly timeoutMs?: number;
   readonly transport: CommandTransport;
 }
@@ -64,6 +65,8 @@ export interface RuntimeContext {
    * that spawn have to know, and what tells two servers apart.
    */
   readonly engine: CommandTransport | undefined;
+  /** Probe the socket itself, independently of an attached control client. */
+  readonly endpointTransport: CommandTransport;
   readonly transport: CommandTransport;
 }
 
@@ -98,7 +101,7 @@ export function createRuntimeContext(options: RuntimeContextOptions): RuntimeCon
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
     transport: options.transport,
   });
-  const runtime: RuntimeContext = Object.freeze({
+  const runtime = Object.freeze<RuntimeContext>({
     capabilities,
     connection: options.connection,
     connectionAlias: options.connectionAlias,
@@ -106,6 +109,7 @@ export function createRuntimeContext(options: RuntimeContextOptions): RuntimeCon
       return state.daemonEpoch;
     },
     engine: options.engine,
+    endpointTransport: options.endpointTransport ?? options.transport,
     timeoutMs,
     transport: options.transport,
   });

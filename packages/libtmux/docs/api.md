@@ -1198,6 +1198,14 @@ kill(): Promise<void>
 
 Terminate the tmux server and every session on it.
 
+Resolves once the original daemon has stopped accepting connections or a
+successor answers on the socket. The wait shares the command timeout.
+
+@throws TmuxCommandError If tmux rejects `kill-server`.
+@throws TmuxServerRestartedError If the daemon changes before the command runs.
+@throws TmuxTransportError If tmux cannot be reached or shutdown cannot be confirmed.
+@throws VersionTooLowError If the daemon is older than the supported minimum.
+
 ```ts
 await server.kill();
 ```
