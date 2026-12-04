@@ -30,6 +30,7 @@ import {
 import { runPaneShell } from "./_internal/operations/pane_shell.js";
 import { locatePaneText } from "./_internal/operations/pane_text.js";
 import {
+  waitForPaneCapture,
   waitForPaneCommand,
   waitForPaneExit,
   waitForPaneStability,
@@ -82,6 +83,9 @@ import type {
   JoinOptions,
   MenuItem,
   PasteBufferOptions,
+  PaneCaptureObservation,
+  PaneCapturePredicate,
+  PaneCaptureWaitOptions,
   PaneStability,
   PaneStabilityOptions,
   PopupOptions,
@@ -537,6 +541,34 @@ export class Pane {
    */
   locateText(literal: string, options?: LocateTextOptions): Promise<TextLocatorResult> {
     return locatePaneText(this, literal, options);
+  }
+
+  /**
+   * Resolve with a capture whose lines satisfy a literal presence or absence check.
+   *
+   * The first read starts immediately. Later reads use the same capture policy
+   * and wait at least `pollIntervalMs` between samples. Presence and absence
+   * describe the returned sample. A repaint between captures can go unseen.
+   *
+   * ```ts
+   * await pane.sendKeys("printf 'region %s\\n' east");
+   * const observed = await pane.waitForCapture({ present: "region east" }, { timeoutMs: 5_000 });
+   * observed.lines;
+   * ```
+   *
+   * @throws TypeError for an empty or ambiguous predicate or invalid timing.
+   * @throws PaneCaptureWaitError when sampling fails, is cancelled, or reaches
+   * the deadline. Its cause holds the original error and `lastObservation`
+   * holds the last successful capture, if one arrived.
+   */
+  waitForCapture(
+    predicate: PaneCapturePredicate,
+    options?: PaneCaptureWaitOptions,
+  ): Promise<PaneCaptureObservation> {
+    return waitForPaneCapture(runtimeForHandle(this), this.id, predicate, {
+      ...options,
+      daemon: originGraphForHandle(this).capture.daemon,
+    });
   }
 
   /**

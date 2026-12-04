@@ -90,7 +90,7 @@ function captureLines(lines: readonly string[]): readonly string[] {
 export async function capturePane(
   runtime: RuntimeContext,
   paneId: string | null,
-  options: CaptureOptions = {},
+  options: CaptureOptions & Pick<PinnedCommandOptions, "daemon"> = {},
 ): Promise<readonly string[]> {
   return (await capturePaneWithResult(runtime, paneId, options)).value;
 }

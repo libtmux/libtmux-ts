@@ -666,6 +666,19 @@ and earlier tmux releases take the same samples by polling their command
 transport. Output can wake a read early, including a redraw whose text
 matches the preceding sample. Text erased between samples can still be missed.
 
+### Captured screen predicates
+
+`Pane.waitForCapture` samples the pane's current lines on tmux 3.3a and
+later. It resolves with the sample that satisfied the requested check,
+including the pane ID, capture options, and when the capture started and
+returned. Absence describes that sample. A change can come and go between
+reads. Terminal echo can satisfy presence.
+
+On failure, `PaneCaptureWaitError.lastObservation` holds the last successful
+capture. Its `cause` distinguishes timeout, cancellation, pane disappearance
+and capture failure. The deadline covers each read as well as the delay
+between reads.
+
 ### Pane exit reporting
 
 On tmux builds before 3.6 linked with `libutempter`, a retained pane can

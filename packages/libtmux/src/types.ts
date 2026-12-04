@@ -638,6 +638,38 @@ export type TextLocatorResult = TextLocatorResultBase &
     | { readonly status: "unique"; readonly match: TextLocation }
     | { readonly status: "ambiguous"; readonly match?: never }
   );
+
+/** Match the presence or absence of literal text in the sampled screen. */
+export type PaneCapturePredicate =
+  | { readonly present: string; readonly absent?: never }
+  | { readonly absent: string; readonly present?: never };
+
+/** Screen selection and rendering for a pane observation. */
+export type PaneCapturePolicy = Pick<
+  CaptureOptions,
+  "alternateScreen" | "end" | "escapeSequences" | "joinWrapped" | "start"
+>;
+
+/** An immutable capture and the time interval in which it was read. */
+export interface PaneCaptureObservation {
+  readonly capture: Readonly<PaneCapturePolicy>;
+  readonly lines: readonly string[];
+  /** Unix milliseconds after the capture returned. */
+  readonly observedAt: number;
+  readonly paneId: PaneId;
+  /** Unix milliseconds before starting this capture. */
+  readonly startedAt: number;
+}
+
+/** Timing and capture policy for {@link Pane.waitForCapture}. */
+export interface PaneCaptureWaitOptions {
+  readonly capture?: PaneCapturePolicy;
+  /** Minimum delay between reads. A positive timer-safe integer, default 100 ms. */
+  readonly pollIntervalMs?: number;
+  readonly signal?: AbortLike;
+  /** Whole wait deadline. A positive timer-safe integer, default 30 seconds. */
+  readonly timeoutMs?: number;
+}
 export interface SaveBufferOptions extends CommandOptions {
   /** Append to the file rather than replacing it, tmux's `-a`. */
   readonly append?: boolean;
