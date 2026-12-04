@@ -36,6 +36,10 @@ starts a hundred lines above the top of the visible screen, or at the beginning
 of retained history if fewer lines remain.
 A pane that has printed nothing answers with nothing rather than with blanks.
 
+`waitForScreenMarker` uses `pane.watchScreen` to follow the visible grid
+until it contains the requested line. The stream ends when the example
+returns or its deadline expires.
+
 ## Where to go next
 
 [`../agent/`](../agent/README.md) waits for a pane to print something before

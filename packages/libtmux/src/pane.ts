@@ -38,6 +38,7 @@ import { planKill, planKillPaneIfUnshared, planSplitWindow } from "./_internal/o
 import { runRawCommand } from "./_internal/operations/raw.js";
 import { refreshedHandle } from "./_internal/operations/refreshed.js";
 import { sessionOf, windowOfPlacement } from "./_internal/operations/relations.js";
+import { watchPaneScreen } from "./_internal/operations/screen_stream.js";
 import {
   breakPane,
   displayMessage,
@@ -65,6 +66,7 @@ import {
 } from "./_internal/runtime/live_handle.js";
 import type { TmuxOptionInput, TmuxOptionMap } from "./capabilities.js";
 import type { CommandOptions } from "./common.js";
+import { LibTmuxError } from "./errors.js";
 import type { AliasedFields, PaneAliasMap, RowWithIdentities } from "./field_types.js";
 import type { Server } from "./server.js";
 import type { Session } from "./session.js";
@@ -73,6 +75,8 @@ import type {
   BoundedCaptureOptions,
   BoundedGridCapture,
   CaptureOptions,
+  PaneScreenStream,
+  WatchPaneScreenOptions,
   ChooseTreeOptions,
   CmdOptions,
   CommandWaitOptions,
@@ -510,6 +514,36 @@ export class Pane {
       ...options,
       daemon: originGraphForHandle(this).capture.daemon,
     });
+  }
+
+  /**
+   * Observe changes in this pane's visible screen.
+   *
+   * Every frame contains the full visible text. A stream reads while a
+   * consumer waits for its next frame. Resize, process replacement and
+   * recovery after a transport gap begin a new epoch. The daemon identity
+   * stays bound to the pane this handle represents.
+   *
+   * Close the stream or leave its iteration to cancel a pending read.
+   * Captures can omit changes that occurred between samples. Layout and
+   * process state can also change between the metadata reads that surround
+   * a capture.
+   *
+   * @throws ObjectNotFoundError if the pane is removed.
+   * @throws TmuxServerRestartedError if a different daemon takes the socket.
+   *
+   * ```ts
+   * await using screens = pane.watchScreen();
+   * const first = await screens.next();
+   * if (!first.done) console.log(first.value.lines.join("\n"));
+   * ```
+   */
+  watchScreen(options?: WatchPaneScreenOptions): PaneScreenStream {
+    const runtime = runtimeForHandle(this);
+    const daemon = originGraphForHandle(this).capture.daemon;
+    if (daemon === undefined)
+      throw new LibTmuxError("screen observation requires a daemon identity");
+    return watchPaneScreen(runtime, daemon, this.id, options);
   }
 
   /**
