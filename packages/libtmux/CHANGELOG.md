@@ -54,6 +54,10 @@ Entries of that kind from before it existed are listed below.
   titles. `startDirectory` preserves `#` when creating a session, window or
   pane and when respawning a window or pane. (#288)
 
+`PaneSet` captures text or sends keys across an ordered collection of panes.
+Each input slot receives an outcome, including duplicate targets. Bounded
+concurrent work retains completed outcomes on cancellation. (#172)
+
 ### `libtmux`
 
 `Pane.historyAdded`, `Pane.historyCollected`, `Pane.historyGeneration`,
