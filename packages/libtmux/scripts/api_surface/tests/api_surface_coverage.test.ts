@@ -149,6 +149,21 @@ describe("api surface coverage", () => {
     expect(entry?.members.map(({ name }) => name)).toEqual(["read", "server"]);
   });
 
+  test("stops collecting members at the end of a handle", () => {
+    const source = [
+      "export class Handle {",
+      "  readonly id: string;",
+      "}",
+      "function remaining(text: string) {",
+      "  if (text === '') return 0;",
+      "  return text.length;",
+      "}",
+    ].join("\n");
+
+    const [handle] = classesOf(source, "handle.ts");
+    expect(handle?.members.map((member) => member.name)).toEqual(["id"]);
+  });
+
   test("every handle class the package exports is read by the surface", async () => {
     const parsed = new Set((await readApiSurface()).map((entry) => entry.name));
     const handles = Object.entries(index)
