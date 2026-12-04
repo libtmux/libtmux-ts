@@ -65,6 +65,10 @@ capture, including native trailing padding. (#173)
 `Pane.captureRows` returns physical rows with tmux's history-entry time on
 tmux 3.8 or newer. (#319)
 
+- `waitForAnyPaneText` and `waitForAllPaneText` accept an ordered list of panes
+  and return one outcome per slot. Both preserve duplicate panes, typed
+  failures, and observations made before cancellation or expiry. (#317)
+
 ### `libtmux`
 
 `Pane.historyAdded`, `Pane.historyCollected`, `Pane.historyGeneration`,
