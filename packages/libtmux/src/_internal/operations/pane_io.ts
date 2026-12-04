@@ -1,6 +1,6 @@
 import type { CaptureOptions, SendKeysOptions } from "../../types.js";
 import type { RuntimeContext } from "../runtime/context.js";
-import { runCommand, runCommands } from "./command.js";
+import { runCommand, runCommands, type PinnedCommandOptions } from "./command.js";
 
 /**
  * Send keys to a pane.
@@ -39,7 +39,7 @@ export async function sendKeys(
 export async function capturePane(
   runtime: RuntimeContext,
   paneId: string | null,
-  options: CaptureOptions = {},
+  options: CaptureOptions & Pick<PinnedCommandOptions, "daemon"> = {},
 ): Promise<readonly string[]> {
   const lines = await runCommand(
     runtime,
