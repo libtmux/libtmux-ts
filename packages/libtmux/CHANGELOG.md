@@ -62,6 +62,9 @@ concurrent work retains completed outcomes on cancellation. (#172)
 immutable capture. Each position identifies the line and UTF-16 offset in that
 capture, including native trailing padding. (#173)
 
+`Pane.captureRows` returns physical rows with tmux's history-entry time on
+tmux 3.8 or newer. (#319)
+
 ### `libtmux`
 
 `Pane.historyAdded`, `Pane.historyCollected`, `Pane.historyGeneration`,
