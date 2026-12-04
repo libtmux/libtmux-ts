@@ -97,6 +97,15 @@ export function streamProgram(
   });
 }
 
+export function streamProgramBytes(
+  program: Program,
+  signal?: AbortLike,
+): AsyncGenerator<Uint8Array, void, undefined> {
+  return openStream<Uint8Array>(program, signal, (bytes) =>
+    bytes.length === 0 ? undefined : new Uint8Array(bytes),
+  );
+}
+
 function openStream<Chunk>(
   program: Program,
   signal: AbortLike | undefined,

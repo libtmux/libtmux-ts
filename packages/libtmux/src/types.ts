@@ -758,8 +758,8 @@ export interface SpawnOptions {
    */
   readonly historyLimit?: number;
   /**
-   * Copy everything the program writes, so {@link Program.stream} can return
-   * all of it. Needs the tmux server on this machine: the copy is a file in
+   * Copy the program's terminal output for {@link Program.stream} and
+   * {@link Program.streamBytes}. The tmux server needs access to the copy in
    * this process's temporary directory.
    */
   readonly stream?: boolean;
@@ -772,8 +772,10 @@ export interface SpawnOptions {
    */
   readonly signal?: AbortLike;
   /**
-   * Stop the copy after this many bytes; {@link Program.stream} then yields
-   * them and throws {@link StreamLimitError}. The program runs on. No limit by
+   * Cap copied output in bytes before UTF-8 decoding. If output exceeds the
+   * cap, {@link Program.streamBytes} yields the byte prefix and
+   * {@link Program.stream} yields complete characters from it. The iterator
+   * then throws {@link StreamLimitError} and the program runs on. No limit by
    * default, and the temporary directory may be memory-backed.
    */
   readonly maxStreamBytes?: number;
@@ -802,7 +804,7 @@ export interface RunOptions extends Omit<SpawnOptions, "maxStreamBytes" | "strea
   readonly signal?: AbortLike;
 }
 
-/** Options for {@link Program.stream}. */
+/** Options for {@link Program.stream} and {@link Program.streamBytes}. */
 export interface ProgramStreamOptions {
   /** Ends the stream; the program runs on. */
   readonly signal?: AbortLike;
@@ -848,7 +850,7 @@ export interface ProgramResult extends ProgramExit {
   /**
    * What the program printed, as its terminal shows it, scrollback included:
    * NUL and other control bytes are dropped and wrapped lines joined. For the
-   * bytes as written, use {@link Server.spawn} with `stream: true`.
+   * copied terminal bytes, use {@link Program.streamBytes}.
    */
   readonly output: string;
   /** The program's stderr as UTF-8 text, including a leading U+FEFF, when `separateStderr` was set. */
