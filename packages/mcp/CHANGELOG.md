@@ -45,6 +45,10 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 
 ## Unreleased
 
+`run_shell_command` honors its elapsed timeout when the system clock moves
+backward. If the pane dies while a timed-out command still owns a staged
+script, cleanup checks pane liveness on its usual cadence. (#327)
+
 ## 0.1.4 (2026-11-22)
 
 ### `@libtmux/mcp`
