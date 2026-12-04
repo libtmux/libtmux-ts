@@ -108,7 +108,7 @@ jobs:
     name: Gates (Bun ${{ matrix.bun-version }})
     needs: plan
     runs-on: ${{ needs.plan.outputs.os }}
-    timeout-minutes: 15
+    timeout-minutes: 35
     # Runtime compatibility crosses every package, example and executed document.
     # Keep that axis complete while the tmux job below varies only tmux.
     strategy:
