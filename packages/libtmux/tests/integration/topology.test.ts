@@ -830,8 +830,8 @@ describe("window and pane topology", () => {
 
       // Without `kill`, tmux refuses to respawn a pane whose process is alive,
       // which is the whole reason the flag exists.
-      await expect(pane.respawn("sleep 30")).rejects.toThrow();
-      await pane.respawn("sleep 30", { kill: true });
+      await expect(pane.respawn("exec sleep 30")).rejects.toThrow();
+      await pane.respawn("exec sleep 30", { kill: true });
 
       // The replacement process has to be scheduled before tmux reports it as
       // the pane's foreground command, so this converges rather than asserting

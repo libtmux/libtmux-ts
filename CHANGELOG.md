@@ -48,6 +48,10 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+`TestServer` starts ordinary owned panes in a non-login `/bin/sh` by default.
+Fixtures can supply an explicit environment for native shell startup. MCP
+staging and live-output checks wait for the observation they assert. (#341)
+
 ## 0.1.4 (2026-11-22)
 
 Versions: `libtmux` 0.1.4, `@libtmux/mcp` 0.1.4, `@libtmux/workspace` 0.1.4 and

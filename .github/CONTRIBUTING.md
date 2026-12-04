@@ -317,7 +317,9 @@ repository root, each package directory and each example preload the sandbox for
 runners, the documentation gates and the install gates enter it from `testkit`,
 and the Node lane's vitest setup file joins the one `test-node.ts` entered. The
 preload releases on `SIGINT` and `SIGTERM`, which skip `afterAll`. A fixture
-refuses to start tmux in a process that is not sandboxed. A script that may
+refuses to start tmux in a process that is not sandboxed. Its default shell is
+a non-login `/bin/sh` with `ENV=/dev/null`. An explicit fixture environment
+keeps tmux’s native shell startup. A script that may
 start tmux calls `await enterSandbox()` before it does, or names the reason it
 needs none in `needsNoSandbox`, which `scripts/check-testkit-boundary.ts` holds
 it to.
