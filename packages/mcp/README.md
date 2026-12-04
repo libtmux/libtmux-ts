@@ -757,12 +757,12 @@ swap_pane  paneId=%1  otherPaneId=%2
 
 ### [`create_session`][tool-create_session] and [`resize_window`][tool-resize_window]: size a detached session
 
-A detached session has no client to size it, so tmux gives it 80 columns and
-every program in it formats to that. A program that formats to its terminal
-width truncates at the source.
+`create_session` accepts `width` and `height` in cells. Give a detached
+session enough columns for programs that format their output to the terminal.
 
-`create_session` takes `width` and `height`, and `resize_window` changes one
-afterwards. `resize_pane` only redistributes space inside a window.
+`resize_window` sets the window’s local `window-size` to `manual`. Later
+client resizes leave its size alone. To resume the inherited sizing policy,
+run `tmux set-option -wu -t <window-id> window-size` on the same server.
 
 ```text
 create_session  name=build  width=200  height=50

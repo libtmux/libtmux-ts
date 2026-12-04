@@ -310,13 +310,10 @@ export function registerLayout(mcp: ToolRegistrar, context: ToolContext): void {
     "resize_window",
     {
       description:
-        "Set a window's size in cells. A detached window is whatever size tmux " +
-        "guessed, and a program that formats to its terminal width truncates to " +
-        "that at the source — no capture option recovers those columns, because " +
-        "they were never printed. resize_pane only redistributes space inside a " +
-        "window and cannot grow one. A client attached to the window will " +
-        "overwrite this when it next changes; window-size manual makes a size of " +
-        "your own stick.",
+        "Set a window's width or height in cells. tmux sets the window's local " +
+        "window-size option to manual, so later client resizes leave it at that size. " +
+        "Unset the window option in tmux to resume the inherited sizing policy. " +
+        "Use resize_pane to redistribute space within the window.",
       inputSchema: {
         height: z.number().int().positive().optional().describe("Set the height, in rows."),
         width: z.number().int().positive().optional().describe("Set the width, in columns."),
