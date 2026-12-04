@@ -108,6 +108,8 @@ import type {
   TmuxFormatSupport,
   TmuxVersion,
   WatchOptions,
+  HookBindingName,
+  HookName,
 } from "./types.js";
 import { Window } from "./window.js";
 
@@ -1138,7 +1140,7 @@ export class Server {
   }
 
   /**
-   * Every global hook tmux currently reports.
+   * Read built-in hooks from tmux's two global hook tables and user hooks from the global session table.
    *
    * A hook is an array of commands, keyed by the name `setHook` takes, so
    * what was set reads back under the name it was set with. tmux prints each
@@ -1149,7 +1151,7 @@ export class Server {
    * hooks.get("session-created")?.[0];
    * ```
    */
-  showHooks(): Promise<ReadonlyMap<string, readonly string[]>> {
+  showHooks(): Promise<ReadonlyMap<HookName<"server">, readonly string[]>> {
     return showHooks(runtimeForServer(this), "server");
   }
 
@@ -1164,7 +1166,11 @@ export class Server {
    * await server.setHook("session-created", "display-message 'and this'", { append: true });
    * ```
    */
-  setHook(name: string, command: string, options?: SetHookOptions): Promise<void> {
+  setHook(
+    name: HookBindingName<"server">,
+    command: string,
+    options?: SetHookOptions,
+  ): Promise<void> {
     return setHook(runtimeForServer(this), "server", null, name, command, options);
   }
 
@@ -1175,7 +1181,7 @@ export class Server {
    * await server.unsetHook("session-created");
    * ```
    */
-  unsetHook(name: string): Promise<void> {
+  unsetHook(name: HookBindingName<"server">): Promise<void> {
     return unsetHook(runtimeForServer(this), "server", null, name);
   }
 
