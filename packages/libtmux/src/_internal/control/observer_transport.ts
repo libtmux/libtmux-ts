@@ -6,7 +6,12 @@ import type { DaemonGuard, TmuxCommand } from "../../engine.js";
 import { TmuxServerRestartedError, TmuxTransportError } from "../../errors.js";
 import type { AbortLike } from "../../types.js";
 import type { TmuxConnection } from "../runtime/connection.js";
-import type { CommandRequest, CommandTransport, RawCommandResult } from "../transport/types.js";
+import type {
+  CommandRequest,
+  CommandScheduling,
+  CommandTransport,
+  RawCommandResult,
+} from "../transport/types.js";
 import type { ControlConnection, ControlObserverBinding } from "./connection.js";
 
 interface ObserverTransportOptions {
@@ -268,7 +273,10 @@ export function observerBoundTransport(options: ObserverTransportOptions): Comma
 
   return Object.freeze({
     ...(options.commands.endpoint === undefined ? {} : { endpoint: options.commands.endpoint }),
-    async execute(request): Promise<RawCommandResult> {
+    async execute(
+      request: CommandRequest,
+      scheduling?: CommandScheduling,
+    ): Promise<RawCommandResult> {
       const budget = new RequestBudget(request);
       try {
         const { daemon } = binding(budget);
@@ -279,7 +287,7 @@ export function observerBoundTransport(options: ObserverTransportOptions): Comma
           request,
           daemon,
           budget,
-          (guarded) => options.commands.execute(guarded),
+          (guarded) => options.commands.execute(guarded, scheduling),
           staging,
         );
       } catch (error) {

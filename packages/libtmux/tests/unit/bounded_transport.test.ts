@@ -342,6 +342,28 @@ describe("bounded transport", () => {
     await Promise.all([holding, queued]);
   });
 
+  test("lets an owned wait's producer run while the wait holds its receipt commands", async () => {
+    const inner = gate();
+    const bounded = new BoundedTransport(inner, 1);
+    const waiting = bounded.execute(
+      requestFor({
+        commands: [
+          ["wait-for", "-E", "@ready"],
+          ["run-shell", "-C", "receipt"],
+        ],
+      }),
+      "external-wait",
+    );
+    const producer = bounded.execute(requestFor({ commands: [["set-hook", "-E", "@ready"]] }));
+    await flush();
+    const started = inner.started();
+    inner.release();
+    await flush();
+    inner.release();
+    await Promise.all([waiting, producer]);
+    expect(started).toBe(2);
+  });
+
   test("refuses a permit that arrives after the deadline", async () => {
     const inner = gate(undefined, 60);
     const bounded = new BoundedTransport(inner, 1);
