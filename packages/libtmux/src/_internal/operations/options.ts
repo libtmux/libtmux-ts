@@ -79,15 +79,17 @@ export function decodeOptionValue(raw: string): string {
   return unescapeValue(wrapped ? raw.slice(1, -1) : raw);
 }
 
+const QUOTED_OPTION_VALUE = / (?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')$/u;
+
 /**
- * tmux prints one option per line as a name and an optional value, quoting the
- * value only when it needs to. Array-valued options arrive as repeated lines
- * carrying their index in the name, as in `command-alias[0]`, and are preserved
- * verbatim here so the index survives for a later sparse-array reader.
+ * tmux prints user option names verbatim. The trailing value is either a quoted
+ * token or contains no spaces, so its start also marks the end of the name.
  */
 export function parseNameValueLine(line: string): readonly [string, string] | undefined {
   if (line === "") return undefined;
-  const separator = line.indexOf(" ");
+  const separator = line.startsWith("@")
+    ? (QUOTED_OPTION_VALUE.exec(line)?.index ?? line.lastIndexOf(" "))
+    : line.indexOf(" ");
   if (separator === -1) return [line, ""];
   return [line.slice(0, separator), decodeOptionValue(line.slice(separator + 1))];
 }
