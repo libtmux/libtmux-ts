@@ -1141,11 +1141,13 @@ setInterval(() => undefined, 1000);`,
           const [bystander] = (await replacement.panes()).toArray();
           expect(bystander?.id).toBe(program.pane.id);
           // The first Server reads the new daemon, so a raw id guarded by what it last saw would pass.
-          await server.panes();
+          const current = (await server.panes()).one({ id: program.pane.id });
           await expect(program.output()).rejects.toBeInstanceOf(TmuxServerRestartedError);
+          expect((await current.refreshed()).id).toBe(current.id);
           await expect(program.wait({ timeoutMs: 500 })).rejects.toBeInstanceOf(
             TmuxServerRestartedError,
           );
+          expect((await current.refreshed()).id).toBe(current.id);
           // Past a renewal: none may lease the bystander, whose timer would kill it.
           await new Promise((resolve) => setTimeout(resolve, 1500));
           const [lease = ""] = await replacement.cmd("show-options", [
