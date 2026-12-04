@@ -5,6 +5,7 @@ import {
   SESSION_ALIASES,
   WINDOW_ALIASES,
 } from "../../src/_generated/field_aliases.js";
+import { formatValueType } from "../../src/_generated/field_types.js";
 import { FORMAT_FIELD_TOKENS } from "../../src/_generated/format_fields.js";
 import { WHERE_FIELDS_V1, type WhereModel } from "../../src/_generated/where_fields.js";
 import type { ListCommand } from "../../src/_internal/codec/format_types.js";
@@ -332,18 +333,15 @@ function assertRejectsNonAuthenticEquality(
 }
 
 function validChangedValue(token: (typeof FORMAT_FIELD_TOKENS)[number]): string {
-  switch (token) {
-    case "client_name":
-      return "client-other";
-    case "pane_id":
+  if (token === "client_name") return "client-other";
+  if (token === "window_index") return "2";
+  switch (formatValueType(token)) {
+    case "pane-id":
       return "%2";
-    case "next_session_id":
-    case "session_id":
+    case "session-id":
       return "$2";
-    case "window_id":
+    case "window-id":
       return "@2";
-    case "window_index":
-      return "2";
     default:
       return `different-${token}`;
   }
@@ -1510,7 +1508,7 @@ describe("Python-compatible handle equality", () => {
     expect(trapCalls).toBe(0);
   });
 
-  test("compares Client by exact class, Server equality, and all 178 fields", async () => {
+  test("compares Client by exact class, Server equality, and every format field", async () => {
     const fixture = runtimeFixture({ connection: { socketName: "client-equality" } });
     const baselineRow = completeFormatRow({
       client_name: "client-base",

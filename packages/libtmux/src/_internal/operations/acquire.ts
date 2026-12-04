@@ -16,6 +16,7 @@ import {
   type DaemonIdentity,
   type RuntimeContext,
 } from "../runtime/context.js";
+import type { TmuxVersion } from "../runtime/tmux_version.js";
 import { capabilityReport } from "../support/capabilities.js";
 
 const MAX_ACQUISITION_ATTEMPTS = 2;
@@ -71,8 +72,8 @@ export function daemonIdentityOf(
 async function acquireServerObservation(
   runtime: RuntimeContext,
   listings: readonly GuardedListing[],
-  attemptsRemaining: number,
   signal?: AbortLike,
+  attemptsRemaining = MAX_ACQUISITION_ATTEMPTS,
 ): Promise<{
   readonly capabilities: TmuxCapabilities;
   readonly daemon: DaemonIdentity;
@@ -91,7 +92,7 @@ async function acquireServerObservation(
   const daemon = daemonIdentityOf(grouped.daemon, grouped.listings);
   if (!observeDaemonIdentity(runtime, observation, capabilities, daemon)) {
     if (attemptsRemaining > 1) {
-      return acquireServerObservation(runtime, listings, attemptsRemaining - 1, signal);
+      return acquireServerObservation(runtime, listings, signal, attemptsRemaining - 1);
     }
     throw new LibTmuxError("daemon changed repeatedly during acquisition");
   }
@@ -104,13 +105,17 @@ export async function acquireServerCapabilities(
   runtime: RuntimeContext,
   signal?: AbortLike,
 ): Promise<ServerCapabilities> {
-  const { capabilities } = await acquireServerObservation(
-    runtime,
-    [],
-    MAX_ACQUISITION_ATTEMPTS,
-    signal,
-  );
+  const { capabilities } = await acquireServerObservation(runtime, [], signal);
   return capabilityReport(capabilities);
+}
+
+/** Read the live version using the same zero-listing observation as capability discovery. */
+export async function acquireServerVersion(
+  runtime: RuntimeContext,
+  signal?: AbortLike,
+): Promise<TmuxVersion> {
+  const { capabilities } = await acquireServerObservation(runtime, [], signal);
+  return capabilities.tmuxVersion;
 }
 
 /**
@@ -136,7 +141,6 @@ export async function acquireServerGraph(
   const { capabilities, daemon, listings } = await acquireServerObservation(
     runtime,
     ACQUISITION_LISTINGS,
-    MAX_ACQUISITION_ATTEMPTS,
     signal,
   );
   const [sessions = [], windows = [], panes = [], clients = []] = listings;

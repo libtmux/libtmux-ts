@@ -49,6 +49,15 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+### `libtmux`
+
+`Pane.historyAdded`, `Pane.historyCollected`, `Pane.historyGeneration`,
+`Pane.outputGeneration`, `Pane.lastOutputTime`, and `Pane.modalFlag` expose
+tmux 3.8's history, output, and modal state. `Window.modalPane` gives the
+modal pane ID. The output generation uses `bigint` through the full native
+range, and criteria serialize it as decimal text. `Server.formatSupport`
+reports availability on the connected daemon. (#331)
+
 `Server.capabilities()` reports the reached daemon’s identity, library
 features and workarounds. `Server.snapshot()` returns the same decisions from
 the commands used for that snapshot. (#225)

@@ -8,7 +8,7 @@ import type { Server } from "../../server.js";
 import type { Session } from "../../session.js";
 import type { WindowTarget } from "../../types.js";
 import type { Window } from "../../window.js";
-import { decodeFormatValue } from "../codec/format_values.js";
+import { decodeFormatValue, type DecodedValue } from "../codec/format_values.js";
 import type { CompleteFormatRow } from "../codec/schemas.js";
 import {
   graphRecordForRef,
@@ -121,7 +121,7 @@ export function installLiveHandlePrototype(
     Object.defineProperty(prototype, alias, {
       configurable: false,
       enumerable: false,
-      get(this: object): boolean | number | string | Date | null {
+      get(this: object): DecodedValue {
         return decodeFormatValue(token, requireState(this).snapshot[token]);
       },
     });

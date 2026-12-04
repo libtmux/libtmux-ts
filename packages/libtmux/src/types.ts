@@ -17,6 +17,7 @@ import type {
   ResizeAdjustmentDirection,
   WindowDirection,
 } from "./constants.js";
+import type { FormatScope } from "./field_types.js";
 import type { Pane } from "./pane.js";
 import type { Selection } from "./selection.js";
 import type { DaemonIdentity, Server } from "./server.js";
@@ -146,6 +147,17 @@ export interface ServerSnapshot {
   readonly panes: Selection<Pane>;
   readonly sessions: Selection<Session>;
   readonly windows: Selection<Window>;
+}
+
+/** Availability of a known format field on the daemon that answered. */
+export interface TmuxFormatSupport {
+  /** The field's native scope. */
+  readonly scope: FormatScope;
+  /** The first supported tmux release that provides the field. */
+  readonly since: string;
+  readonly supported: boolean;
+  /** The running tmux release. */
+  readonly version: string;
 }
 
 /** Options for server snapshots, identity reads and capability discovery. */

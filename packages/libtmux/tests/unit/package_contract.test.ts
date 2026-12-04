@@ -645,6 +645,7 @@ describe("package contract", () => {
   type SessionId,
   type SessionIdInput,
   type SessionWhere,
+  type TmuxFormatSupport,
   type WindowId,
   type WindowIdInput,
 } from "libtmux";
@@ -684,6 +685,19 @@ const paneIdFromDecoder: PaneId = decodedPaneId;
 const sessionId: SessionId = rootSnapshot.sessions.one().id;
 const windowId: WindowId = rootWindow.id;
 const paneId: PaneId = rootPane.id;
+const formatSupport: Promise<TmuxFormatSupport> = rootServer.formatSupport("pane_output_generation");
+const outputGeneration: bigint | null = rootPane.outputGeneration;
+const modalPane: PaneId | null = rootWindow.modalPane;
+const rawModalPane: PaneId | "" | null = rootWindow.format.window_modal_pane;
+const observationQuery = rootSnapshot.panes.where({
+  historyAdded: 0,
+  lastOutputTime: rootPane.lastOutputTime,
+  modalFlag: false,
+  outputGeneration: { in: [9007199254740993n, "18446744073709551615"] },
+});
+const modalQuery = rootSnapshot.windows.where({ modalPane });
+// @ts-expect-error Output generations use bigint and canonical decimal text.
+rootSnapshot.panes.where({ outputGeneration: 1 });
 const rawSessionId: SessionIdInput = "$1";
 const rawWindowId: WindowIdInput = "@1";
 const rawPaneId: PaneIdInput = "%1";
@@ -713,6 +727,12 @@ void [
   rawWindowId,
   rawPaneId,
   wrongSessionId,
+  formatSupport,
+  outputGeneration,
+  modalPane,
+  rawModalPane,
+  observationQuery,
+  modalQuery,
   LibTmuxException,
   NoMatchError,
   ServerFromSubpath,

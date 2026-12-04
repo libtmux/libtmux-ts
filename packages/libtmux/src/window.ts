@@ -141,6 +141,8 @@ function placementTarget(window: Window): string {
  * handle was materialized against, so reading them issues no tmux command and
  * reports the instant the handle came from. The active pane is read through the
  * window because `pane_active` is per window, so every window has one.
+ * On tmux 3.8, `modalPane` holds the modal pane's ID, or `null` while no
+ * modal pane is open. {@link Server.formatSupport} checks the running daemon.
  *
  * - Held by the handle: {@link Window.panes}, {@link Window.session},
  *   {@link Window.linkedSessions}

@@ -3,6 +3,7 @@
 import type { FormatFieldName, FormatScope } from "./format_field_names.js";
 
 export interface GeneratedFormatField {
+  readonly ownScopeOnly?: true;
   readonly scope: FormatScope;
   readonly since: string;
   readonly token: FormatFieldName;
@@ -59,8 +60,11 @@ const generatedFormatFields: readonly GeneratedFormatField[] = Object.freeze([
   Object.freeze({ scope: "pane", since: "3.6", token: "cursor_very_visible" }),
   Object.freeze({ scope: "pane", since: "3.3a", token: "cursor_x" }),
   Object.freeze({ scope: "pane", since: "3.3a", token: "cursor_y" }),
+  Object.freeze({ ownScopeOnly: true, scope: "pane", since: "3.8", token: "history_added" }),
   Object.freeze({ scope: "pane", since: "3.3a", token: "history_all_bytes" }),
   Object.freeze({ scope: "pane", since: "3.3a", token: "history_bytes" }),
+  Object.freeze({ ownScopeOnly: true, scope: "pane", since: "3.8", token: "history_collected" }),
+  Object.freeze({ ownScopeOnly: true, scope: "pane", since: "3.8", token: "history_generation" }),
   Object.freeze({ scope: "pane", since: "3.3a", token: "history_limit" }),
   Object.freeze({ scope: "pane", since: "3.3a", token: "history_size" }),
   Object.freeze({ scope: "pane", since: "3.3a", token: "insert_flag" }),
@@ -99,10 +103,23 @@ const generatedFormatFields: readonly GeneratedFormatField[] = Object.freeze([
   Object.freeze({ scope: "pane", since: "3.3a", token: "pane_input_off" }),
   Object.freeze({ scope: "pane", since: "3.5", token: "pane_key_mode" }),
   Object.freeze({ scope: "pane", since: "3.3a", token: "pane_last" }),
+  Object.freeze({
+    ownScopeOnly: true,
+    scope: "pane",
+    since: "3.8",
+    token: "pane_last_output_time",
+  }),
   Object.freeze({ scope: "pane", since: "3.3a", token: "pane_left" }),
   Object.freeze({ scope: "pane", since: "3.3a", token: "pane_marked" }),
   Object.freeze({ scope: "pane", since: "3.3a", token: "pane_marked_set" }),
+  Object.freeze({ ownScopeOnly: true, scope: "pane", since: "3.8", token: "pane_modal_flag" }),
   Object.freeze({ scope: "pane", since: "3.3a", token: "pane_mode" }),
+  Object.freeze({
+    ownScopeOnly: true,
+    scope: "pane",
+    since: "3.8",
+    token: "pane_output_generation",
+  }),
   Object.freeze({ scope: "pane", since: "3.3a", token: "pane_path" }),
   Object.freeze({ scope: "pane", since: "3.7", token: "pane_pb_progress" }),
   Object.freeze({ scope: "pane", since: "3.7", token: "pane_pb_state" }),
@@ -188,6 +205,7 @@ const generatedFormatFields: readonly GeneratedFormatField[] = Object.freeze([
   Object.freeze({ scope: "window", since: "3.3a", token: "window_linked_sessions" }),
   Object.freeze({ scope: "window", since: "3.3a", token: "window_linked_sessions_list" }),
   Object.freeze({ scope: "window", since: "3.3a", token: "window_marked_flag" }),
+  Object.freeze({ ownScopeOnly: true, scope: "window", since: "3.8", token: "window_modal_pane" }),
   Object.freeze({ scope: "window", since: "3.3a", token: "window_name" }),
   Object.freeze({ scope: "window", since: "3.3a", token: "window_offset_x" }),
   Object.freeze({ scope: "window", since: "3.3a", token: "window_offset_y" }),

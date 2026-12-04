@@ -358,11 +358,15 @@ describe("handle identity", () => {
         await server.newSession({ name: "observer" });
         live = await server.connect();
         expect((await live.snapshot()).sessions.one().name).toBe("observer");
+        await live.formatSupport("pane_output_generation");
 
         await rename(socketPath, observerSocket);
         const successor = new Server(options);
         await successor.newSession({ name: "successor" });
 
+        await expect(live.formatSupport("pane_output_generation")).rejects.toThrow(
+          TmuxServerRestartedError,
+        );
         await expect(live.snapshot()).rejects.toThrow(TmuxServerRestartedError);
         await expect(
           live.cmd("rename-session", ["-t", "successor", "misbound"], { target: null }),
