@@ -49,6 +49,9 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+- The feature table identifies which calls raise `VersionTooLowError` and
+  which refuse a command with `TmuxTransportError`. (#312)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`
