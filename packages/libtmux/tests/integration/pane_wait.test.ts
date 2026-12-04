@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { rm } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   prepareRunRoot,
@@ -18,6 +18,7 @@ import {
 } from "../../src/errors.js";
 import type { Pane } from "../../src/pane.js";
 import { Server } from "../../src/server.js";
+import { writeTmuxProxy } from "../support/fake_tmux.js";
 import { tmuxReaches } from "../support/tmux_release.js";
 
 async function withServer(body: (server: Server) => Promise<void>): Promise<void> {
@@ -80,14 +81,41 @@ const testWait = supported ? test : test.skip;
 const testMarked =
   supported && spawnSync("sh", ["-c", "command -v bash"]).status === 0 ? test : test.skip;
 
+async function withDelayedTextPane(
+  command: string,
+  body: (pane: Pane, trace: string) => Promise<void>,
+): Promise<void> {
+  const directory = await makeTestDirectory("ltx-slow-text-");
+  try {
+    await withServer(async (server) => {
+      const pane = await paneRunning(
+        server,
+        "delayed-text",
+        "printf 'already visible\\n'; sleep 30",
+      );
+      const trace = join(directory, "trace");
+      const tmuxBin = await writeTmuxProxy(join(directory, "tmux"), {
+        log: trace,
+        rules: [{ passThrough: true, sleepSeconds: 2.5, when: command }],
+        tmux: server.tmuxBin,
+      });
+      const socketPath = server.socketPath;
+      if (socketPath === undefined) throw new Error("this fixture has its own socket");
+      const slow = new Server({ socketPath, tmuxBin });
+      await body((await slow.snapshot()).panes.one({ id: pane.id }), trace);
+    });
+  } finally {
+    await rm(directory, { recursive: true });
+  }
+}
+
 describe("pane waits", () => {
-  test("refuse below tmux 3.8", async () => {
+  test("refuses exit and command waits below tmux 3.8", async () => {
     await withServer(async (server) => {
       if (supported) return;
       const pane = await paneRunning(server, "old", "sleep 30");
       await expect(pane.waitForExit()).rejects.toBeInstanceOf(VersionTooLowError);
       await expect(pane.waitForCommand()).rejects.toBeInstanceOf(VersionTooLowError);
-      await expect(pane.waitForText("x")).rejects.toBeInstanceOf(VersionTooLowError);
     });
   }, 40_000);
 
@@ -309,36 +337,95 @@ describe("pane waits", () => {
     40_000,
   );
 
+  test("finds visible, future and wrapped text on supported tmux releases", async () => {
+    await withServer(async (server) => {
+      const wide = `${"a".repeat(30)}${"b".repeat(30)}tail`;
+      const session = await server.newSession({
+        name: "text-across-releases",
+        shellCommand: "cat",
+        width: 20,
+      });
+      const pane = session.panes.one();
+
+      await pane.sendKeys(wide, { literal: true });
+      expect(await pane.waitForText(/a+b+tail/u, { timeoutMs: 5_000 })).toBe(wide);
+      expect(await pane.waitForText(wide, { timeoutMs: 5_000 })).toBe(wide);
+      const pending = pane.waitForText("fresh", { timeoutMs: 5_000 });
+      await pane.sendKeys("fresh", { literal: true });
+      expect(await pending).toBe("fresh");
+    });
+  }, 40_000);
+
+  test("honours the deadline and cancellation during a delayed text capture", async () => {
+    await withDelayedTextPane("capture-pane", async (pane, trace) => {
+      const started = performance.now();
+      await expect(pane.waitForText("absent", { timeoutMs: 500 })).rejects.toBeInstanceOf(
+        WaitTimeoutError,
+      );
+      expect(performance.now() - started).toBeLessThan(1_500);
+      expect((await readFile(trace, "utf8")).match(/capture-pane/gu)).toHaveLength(1);
+
+      const controller = new AbortController();
+      const reason = new Error("caller stopped the capture");
+      const cancelledAt = performance.now();
+      const timer = setTimeout(() => controller.abort(reason), 500);
+      try {
+        await expect(
+          pane.waitForText("already visible", { signal: controller.signal, timeoutMs: 5_000 }),
+        ).rejects.toMatchObject({ cause: reason, kind: "cancelled" });
+      } finally {
+        clearTimeout(timer);
+      }
+      expect(performance.now() - cancelledAt).toBeLessThan(1_500);
+      expect((await readFile(trace, "utf8")).match(/capture-pane/gu)).toHaveLength(2);
+    });
+  }, 40_000);
+
   testWait(
-    "a text wait gives up, is cancelled, and stops at a dead pane",
+    "honours the text deadline while arming the tmux event",
     async () => {
-      await withServer(async (server) => {
-        const pane = await paneRunning(server, "quiet", "sleep 30");
-        await expect(pane.waitForText("never", { timeoutMs: 300 })).rejects.toBeInstanceOf(
-          WaitTimeoutError,
-        );
-        const cancelled = await pane
-          .waitForText("never", { signal: AbortSignal.timeout(300) })
-          .catch((error: unknown) => error);
-        expect(cancelled).toBeInstanceOf(TmuxTransportError);
-        expect(cancelled).toMatchObject({ delivery: "replied", kind: "cancelled" });
-        const dying = await server.newSession({ name: "dying", shellCommand: "sleep 0.3" });
-        await server.cmd("set-option", ["-w", "-t", "=dying:", "remain-on-exit", "on"]);
-        const dead = dying.activePane;
-        if (dead === undefined) throw new Error("a new session has a pane");
-        await expect(dead.waitForText("never", { timeoutMs: 10_000 })).rejects.toBeInstanceOf(
-          LibTmuxError,
-        );
-        // No waiter outlives the waits that armed it.
-        const socket = server.socketPath ?? "";
-        expect(socket).not.toBe("");
-        const waiters = spawnSync("ps", ["-eo", "args="])
-          .stdout.toString()
-          .split("\n")
-          .filter((args) => args.includes(socket) && args.includes("pane-activity"));
-        expect(waiters).toEqual([]);
+      await withDelayedTextPane("wait-for.*-E.*pane-activity", async (pane, trace) => {
+        const started = performance.now();
+        await expect(
+          pane.waitForText("already visible", { timeoutMs: 500 }),
+        ).rejects.toBeInstanceOf(WaitTimeoutError);
+        expect(performance.now() - started).toBeLessThan(1_500);
+        expect(await readFile(trace, "utf8")).toContain("pane-activity");
       });
     },
     40_000,
   );
+
+  test("a text wait gives up, is cancelled, and stops at a dead pane", async () => {
+    await withServer(async (server) => {
+      const pane = await paneRunning(server, "quiet", "sleep 30");
+      await expect(pane.waitForText("never", { timeoutMs: 300 })).rejects.toBeInstanceOf(
+        WaitTimeoutError,
+      );
+      const cancelled = await pane
+        .waitForText("never", { signal: AbortSignal.timeout(300) })
+        .catch((error: unknown) => error);
+      expect(cancelled).toBeInstanceOf(TmuxTransportError);
+      expect(cancelled).toMatchObject({ delivery: "replied", kind: "cancelled" });
+      await pane.kill();
+      await expect(pane.waitForText("never", { timeoutMs: 2_000 })).rejects.toBeInstanceOf(
+        ObjectNotFoundError,
+      );
+      const dying = await server.newSession({ name: "dying", shellCommand: "sleep 0.3" });
+      await server.cmd("set-option", ["-w", "-t", "=dying:", "remain-on-exit", "on"]);
+      const dead = dying.activePane;
+      if (dead === undefined) throw new Error("a new session has a pane");
+      await expect(dead.waitForText("never", { timeoutMs: 10_000 })).rejects.toBeInstanceOf(
+        LibTmuxError,
+      );
+      // No waiter outlives the waits that armed it.
+      const socket = server.socketPath ?? "";
+      expect(socket).not.toBe("");
+      const waiters = spawnSync("ps", ["-eo", "args="])
+        .stdout.toString()
+        .split("\n")
+        .filter((args) => args.includes(socket) && args.includes("pane-activity"));
+      expect(waiters).toEqual([]);
+    });
+  }, 40_000);
 });

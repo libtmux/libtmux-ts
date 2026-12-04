@@ -2889,16 +2889,15 @@ a substring, or a regular expression tested against each line. A line the
 pane's width wrapped is one line here, matched and returned whole, so the
 result can be wider than the pane.
 
-The screen is read at once, then again each time tmux reports that the
-pane printed, at most every 50 ms, and once a second besides. Use it to
-wait for a prompt, or for a full-screen program's first screen before
-typing into it. Giving up leaves the pane as it was: a timeout throws
+The screen is read at once. From tmux 3.8, output wakes another read at
+most every 50 ms, with a read once a second on a quiet pane. Earlier
+supported releases poll every 100 ms. Use it to wait for a prompt or a
+full-screen program's first screen before typing into it. The deadline
+covers setup and each read. A timeout throws
 `WaitTimeoutError` and an abort throws `TmuxTransportError`
 of kind `cancelled`. A pane whose program has exited without the text
 rejects with `LibTmuxError`, and a pane that is gone, or goes during
 the wait, with `ObjectNotFoundError`.
-
-Requires tmux 3.8 or newer.
 
 ```ts
 await using top = await server.spawn(["sh", "-c", "echo ready; exec cat"]);
