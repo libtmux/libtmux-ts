@@ -49,6 +49,12 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+`Server.createFormatMonitor` and `Server.showFormatMonitors` inspect and
+manage sampled formats on tmux 3.8 or newer. (#324)
+
+`Server.armEvent` and `Server.fireEvent` coordinate native and application
+events with target attribution on tmux 3.8 or newer. (#324)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`

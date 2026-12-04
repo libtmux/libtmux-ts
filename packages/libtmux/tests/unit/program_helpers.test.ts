@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { constants } from "node:os";
 import { fileURLToPath } from "node:url";
-import { lastPayload } from "../../src/_internal/operations/pane_wait.js";
+import { eventFields } from "../../src/_internal/operations/events.js";
 import { signalName } from "../../src/_internal/operations/program.js";
 import { MarkFilter, markSequences } from "../../src/_internal/operations/program_stream.js";
 
@@ -60,7 +60,7 @@ describe("event payloads", () => {
       "exit_status=7",
       "pane=%2",
     ];
-    expect(Object.fromEntries(lastPayload(exits))).toEqual({
+    expect(Object.fromEntries(eventFields("pane-exited", exits) ?? [])).toEqual({
       event: "pane-exited",
       exit_status: "7",
       pane: "%2",
@@ -73,7 +73,17 @@ describe("event payloads", () => {
       "event=pane-command-finished",
       "pane=%1",
     ];
-    expect(lastPayload(commands).get("command_status")).toBe("4");
+    expect(eventFields("pane-command-finished", commands)?.get("command_status")).toBe("4");
+  });
+  test("retains new keys and empty values in a line-framed record", () => {
+    const rows = ["event=@probe", "last=", "unfamiliar=same=value", "value=next"];
+    expect(Object.fromEntries(eventFields("@probe", rows) ?? [])).toEqual({
+      event: "@probe",
+      last: "",
+      unfamiliar: "same=value",
+      value: "next",
+    });
+    expect(eventFields("@probe", ["event=@probe", "last=hello", "between lines"])).toBeUndefined();
   });
 });
 

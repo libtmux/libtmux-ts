@@ -99,7 +99,7 @@ export class LazyCapabilityBinding implements CapabilityBinding {
   }
 
   async bind(signal?: AbortLike): Promise<TmuxCapabilities> {
-    if (signal?.aborted === true) throw this.#cancelled("not_started");
+    if (signal?.aborted === true) throw this.#cancelled("not_started", signal.reason);
     const bound = this.bound();
     if (bound !== undefined) return bound;
     const daemonEpoch = this.#getDaemonEpoch();
@@ -114,11 +114,12 @@ export class LazyCapabilityBinding implements CapabilityBinding {
     return this.#joinProbe(inFlight, signal);
   }
 
-  #cancelled(delivery: "indeterminate" | "not_started"): TmuxTransportError {
+  #cancelled(delivery: "indeterminate" | "not_started", cause: unknown): TmuxTransportError {
     return new TmuxTransportError("capability binding cancelled", {
       delivery,
       kind: "cancelled",
       subcommand: "run-shell",
+      ...(cause === undefined ? {} : { cause }),
     });
   }
 
@@ -135,8 +136,8 @@ export class LazyCapabilityBinding implements CapabilityBinding {
             const onAbort = (): void => {
               callerAborted = true;
               signal.removeEventListener("abort", onAbort);
-              if (inFlight.waiters === 1) inFlight.abort.abort();
-              reject(this.#cancelled("indeterminate"));
+              if (inFlight.waiters === 1) inFlight.abort.abort(signal.reason);
+              reject(this.#cancelled("indeterminate", signal.reason));
             };
             signal.addEventListener("abort", onAbort, { once: true });
             if (signal.aborted) {
@@ -159,7 +160,7 @@ export class LazyCapabilityBinding implements CapabilityBinding {
     } finally {
       inFlight.waiters -= 1;
       if (callerAborted && inFlight.waiters === 0) {
-        inFlight.abort.abort();
+        inFlight.abort.abort(signal?.reason);
         await inFlight.promise.catch(() => undefined);
       }
     }

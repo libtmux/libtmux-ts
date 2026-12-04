@@ -402,7 +402,7 @@ if (failures.length > 0) throw new AggregateError(failures, "Example failed");
 
 @throws TypeError if both `socketName` and `socketPath` are given.
 
-[`withConnection`](#serverwithconnection) · [`colors`](#servercolors) · [`configFile`](#serverconfigfile) · [`socketName`](#serversocketname) · [`socketPath`](#serversocketpath) · [`tmuxBin`](#servertmuxbin) · [`watch`](#serverwatch) · [`connect`](#serverconnect) · [`snapshot`](#serversnapshot) · [`sessions`](#serversessions) · [`windows`](#serverwindows) · [`panes`](#serverpanes) · [`daemonIdentity`](#serverdaemonidentity) · [`clients`](#serverclients) · [`showOptions`](#servershowoptions) · [`showResolvedOptions`](#servershowresolvedoptions) · [`setOption`](#serversetoption) · [`unsetOption`](#serverunsetoption) · [`saveBuffer`](#serversavebuffer) · [`showGlobalOptions`](#servershowglobaloptions) · [`setGlobalOption`](#serversetglobaloption) · [`unsetGlobalOption`](#serverunsetglobaloption) · [`showHooks`](#servershowhooks) · [`setHook`](#serversethook) · [`unsetHook`](#serverunsethook) · [`validateLayouts`](#servervalidatelayouts) · [`version`](#serverversion) · [`versionAtLeast`](#serverversionatleast) · [`showEnvironment`](#servershowenvironment) · [`getEnvironment`](#servergetenvironment) · [`setEnvironment`](#serversetenvironment) · [`unsetEnvironment`](#serverunsetenvironment) · [`removeEnvironment`](#serverremoveenvironment) · [`newSession`](#servernewsession) · [`kill`](#serverkill) · [`hasSession`](#serverhassession) · [`sourceFile`](#serversourcefile) · [`listCommands`](#serverlistcommands) · [`loadBuffer`](#serverloadbuffer) · [`setBuffer`](#serversetbuffer) · [`showBuffer`](#servershowbuffer) · [`showBufferBytes`](#servershowbufferbytes) · [`listBuffers`](#serverlistbuffers) · [`deleteBuffer`](#serverdeletebuffer) · [`runShell`](#serverrunshell) · [`spawn`](#serverspawn) · [`run`](#serverrun) · [`ifShell`](#serverifshell) · [`isAlive`](#serverisalive) · [`checkAlive`](#servercheckalive) · [`raiseIfDead`](#serverraiseifdead) · [`cmd`](#servercmd) · [`pipeline`](#serverpipeline) · [`batch`](#serverbatch)
+[`withConnection`](#serverwithconnection) · [`colors`](#servercolors) · [`configFile`](#serverconfigfile) · [`socketName`](#serversocketname) · [`socketPath`](#serversocketpath) · [`tmuxBin`](#servertmuxbin) · [`watch`](#serverwatch) · [`connect`](#serverconnect) · [`snapshot`](#serversnapshot) · [`sessions`](#serversessions) · [`windows`](#serverwindows) · [`panes`](#serverpanes) · [`daemonIdentity`](#serverdaemonidentity) · [`clients`](#serverclients) · [`showOptions`](#servershowoptions) · [`showResolvedOptions`](#servershowresolvedoptions) · [`setOption`](#serversetoption) · [`unsetOption`](#serverunsetoption) · [`saveBuffer`](#serversavebuffer) · [`showGlobalOptions`](#servershowglobaloptions) · [`setGlobalOption`](#serversetglobaloption) · [`unsetGlobalOption`](#serverunsetglobaloption) · [`armEvent`](#serverarmevent) · [`fireEvent`](#serverfireevent) · [`createFormatMonitor`](#servercreateformatmonitor) · [`showFormatMonitors`](#servershowformatmonitors) · [`showHooks`](#servershowhooks) · [`setHook`](#serversethook) · [`unsetHook`](#serverunsethook) · [`validateLayouts`](#servervalidatelayouts) · [`version`](#serverversion) · [`versionAtLeast`](#serverversionatleast) · [`showEnvironment`](#servershowenvironment) · [`getEnvironment`](#servergetenvironment) · [`setEnvironment`](#serversetenvironment) · [`unsetEnvironment`](#serverunsetenvironment) · [`removeEnvironment`](#serverremoveenvironment) · [`newSession`](#servernewsession) · [`kill`](#serverkill) · [`hasSession`](#serverhassession) · [`sourceFile`](#serversourcefile) · [`listCommands`](#serverlistcommands) · [`loadBuffer`](#serverloadbuffer) · [`setBuffer`](#serversetbuffer) · [`showBuffer`](#servershowbuffer) · [`showBufferBytes`](#servershowbufferbytes) · [`listBuffers`](#serverlistbuffers) · [`deleteBuffer`](#serverdeletebuffer) · [`runShell`](#serverrunshell) · [`spawn`](#serverspawn) · [`run`](#serverrun) · [`ifShell`](#serverifshell) · [`isAlive`](#serverisalive) · [`checkAlive`](#servercheckalive) · [`raiseIfDead`](#serverraiseifdead) · [`cmd`](#servercmd) · [`pipeline`](#serverpipeline) · [`batch`](#serverbatch)
 
 ### Properties
 
@@ -950,6 +950,100 @@ Remove a default, so tmux falls back to its own built-in value.
 
 ```ts
 await server.unsetGlobalOption("session", "history-limit");
+```
+
+#### `Server.armEvent`
+
+```ts
+armEvent(name: string, options?: EventWaitOptions): Promise<ArmedEventWait>
+```
+
+Register a one-shot wait for a native hook or user event.
+
+Await registration before doing the work that fires the event. A wait
+observes events from that point forward. Requires tmux 3.8 or newer.
+Dispose the returned wait to cancel it and release its tmux client.
+The raw transcript includes events the filter refused. Use
+`payload: "fields"` for events with line-safe, stable field layouts.
+A native force-wake can end a filtered wait with only rejected payloads.
+Keep the waiter's native client free of external wake commands when
+using its final payload as evidence that the filter matched.
+
+@throws VersionTooLowError when the daemon predates tmux 3.8.
+@throws TmuxTransportError if registration is cancelled.
+
+```ts
+if (await server.versionAtLeast("3.8")) {
+  await using pending = await server.armEvent("@build-ready", { payload: "fields", timeoutMs: 5_000 });
+  await server.fireEvent("@build-ready", { target: pane.id });
+  const ready = await pending.result;
+  ready.fields?.get("pane");
+}
+```
+
+#### `Server.fireEvent`
+
+```ts
+fireEvent(name: UserEventName, options?: EventFireOptions): Promise<void>
+```
+
+Fire a user event whose payload identifies the tmux target.
+
+Requires tmux 3.8 or newer. tmux sends its own target fields to
+registered waiters and hooks.
+
+@throws VersionTooLowError when the daemon predates tmux 3.8.
+@throws ObjectNotFoundError if the explicitly named target has gone.
+
+```ts
+if (await server.versionAtLeast("3.8")) {
+  await server.fireEvent("@build-ready", { target: pane.id });
+}
+```
+
+#### `Server.createFormatMonitor`
+
+```ts
+createFormatMonitor(options: CreateFormatMonitorOptions): Promise<FormatMonitor>
+```
+
+Register an owned tmux format monitor.
+
+The first sample establishes a baseline. After that tmux samples once
+per second and reports eligible changes to armed waits. Keep the handle
+and dispose it when finished. Requires tmux 3.8 or newer.
+
+@throws VersionTooLowError when the daemon predates tmux 3.8.
+@throws ObjectNotFoundError when the scope target does not exist.
+
+```ts
+if (await server.versionAtLeast("3.8")) {
+  await using monitor = await server.createFormatMonitor({
+    at: { scope: "pane", target: pane.id },
+    format: "#{pane_title}",
+    target: { pane: pane.id },
+  });
+  monitor.name;
+}
+```
+
+#### `Server.showFormatMonitors`
+
+```ts
+showFormatMonitors(at?: FormatMonitorScope): Promise<readonly FormatMonitorInfo[]>
+```
+
+List monitors stored in one hook table.
+
+Without a scope this reads the global session table. Pass a session,
+window or pane ID to inspect that object's table. Requires tmux 3.8 or
+newer.
+
+```ts
+if (await server.versionAtLeast("3.8")) {
+  const monitors = await server.showFormatMonitors({ scope: "pane", target: pane.id });
+  monitors.map(({ name }) => name);
+}
 ```
 
 #### `Server.showHooks`
