@@ -306,7 +306,7 @@ control-mode methods need tmux 3.7, each shows up in tmux as an attached
 client while it is open, and each refuses a server built with an `engine`.
 
 - Alive: [`Server.isAlive`](#serverisalive), [`Server.checkAlive`](#servercheckalive)
-- Version: [`Server.version`](#serverversion), [`Server.versionAtLeast`](#serverversionatleast)
+- Version: [`Server.version`](#serverversion), [`Server.versionAtLeast`](#serverversionatleast), [`Server.formatSupport`](#serverformatsupport)
 - Daemon: [`Server.daemonIdentity`](#serverdaemonidentity)
 - Built from: [`Server.socketName`](#serversocketname), [`Server.socketPath`](#serversocketpath),
   [`Server.configFile`](#serverconfigfile), [`Server.colors`](#servercolors), [`Server.tmuxBin`](#servertmuxbin)
@@ -468,7 +468,7 @@ if (failures.length > 0) throw new AggregateError(failures, "Example failed");
 
 @throws TypeError if both `socketName` and `socketPath` are given.
 
-[`withConnection`](#serverwithconnection) · [`colors`](#servercolors) · [`configFile`](#serverconfigfile) · [`socketName`](#serversocketname) · [`socketPath`](#serversocketpath) · [`tmuxBin`](#servertmuxbin) · [`watch`](#serverwatch) · [`connect`](#serverconnect) · [`snapshot`](#serversnapshot) · [`sessions`](#serversessions) · [`windows`](#serverwindows) · [`panes`](#serverpanes) · [`daemonIdentity`](#serverdaemonidentity) · [`clients`](#serverclients) · [`showOptions`](#servershowoptions) · [`showResolvedOptions`](#servershowresolvedoptions) · [`setOption`](#serversetoption) · [`unsetOption`](#serverunsetoption) · [`saveBuffer`](#serversavebuffer) · [`showGlobalOptions`](#servershowglobaloptions) · [`setGlobalOption`](#serversetglobaloption) · [`unsetGlobalOption`](#serverunsetglobaloption) · [`showHooks`](#servershowhooks) · [`setHook`](#serversethook) · [`unsetHook`](#serverunsethook) · [`validateLayouts`](#servervalidatelayouts) · [`capabilities`](#servercapabilities) · [`version`](#serverversion) · [`versionAtLeast`](#serverversionatleast) · [`showEnvironment`](#servershowenvironment) · [`getEnvironment`](#servergetenvironment) · [`setEnvironment`](#serversetenvironment) · [`unsetEnvironment`](#serverunsetenvironment) · [`removeEnvironment`](#serverremoveenvironment) · [`newSession`](#servernewsession) · [`kill`](#serverkill) · [`hasSession`](#serverhassession) · [`sourceFile`](#serversourcefile) · [`listCommands`](#serverlistcommands) · [`loadBuffer`](#serverloadbuffer) · [`setBuffer`](#serversetbuffer) · [`showBuffer`](#servershowbuffer) · [`showBufferBytes`](#servershowbufferbytes) · [`listBuffers`](#serverlistbuffers) · [`deleteBuffer`](#serverdeletebuffer) · [`runShell`](#serverrunshell) · [`spawn`](#serverspawn) · [`run`](#serverrun) · [`ifShell`](#serverifshell) · [`isAlive`](#serverisalive) · [`checkAlive`](#servercheckalive) · [`raiseIfDead`](#serverraiseifdead) · [`cmd`](#servercmd) · [`pipeline`](#serverpipeline) · [`batch`](#serverbatch)
+[`withConnection`](#serverwithconnection) · [`colors`](#servercolors) · [`configFile`](#serverconfigfile) · [`socketName`](#serversocketname) · [`socketPath`](#serversocketpath) · [`tmuxBin`](#servertmuxbin) · [`watch`](#serverwatch) · [`connect`](#serverconnect) · [`snapshot`](#serversnapshot) · [`sessions`](#serversessions) · [`windows`](#serverwindows) · [`panes`](#serverpanes) · [`daemonIdentity`](#serverdaemonidentity) · [`clients`](#serverclients) · [`showOptions`](#servershowoptions) · [`showResolvedOptions`](#servershowresolvedoptions) · [`setOption`](#serversetoption) · [`unsetOption`](#serverunsetoption) · [`saveBuffer`](#serversavebuffer) · [`showGlobalOptions`](#servershowglobaloptions) · [`setGlobalOption`](#serversetglobaloption) · [`unsetGlobalOption`](#serverunsetglobaloption) · [`showHooks`](#servershowhooks) · [`setHook`](#serversethook) · [`unsetHook`](#serverunsethook) · [`validateLayouts`](#servervalidatelayouts) · [`capabilities`](#servercapabilities) · [`version`](#serverversion) · [`versionAtLeast`](#serverversionatleast) · [`formatSupport`](#serverformatsupport) · [`showEnvironment`](#servershowenvironment) · [`getEnvironment`](#servergetenvironment) · [`setEnvironment`](#serversetenvironment) · [`unsetEnvironment`](#serverunsetenvironment) · [`removeEnvironment`](#serverremoveenvironment) · [`newSession`](#servernewsession) · [`kill`](#serverkill) · [`hasSession`](#serverhassession) · [`sourceFile`](#serversourcefile) · [`listCommands`](#serverlistcommands) · [`loadBuffer`](#serverloadbuffer) · [`setBuffer`](#serversetbuffer) · [`showBuffer`](#servershowbuffer) · [`showBufferBytes`](#servershowbufferbytes) · [`listBuffers`](#serverlistbuffers) · [`deleteBuffer`](#serverdeletebuffer) · [`runShell`](#serverrunshell) · [`spawn`](#serverspawn) · [`run`](#serverrun) · [`ifShell`](#serverifshell) · [`isAlive`](#serverisalive) · [`checkAlive`](#servercheckalive) · [`raiseIfDead`](#serverraiseifdead) · [`cmd`](#servercmd) · [`pipeline`](#serverpipeline) · [`batch`](#serverbatch)
 
 ### Properties
 
@@ -1147,6 +1147,30 @@ form tmux prints, such as `3.7a`, or the call throws a `TypeError`.
 if (await server.versionAtLeast("3.5")) {
   await server.setHook("command-error", "display-message 'a command failed'");
 }
+```
+
+#### `Server.formatSupport`
+
+```ts
+async formatSupport( token: FormatFieldName, options: SnapshotOptions = {}, ): Promise<TmuxFormatSupport>
+```
+
+Check whether the connected daemon provides a known format field.
+
+This reads daemon identity before using the version recorded for that
+daemon. If tmux restarts during the read, it rebinds and tries once more.
+A supported field can still be empty in a particular row. Like
+[`Server.capabilities`](#servercapabilities), the live read retains native aliases and hooks.
+
+@throws TypeError for an unknown format token.
+@throws LibTmuxError if the daemon cannot be identified or changes repeatedly.
+@throws VersionTooLowError if the daemon predates the library's minimum.
+@throws TmuxServerRestartedError if a control observer reaches a different daemon.
+@throws TmuxTransportError if transport fails or the supplied signal aborts it.
+
+```ts
+const support = await server.formatSupport("pane_output_generation");
+if (support.supported) console.log(support.version);
 ```
 
 #### `Server.showEnvironment`

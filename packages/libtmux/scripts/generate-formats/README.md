@@ -3,8 +3,11 @@
 Generates the format-field tables and types from the committed tmux format
 fixtures: `src/_generated/*.ts`, `src/field_types.ts`, and the generated `Where` region of
 `src/selection.ts`. The library reads those tables to know which tmux format
-fields exist, from which version, and what type each holds, so a field is
-written down once, in `tests/fixtures/tmux-format-fields.json`.
+fields exist, their version floors, and their decoded types. The roster and
+value types come from `tests/fixtures/tmux-format-fields.json` and
+`tests/fixtures/tmux-format-value-types.json`. The `ownScopeOnly` flag asks
+for a field only in the listing for its own scope, which keeps tmux's packed
+command within its argv budget.
 
 ```console
 $ bun run generate

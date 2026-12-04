@@ -9,9 +9,11 @@ import {
   CRITERIA_RELATIONS_V1,
   criteriaFieldsForModel,
   renderGeneratedFormatSources,
+  type FormatTypeLookup,
 } from "../../src/_internal/codec/format_registry.js";
-import { parseTmuxVersion, releaseAtLeast } from "../../src/_internal/runtime/tmux_version.js";
+import { parseTmuxVersion, tmuxVersionAtLeast } from "../../src/_internal/runtime/tmux_version.js";
 import { MINIMUM_TMUX } from "../../src/_internal/support/versions.js";
+import type { FormatValueType } from "../../src/field_types.js";
 
 export interface GenerateFormatsOptions {
   readonly mode: "check" | "write";
@@ -56,28 +58,24 @@ function occurrenceCount(source: string, needle: string): number {
 }
 
 /** The criteria type a field's domain calls for. */
-const criteriaTypeForDomain: Readonly<Record<string, string>> = {
+const criteriaTypeForDomain: Readonly<Record<FormatValueType | "string", string>> = {
   boolean: "ScalarCriteria<boolean, RawFlag>",
   number: "ScalarCriteria<number, RawNumber>",
   "pane-id": "ScalarCriteria<PaneIdInput, never>",
   "session-id": "ScalarCriteria<SessionIdInput, never>",
   string: "ScalarCriteria",
   time: "ScalarCriteria<Date, RawNumber>",
+  uint64: "ScalarCriteria<bigint, RawUnsignedInteger>",
   "window-id": "ScalarCriteria<WindowIdInput, never>",
 };
 
 function generatedWhereFieldEntries(
   fields: readonly GeneratedFormatField[],
   model: (typeof criteriaModels)[number],
+  valueTypeFor?: FormatTypeLookup,
 ): readonly (readonly [name: string, criteriaType: string])[] {
-  return criteriaFieldsForModel(fields, model)
-    .map(({ criteriaName, domain }) => {
-      const criteriaType = criteriaTypeForDomain[domain];
-      if (criteriaType === undefined) {
-        throw new Error(`criteria field ${criteriaName} has unknown domain ${domain}`);
-      }
-      return [criteriaName, criteriaType] as const;
-    })
+  return criteriaFieldsForModel(fields, model, valueTypeFor)
+    .map(({ criteriaName, domain }) => [criteriaName, criteriaTypeForDomain[domain]] as const)
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
 }
 
@@ -124,6 +122,7 @@ function renderGeneratedWhereFieldsSource(source: string): string {
 
 export function renderGeneratedWhereTypeRegion(
   fields: readonly GeneratedFormatField[] = GENERATED_FORMAT_FIELDS,
+  valueTypeFor?: FormatTypeLookup,
 ): string {
   const lines = [generatedWhereRegionStart];
   for (const model of criteriaModels) {
@@ -143,7 +142,7 @@ export function renderGeneratedWhereTypeRegion(
     lines.push(`  readonly AND?: readonly ${interfaceName}[];`);
     lines.push(`  readonly OR?: readonly ${interfaceName}[];`);
     lines.push(`  readonly NOT?: readonly ${interfaceName}[];`);
-    for (const [field, criteriaType] of generatedWhereFieldEntries(fields, model)) {
+    for (const [field, criteriaType] of generatedWhereFieldEntries(fields, model, valueTypeFor)) {
       lines.push(`  readonly ${field}?: ${criteriaType};`);
     }
     for (const relation of CRITERIA_RELATIONS_V1[model]) {
@@ -161,6 +160,7 @@ export function renderGeneratedWhereTypeRegion(
 export function renderSelectionWithGeneratedWhereTypes(
   source: string,
   fields: readonly GeneratedFormatField[] = GENERATED_FORMAT_FIELDS,
+  valueTypeFor?: FormatTypeLookup,
 ): string {
   if (
     occurrenceCount(source, generatedWhereRegionStart) !== 1 ||
@@ -174,7 +174,7 @@ export function renderSelectionWithGeneratedWhereTypes(
     throw new Error("selection.ts generated where type markers are misordered");
   }
   const end = endMarkerStart + generatedWhereRegionEnd.length;
-  return `${source.slice(0, start)}${renderGeneratedWhereTypeRegion(fields)}${source.slice(end)}`;
+  return `${source.slice(0, start)}${renderGeneratedWhereTypeRegion(fields, valueTypeFor)}${source.slice(end)}`;
 }
 
 async function readIfPresent(path: string): Promise<string | undefined> {
@@ -354,7 +354,7 @@ function renderAliasMapTypes(fields: readonly GeneratedFormatField[]): string[] 
   return lines;
 }
 
-/** Every format field the vocabulary knows, read from the fixture. */
+/** Read the fixture, publishing at least the library's support floor. */
 async function readFields(): Promise<readonly GeneratedFormatField[]> {
   const parsed = JSON.parse(await readFile(fieldPath, "utf8")) as unknown;
   if (
@@ -365,33 +365,52 @@ async function readFields(): Promise<readonly GeneratedFormatField[]> {
     throw new Error("tmux format fixture must contain exactly fields and note");
   }
   const tokens = new Set<string>();
+  const minimum = parseTmuxVersion(MINIMUM_TMUX);
   return Object.freeze(
     parsed.fields.map((value, index) => {
-      if (!isRecord(value) || !exactKeys(value, ["scope", "since", "token"])) {
-        throw new Error("tmux format field must contain exactly scope, since and token");
+      const keys = ["scope", "since", "token"];
+      if (
+        !isRecord(value) ||
+        (!exactKeys(value, keys) &&
+          !(value.ownScopeOnly === true && exactKeys(value, [...keys, "ownScopeOnly"])))
+      ) {
+        throw new Error(
+          "tmux format field must contain scope, since, token and optional ownScopeOnly",
+        );
       }
-      const { scope, since, token } = value;
+      const { ownScopeOnly, scope, since, token } = value;
       if (typeof scope !== "string" || typeof since !== "string" || typeof token !== "string") {
         throw new Error("tmux format field scope, since and token must be strings");
       }
-      if (!allowedScopes.has(scope) || token.length === 0) {
+      if (
+        !allowedScopes.has(scope) ||
+        token.length === 0 ||
+        (ownScopeOnly === true && !criteriaModels.some((model) => scope === model))
+      ) {
         throw new Error(`tmux format field ${index} has invalid values`);
       }
       if (tokens.has(token)) throw new Error(`tmux format field ${token} is listed twice`);
       tokens.add(token);
-      parseTmuxVersion(since);
-      return Object.freeze({ scope, since, token }) as unknown as GeneratedFormatField;
+      const version = parseTmuxVersion(since);
+      return Object.freeze({
+        ...(ownScopeOnly === true ? { ownScopeOnly } : {}),
+        scope,
+        since: tmuxVersionAtLeast(version, minimum) ? since : MINIMUM_TMUX,
+        token,
+      }) as unknown as GeneratedFormatField;
     }),
   );
 }
 
 /** The declared shape of every field tmux does not answer with a string. */
-async function readValueTypes(tokens: ReadonlySet<string>): Promise<ReadonlyMap<string, string>> {
+async function readValueTypes(
+  tokens: ReadonlySet<string>,
+): Promise<ReadonlyMap<string, FormatValueType>> {
   const parsed = JSON.parse(await readFile(valueTypePath, "utf8")) as unknown;
   if (!isRecord(parsed) || !exactKeys(parsed, ["note", "types"]) || !isRecord(parsed.types)) {
     throw new Error("format value-type fixture must contain exactly note and types");
   }
-  const types = new Map<string, string>();
+  const types = new Map<string, FormatValueType>();
   for (const [token, type] of Object.entries(parsed.types)) {
     if (
       type !== "boolean" &&
@@ -399,6 +418,7 @@ async function readValueTypes(tokens: ReadonlySet<string>): Promise<ReadonlyMap<
       type !== "pane-id" &&
       type !== "session-id" &&
       type !== "time" &&
+      type !== "uint64" &&
       type !== "window-id"
     ) {
       throw new Error(
@@ -413,10 +433,16 @@ async function readValueTypes(tokens: ReadonlySet<string>): Promise<ReadonlyMap<
   return types;
 }
 
+const rawIdentityTypes: ReadonlyMap<FormatValueType, string> = new Map([
+  ["pane-id", "PaneId"],
+  ["session-id", "SessionId"],
+  ["window-id", "WindowId"],
+]);
+
 /** The generated field vocabulary and decoded value types exposed to consumers. */
 function renderPublicFieldTypesSource(
   fieldNamesSource: string,
-  types: ReadonlyMap<string, string>,
+  types: ReadonlyMap<string, FormatValueType>,
   fields: readonly GeneratedFormatField[],
 ): string {
   const entries = [...types].sort(([left], [right]) => (left < right ? -1 : 1));
@@ -436,8 +462,8 @@ function renderPublicFieldTypesSource(
           "/**",
           " * Which kind of object a format field describes.",
           " *",
-          " * A field belongs to exactly one scope, and asking a pane for a session's",
-          " * field is what `#{}` silently answers as empty rather than as an error.",
+          " * A field's scope names the object it describes. A row can also carry",
+          " * fields from objects in the listing's tmux context.",
           " */",
           "export type FormatScope =",
         ].join("\n"),
@@ -455,19 +481,20 @@ function renderPublicFieldTypesSource(
         ].join("\n"),
       ),
     "",
-    "/** The shapes tmux writes that are not simply text. */",
+    "/** The decoded shapes for formats with a declared type. */",
     "export type FormatValueType =",
     '  | "boolean"',
     '  | "number"',
     '  | "pane-id"',
     '  | "session-id"',
     '  | "time"',
+    '  | "uint64"',
     '  | "window-id";',
     "/**",
     " * The three shapes that name a tmux object rather than describe one.",
     " *",
-    " * A field of one of these types carries an id a handle can be rebuilt from,",
-    " * which is why the row types refuse to report them as empty.",
+    " * A populated value carries an ID a handle can be rebuilt from.",
+    " * References such as a window's modal pane can be empty.",
     " */",
     'export type FormatIdentityType = "pane-id" | "session-id" | "window-id";',
     "",
@@ -483,32 +510,31 @@ function renderPublicFieldTypesSource(
     ...entries.map(([token, type]) => `  readonly ${token}: "${type}";`),
     "};",
     "",
+    "type RawFormatIdentities = {",
+    ...entries.flatMap(([token, type]) => {
+      const identity = rawIdentityTypes.get(type);
+      return identity === undefined ? [] : [`  readonly ${token}: ${identity} | "";`];
+    }),
+    "};",
+    "",
     "/** The raw text tmux writes, authenticated where it carries an identity. */",
-    "export type RawFormatValue<Token extends FormatFieldName> = Token extends keyof FormatValueTypes",
-    '  ? FormatValueTypes[Token] extends "pane-id"',
-    '    ? PaneId | ""',
-    '    : FormatValueTypes[Token] extends "session-id"',
-    '      ? SessionId | ""',
-    '      : FormatValueTypes[Token] extends "window-id"',
-    '        ? WindowId | ""',
-    "        : string",
+    "export type RawFormatValue<Token extends FormatFieldName> = Token extends keyof RawFormatIdentities",
+    "  ? RawFormatIdentities[Token]",
     "  : string;",
     "",
-    // Written the way oxfmt writes it: `format:check` covers the generated
-    // tree, so a shape it would rewrite makes it and `generate:check` disagree.
+    "type DecodedFormatTypes = {",
+    "  readonly boolean: boolean;",
+    "  readonly number: SafeInteger;",
+    '  readonly "pane-id": PaneId;',
+    '  readonly "session-id": SessionId;',
+    "  readonly time: Date;",
+    "  readonly uint64: bigint;",
+    '  readonly "window-id": WindowId;',
+    "};",
+    "",
     "/** What a caller reads for one field, once the text has been decoded. */",
     "export type DecodedFormatValue<Token extends FormatFieldName> = Token extends keyof FormatValueTypes",
-    '  ? FormatValueTypes[Token] extends "pane-id"',
-    "    ? PaneId",
-    '    : FormatValueTypes[Token] extends "session-id"',
-    "      ? SessionId",
-    '      : FormatValueTypes[Token] extends "window-id"',
-    "        ? WindowId",
-    '        : FormatValueTypes[Token] extends "number"',
-    "          ? SafeInteger",
-    '          : FormatValueTypes[Token] extends "boolean"',
-    "            ? boolean",
-    "            : Date",
+    "  ? DecodedFormatTypes[FormatValueTypes[Token]]",
     "  : string;",
     "",
     "/** Idiomatic property names layered over a row, carrying decoded values. */",
@@ -532,9 +558,9 @@ function renderPublicFieldTypesSource(
 }
 
 /** The runtime lookup tables backed by the public generated type authority. */
-function renderFieldTypesSource(types: ReadonlyMap<string, string>): string {
+function renderFieldTypesSource(types: ReadonlyMap<string, FormatValueType>): string {
   const entries = [...types].sort(([left], [right]) => (left < right ? -1 : 1));
-  const identityEntries = entries.filter(([, type]) => type.endsWith("-id"));
+  const identityEntries = entries.filter(([, type]) => rawIdentityTypes.has(type));
   return `${[
     GENERATED_BANNER,
     "",
@@ -571,22 +597,14 @@ function renderPrivateFieldNamesSource(): string {
 }
 
 export async function generateFormats(options: GenerateFormatsOptions): Promise<void> {
-  // A field that predates the supported minimum is available on every daemon
-  // this library talks to, so its gate is the minimum itself: a `since` below
-  // it could never refuse a query.
   const vocabulary = Object.freeze(
-    (await readFields())
-      .map((field) =>
-        releaseAtLeast(field.since, MINIMUM_TMUX)
-          ? field
-          : { scope: field.scope, since: MINIMUM_TMUX, token: field.token },
-      )
-      .toSorted((left, right) =>
-        left.token < right.token ? -1 : left.token > right.token ? 1 : 0,
-      ),
+    (await readFields()).toSorted((left, right) =>
+      left.token < right.token ? -1 : left.token > right.token ? 1 : 0,
+    ),
   );
-  const generated = renderGeneratedFormatSources(vocabulary);
   const valueTypes = await readValueTypes(new Set(vocabulary.map(({ token }) => token)));
+  const valueTypeFor = (token: string) => valueTypes.get(token);
+  const generated = renderGeneratedFormatSources(vocabulary, valueTypeFor);
   const expected = new Map<string, string>([
     [join(options.outputDirectory, "format_field_names.ts"), renderPrivateFieldNamesSource()],
     [
@@ -612,7 +630,7 @@ export async function generateFormats(options: GenerateFormatsOptions): Promise<
     const currentSelection = await readFile(options.selectionSourcePath, "utf8");
     expected.set(
       options.selectionSourcePath,
-      renderSelectionWithGeneratedWhereTypes(currentSelection, vocabulary),
+      renderSelectionWithGeneratedWhereTypes(currentSelection, vocabulary, valueTypeFor),
     );
   }
   const expectedEntries = [...expected];
