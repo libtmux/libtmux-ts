@@ -1,15 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
-import {
-  access,
-  mkdir,
-  readdir,
-  readFile,
-  realpath,
-  rm,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
+import { access, mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { leaseTimer } from "../../src/_internal/operations/program_lease.js";
@@ -797,27 +788,22 @@ describe("program runs", () => {
     async () => {
       await withServer(async (server, directory) => {
         const name = "ltx-path-tool";
-        await symlink("/usr/bin/printf", join(directory, name));
+        await writeFile(join(directory, name), "#!/bin/sh\nprintf '%s' \"$1\"\n", { mode: 0o700 });
+        const empty = join(directory, "empty-bin");
+        await mkdir(empty);
         const argv = [name, "tool-ok"] as const;
 
-        for (const path of ["/usr/bin:", "", ":/usr/bin", "/usr/bin:."]) {
+        for (const path of [`${empty}:`, "", `:${empty}`, `${empty}:.`]) {
           const environment = { PATH: path };
-          const direct = spawnSync("/bin/sh", ["-c", 'exec "$0" "$@"', ...argv], {
-            cwd: directory,
-            env: environment,
-            encoding: "utf8",
-          });
-          expect(direct.status).toBe(0);
-          expect(direct.stdout).toBe("tool-ok");
           // eslint-disable-next-line no-await-in-loop -- exercise one search path at a time.
           expect(await server.run(argv, { startDirectory: directory, environment })).toMatchObject({
-            exitCode: direct.status,
-            output: direct.stdout,
+            exitCode: 0,
+            output: "tool-ok",
           });
         }
 
         await expect(
-          server.run(argv, { startDirectory: directory, environment: { PATH: "/usr/bin" } }),
+          server.run(argv, { startDirectory: directory, environment: { PATH: empty } }),
         ).rejects.toMatchObject({ reason: "not-found", exitCode: 127 });
       });
     },
