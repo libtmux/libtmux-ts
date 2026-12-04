@@ -204,8 +204,9 @@ Search is one bounded operation even when it spans the whole socket: at most 200
 panes, 20,000 captured lines, 256 KiB of matched input, and five seconds of
 matching work.
 
-The result states which aggregate limit stopped it, so a caller can narrow by
-session, window, or pane instead of retrying the same broad scan.
+The result names the aggregate limit that stopped the search. Pass `session`
+to search one session. Use `list_panes` to find panes in a window and
+`capture_pane` to read an individual pane.
 
 [`call_read_tools_batch`][tool-call_read_tools_batch] accepts only its declared
 16 read operations. Each row keeps its input index, success flag, error or
