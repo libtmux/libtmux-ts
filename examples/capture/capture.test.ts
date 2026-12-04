@@ -1,25 +1,30 @@
 import { describe, expect, test } from "bun:test";
 import { Server } from "../../packages/libtmux/src/server.js";
+import { tmuxAtLeast } from "../../packages/libtmux/tests/support/tmux_release.js";
 import { runsPrograms, withServer } from "../test-support/with-server.js";
 import { moveTextThroughABuffer, readPane } from "./capture.js";
 import { checkInventory } from "./golden.js";
 
 describe("capture", () => {
-  test("round-trips text through a named buffer and cleans it up", async () => {
-    await withServer(async (fixture) => {
-      const server = new Server({
-        environment: fixture.controllerEnvironment,
-        socketPath: fixture.socketPath,
-        tmuxBin: fixture.tmuxExecutable,
+  test.skipIf(!tmuxAtLeast("3.4"))(
+    "round-trips text through a named buffer and cleans it up",
+    async () => {
+      await withServer(async (fixture) => {
+        const server = new Server({
+          environment: fixture.controllerEnvironment,
+          socketPath: fixture.socketPath,
+          tmuxBin: fixture.tmuxExecutable,
+        });
+
+        const { named, roundTripped } = await moveTextThroughABuffer(server, "one\ntwo");
+
+        expect(roundTripped).toEqual(["one", "two"]);
+        expect(named.join(" ")).toContain("report");
+        expect((await server.listBuffers()).join(" ")).not.toContain("report");
       });
-
-      const { named, roundTripped } = await moveTextThroughABuffer(server, "one\ntwo");
-
-      expect(roundTripped).toEqual(["one", "two"]);
-      expect(named.join(" ")).toContain("report");
-      expect((await server.listBuffers()).join(" ")).not.toContain("report");
-    });
-  }, 60_000);
+    },
+    60_000,
+  );
 
   test("refuses empty text rather than naming a buffer tmux did not make", async () => {
     await withServer(async (fixture) => {
