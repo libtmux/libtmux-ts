@@ -488,6 +488,32 @@ bytes their own way.
   `stream({ signal })` ends the stream, and
   the program runs on.
 
+## Shell commands
+
+`Pane.runCommand` sends input to an existing POSIX shell. A subshell inherits
+the interactive shell's directory, variables, and functions. Changes the
+command makes to its shell do not persist in the pane's interactive shell.
+
+The command's matching start and completion markers delimit the output. A
+cooperating shell can also emit OSC 133 D. It can belong to a different
+command, so an OSC 133 event alone cannot supply this command's exit status.
+The text frame works without shell integration.
+
+A live observation holds up to 256 KiB from the pane. On older tmux releases
+or when control mode is unavailable, the helper reads a bounded piece of
+rendered history. Check `outputComplete`, even when `outcome` is `completed`.
+`foreignOutputSuspected` reports visible foreign framing. An outside writer's
+unmarked output can still appear between the command's markers, and the
+shell's configuration can affect input and output.
+
+`timeoutMs` bounds setup, dispatch and observation. A timeout or abort ends
+this call's observation. An interrupted command reports partial output after
+its captured start marker and returns empty output when that marker is absent.
+Core types the frame inline, subject to the shell's terminal input
+limits. Accepted input can still execute. Read `delivery` before sending
+another command. Core and MCP both refuse unsupported shells. Fish
+requires separate framing and qualification.
+
 ## Pane waits
 
 `Pane.waitForExit`, `Pane.waitForCommand` and `Pane.waitForText` wait on any
