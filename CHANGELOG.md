@@ -48,6 +48,10 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+`examples/capture/golden.ts` compares the rendered screen after a resize and
+reports the first differing character. The capture recipes name their tmux
+floors so each one runs on a daemon that supports its commands. (#271)
+
 ## 0.1.4 (2026-11-22)
 
 Versions: `libtmux` 0.1.4, `@libtmux/mcp` 0.1.4, `@libtmux/workspace` 0.1.4 and
