@@ -3326,6 +3326,109 @@ let name = "";
 await server.hasSession(name); // false
 ```
 
+## ActivityJournal
+
+Record selected tmux observations in memory. A journal opens no connection.
+Pass its observer to a Server or give it an event subscription to consume.
+
+```ts
+import { ActivityJournal } from "libtmux";
+const journal = new ActivityJournal({ source: "build" });
+journal.read().entries.length; // 0
+await journal.close();
+```
+
+[`onInvocation`](#activityjournaloninvocation) · [`consume`](#activityjournalconsume) · [`read`](#activityjournalread) · [`close`](#activityjournalclose) · [`[Symbol.asyncDispose]`](#activityjournalsymbolasyncdispose)
+
+### Properties
+
+#### `ActivityJournal.onInvocation`
+
+```ts
+readonly onInvocation: TmuxInvocationObserver = (report: TmuxInvocationReport) =>
+```
+
+Pass this function directly as `ServerOptions.onInvocation`. Captured arguments
+are copied after the invocation completes. Calls after close are ignored.
+
+```ts
+import { ActivityJournal } from "libtmux";
+const journal = new ActivityJournal({ source: "build" });
+const tracked = new Server({ onInvocation: journal.onInvocation });
+await journal.close();
+```
+
+### Methods
+
+#### `ActivityJournal.consume`
+
+```ts
+consume(stream: TmuxEventStream): Promise<void>
+```
+
+Take ownership of one subscription and drain it until it ends. A connection's
+other subscriptions and the tmux server remain owned by their callers.
+Await the stream's `ready()` before producing an event that must be seen.
+@throws Error when closed, already consuming a stream, or when the source fails.
+
+```ts
+import { ActivityJournal } from "libtmux";
+const journal = new ActivityJournal({ source: "build" });
+const stream = server.watch();
+const done = journal.consume(stream);
+await stream.ready();
+await journal.close();
+await done;
+```
+
+#### `ActivityJournal.read`
+
+```ts
+read( options: { readonly after?: number; readonly limit?: number } = {}, ): ActivityJournalSnapshot
+```
+
+Return at most `limit` retained records after an exclusive sequence number.
+`retainedBytes` covers all retained records, including those outside this page.
+Consumers can skip unknown kinds within version 1.
+@throws RangeError for negative or noninteger cursors and limits.
+
+```ts
+import { ActivityJournal } from "libtmux";
+const page = new ActivityJournal({ source: "build" }).read({ after: 0, limit: 10 });
+page.version; // 1
+```
+
+#### `ActivityJournal.close`
+
+```ts
+async close(): Promise<void>
+```
+
+Stop recording and release the subscription. Its final loss count and source-end
+marker remain readable with the retained records.
+@throws Error when the active source or its cleanup fails.
+
+```ts
+import { ActivityJournal } from "libtmux";
+const journal = new ActivityJournal({ source: "build" });
+await journal.close();
+journal.read().closed; // true
+```
+
+#### `ActivityJournal.[Symbol.asyncDispose]`
+
+```ts
+async [Symbol.asyncDispose](): Promise<void>
+```
+
+Release the journal at the end of an async disposal scope.
+
+```ts
+import { ActivityJournal } from "libtmux";
+await using journal = new ActivityJournal({ source: "worker" });
+journal.read().sequence;
+```
+
 ## Client
 
 [`server`](#clientserver) · [`session`](#clientsession) · [`window`](#clientwindow) · [`pane`](#clientpane) · [`refreshed`](#clientrefreshed) · [`detach`](#clientdetach) · [`switchTo`](#clientswitchto)
