@@ -74,6 +74,21 @@ $ just clean
 $ just nuke
 ```
 
+### Select a socket for development commands
+
+In a trusted checkout, `mise exec -- <command>` supplies a socket name based
+on that worktree’s directory. A shell-supplied `LIBTMUX_SOCKET` overrides the
+default. Set `LIBTMUX_SOCKET_PATH` to select an absolute socket path. A path
+takes precedence over a name. Put per-machine values in the root `.env` or
+`.env.local`.
+
+From an agent shell, use the same `mise exec` command. For an MCP client whose
+working directory is elsewhere, set the socket name or path in its server
+registration. Bun also reads environment files from the directory where it
+starts. To load a root file from a package, pass its path with
+`--env-file=../../.env`. Test and documentation harnesses allocate their own
+private sockets.
+
 ## The gates
 
 Bun, `oxlint`, `oxfmt`, `tsgolint`. `package.json` is the list of gates; run
