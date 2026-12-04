@@ -130,6 +130,10 @@ when a shell prompt arrives before the command's output. (#402)
 - Release preparation checks the package versions and internal `libtmux` ranges
   in `bun.lock` before packing the release. (#301)
 
+- The pane observation example compares echoed input, erased output, reflow, redraw and command completion on a private tmux server.
+  The comparison requires tmux 3.8 or newer. Older supported releases report
+  the command-completion refusal. (#346)
+
 ### Development
 
 - Run the quickstart, capture, agent, and workspace examples on a tmux server
