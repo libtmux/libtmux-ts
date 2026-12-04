@@ -54,6 +54,10 @@ Entries of that kind from before it existed are listed below.
   titles. `startDirectory` preserves `#` when creating a session, window or
   pane and when respawning a window or pane. (#288)
 
+`Pane.locateText` reports missing, unique or ambiguous literal matches in one
+immutable capture. Each position identifies the line and UTF-16 offset in that
+capture, including native trailing padding. (#173)
+
 ### `libtmux`
 
 `Pane.historyAdded`, `Pane.historyCollected`, `Pane.historyGeneration`,
