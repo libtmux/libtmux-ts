@@ -553,6 +553,19 @@ pane, whoever started it, through tmux 3.8's events.
   wakes another. A busy pane is read at most every 50 ms, and a quiet one once
   a second, which also notices a pane that died.
 
+### Captured screen predicates
+
+`Pane.waitForCapture` samples the pane's current lines on tmux 3.3a and
+later. It resolves with the sample that satisfied the requested check,
+including the pane ID, capture options, and when the capture started and
+returned. Absence describes that sample. A change can come and go between
+reads. Terminal echo can satisfy presence.
+
+On failure, `PaneCaptureWaitError.lastObservation` holds the last successful
+capture. Its `cause` distinguishes timeout, cancellation, pane disappearance
+and capture failure. The deadline covers each read as well as the delay
+between reads.
+
 ## Watching
 
 Each `watch()` or `connect()` owns a real attached tmux client until it closes.
