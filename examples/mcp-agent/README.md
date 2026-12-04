@@ -44,3 +44,44 @@ The client and server share memory, so there is no subprocess to start.
 
 [`../agent/`](../agent/README.md) does the same work through the library
 directly, which is what the MCP server is built on.
+
+## Score a tournament over stdio
+
+Live watches require tmux 3.7 or newer. From the repository root after
+`bun install`:
+
+```console
+$ bun examples/mcp-agent/tournament.ts
+```
+
+```text
+Owls 2–0 Bears
+Foxes 0–0 Bears
+Foxes 0–1 Owls
+Standings
+1. Owls  6 pts
+2. Foxes  1 pts
+3. Bears  1 pts
+Ordered read batches: 3
+Final round moved to archive. The old cursor expired and a fresh watch saw the goal.
+```
+
+The tournament launches the MCP server as a subprocess over stdio. Each round
+gets a window, with a board in each match's pane. The referee sends literal
+`home` and `away` events, then reads the scores from the rendered boards through
+`snapshot_pane` in ordered batches. Add `--eight` to play 28 matches and read
+them in batches of 16 and 12.
+
+Standings use the final rendered score from each match. A win earns three
+points and a draw earns one. Goal difference, then goals scored, break ties.
+Teams still tied retain their roster order.
+
+Moving the final round to the archive session preserves the pane ID. The old
+`capture_since` cursor expires because live watches are scoped to the session.
+The client opens a fresh watch and uses its cursor with `wait_for_text` to see
+the next score.
+
+The subprocess enables `execute` for topology and referee input, `inspect`
+for reads and watches, and `manage` for moving the round. It uses a temporary
+socket and a tmux configuration with a plain POSIX shell. The script closes
+the MCP client and removes the private tmux server and socket on exit.
