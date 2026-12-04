@@ -45,6 +45,9 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 
 ## Unreleased
 
+`applyWorkspace` selects the last pane marked `focus: true` in each window.
+(#339)
+
 ## 0.1.4 (2026-11-22)
 
 ### `@libtmux/workspace`
