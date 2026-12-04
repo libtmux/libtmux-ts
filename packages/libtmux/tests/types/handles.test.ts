@@ -179,7 +179,9 @@ type _ServerFields = Expect<
 >;
 
 type _ClientModule = Expect<Equal<keyof typeof clientModule, "Client">>;
-type _PaneModule = Expect<Equal<keyof typeof paneModule, "Pane">>;
+type _PaneModule = Expect<
+  Equal<keyof typeof paneModule, "Pane" | "waitForAllPaneText" | "waitForAnyPaneText">
+>;
 type _SessionModule = Expect<Equal<keyof typeof sessionModule, "Session">>;
 type _WindowModule = Expect<Equal<keyof typeof windowModule, "Window">>;
 type _ServerModule = Expect<Equal<keyof typeof serverModule, "Server">>;
