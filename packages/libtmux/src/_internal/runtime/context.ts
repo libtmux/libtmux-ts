@@ -14,7 +14,7 @@ interface RuntimeEpochState {
   daemonEpoch: DaemonEpoch;
   daemonRevision: number;
   /** The daemon the last acquisition reached, so the next one can tell it apart. */
-  daemon: DaemonIdentity | undefined;
+  daemon: { readonly identity: DaemonIdentity; readonly epoch: DaemonEpoch } | undefined;
 }
 
 export interface DaemonObservation {
@@ -157,6 +157,21 @@ export function invalidateRuntimeEpoch(runtime: RuntimeContext): DaemonEpoch {
   return state.daemonEpoch;
 }
 
+/** A refused guard invalidates only the epoch still bound to that daemon. */
+export function observeDaemonRefusal(
+  runtime: RuntimeContext,
+  refused: DaemonIdentity | undefined,
+): void {
+  const state = epochStateFor(runtime);
+  if (
+    refused !== undefined &&
+    state.daemon?.epoch === state.daemonEpoch &&
+    sameDaemon(state.daemon.identity, refused)
+  ) {
+    invalidateRuntimeEpoch(runtime);
+  }
+}
+
 /** Commit an answer unless another daemon transition overtook its observation. */
 export function observeDaemonIdentity(
   runtime: RuntimeContext,
@@ -165,7 +180,7 @@ export function observeDaemonIdentity(
   captured: DaemonIdentity,
 ): boolean {
   const state = epochStateFor(runtime);
-  const previous = state.daemon;
+  const previous = state.daemon?.epoch === state.daemonEpoch ? state.daemon.identity : undefined;
   const observationIsCurrent =
     state.daemonRevision === observation.revision && state.daemonEpoch === observation.daemonEpoch;
   if (!sameDaemon(capabilities.daemon, captured)) {
@@ -191,7 +206,7 @@ export function observeDaemonIdentity(
   }
   const daemonRevision = nextDaemonRevision(state);
   if (previous !== undefined) invalidateRuntimeEpoch(runtime);
-  state.daemon = captured;
+  state.daemon = { identity: captured, epoch: state.daemonEpoch };
   state.daemonRevision = daemonRevision;
   return previous === undefined;
 }
@@ -203,7 +218,7 @@ export function beginDaemonObservation(runtime: RuntimeContext): DaemonObservati
 
 /** The daemon the last acquisition reached, if there has been one. */
 export function lastObservedDaemon(runtime: RuntimeContext): DaemonIdentity | undefined {
-  return epochStateFor(runtime).daemon;
+  return epochStateFor(runtime).daemon?.identity;
 }
 
 export function runtimeForServer(server: Server): RuntimeContext {
