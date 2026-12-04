@@ -196,6 +196,18 @@ describe("NodeSpawnTransport", () => {
 });
 
 describe("request preparation and batching", () => {
+  test("prepares a no-start command with its connection and deadline", () => {
+    const connection = new TmuxConnection({ executable: "/usr/bin/tmux", socketPath: "/ltx-sock" });
+    const signal = new AbortController().signal;
+    const options = { noStart: true as const, signal, timeoutMs: 200 };
+    const request = prepareCommandRequest(connection, ["list-sessions"], options);
+
+    expect(request.globalArgs).toEqual(["-N", "-u", "-S/ltx-sock"]);
+    expect(request.signal).toBe(signal);
+    expect(request.timeoutMs).toBe(200);
+    expect(Object.isFrozen(request.globalArgs)).toBe(true);
+  });
+
   test("prepares connection flags and caller arguments without shell syntax", () => {
     const connection = new TmuxConnection({
       colors: 256,
