@@ -39,6 +39,7 @@ export interface Lane {
   /** A glob `tmux -V` has to match, so a lane cannot build the wrong ref. */
   readonly expect: string;
   readonly name: string;
+  readonly "refused-tmux"?: string;
   readonly tmate: string;
   readonly "tmux-version": string;
 }
@@ -147,6 +148,9 @@ export function planCi(matrix: CiMatrix, input: PlanInput): CiPlan {
     const label = COMMIT.test(ref) ? ref.slice(0, 12) : ref;
     for (const version of laneBun) {
       lanes.push({
+        ...(scope === "full" && ref === matrix.supported[0] && version === laneBun[0]
+          ? { "refused-tmux": matrix.refused }
+          : {}),
         advisory: matrix.development.includes(ref),
         "bun-version": version,
         expect: expectation(ref, matrix),

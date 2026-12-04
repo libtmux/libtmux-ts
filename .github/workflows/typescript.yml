@@ -441,6 +441,14 @@ jobs:
           add-to-path: "true"
           ref: ${{ matrix.tmux-version }}
 
+      - name: Build the daemon the supported client must refuse
+        if: ${{ matrix.refused-tmux != '' }}
+        id: refused
+        uses: libtmux/.github/actions/build-tmux@30f81842b1e639ea4e25f93f1f2543504178e228
+        with:
+          ref: ${{ matrix.refused-tmux }}
+          add-to-path: "false"
+
       - name: Open a tmate session before the tests
         if: ${{ matrix.tmate == 'before-tests' }}
         uses: mxschmitt/action-tmate@35b54afac29c97fb54faba5b513f8fbd1882f113 # v3.24
@@ -468,6 +476,9 @@ jobs:
       # What a tmux release can actually change: the commands and the formats.
       - name: Exercise this tmux
         working-directory: packages/libtmux
+        env:
+          LIBTMUX_REJECTED_TMUX: ${{ steps.refused.outputs.binary }}
+          LIBTMUX_REQUIRE_REJECTED: ${{ matrix.refused-tmux != '' && '1' || '' }}
         run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test:integration
 
       - name: Install test shells
