@@ -156,6 +156,9 @@ value. (#172)
 - `showOptions`, `showGlobalOptions`, and `showResolvedOptions` preserve
   literal spaces and trailing asterisks in user option names. (#303)
 
+- `Server.run` preserves a leading U+FEFF in `stderr` when
+  `separateStderr` is set. (#334)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`
