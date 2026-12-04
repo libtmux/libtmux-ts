@@ -53,18 +53,18 @@ the server this process is attached to.
 
 ## What each one shows
 
-| Example                               | Reach for it when                                                     |
-| ------------------------------------- | --------------------------------------------------------------------- |
-| [`quickstart/`](quickstart/README.md) | You want the whole API in one pass before choosing a part of it       |
-| [`fields/`](fields/README.md)         | You are asking tmux something rather than changing it                 |
-| [`capture/`](capture/README.md)       | You are moving text out of a pane, or into one                        |
-| [`watch/`](watch/README.md)           | Something else is driving tmux and you need to react to it            |
-| [`agent/`](agent/README.md)           | You are running something in a pane and need to know when it finished |
-| [`program/`](program/README.md)       | You want a program's output and exit status, with nothing typed       |
-| [`workspace/`](workspace/README.md)   | You want a session built from a layout you declared                   |
-| [`mcp-agent/`](mcp-agent/README.md)   | The thing driving tmux is a model, over the Model Context Protocol    |
-| [`engine/`](engine/README.md)         | tmux is not where the library assumes — ssh, a container, a daemon    |
-| [`observe/`](observe/README.md)       | You need to see what it sent, or bound how much runs at once          |
+| Example                               | Reach for it when                                                              |
+| ------------------------------------- | ------------------------------------------------------------------------------ |
+| [`quickstart/`](quickstart/README.md) | You want the whole API in one pass before choosing a part of it                |
+| [`fields/`](fields/README.md)         | You are asking tmux something rather than changing it                          |
+| [`capture/`](capture/README.md)       | You are moving text out of a pane, or into one                                 |
+| [`watch/`](watch/README.md)           | Something else is driving tmux and you need to react to it                     |
+| [`agent/`](agent/README.md)           | You are running something in a pane and need to know when it finished          |
+| [`program/`](program/README.md)       | You want a program's output and exit status, with nothing typed                |
+| [`workspace/`](workspace/README.md)   | You want a session built from a layout you declared                            |
+| [`mcp-agent/`](mcp-agent/README.md)   | The thing driving tmux is a model, over the Model Context Protocol             |
+| [`engine/`](engine/README.md)         | tmux is not where the library assumes — ssh, a container, a daemon             |
+| [`observe/`](observe/README.md)       | Inspect invocations, limit concurrency, or compare output with the pane screen |
 
 Each is a package of its own: a `README.md`, the code beside it, and a test
 that runs the code against a real tmux server.
