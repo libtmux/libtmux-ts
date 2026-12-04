@@ -191,6 +191,7 @@ describe("package contract", () => {
       "OutputLostError",
       "Pane",
       "PaneDirection",
+      "PaneTail",
       "Program",
       "ProgramStartError",
       "QueryValidationError",
@@ -286,6 +287,7 @@ describe("package contract", () => {
       "./session",
       "./window",
       "./pane",
+      "./pane-tail",
       "./program",
       "./client",
       "./selection",
@@ -334,6 +336,12 @@ describe("package contract", () => {
       bun: "./src/field_types.ts",
       import: "./dist/field_types.js",
       default: "./dist/field_types.js",
+    });
+    expect(packageManifest.exports["./pane-tail"]).toEqual({
+      types: "./dist/pane_tail.d.ts",
+      bun: "./src/pane_tail.ts",
+      import: "./dist/pane_tail.js",
+      default: "./dist/pane_tail.js",
     });
     for (const model of ["server", "session", "window", "pane", "client", "selection", "engine"]) {
       expect(packageManifest.exports[`./${model}`]).toEqual({
