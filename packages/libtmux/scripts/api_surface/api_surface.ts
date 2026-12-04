@@ -41,7 +41,7 @@ const ROOT_SOURCES = [
   },
   {
     file: "src/types.ts",
-    functions: ["isSplitSize", "isTmuxName", "splitSize"],
+    functions: ["hookNames", "isSplitSize", "isTmuxName", "splitSize"],
     types: ["SplitCellSize", "SplitPercentage", "SplitSize"],
   },
   {
