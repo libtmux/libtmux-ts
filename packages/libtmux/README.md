@@ -1075,6 +1075,8 @@ for await (const chunk of program.stream()) onChunk(chunk);
   left in. The stream ends once the program has exited and its last write has
   arrived.
 - `stream({ signal })` ends the stream, and the program runs on.
+- [`Program.streamBytes`][ref-program-streambytes] reads the same terminal copy
+  as bytes. Its chunks own their buffers and preserve NUL and invalid UTF-8.
 
 ### [`Program.output`][ref-program-output]: read it once it ends
 
@@ -2399,6 +2401,7 @@ MIT
 [ref-program-kill]: https://libtmux.org/en/ts/latest/reference/program-program-kill/
 [ref-program-output]: https://libtmux.org/en/ts/latest/reference/program-program-output/
 [ref-program-stream]: https://libtmux.org/en/ts/latest/reference/program-program-stream/
+[ref-program-streambytes]: https://libtmux.org/en/ts/latest/reference/program-program-streambytes/
 [ref-runoptions]: https://libtmux.org/en/ts/latest/reference/types-runoptions/
 [ref-spawnoptions]: https://libtmux.org/en/ts/latest/reference/types-spawnoptions/
 [ref-server-runshell]: https://libtmux.org/en/ts/latest/reference/server-server-runshell/

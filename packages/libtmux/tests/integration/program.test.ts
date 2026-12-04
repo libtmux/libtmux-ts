@@ -831,11 +831,88 @@ describe("program runs", () => {
   );
 
   testProgram(
+    "streamBytes preserves raw output and its final write",
+    async () => {
+      await withServer(async (server, directory) => {
+        const gate = join(directory, "continue");
+        const command = [
+          "sh",
+          "-c",
+          'printf "\\377\\000\\376A"; i=0; while [ ! -e "$1" ] && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i+1)); done; [ -e "$1" ] && printf B',
+          "fixture",
+          gate,
+        ];
+        await using program = await server.spawn(command, { stream: true });
+        const chunks: Uint8Array[] = [];
+        let size = 0;
+        for await (const chunk of program.streamBytes()) {
+          expect(chunk.constructor).toBe(Uint8Array);
+          chunks.push(chunk);
+          size += chunk.byteLength;
+          if (size === 4) await writeFile(gate, "");
+        }
+        expect(Buffer.concat(chunks)).toEqual(Buffer.from([255, 0, 254, 65, 66]));
+        expect(await program.wait()).toEqual({ exitCode: 0, signalCode: null });
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "streamBytes reports the raw limit after yielding its prefix",
+    async () => {
+      await withServer(async (server) => {
+        await using program = await server.spawn(["/usr/bin/printf", "\\357\\273\\277X"], {
+          stream: true,
+          maxStreamBytes: 2,
+        });
+        const chunks: Uint8Array[] = [];
+        const reading = (async () => {
+          for await (const chunk of program.streamBytes()) chunks.push(chunk);
+        })();
+        await expect(reading).rejects.toBeInstanceOf(StreamLimitError);
+        expect(Buffer.concat(chunks)).toEqual(Buffer.from([0xef, 0xbb]));
+        expect((await program.wait()).exitCode).toBe(0);
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "streamBytes cancellation and early return leave the program running",
+    async () => {
+      await withServer(async (server) => {
+        await using program = await server.spawn(["sh", "-c", "printf ready; exec sleep 30"], {
+          stream: true,
+        });
+        const controller = new AbortController();
+        const cancelled = (async () => {
+          for await (const chunk of program.streamBytes({ signal: controller.signal })) {
+            expect(chunk.byteLength).toBeGreaterThan(0);
+            controller.abort();
+          }
+        })();
+        await expect(cancelled).rejects.toMatchObject({ kind: "cancelled" });
+        const restarted = program.streamBytes();
+        expect((await restarted.next()).done).toBe(false);
+        await restarted.return();
+        expect(await restarted.next()).toEqual({ done: true, value: undefined });
+        expect(program.pane.id).toMatch(/^%/u);
+        expect(
+          await server.cmd("display-message", ["-p", "-t", program.pane.id, "#{pane_dead}"]),
+        ).toEqual(["0"]);
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
     "stream() without stream: true throws at the call",
     async () => {
       await withServer(async (server) => {
         await using program = await server.spawn(["true"]);
         expect(() => program.stream()).toThrow(TypeError);
+        expect(() => program.streamBytes()).toThrow(TypeError);
       });
     },
     40_000,
