@@ -18,9 +18,10 @@ or newer.
 
 A daemon older than tmux 3.3a is refused before anything is sent to it.
 `tests/integration/core_minimum.test.ts` checks that against a daemon started
-from the tmux named by `LIBTMUX_REJECTED_TMUX`, driven by the tmux on `PATH`;
-CI does not run it. Without the variable those tests skip, and
-`LIBTMUX_REQUIRE_REJECTED=1` makes a missing binary fail instead.
+from the tmux named by `LIBTMUX_REJECTED_TMUX`, driven by the tmux on `PATH`.
+The first lane for the oldest supported tmux client requires these tests
+in the full CI matrix. Locally they skip if the variable is unset.
+`LIBTMUX_REQUIRE_REJECTED=1` makes a missing binary fail.
 
 `test:node` runs the emitted `dist` on Node 22, which is the artifact a Node
 consumer gets — the `bun` export condition serves `src` only to Bun. It runs

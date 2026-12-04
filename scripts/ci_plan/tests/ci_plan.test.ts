@@ -10,6 +10,7 @@ const repositoryRoot = new URL("../../..", import.meta.url).pathname;
 /** A small table with a middle release, a preview and a development lane. */
 const table = `
 # a comment
+refused 3.2a
 supported 3.3a
 supported 3.4
 supported 3.7  # trailing comment
@@ -78,6 +79,19 @@ describe("the events", () => {
     }
   });
 
+  test("only the first full-scope floor lane exercises the refused daemon", () => {
+    const fromFile = parseCiMatrix(
+      readFileSync(join(repositoryRoot, ".github/ci-matrix.txt"), "utf8"),
+    );
+    const full = planCi(fromFile, dispatch({ scope: "full", bun: "1.3.14,1.4.5" }));
+    expect(full.lanes.filter((lane) => lane["refused-tmux"])).toMatchObject([
+      { "tmux-version": fromFile.supported[0], "refused-tmux": "3.2a", advisory: false },
+    ]);
+    for (const input of [push, dispatch({ scope: "custom", tmuxRef: "3.3a" })]) {
+      expect(planCi(fromFile, input).lanes.some((lane) => lane["refused-tmux"])).toBe(false);
+    }
+  });
+
   test("only master is advisory, and each lane expects the version its ref builds", () => {
     const lanes = planCi(matrix, dispatch({ scope: "full" })).lanes;
     expect(lanes.filter((lane) => lane.advisory).map((lane) => lane["tmux-version"])).toEqual([
@@ -121,7 +135,7 @@ describe("the events", () => {
   });
 
   test("one supported release is its own first and last", () => {
-    const single = parseCiMatrix("supported 3.8\nbun 1.4.0\nlane-bun 1.4.0\n");
+    const single = parseCiMatrix("refused 3.2a\nsupported 3.8\nbun 1.4.0\nlane-bun 1.4.0\n");
     expect(planCi(single, push).lanes.map((lane) => lane["tmux-version"])).toEqual(["3.8"]);
   });
 
