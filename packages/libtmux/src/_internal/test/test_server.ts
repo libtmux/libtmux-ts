@@ -39,10 +39,11 @@ export interface TestServerRequestSnapshot {
 
 export interface TestServerOptions {
   /**
-   * The environment the server is launched with, replacing `process.env`
-   * rather than extending it.
+   * The environment for the fixture and its tmux clients. By default, panes without an explicit
+   * command run an interactive, non-login `/bin/sh` with `ENV=/dev/null`.
    *
-   * Spread `process.env` to change one variable. Passing the variable alone
+   * An explicit environment replaces that default. Spread `process.env`
+   * to change one variable. Passing the variable alone
    * launches tmux with no `PATH`, which fails as a malformed launch frame
    * rather than as a missing `PATH`.
    */
@@ -61,6 +62,7 @@ export interface TestServerOptions {
 }
 
 interface EntrySnapshot {
+  readonly defaultPaneCommand: string | undefined;
   readonly environment: Readonly<Record<string, string>>;
   readonly faultInjection: TestServerOptions["faultInjection"];
   readonly launchExecutable: string | undefined;
@@ -84,7 +86,10 @@ function snapshotEnvironment(
 
 function snapshotEntry(options: TestServerOptions): EntrySnapshot {
   return Object.freeze({
-    environment: snapshotEnvironment(options.environment ?? process.env),
+    defaultPaneCommand: options.environment === undefined ? "exec /bin/sh" : undefined,
+    environment: snapshotEnvironment(
+      options.environment ?? { ...process.env, ENV: "/dev/null", SHELL: "/bin/sh" },
+    ),
     faultInjection: options.faultInjection,
     launchExecutable: options.launchExecutable,
     requestObserver: options.requestObserver,
@@ -365,6 +370,23 @@ async function launchFixtureGeneration(options: {
   if (readiness.exitCode !== 0) throw commandFailure("tmux readiness handshake", readiness);
   if (record.phase !== "running") throw new Error("fixture promotion did not publish authority");
 
+  if (entry.defaultPaneCommand !== undefined) {
+    const configured = await executeController(
+      [
+        "if-shell",
+        "-F",
+        `#{==:#{${generation.name}},${generation.value}}`,
+        `set-option -g default-command ${shellQuote(entry.defaultPaneCommand)}`,
+        `display-message -p ${shellQuote(mismatchFrame)}`,
+      ],
+      "ordinary",
+    );
+    if (configured.exitCode !== 0) throw commandFailure("configure fixture shell", configured);
+    if (new TextDecoder().decode(configured.stdout).trim() === mismatchFrame) {
+      throw new Error("tmux fixture generation changed before shell setup");
+    }
+  }
+
   return { daemonIdentity, observedSocketPath, record, sessionId };
 }
 
@@ -385,6 +407,7 @@ export class TestServer {
   readonly controllerEnvironment: Readonly<Record<string, string>>;
   readonly #transport: NodeSpawnTransport;
   readonly #controllerIdentity: ControllerIdentity;
+  readonly #defaultPaneCommand: string | undefined;
   readonly #launchExecutable: string | undefined;
   readonly #reservationCapability: ReservationCapability;
   readonly #requestObserver: EntrySnapshot["requestObserver"];
@@ -393,6 +416,7 @@ export class TestServer {
   #replacementPromise: Promise<void> | undefined;
 
   private constructor(options: {
+    defaultPaneCommand: string | undefined;
     controllerIdentity: ControllerIdentity;
     controllerEnvironment: Readonly<Record<string, string>>;
     daemonIdentity: DaemonIdentity;
@@ -411,6 +435,7 @@ export class TestServer {
     reservationCapability: ReservationCapability;
   }) {
     this.#controllerIdentity = options.controllerIdentity;
+    this.#defaultPaneCommand = options.defaultPaneCommand;
     this.controllerEnvironment = options.controllerEnvironment;
     this.daemonIdentity = options.daemonIdentity;
     this.logicalSocketName = options.logicalSocketName;
@@ -466,6 +491,7 @@ export class TestServer {
       });
       record = launched.record;
       return new TestServer({
+        defaultPaneCommand: entry.defaultPaneCommand,
         controllerIdentity: record.controller,
         controllerEnvironment: entry.environment,
         daemonIdentity: launched.daemonIdentity,
@@ -528,6 +554,7 @@ export class TestServer {
       const launched = await launchFixtureGeneration({
         capability: this.#reservationCapability,
         entry: Object.freeze({
+          defaultPaneCommand: this.#defaultPaneCommand,
           environment: this.controllerEnvironment,
           faultInjection: undefined,
           launchExecutable: this.#launchExecutable,
