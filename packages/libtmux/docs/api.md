@@ -83,7 +83,8 @@ Readback or cancellation after receiving an ID rolls back that ID on its creatin
 
 ```ts
 import { Server, ownSession } from "libtmux";
-await using owned = await ownSession(new Server(), { name: `work-${crypto.randomUUID()}` });
+const name = `work-${crypto.randomUUID()}`;
+await using owned = await ownSession(new Server(), { name });
 console.log(owned.value.id);
 ```
 
@@ -196,7 +197,8 @@ body first and cleanup second. This block idiom also works without native await-
 
 ```ts
 import { Server, ownSession, withOwned } from "libtmux";
-await withOwned(await ownSession(new Server()), async (session) => console.log(session.id));
+const owner = await ownSession(new Server());
+await withOwned(owner, async (session) => console.log(session.id));
 ```
 
 ### `findOrCreateSession`
@@ -214,7 +216,8 @@ serialize; another client can win tmux's native duplicate-name check, which rema
 
 ```ts
 import { Server, findOrCreateSession } from "libtmux";
-const result = await findOrCreateSession(new Server(), `work-${crypto.randomUUID()}`);
+const name = `work-${crypto.randomUUID()}`;
+const result = await findOrCreateSession(new Server(), name);
 if (result.created) {
   await using owner = result.owner;
   console.log(true, owner.value.id);
