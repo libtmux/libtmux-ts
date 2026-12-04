@@ -119,6 +119,9 @@ linked with `libutempter`. (#313)
   `PaneTail.idleMs` and the `expired` and `hub_closed` end reasons were
   removed from Core. MCP still reports both reasons. (#316)
 
+- `ActivityJournal` records bounded invocation metadata and control events,
+  with opt-in text capture, local epochs and loss counters. (#315)
+
 `Server.kill()` waits for the original daemon to leave the endpoint. An
 immediate new session can reuse the socket. A confirmation timeout after the
 native reply reports `delivery: "replied"`. (#333)
