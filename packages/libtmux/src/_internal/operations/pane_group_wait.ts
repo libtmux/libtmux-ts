@@ -16,7 +16,7 @@ import type {
 } from "../../types.js";
 import { originGraphForHandle, runtimeForHandle } from "../runtime/live_handle.js";
 import { timerDuration } from "../timing.js";
-import { samplePaneScreen } from "./pane_wait.js";
+import { samplePaneText } from "./pane_wait.js";
 
 type PaneTextSlot = Pick<PaneTextOutcome, "index" | "pane">;
 
@@ -94,7 +94,7 @@ export async function waitForPaneTextGroup(
       }
       const runtime = runtimeForHandle(pane);
       const { daemon } = originGraphForHandle(pane).capture;
-      const observed = await samplePaneScreen(runtime, pane.id, {
+      const observed = await samplePaneText(runtime, pane.id, {
         daemon,
         signal: stop.signal,
         timeoutMs: left,

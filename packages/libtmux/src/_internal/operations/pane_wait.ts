@@ -262,7 +262,7 @@ export async function waitForPaneCommand(
 }
 
 /** Read a pane's death flag and its joined screen in the same tmux queue. */
-export async function samplePaneScreen(
+export async function samplePaneText(
   runtime: RuntimeContext,
   paneId: string,
   options: PinnedCommandOptions = {},
@@ -324,7 +324,7 @@ export async function waitForPaneText(
       }
       if (isAborted(signal)) throw cancelled(signal);
       // eslint-disable-next-line no-await-in-loop -- each read follows the last wake.
-      const { dead, screen } = await samplePaneScreen(runtime, paneId);
+      const { dead, screen } = await samplePaneText(runtime, paneId);
       const found = screen.find(matches);
       if (found !== undefined) return found;
       if (dead) throw new LibTmuxError(`${paneId} has exited; its screen will not change`);
