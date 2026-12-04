@@ -2900,8 +2900,14 @@ rejects with `LibTmuxError`, and a pane that is gone, or goes during
 the wait, with `ObjectNotFoundError`.
 
 ```ts
-await using top = await server.spawn(["sh", "-c", "echo ready; exec cat"]);
-await top.pane.waitForText("ready", { timeoutMs: 10_000 }); // "ready"
+const worker = await server.newSession({ shellCommand: "echo ready; exec cat" });
+try {
+  const pane = worker.activePane;
+  if (pane === undefined) throw new Error("The worker has no active pane");
+  console.log(await pane.waitForText("ready", { timeoutMs: 10_000 })); // ready
+} finally {
+  await worker.kill();
+}
 ```
 
 #### `Pane.clearHistory`
