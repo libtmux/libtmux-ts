@@ -36,6 +36,7 @@ import type { Window } from "./window.js";
 export type CapabilityId =
   | "buffer-delete-named"
   | "buffer-rename"
+  | "capture-history-time"
   | "clipboard-query"
   | "control-mode"
   | "layout-json"
@@ -549,6 +550,17 @@ export interface BoundedGridCapture {
     readonly end: number | undefined;
     readonly start: number | undefined;
   };
+}
+
+/** Which physical rows to read, with tmux's history-entry times. */
+export type CaptureRowsOptions = Omit<CaptureOptions, "joinWrapped">;
+
+/** One physical display row from {@link Pane.captureRows}. */
+export interface CapturedRow {
+  /** Seconds since the Unix epoch when tmux moved the row to history, or null when unavailable. */
+  readonly historyEnteredAt: number | null;
+  /** The row's text, without the timestamp prefix. */
+  readonly text: string;
 }
 
 export interface SaveBufferOptions extends CommandOptions {
