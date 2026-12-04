@@ -49,6 +49,18 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+`Server.capabilities()` reports the reached daemon’s identity, library
+features and workarounds. `Server.snapshot()` returns the same decisions from
+the commands used for that snapshot. (#225)
+
+`capabilityManifest()` exposes library feature requirements offline.
+`tmuxCatalogue()` lists native commands, options and hooks for a supported
+release. (#225)
+
+`showOptions()` and `setOption()` suggest native option names for the selected
+scope. `TmuxOptionName` also admits caller-defined `@` options and array
+elements. (#225)
+
 - `Server.newSession` can resolve a session on a replacement daemon while a
   stopped program's last read is refused. The old read no longer invalidates
   handles from the replacement daemon. (#293)
