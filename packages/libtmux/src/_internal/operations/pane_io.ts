@@ -2,6 +2,8 @@ import type { CommandOptions, CommandResult } from "../../common.js";
 import {
   LibTmuxError,
   TmuxCommandError,
+  TmuxServerRestartedError,
+  TmuxTransportError,
   TmuxObjectNotFoundError,
   VersionTooLowError,
 } from "../../errors.js";
@@ -11,8 +13,10 @@ import type {
   CaptureRowsOptions,
   SendKeysOptions,
 } from "../../types.js";
+import type { GraphCapture } from "../graph/model.js";
 import type { RuntimeContext } from "../runtime/context.js";
 import { capabilitySince, hasCapability } from "../support/capabilities.js";
+import { timerDuration } from "../timing.js";
 import { quoteCommand } from "../transport/lexer.js";
 import { uniqueUnknownCommand } from "../transport/refusal.js";
 import {
@@ -392,6 +396,7 @@ interface CaptureTarget {
 export async function captureGridBounded(
   runtime: RuntimeContext,
   pane: CaptureTarget,
+  origin: GraphCapture,
   options: BoundedCaptureOptions,
 ): Promise<BoundedGridCapture> {
   const { byteLimit, lineLimit, start, end, joinWrapped } = options;
@@ -402,15 +407,18 @@ export async function captureGridBounded(
     throw new RangeError("capture byte limit must be a non-negative integer");
   }
   const signal = options.signal;
-  const timeoutMs = options.timeoutMs;
-  const request: CommandOptions = {
-    ...(signal === undefined ? {} : { signal }),
-    ...(timeoutMs === undefined ? {} : { timeoutMs }),
-  };
+  const requestedTimeout = options.timeoutMs;
+  const commandTimeout = requestedTimeout === undefined ? runtime.timeoutMs : requestedTimeout;
+  const timeoutMs =
+    commandTimeout == null ? commandTimeout : timerDuration("timeoutMs", commandTimeout);
+  const started = performance.now();
   let height: number | null = pane.height;
   let width: number | null = pane.width;
   let retry = true;
   for (;;) {
+    if (origin.epoch !== runtime.daemonEpoch) {
+      throw new TmuxServerRestartedError(`tmux restarted while capturing pane ${pane.id}`);
+    }
     const asked = boundedCaptureRange(height, start, end, lineLimit);
     const rowLimit = captureRowLimit(width, lineLimit, byteLimit);
     if (rowLimit === 0) {
@@ -440,13 +448,26 @@ export async function captureGridBounded(
       "-C",
       `${refusal}/#{pane_id}/#{pane_width}/#{pane_height}`,
     ];
+    const remaining =
+      timeoutMs == null ? timeoutMs : Math.ceil(timeoutMs - (performance.now() - started));
+    if (remaining != null && remaining < 1) {
+      throw new TmuxTransportError("pane capture timed out", {
+        delivery: "not_started",
+        kind: "timeout",
+        subcommand: "capture-pane",
+      });
+    }
     try {
       // if-shell -F checks the same pane in the command queue that runs capture-pane.
       // eslint-disable-next-line no-await-in-loop -- Only a native size refusal can trigger one retry.
       const lines = await runCommand(
         runtime,
         ["if-shell", "-t", pane.id, "-F", condition, quoteCommand(argv), quoteCommand(readSize)],
-        request,
+        {
+          daemon: origin.daemon,
+          ...(signal === undefined ? {} : { signal }),
+          ...(remaining === undefined ? {} : { timeoutMs: remaining }),
+        },
       );
       return { byteClamped, lines: trimCapture(lines), range };
     } catch (error) {

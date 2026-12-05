@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { rename, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   prepareRunRoot,
   reapOwnedRunRoot,
@@ -8,10 +9,15 @@ import {
   TestServer,
   makeTestDirectory,
 } from "../../src/_internal/test/testkit.js";
-import type { TmuxInvocationObserver, TmuxInvocationReport } from "../../src/common.js";
-import { UnsupportedCellCaptureError, VersionTooLowError } from "../../src/errors.js";
-import { PaneSet, TmuxCommandError } from "../../src/index.js";
 import { NodeSpawnTransport } from "../../src/_internal/transport/node_spawn_transport.js";
+import type { TmuxInvocationObserver, TmuxInvocationReport } from "../../src/common.js";
+import type { TmuxInvocationRequest } from "../../src/engine.js";
+import {
+  TmuxServerRestartedError,
+  UnsupportedCellCaptureError,
+  VersionTooLowError,
+} from "../../src/errors.js";
+import { PaneSet, TmuxCommandError } from "../../src/index.js";
 import type { Pane } from "../../src/pane.js";
 import { Server } from "../../src/server.js";
 import { tmuxRelease } from "../support/tmux_release.js";
@@ -88,6 +94,14 @@ async function withLargeCellPane(
     await captureUntil(pane, (lines) => lines.includes("ready"));
     await body(pane);
   });
+}
+
+function readsGrid(request: TmuxInvocationRequest): boolean {
+  return request.commands.some(
+    ([command, ...args]) =>
+      command === "capture-pane" ||
+      (command === "if-shell" && args.some((arg) => arg.includes("'capture-pane'"))),
+  );
 }
 
 describe("pane input and capture", () => {
@@ -178,22 +192,21 @@ describe("pane input and capture", () => {
       const pane = session.panes.one();
       await pane.sendKeys("ok", { enter: false, literal: true });
       await captureUntil(pane, (lines) => lines[0] === "ok");
+      const daemon = await ordinary.daemonIdentity();
 
       const transport = new NodeSpawnTransport();
       const received: number[] = [];
+      const retryTimeouts: (number | undefined)[] = [];
       const wideText = "x".repeat(150);
       let widen = false;
+      let measureRetry = false;
       const measured = new Server({
         engine: {
           async execute(request) {
-            const capture = request.commands.some(
-              ([command, ...args]) =>
-                command === "capture-pane" ||
-                (command === "if-shell" && args.some((arg) => arg.includes("'capture-pane'"))),
-            );
+            const capture = readsGrid(request);
             if (capture) {
-              expect(request.daemonGuard?.pid).toMatch(/^\d+$/u);
-              expect(request.daemonGuard?.startTime).toMatch(/^\d+$/u);
+              expect(request.daemonGuard?.pid).toBe(daemon.pid);
+              expect(request.daemonGuard?.startTime).toBe(daemon.startTime);
             }
             if (capture && widen) {
               widen = false;
@@ -203,6 +216,10 @@ describe("pane input and capture", () => {
             }
             const result = await transport.execute(request);
             if (capture) received.push(result.stdout.byteLength);
+            if (capture && measureRetry) {
+              retryTimeouts.push(request.timeoutMs);
+              if (retryTimeouts.length === 1) await delay(60);
+            }
             return result;
           },
         },
@@ -225,9 +242,63 @@ describe("pane input and capture", () => {
       expect(received).toEqual([3, 0]);
       expect(resized).toMatchObject({ byteClamped: true, lines: [] });
 
-      const retried = await narrow.captureBounded({ ...options, byteLimit: 6_401 });
+      measureRetry = true;
+      const retried = await narrow.captureBounded({
+        ...options,
+        byteLimit: 6_401,
+        timeoutMs: 2_000,
+      });
       expect(received).toEqual([3, 0, 0, 153]);
       expect(retried).toMatchObject({ byteClamped: false, lines: [`ok${wideText}`] });
+      expect(retryTimeouts).toHaveLength(2);
+      expect(retryTimeouts[1]).toBeLessThanOrEqual((retryTimeouts[0] ?? 0) - 50);
+    });
+  }, 40_000);
+
+  test("refuses a bounded retry after a snapshot observes a replacement daemon", async () => {
+    await withServer(async (fixture) => {
+      const ordinary = serverFor(fixture);
+      const window = (await ordinary.windows()).one();
+      const originalPid = String(fixture.daemonIdentity.pid);
+      await window.resize({ width: 4, height: 8 });
+
+      const transport = new NodeSpawnTransport();
+      const capturePids: (string | undefined)[] = [];
+      let replacementPid: string | undefined;
+      const measured = new Server({
+        engine: {
+          async execute(request) {
+            if (!readsGrid(request)) return transport.execute(request);
+
+            capturePids.push(request.daemonGuard?.pid);
+            if (capturePids.length > 1)
+              throw new Error("capture retry reached the recording engine");
+            await window.resize({ width: 8, height: 8 });
+            const refused = await transport.execute(request);
+            expect(refused.stdout.byteLength).toBe(0);
+            expect(refused.exitCode).not.toBe(0);
+
+            await fixture.replace("capture-replacement");
+            const replacement = await measured.snapshot();
+            replacementPid = replacement.daemonIdentity.pid;
+            expect(replacement.panes.one().id).toBe(pane.id);
+            return refused;
+          },
+        },
+        environment: fixture.controllerEnvironment,
+        socketPath: fixture.socketPath,
+        tmuxBin: fixture.tmuxExecutable,
+      });
+      const pane = (await measured.panes()).one();
+
+      const refusal = await pane
+        .captureBounded({ byteLimit: 100_000, end: 0, lineLimit: 1, start: 0 })
+        .catch((error: unknown) => error);
+
+      expect(replacementPid).toBe(String(fixture.daemonIdentity.pid));
+      expect(replacementPid).not.toBe(originalPid);
+      expect(capturePids).toEqual([originalPid]);
+      expect(refusal).toBeInstanceOf(TmuxServerRestartedError);
     });
   }, 40_000);
 
