@@ -9,6 +9,7 @@ export type { DaemonGuard } from "../../engine.js";
 
 /** A raw tmux id, alone or as the session part of an exact placement. */
 const TMUX_ID = /^[%@$]\d+(?::.*)?$/u;
+export const OWNERSHIP_GENERATION_OPTION = "@libtmux_owner_generation";
 
 /** Whether an argv addresses an object by an id only its own daemon can resolve. */
 export function carriesTmuxId(args: readonly string[]): boolean {
@@ -17,7 +18,10 @@ export function carriesTmuxId(args: readonly string[]): boolean {
 
 /** The condition that is true only on the daemon a handle was read from. */
 export function daemonCondition(daemon: DaemonGuard): string {
-  return `#{==:#{pid}/#{start_time},${daemon.pid}/${daemon.startTime}}`;
+  const identity = `#{==:#{pid}/#{start_time},${daemon.pid}/${daemon.startTime}}`;
+  return daemon.generation === undefined
+    ? identity
+    : `#{&&:${identity},#{==:#{${OWNERSHIP_GENERATION_OPTION}},${daemon.generation}}}`;
 }
 
 /**

@@ -47,6 +47,7 @@ export function prepareInvocationRequest(
   connection: TmuxConnection,
   commands: readonly (readonly string[])[],
   options: RequestOptions = {},
+  startup?: "no-start",
 ): CommandRequest {
   const [first, ...rest] = commands;
   if (first === undefined) throw new TypeError("tmux invocation must contain a command");
@@ -63,12 +64,14 @@ export function prepareInvocationRequest(
   if (options.stdin !== undefined && options.daemonGuard !== undefined) {
     throw new TypeError("a daemon-guarded invocation cannot carry stdin");
   }
+  const globalArgs = connectionArguments(connection);
+  if (startup === "no-start") globalArgs.unshift("-N");
   return snapshotInvocationRequest({
     commands: prepared,
     ...(options.daemonGuard === undefined ? {} : { daemonGuard: options.daemonGuard }),
     environment: connection.environment,
     executable: connection.executable,
-    globalArgs: connectionArguments(connection),
+    globalArgs,
     ...(options.rawOutput === undefined ? {} : { rawOutput: options.rawOutput }),
     ...(options.signal === undefined ? {} : { signal: options.signal }),
     ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),

@@ -246,6 +246,21 @@ describe("connected observer transport", () => {
     );
   });
 
+  for (const [mode, request] of [
+    ["direct", invocation()],
+    ["staged", stdinInvocation()],
+  ] as const) {
+    test(`preserves the caller's generation on a ${mode} request`, async () => {
+      const target = harness({ staging: staging() });
+      const guard = { ...daemon, generation: "a".repeat(32) };
+
+      await target.transport.execute({ ...request, daemonGuard: guard });
+
+      expect(target.requests).toHaveLength(1);
+      expect(target.requests[0]?.daemonGuard).toEqual(guard);
+    });
+  }
+
   test("refuses a command whose ids belong to another daemon", async () => {
     const target = harness();
 

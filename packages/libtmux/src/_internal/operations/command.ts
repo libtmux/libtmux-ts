@@ -137,6 +137,7 @@ export async function runCommands(
   runtime: RuntimeContext,
   commands: readonly (readonly string[])[],
   options: PinnedCommandOptions = {},
+  startup?: "no-start",
 ): Promise<readonly string[]> {
   const { timeoutMs, ...rest } = options;
   const deadline = deadlineFor(runtime, commands, timeoutMs);
@@ -145,11 +146,16 @@ export async function runCommands(
   let raw: RawCommandResult;
   try {
     raw = await runtime.transport.execute(
-      prepareInvocationRequest(runtime.connection, commands, {
-        ...rest,
-        ...(daemon === undefined ? {} : { daemonGuard: daemon }),
-        ...(deadline === undefined ? {} : { timeoutMs: deadline }),
-      }),
+      prepareInvocationRequest(
+        runtime.connection,
+        commands,
+        {
+          ...rest,
+          ...(daemon === undefined ? {} : { daemonGuard: daemon }),
+          ...(deadline === undefined ? {} : { timeoutMs: deadline }),
+        },
+        startup,
+      ),
     );
   } catch (error) {
     if (error instanceof TmuxServerRestartedError) invalidateRuntimeEpoch(runtime);

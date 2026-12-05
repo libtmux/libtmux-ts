@@ -4,6 +4,24 @@ export { Program } from "./program.js";
 export { Server, type DaemonIdentity, type ServerOptions } from "./server.js";
 export { Session, type SessionPlans } from "./session.js";
 export { Window, type WindowPlans } from "./window.js";
+export {
+  adoptPane,
+  adoptSession,
+  adoptWindow,
+  findOrCreatePane,
+  findOrCreateSession,
+  findOrCreateWindow,
+  ownPane,
+  ownSession,
+  ownWindow,
+  TmuxAcquisitionError,
+  withOwned,
+  type CleanupState,
+  type FindOrCreateResult,
+  type Owned,
+  type OwnershipReceipt,
+  type PaneIdentity,
+} from "./lifecycle.js";
 
 export {
   compileBoundedRegex,
