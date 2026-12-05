@@ -13,9 +13,10 @@
  */
 
 import { VersionTooLowError, type AbortLike, type ConnectedServer, type TmuxEvent } from "libtmux";
-import { PaneTail, type PaneTailEndReason } from "libtmux/pane-tail";
+import type { PaneTailEndReason } from "libtmux/pane-tail";
 import type { Server } from "libtmux/server";
 import { requireActive, waitForAbort } from "./abort.js";
+import { ManagedTail, type LiveTail, type LiveTailEndReason } from "./live_tail.js";
 
 /** How long an idle connection is kept before it is closed. */
 const LINGER_MS = 30_000;
@@ -25,11 +26,11 @@ const CONNECT_TIMEOUT_MS = 30_000;
 interface SessionLink {
   closeTimer: ReturnType<typeof setTimeout> | undefined;
   readonly connected: ConnectedServer;
-  endReason: PaneTailEndReason | undefined;
+  endReason: LiveTailEndReason | undefined;
   /** Set when the connection died; a later acquire opens a fresh one. */
   failed: boolean;
   readonly listeners: Set<LiveListenerEntry>;
-  readonly tails: Map<string, PaneTail>;
+  readonly tails: Map<string, ManagedTail>;
 }
 
 interface LiveListenerEntry {
@@ -55,7 +56,7 @@ const TAIL_INVALIDATING_EVENTS = new Set<TmuxEvent["kind"]>([
 ]);
 
 /** Stop a notification listener and observe why its connection ended. */
-export type LiveListenerEndReason = PaneTailEndReason | "listener_stopped";
+export type LiveListenerEndReason = LiveTailEndReason | "listener_stopped";
 export type LiveListener = (() => void) & {
   readonly active: boolean;
   readonly ended: Promise<LiveListenerEndReason>;
@@ -266,7 +267,7 @@ export class LiveHub {
     }
   }
 
-  #endLink(link: SessionLink, reason: PaneTailEndReason): void {
+  #endLink(link: SessionLink, reason: LiveTailEndReason): void {
     if (link.endReason !== undefined) return;
     link.endReason = reason;
     link.failed = true;
@@ -285,7 +286,7 @@ export class LiveHub {
    * gone, or one that refuses control mode — so a caller can fall back to
    * capturing rather than fail.
    */
-  async tail(sessionId: string, paneId: string, signal?: AbortLike): Promise<PaneTail | undefined> {
+  async tail(sessionId: string, paneId: string, signal?: AbortLike): Promise<LiveTail | undefined> {
     let link: SessionLink;
     try {
       link = await this.#link(sessionId, signal);
@@ -301,7 +302,7 @@ export class LiveHub {
       this.#scheduleClose(sessionId, link);
       return existing;
     }
-    const tail = new PaneTail(paneId);
+    const tail = new ManagedTail(paneId);
     link.tails.set(paneId, tail);
     // Starts the sweep. Without this a tail created and then abandoned would
     // hold its connection forever, since nothing else schedules a close.

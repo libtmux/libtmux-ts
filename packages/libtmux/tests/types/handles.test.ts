@@ -55,6 +55,7 @@ import type { RowWithIdentities } from "../../src/field_types.js";
 import {
   PaneSet,
   type PaneSetOutcome,
+  PaneTail,
   type TmuxBuiltinOptionName,
   type TmuxOptionMap,
   type TmuxOptionName,
@@ -530,6 +531,7 @@ void hookSession.showHooks().then((hooks) => hooks.get("window-renamed"));
 // @ts-expect-error Bounded capture accepts a deadline or signal for the read.
 void cancelPane.captureBounded({ byteLimit: 1_000, lineLimit: 1, stdin: "text" });
 
+<<<<<<< HEAD
 const paneGroup = new PaneSet([cancelPane, cancelPane] as const);
 export const groupCaptures: Promise<readonly PaneSetOutcome<readonly string[]>[]> =
   paneGroup.capture({ signal: abort, timeoutMs: 100 });
@@ -568,3 +570,11 @@ if (locatedText.status !== "unique") {
   // @ts-expect-error only a unique result has a strict single match.
   void locatedText.match.startUtf16;
 }
+
+declare const retainedTail: PaneTail;
+// @ts-expect-error A bare tail has no idle eviction policy.
+retainedTail.idleMs(0);
+// @ts-expect-error Expiry belongs to the caller that owns the observation.
+retainedTail.close("expired");
+// @ts-expect-error Hub shutdown belongs to the hub.
+retainedTail.close("hub_closed");
