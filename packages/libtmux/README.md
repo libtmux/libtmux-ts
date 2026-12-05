@@ -120,13 +120,13 @@ More: [`examples/`](https://github.com/libtmux/libtmux-ts/tree/master/examples) 
 
 ### Choose a pane observation
 
-| What do you need? | What to call |
-| --- | --- |
-| The rows visible now or a range of scrollback | `pane.capture()` returns the rendered rows at one instant. |
-| The line containing a prompt or message | `pane.waitForText(pattern, { timeoutMs })` returns the matching line on tmux 3.8+. |
-| Output produced during an action | Target the session with `server.watch()` and await `events.ready()` before the action. Read the pane’s output events. This requires tmux 3.7+. |
-| Output since an earlier MCP read | Seed `capture_since` and pass its cursor back. Check `streaming` and `missedBytes` before treating the result as continuous. |
-| The exit status of a command | Use `program.wait()` for a process you started, or `pane.waitForCommand()` with a shell that emits command markers. Both require tmux 3.8+. |
+| What do you need?                             | What to call                                                                                                                                   |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| The rows visible now or a range of scrollback | `pane.capture()` returns the rendered rows at one instant.                                                                                     |
+| The line containing a prompt or message       | `pane.waitForText(pattern, { timeoutMs })` returns the matching line on tmux 3.8+.                                                             |
+| Output produced during an action              | Target the session with `server.watch()` and await `events.ready()` before the action. Read the pane’s output events. This requires tmux 3.7+. |
+| Output since an earlier MCP read              | Seed `capture_since` and pass its cursor back. Check `streaming` and `missedBytes` before treating the result as continuous.                   |
+| The exit status of a command                  | Use `program.wait()` for a process you started, or `pane.waitForCommand()` with a shell that emits command markers. Both require tmux 3.8+.    |
 
 For session events and subscriptions, see the [control-mode guide](docs/watch.md).
 
