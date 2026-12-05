@@ -4166,7 +4166,8 @@ Capture each slot, retaining its text and original command result.
 ```ts
 import { PaneSet } from "libtmux";
 const captures = await new PaneSet([pane]).capture({ start: -100 });
-captures[0]?.value?.join("\n");
+const first = captures[0];
+if (first?.status === "complete") console.log(first.value.join("\n"));
 ```
 
 #### `PaneSet.sendKeys`
@@ -4175,7 +4176,7 @@ captures[0]?.value?.join("\n");
 sendKeys(
   keys: string,
   options: SendKeysOptions = {},
-): Promise<readonly PaneSetOutcome<void>[]>
+): Promise<readonly PaneSetOutcome<undefined>[]>
 ```
 
 Submit keys using the pane's ordinary enter/literal semantics.
@@ -4187,7 +4188,8 @@ interrupted submitted invocation is unknown and is never retried.
 import { PaneSet } from "libtmux";
 const panes = new PaneSet([pane]);
 const submissions = await panes.sendKeys("go", { literal: true });
-submissions[0]?.status;
+const first = submissions[0];
+if (first?.status === "complete") console.log(first.result.exitCode);
 ```
 
 ## PaneTail
@@ -5114,7 +5116,7 @@ described by its doc comment in the file named here.
 | `ActivityJournalSnapshot`       | interface | Version 1 exports contain the requested page and the recorder's retention counters.                                                                                                                    | `src/activity_journal.ts` |
 | `JournalEntry`                  | type      | One received observation.                                                                                                                                                                              | `src/activity_journal.ts` |
 | `PaneSetOptions`                | interface | Per-call worker and target limits.                                                                                                                                                                     | `src/pane_set.ts`         |
-| `PaneSetOutcome`                | interface | One requested slot; duplicate pane handles keep distinct indices.                                                                                                                                      | `src/pane_set.ts`         |
+| `PaneSetOutcome`                | type      | The outcome at one input index.                                                                                                                                                                        | `src/pane_set.ts`         |
 | `PanePlans`                     | interface | What [`Pane.plan`](#paneplan) offers, one entry per mutation it can describe.                                                                                                                          | `src/pane.ts`             |
 | `DaemonIdentity`                | type      | Which tmux daemon answered, as tmux itself reports it.                                                                                                                                                 | `src/server.ts`           |
 | `ServerOptions`                 | interface | How to reach a tmux server, and what to assume when it is quiet.                                                                                                                                       | `src/server.ts`           |

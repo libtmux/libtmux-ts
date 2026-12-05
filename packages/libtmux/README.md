@@ -846,14 +846,19 @@ import { PaneSet } from "libtmux";
 
 const group = new PaneSet([pane, pane], { concurrency: 2 });
 const captures = await group.capture({ start: -100 });
-const text = captures.map((slot) => slot.value?.join("\n"));
+const text = captures.map((slot) =>
+  slot.status === "complete" ? slot.value.join("\n") : undefined,
+);
 const submissions = await group.sendKeys("go", { literal: true });
 ```
 
-Captures are separate samples. A successful input result proves submission,
-not application completion. Each immutable slot retains its index, native
-pane reference, delivery status, result or original error, and separate reason.
-An interrupted submitted command can be `unknown`; the group never retries it.
+Captures are separate samples. A `complete` slot carries the tmux reply and
+its value. For `capture`, the value is the captured lines. For `sendKeys`,
+the value is `undefined` and the reply acknowledges submission.
+
+Unsuccessful slots report a reason and retain the original error when
+available. An interrupted submission can be `unknown`. The group never
+retries it.
 See [group limits and cancellation](docs/contracts.md#pane-groups).
 
 ### [`Pane.pasteBuffer`][ref-pane-pastebuffer]: paste multiline text
