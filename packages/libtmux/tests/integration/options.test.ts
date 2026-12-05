@@ -67,6 +67,7 @@ describe("option reads", () => {
         .filter(([, entry]) => entry?.scopes.includes("session"))
         .map(([name]) => name)
         .sort();
+      expect((await server.cmd("show-hooks", ["-g"])).toSorted()).toEqual(sessionHooks);
       expect(sessionHooks).toEqual(hookNames("session", snapshot.capabilities.version).toSorted());
 
       const window = snapshot.windows.one();
