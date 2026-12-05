@@ -40,6 +40,7 @@ import type { CommandTransport } from "../../src/_internal/transport/types.js";
 import * as clientModule from "../../src/client.js";
 import { Client } from "../../src/client.js";
 import type {
+  CommandResult,
   ConnectionAlias,
   DaemonEpoch,
   LogicalRef,
@@ -478,11 +479,27 @@ export const boundable: readonly Promise<unknown>[] = [
 const paneGroup = new PaneSet([cancelPane, cancelPane] as const);
 export const groupCaptures: Promise<readonly PaneSetOutcome<readonly string[]>[]> =
   paneGroup.capture({ signal: abort, timeoutMs: 100 });
-export const groupSubmissions: Promise<readonly PaneSetOutcome<void>[]> = paneGroup.sendKeys("go", {
-  literal: true,
-  enter: false,
-  signal: abort,
-});
+export const groupSubmissions: Promise<readonly PaneSetOutcome<undefined>[]> = paneGroup.sendKeys(
+  "go",
+  {
+    literal: true,
+    enter: false,
+    signal: abort,
+  },
+);
+type CaptureSlot = Awaited<typeof groupCaptures>[number];
+type CompleteSlot = Extract<CaptureSlot, { status: "complete" }>;
+type FailedSlot = Extract<CaptureSlot, { status: "failed" }>;
+type SkippedSlot = Extract<CaptureSlot, { status: "skipped" }>;
+type UnknownSlot = Extract<CaptureSlot, { status: "unknown" }>;
+type _CompleteReply = Expect<Equal<CompleteSlot["delivery"], "replied">>;
+type _CompleteResult = Expect<Equal<CompleteSlot["result"], CommandResult>>;
+type _CompleteCapture = Expect<Equal<CompleteSlot["value"], readonly string[]>>;
+type _FailedDelivery = Expect<Equal<FailedSlot["delivery"], "not_started" | "replied">>;
+type _FailedError = Expect<Equal<Pick<FailedSlot, "error">, { readonly error: unknown }>>;
+type _FailedValue = Expect<Equal<FailedSlot["value"], undefined>>;
+type _SkippedDelivery = Expect<Equal<SkippedSlot["delivery"], "not_started">>;
+type _UnknownDelivery = Expect<Equal<UnknownSlot["delivery"], "indeterminate" | "written">>;
 // @ts-expect-error target order is retained as a readonly list.
 paneGroup.panes.push(cancelPane);
 // @ts-expect-error groups accept pane handles, not raw ids.

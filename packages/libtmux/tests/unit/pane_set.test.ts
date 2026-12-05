@@ -98,6 +98,35 @@ describe("ordered pane operations", () => {
     expect(result[2]?.value).toEqual(["last"]);
   });
 
+  test("preserves input slots when concurrent captures reply out of order", async () => {
+    const { panes: harness } = await createRichProjectedHarness();
+    const [first, second] = harness.values;
+    const releaseFirst = Promise.withResolvers<void>();
+    const secondReplied = Promise.withResolvers<void>();
+    harness.transport.execute = async (request) => {
+      const isFirst = request.commands[0]?.includes(first!.id) === true;
+      if (isFirst) await releaseFirst.promise;
+      else secondReplied.resolve();
+      return {
+        cmd: ["tmux"],
+        exitCode: 0,
+        signal: null,
+        stdout: new TextEncoder().encode(isFirst ? "first" : "second"),
+        stderr: new Uint8Array(),
+      };
+    };
+
+    const pending = new PaneSet([first!, second!], { concurrency: 2 }).capture();
+    await secondReplied.promise;
+    releaseFirst.resolve();
+    const entries = await pending;
+
+    expect(entries.map(({ index, target, value }) => [index, target.id, value])).toEqual([
+      [0, first!.id, ["first"]],
+      [1, second!.id, ["second"]],
+    ]);
+  });
+
   test("skips pre-cancelled slots and never retries uncertain submissions", async () => {
     const { panes: harness } = await createRichProjectedHarness();
     const controller = new AbortController();
