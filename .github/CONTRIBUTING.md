@@ -16,7 +16,8 @@ every change is held to, and the map of what is where, are in
 Requires [Bun](https://bun.sh) 1.3.14 or newer, Node 22 or newer, and tmux 3.3a
 or newer.
 
-A daemon older than tmux 3.3a is refused before anything is sent to it.
+The version check probes the daemon. On tmux older than 3.3a, the library
+rejects the requested operation with `VersionTooLowError`.
 `tests/integration/core_minimum.test.ts` checks that against a daemon started
 from the tmux named by `LIBTMUX_REJECTED_TMUX`, driven by the tmux on `PATH`.
 The first lane for the oldest supported tmux client requires these tests
