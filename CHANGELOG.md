@@ -48,6 +48,12 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+### Examples
+
+`examples/quickstart/quickstart.ts` runs directly on Bun and on Node 22.18 or
+newer. It creates a private server, prints the window rename and cleans up its
+socket. (#336)
+
 ## 0.1.4 (2026-11-22)
 
 Versions: `libtmux` 0.1.4, `@libtmux/mcp` 0.1.4, `@libtmux/workspace` 0.1.4 and
