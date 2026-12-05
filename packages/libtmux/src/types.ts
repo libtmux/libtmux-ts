@@ -331,6 +331,12 @@ export interface SendKeysOptions extends CommandOptions {
   readonly literal?: boolean;
 }
 
+/** Options for {@link Pane.pasteBuffer}. */
+export interface PasteBufferOptions extends CommandOptions {
+  /** Request paste delimiters if the pane's application has enabled bracketed paste. */
+  readonly bracketed?: boolean;
+}
+
 /** Options for {@link Server.cmd} and the handle-level `cmd`. */
 export interface CmdOptions extends CommandOptions {
   /**

@@ -1,7 +1,12 @@
 import type { CommandOptions } from "../../common.js";
 import { RESIZE_ADJUSTMENT_DIRECTION_FLAG_MAP } from "../../constants.js";
 import { VersionTooLowError } from "../../errors.js";
-import type { MoveWindowOptions, ResizeOptions, ResizeWindowOptions } from "../../types.js";
+import type {
+  MoveWindowOptions,
+  PasteBufferOptions,
+  ResizeOptions,
+  ResizeWindowOptions,
+} from "../../types.js";
 import type { RuntimeContext } from "../runtime/context.js";
 import { tmuxVersionAtLeast } from "../runtime/tmux_version.js";
 import { capabilitySince } from "../support/capabilities.js";
@@ -431,13 +436,17 @@ export async function rotateWindow(
   ]);
 }
 
-/** Paste a named buffer's contents into a pane, as if typed. */
 export async function pasteBuffer(
   runtime: RuntimeContext,
   paneId: string | null,
   name: string,
+  options: PasteBufferOptions,
 ): Promise<void> {
-  await runCommand(runtime, ["paste-buffer", "-b", name, ...target(paneId)]);
+  await runCommand(
+    runtime,
+    ["paste-buffer", ...(options.bracketed === true ? ["-p"] : []), "-b", name, ...target(paneId)],
+    options,
+  );
 }
 
 function target(id: string | null): readonly string[] {

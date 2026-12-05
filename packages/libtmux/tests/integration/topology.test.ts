@@ -1194,12 +1194,59 @@ describe("window and pane topology", () => {
     });
   }, 40_000);
 
+  test.each([
+    ["enabled, opt in", "h", { bracketed: true }, "1b5b3230307e7265640d677265656e1b5b3230317e"],
+    ["disabled, opt in", "l", { bracketed: true }, "7265640d677265656e"],
+    ["enabled, default", "h", undefined, "7265640d677265656e"],
+    ["enabled, opt out", "h", { bracketed: false }, "7265640d677265656e"],
+  ] as const)(
+    "pastes exact bytes (%s)",
+    async (_case, mode, options, expected) => {
+      await withServer(async (fixture) => {
+        const server = serverFor(fixture);
+        const script = String.raw`
+          const chunks = [];
+          process.stdin.setRawMode(true);
+          process.stdin.on("data", (chunk) => {
+            const end = chunk.indexOf(4);
+            chunks.push(end === -1 ? chunk : chunk.subarray(0, end));
+            if (end !== -1) {
+              process.stdout.write("bytes=" + Buffer.concat(chunks).toString("hex") + "\r\n");
+            }
+          });
+          process.stdout.write("\x1b[?2004" + process.argv[1] + "paste-ready\r\n");
+      `;
+        const executable = process.execPath.replaceAll("'", "'\\''");
+        const session = await server.newSession({
+          name: "paste",
+          shellCommand: `exec '${executable}' -e '${script}' ${mode}`,
+        });
+        const pane = session.panes.one();
+        await captureUntil(pane, (captured) => captured.includes("paste-ready"));
+        await server.setBuffer("greeting", "red\ngreen");
+
+        if (options === undefined) await pane.pasteBuffer("greeting");
+        else await pane.pasteBuffer("greeting", options);
+        await pane.sendKeys("C-d", { enter: false });
+
+        const lines = await captureUntil(pane, (captured) =>
+          captured.some((line) => line.startsWith("bytes=")),
+        );
+        expect(lines.find((line) => line.startsWith("bytes="))).toBe("bytes=" + expected);
+      });
+    },
+    40_000,
+  );
+
   test("pastes a buffer into a pane as input", async () => {
     await withServer(async (fixture) => {
       const server = serverFor(fixture);
       const pane = (await server.snapshot()).panes.one();
       await server.setBuffer("greeting", "echo pasted-from-buffer\n");
 
+      await expect(
+        pane.pasteBuffer("greeting", { signal: AbortSignal.abort() }),
+      ).rejects.toMatchObject({ name: "TmuxTransportError", delivery: "not_started" });
       await pane.pasteBuffer("greeting");
 
       const lines = await captureUntil(pane, (captured) =>
