@@ -415,11 +415,8 @@ export interface SaveBufferOptions extends CommandOptions {
 /** Which hook table the binding is written to, and whether it replaces or adds. */
 export interface SetHookOptions extends CommandOptions {
   /**
-   * Add to the commands this hook already holds, tmux's `-a`.
-   *
-   * A hook is a list, and without this each write replaces the whole list. It
-   * is what builds the several commands `showHooks` reports, and the reason a
-   * hook read back can hold more than was last written to it.
+   * Append with tmux's `-a`. Built-in hooks gain another command. For an
+   * `@` user hook, tmux concatenates the supplied text with its scalar value.
    */
   readonly append?: boolean;
 }

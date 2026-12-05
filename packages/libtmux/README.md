@@ -1685,8 +1685,10 @@ await lines.catch(() => undefined);
 beginning with `@`. `hookNames("session", await server.version())` lists the
 native hooks available on that daemon for a session handle. Use `"pane"` or
 `"window"` for those handles and `"server"` for global hooks.
-See the [options and hooks topic][topic-options-and-hooks] for scope and
-inheritance.
+Appending to a built-in hook adds a command. Appending to an `@` user hook
+concatenates its text. tmux 3.8 lists string keys such as `[-1]` after
+numeric indices. See the [options and hooks topic][topic-options-and-hooks]
+for scope and inheritance.
 
 ```ts
 import { hookNames, Server } from "libtmux";

@@ -10,6 +10,7 @@ import {
 } from "../../src/_internal/test/testkit.js";
 import { TmuxCommandError } from "../../src/errors.js";
 import { hookNames, Server } from "../../src/index.js";
+import { tmuxAtLeast } from "../support/tmux_release.js";
 
 function serverFor(fixture: TestServer): Server {
   return new Server({
@@ -289,6 +290,34 @@ describe("option reads", () => {
       expect((await session.showHooks()).get("after-new-window")).toEqual([
         "display-message first",
         "display-message second",
+      ]);
+    });
+  }, 30_000);
+
+  test("reads signed hook indices in native order and appends scalar user hooks", async () => {
+    await withServer(async (fixture) => {
+      const session = (await serverFor(fixture).snapshot()).sessions.one();
+      await session.setHook("after-new-window[1]", "display-message first");
+      await session.setHook("@report", "display-message");
+      await session.setHook("@report", " ready", { append: true });
+
+      if (tmuxAtLeast("3.8")) {
+        await session.setHook("after-new-window[-1]", "display-message signed");
+        const hooks = await session.showHooks();
+        expect(hooks.get("after-new-window")).toEqual([
+          "display-message first",
+          "display-message signed",
+        ]);
+        expect(hooks.get("@report")).toEqual(["display-message ready"]);
+        await session.unsetHook("after-new-window[-1]");
+      } else {
+        expect((await session.showOptions()).get("@report")).toBe("display-message ready");
+        await expect(
+          session.setHook("after-new-window[-1]", "display-message signed"),
+        ).rejects.toThrow(TmuxCommandError);
+      }
+      expect((await session.showHooks()).get("after-new-window")).toEqual([
+        "display-message first",
       ]);
     });
   }, 30_000);
