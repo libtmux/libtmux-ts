@@ -136,6 +136,10 @@ when the pane's application enables them. It also accepts `timeoutMs` and
 `Window.resize` documents the switch to manual sizing and how to restore the
 inherited policy. (#345)
 
+`PaneSet` outcomes narrow by status. A complete capture provides its lines
+and native reply. A complete send provides its reply and an `undefined`
+value. (#172)
+
 ### Fixed
 
 - `Server.run` and `Server.spawn` search the program's working directory when

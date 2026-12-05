@@ -6,7 +6,6 @@ import {
   TmuxServerRestartedError,
   TmuxTransportError,
 } from "../../errors.js";
-import { TmuxCommandError, TmuxServerRestartedError, TmuxTransportError } from "../../errors.js";
 import type {
   BoundedCaptureOptions,
   BoundedGridCapture,
@@ -18,8 +17,13 @@ import type { RuntimeContext } from "../runtime/context.js";
 import { timerDuration } from "../timing.js";
 import { quoteCommand } from "../transport/lexer.js";
 import { uniqueUnknownCommand } from "../transport/refusal.js";
-import { runCommand, runCommands, type PinnedCommandOptions } from "./command.js";
-import { runCommand, runCommandResult, runCommandsResult } from "./command.js";
+import {
+  runCommand,
+  runCommandResult,
+  runCommands,
+  runCommandsResult,
+  type PinnedCommandOptions,
+} from "./command.js";
 
 /**
  * Send keys to a pane.
