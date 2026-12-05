@@ -48,8 +48,10 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
-The README quickstart states each example's tmux floor. On tmux 3.7 and
-newer, the `Server.watch` recipe waits for its worker and reply on a
+The README quickstart states each example’s tmux floor and helps choose a
+screen read, output stream, or command result. The packaged control-mode
+guide covers subscriptions, busy panes, and waiting for a snapshot. On tmux
+3.7 and newer, the `Server.watch` recipe waits for its worker and reply on a
 private server. A refused shutdown leaves its address available. (#273)
 
 ## 0.1.4 (2026-11-22)
