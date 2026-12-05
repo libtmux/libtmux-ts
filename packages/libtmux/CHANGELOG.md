@@ -70,6 +70,10 @@ reattachment even when the sequence stays consecutive. (#171)
 Each input slot receives an outcome, including duplicate targets. Bounded
 concurrent work retains completed outcomes on cancellation. (#172)
 
+`PaneSet` outcomes narrow by status. A complete capture provides its lines
+and native reply. A complete send provides its reply and an `undefined`
+value. (#172)
+
 `Server.batch` rejects plans made for a different server or daemon. A second
 `Server` for the same socket and daemon can execute the plan. After a restart
 following native replies, `TmuxServerRestartedError` carries `delivery:
@@ -131,6 +135,10 @@ linked with `libutempter`. (#313)
   bytes lost to eviction or skipped when a cursor starts inside a UTF-8
   character. `endReason` reports why the tail closed. The API reference
   includes examples for reading, waiting and closing a tail. (#316)
+
+- `PaneTail.open` follows zero-padded pane IDs and keeps the same pane for the
+  life of its cursor. `PaneTail.changed` accepts zero and rejects invalid
+  active delays. (#316)
 
 - `libtmux/pane-tail` exports `TextFilter` to strip terminal escapes across
   output chunks. (#316)
