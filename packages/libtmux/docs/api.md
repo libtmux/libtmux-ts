@@ -503,9 +503,10 @@ and a kill terminates the server and every session on it. A batch runs
 mutations planned through a handle's `plan`, such as [`Session.plan`](#sessionplan), in
 order and resolves each to what it made, all from one final snapshot. It is
 not atomic: tmux stops at the first failure and leaves everything before it
-applied. A raw [`Server.cmd`](#servercmd) call can reject with
-`TmuxCommandError`, which carries tmux's stderr. See
-[`Server.batch`](#serverbatch) for partial completion before retrying a group of plans.
+applied. A direct command tmux refuses rejects with `TmuxCommandError`,
+which carries tmux's stderr. Batch validation throws its own error. A failure
+after validation gives `TmuxBatchError` with the original failure and
+the count of successful command replies.
 
 [`Server.newSession`](#servernewsession), [`Server.kill`](#serverkill), and [`Server.batch`](#serverbatch)
 
@@ -1943,15 +1944,21 @@ relaxes only the server's default when `options` names none. Every
 deadline is validated before the first command runs. A signal that has
 already fired stops the batch before its command is sent.
 
-`TmuxBatchError` carries the cause, the phase, and `applied`, the
-number of commands that replied successfully. A command that timed out
-or was abandoned may still have taken effect. A snapshot or resolver
-failure carries the full count. A snapshot from a replacement daemon
-gives a `TmuxServerRestartedError` cause with `delivery: "replied"`.
-Validation before the command loop throws its own error. A signal
-already aborted at the first command gives `applied: 0`.
-Only plans that read the snapshot need it, so a batch of kills
-resolves even when it removed the last session.
+Validation throws its own error before any planned command runs. A later
+failure gives `TmuxBatchError` with `phase` of `"command"`, `"snapshot"`
+or `"resolve"` and the original failure in `cause`. `applied` counts
+successful command replies. A timeout or cancellation can leave the
+failing command's effects in tmux.
+
+A snapshot or resolver failure carries the full count. A snapshot from a
+replacement daemon gives a `TmuxServerRestartedError` cause with
+`delivery: "replied"`. A signal already aborted at the first command gives
+`phase: "command"` and `applied: 0`. Only plans that read the snapshot need
+it, so a batch of kills resolves even when it removed the last session.
+
+@throws TypeError for invalid arguments, plan origins, or deadlines.
+@throws TmuxServerRestartedError for a known restart before dispatch.
+@throws TmuxBatchError for command, snapshot, or resolver failures.
 
 ```ts
 const [editor, logs] = await server.batch([
