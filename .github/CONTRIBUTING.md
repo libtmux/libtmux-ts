@@ -173,6 +173,14 @@ $ bun run test:docs
 All three start real tmux servers, and each fails on a server that outlives the
 block or example that made it.
 
+CI supplies each real-tmux gate with a private caller server. It fails if a
+gate contacts that server, removes its session, or resolves a socket under
+the caller's `TMUX_TMPDIR`. To run a gate with the same check:
+
+```console
+$ bun scripts/tmux_isolation/check-tmux-isolation.ts bun run test:docs
+```
+
 ### Writing an example a gate can see
 
 The fence decides whether a block is compiled. Only ` ```ts ` is collected; a
