@@ -119,6 +119,20 @@ try {
 
 More: [`examples/`](https://github.com/libtmux/libtmux-ts/tree/master/examples) are runnable programs.
 
+### Choose a pane observation
+
+| What do you need? | What to call |
+| --- | --- |
+| Rows visible now or a slice of history | `pane.capture()`. For physical rows with history-entry timestamps use `captureRows()`. For cell styles and links use `captureCells()` on its qualified tmux versions. |
+| The line that matches a prompt or message | `pane.waitForText(pattern, { timeoutMs })` returns the matching line. |
+| The screen that meets a condition | `pane.waitForCapture()` returns the sampled capture that satisfies literal presence or absence. Use `waitForStable()` when samples must agree over an interval, or `watchScreen()` for successive frames. |
+| A literal the pane will emit during an action | Await `events.armTextMatch(pane.id, text)` before the action. The match can span output notifications and survive a screen redraw. |
+| Output since an earlier read | Open `PaneTail` before the action and keep each reader’s cursor. In MCP, seed `capture_since` and reuse its cursor. Inspect the loss fields. A null MCP cursor with `streaming: false` means a fresh screen sample. |
+| The exit status of a shell command | `pane.runCommand()` reports an exit status when `outcome === "completed"`. For a process started with `server.spawn()`, use `program.wait()`. |
+
+The [control-mode guide](docs/watch.md) shows how to attach, register interest
+before an action, and close the observer.
+
 ## Start here
 
 The API is small and the pieces stack in one order. Read them in this order and
@@ -147,6 +161,7 @@ invocations a snapshot and a hundred queries make.
 <!-- toc -->
 
 - [Quick start](#quick-start)
+  - [Choose a pane observation](#choose-a-pane-observation)
 - [Start here](#start-here)
 - [Read what tmux holds](#read-what-tmux-holds)
   - [`Server.snapshot`: read the whole server once](#serversnapshot-read-the-whole-server-once)
@@ -188,9 +203,6 @@ invocations a snapshot and a hundred queries make.
   - [`Server.pipeline`: raw arguments, one result each](#serverpipeline-raw-arguments-one-result-each)
   - [`Server.newSession`: build a workspace](#servernewsession-build-a-workspace)
 - [Own and reuse tmux resources](#own-and-reuse-tmux-resources)
-  - [`ownSession` and `withOwned`: clean up a temporary workspace](#ownsession-and-withowned-clean-up-a-temporary-workspace)
-  - [`findOrCreatePane`: reuse a pane by role](#findorcreatepane-reuse-a-pane-by-role)
-  - [`adoptPane`: take over cleanup after a handoff](#adoptpane-take-over-cleanup-after-a-handoff)
 - [Run a program and read its output](#run-a-program-and-read-its-output)
   - [`Server.run`: one call, only the output](#serverrun-one-call-only-the-output)
   - [`Server.spawn`: drive it, then wait](#serverspawn-drive-it-then-wait)
@@ -213,14 +225,6 @@ invocations a snapshot and a hundred queries make.
   - [`Pane.waitForExit`: wait for a pane you did not start](#panewaitforexit-wait-for-a-pane-you-did-not-start)
   - [`waitForAnyPaneText` and `waitForAllPaneText`: wait across panes](#waitforanypanetext-and-waitforallpanetext-wait-across-panes)
 - [Watch tmux change](#watch-tmux-change)
-  - [`Server.watch`: hear changes as they happen](#serverwatch-hear-changes-as-they-happen)
-  - [`armTextMatch`: wait for output after sending input](#armtextmatch-wait-for-output-after-sending-input)
-  - [`PaneTail.open`: retain output with a cursor](#panetailopen-retain-output-with-a-cursor)
-  - [Wait for a native event or a change in a tmux format](#wait-for-a-native-event-or-a-change-in-a-tmux-format)
-  - [`pauseAfterSeconds`: pace a busy pane](#pauseafterseconds-pace-a-busy-pane)
-  - [`Server.connect`: pair commands with the observer](#serverconnect-pair-commands-with-the-observer)
-  - [Subscribing to a format](#subscribing-to-a-format)
-  - [`waitFor`: wait for something to happen](#waitfor-wait-for-something-to-happen)
 - [Choosing how work is arranged](#choosing-how-work-is-arranged)
   - [`maxInFlight`: how many commands run at once](#maxinflight-how-many-commands-run-at-once)
   - [`TmuxEngine`: put tmux behind SSH, a container, or a daemon](#tmuxengine-put-tmux-behind-ssh-a-container-or-a-daemon)
@@ -1205,109 +1209,12 @@ shell.name; // "shell"
 
 ## Own and reuse tmux resources
 
-An owner couples a handle with responsibility for destroying its tmux
-resource. Dispose it with `await using` or a callback. Call `owner.release()`
-to retrieve the handle and leave the resource alive.
+Use `ownSession()`, `ownWindow()`, or `ownPane()` when your program should
+clean up what it creates. Dispose the owner with `await using` or pass it
+to `withOwned()`. A find-or-create result identifies who owns the resource.
 
-### [`ownSession`](docs/api.md#ownsession) and [`withOwned`](docs/api.md#withowned): clean up a temporary workspace
-
-[`ownWindow`](docs/api.md#ownwindow) and [`ownPane`](docs/api.md#ownpane) let
-you give each part of the workspace a narrower lifetime.
-
-```ts
-import { Server, ownPane, ownSession, ownWindow, withOwned } from "libtmux";
-
-const server = new Server({ socketName: `ltx-${crypto.randomUUID()}` });
-try {
-  const preview = await ownSession(server, { name: "preview" });
-  await withOwned(preview, async (session) => {
-    await using window = await ownWindow(session, { name: "checks" });
-    await using pane = await ownPane(window.value);
-    console.log(pane.value.id); // e.g. "%2"
-  });
-  console.log(preview.state.status); // "cleaned"
-} finally {
-  if (await server.isAlive()) await server.kill();
-}
-```
-
-`withOwned` awaits disposal even if the callback throws. If both fail, its
-`AggregateError` holds the callback error first.
-[Disposal and release](docs/lifecycle.md)
-
-### [`findOrCreatePane`](docs/api.md#findorcreatepane): reuse a pane by role
-
-[`findOrCreateSession`](docs/api.md#findorcreatesession) and
-[`findOrCreateWindow`](docs/api.md#findorcreatewindow) match exact names.
-A pane matches an application value in a pane user option.
-
-```ts
-import { Server, findOrCreatePane } from "libtmux";
-import { findOrCreateSession, findOrCreateWindow } from "libtmux/lifecycle";
-
-const server = new Server({ socketName: `ltx-${crypto.randomUUID()}` });
-try {
-  await server.newSession({ name: "work", windowName: "shell" });
-  const work = await findOrCreateSession(server, "work");
-  await using sessionOwner = work.created ? work.owner : undefined;
-
-  const build = await findOrCreateWindow(work.value, "build");
-  await using windowOwner = build.created ? build.owner : undefined;
-
-  const role = { option: "@build_role", value: "diagnostics" };
-  const diagnostics = await findOrCreatePane(build.value, role);
-  await using paneOwner = diagnostics.created ? diagnostics.owner : undefined;
-  const again = await findOrCreatePane(build.value, role);
-  await using otherOwner = again.created ? again.owner : undefined;
-
-  console.log(work.created, build.created, diagnostics.created, again.created);
-  // false true true false
-  console.log(diagnostics.value.id === again.value.id); // true
-} finally {
-  await server.kill();
-}
-```
-
-A reused handle is borrowed. The `created` branch carries the owner.
-Calls on the same parent object serialize in this library instance. Other
-clients can race, and multiple window or pane matches raise
-[`MultipleMatchesError`][ref-multiplematcheserror].
-[Matching and reuse](docs/lifecycle.md#adopt-or-reuse-an-existing-resource)
-
-### [`adoptPane`](docs/api.md#adoptpane): take over cleanup after a handoff
-
-Adoption accepts responsibility for the current object with an exact ID on
-the selected server. [`adoptSession`](docs/api.md#adoptsession) and
-[`adoptWindow`](docs/api.md#adoptwindow) take over larger resources.
-Disposing an adopted window destroys all its links and panes.
-
-```ts
-import { Server, withOwned } from "libtmux";
-import { adoptPane } from "libtmux/lifecycle";
-
-const server = new Server({ socketName: `ltx-${crypto.randomUUID()}` });
-try {
-  const work = await server.newSession({ name: "work" });
-  const window = work.windows.one();
-  const shell = window.panes.one();
-  const handedOff = await window.split();
-
-  await withOwned(await adoptPane(server, handedOff.id), async (pane) => {
-    console.log(pane.id); // e.g. "%1"
-  });
-  const { panes } = await server.snapshot();
-  const shellRemains = panes.exists({ id: shell.id });
-  const handoffRemains = panes.exists({ id: handedOff.id });
-  console.log(shellRemains, handoffRemains); // true false
-} finally {
-  await server.kill();
-}
-```
-
-An ID from an earlier snapshot can identify a different resource after a
-server restart. The receipt returned by adoption binds later cleanup to
-the accepted daemon generation.
-[Adoption and receipts](docs/lifecycle.md#adopt-or-reuse-an-existing-resource)
+The [ownership guide](docs/lifecycle.md) shows how to match a pane by role,
+adopt a handed-off resource, and retry a failed disposal.
 
 ## Run a program and read its output
 
@@ -1795,277 +1702,12 @@ try {
 
 ## Watch tmux change
 
-A snapshot answers what is true now. [`server.watch()`][ref-server-watch]
-answers what changed, over one persistent `tmux -C` connection with no command
-per read.
+Open a session-scoped control connection with `server.watch()` on tmux 3.7
+or newer. Subscribe before the action whose events you need. Keep the
+connection open while you read, then close it with `await using`.
 
-### [`Server.watch`][ref-server-watch]: hear changes as they happen
-
-Each `watch()` or `connect()` owns a real attached tmux client until it closes:
-
-- The client appears in snapshots and increments `session_attached`.
-- Client hooks and policy such as `destroy-unattached` see it.
-- Several watches or connections create several clients.
-
-<!-- static: reads every event until the process is interrupted -->
-
-```ts
-import { Server } from "libtmux";
-
-const server = new Server({ socketName: "libtmux-watch" });
-try {
-  const session = await server.newSession({ name: "work" });
-  await using events = server.watch({ target: session.id });
-  await events.ready(); // attached; changes from here on are announced
-
-  for await (const event of events) {
-    if (event.kind === "window-add") console.log("opened", event.windowId);
-    if (event.kind === "output") process.stdout.write(event.data);
-  }
-} finally {
-  await server.kill();
-}
-```
-
-- Events are a discriminated union, so `event.kind` narrows the rest of the
-  shape with no cast. Names are tmux's own, without the leading `%`.
-- A notification this version does not model arrives as
-  `{ kind: "unknown", name, args }` rather than being dropped.
-- The stream is an `AsyncDisposable`, so `await using` ends the tmux process when
-  the scope exits, including on a thrown error. `events.close()` is the same
-  operation where `lib` lacks `ESNext.Disposable`.
-- A consumer that falls behind loses its oldest events; `events.dropped` counts
-  them and `bufferSize` sets the bound. [More](docs/contracts.md#watching).
-
-Set `outputBytes: true` on `watch` or `connect` to receive each output event's
-owned `Uint8Array` in `event.bytes`, including invalid UTF-8 and NUL. `data`
-remains decoded text. `maxBufferedOutputBytes` defaults to 1 MiB per subscriber;
-`droppedOutputBytes` counts discarded raw bytes. A gap cannot be replayed.
-
-### [`armTextMatch`][ref-tmuxeventstream]: wait for output after sending input
-
-Await registration before typing into the pane. The match can span several
-notifications from that pane.
-
-```ts
-await using events = server.watch({ target: session.id });
-const { matched } = await events.armTextMatch(pane.id, "words 5", {
-  timeoutMs: 5_000,
-});
-await pane.sendKeys("printf 'words %s\\n' 5");
-await matched;
-```
-
-A match confirms receipt of decoded text, including terminal echo.
-
-### [`PaneTail.open`](src/pane_tail.ts): retain output with a cursor
-
-`libtmux/pane-tail` follows a pane's filtered text from the time the tail opens.
-Pass a fresh [`Server.watch`][ref-server-watch] stream for its session. The watch
-requires tmux 3.7 or newer. [`Pane.capture`][ref-pane-capture] reads the screen.
-
-```ts
-import { Server } from "libtmux";
-import { PaneTail } from "libtmux/pane-tail";
-
-const server = new Server({
-  socketName: `libtmux-tail-${process.pid}`,
-  configFile: "/dev/null",
-});
-try {
-  const session = await server.newSession({
-    name: "tail",
-    shellCommand: "cat",
-  });
-  const pane = session.panes.one();
-  await using tail = await PaneTail.open(
-    server.watch({ target: session.id }),
-    pane.id,
-  );
-
-  const cursor = tail.cursor;
-  const arriving = tail.changed(5_000);
-  await pane.sendKeys("x", { enter: false, literal: true });
-  const change = await arriving;
-  if (change !== "changed")
-    throw new Error(`Waiting for output ended with ${change}`);
-
-  const next = tail.read(cursor);
-  console.log(next.text, next.missedBytes); // x 0
-  console.log(tail.read(next.cursor).text === ""); // true
-} finally {
-  await server.kill();
-}
-```
-
-Save the returned cursor for the next read of the same tail. `maxBytes` bounds
-retention to 256 KiB by default. `missedBytes` counts the filtered UTF-8 bytes
-evicted between the saved cursor and the retained text.
-
-`await using` closes the watch. The tail ends on a reconnect or dropped events
-and records the cause in `endReason`.
-[More about pane-tail cursors](docs/contracts.md#retain-pane-output-with-cursors).
-
-### Wait for a native event or a change in a tmux format
-
-On tmux 3.8 or newer, `Server.armEvent` registers a one-shot wait before
-another controller calls `Server.fireEvent`. tmux supplies the target
-fields. The default payload is the native transcript. Request line fields
-when values fit on one line and every event has the same field layout.
-With a native filter, the transcript also includes rejected events.
-An external `wait-for -E -w` can end that wait with only rejected payloads.
-
-```ts
-if (await server.versionAtLeast("3.8")) {
-  await using wait = await server.armEvent("@build-ready", {
-    payload: "fields",
-    timeoutMs: 5_000,
-  });
-  await server.fireEvent("@build-ready", { target: pane.id });
-  console.log((await wait.result).fields?.get("pane"));
-}
-```
-
-Use `Server.createFormatMonitor` when tmux should sample a value once a
-second. The first sample establishes its baseline. Arm the monitor before
-the change you want to observe, and dispose it when finished.
-`Server.showFormatMonitors` lists monitors stored directly in one hook
-table.
-
-```ts
-if (await server.versionAtLeast("3.8")) {
-  const at = { scope: "pane", target: pane.id } as const;
-  await using monitor = await server.createFormatMonitor({
-    at,
-    format: "#{pane_title}",
-    target: { pane: pane.id },
-  });
-  console.log((await server.showFormatMonitors(at)).map(({ name }) => name));
-}
-```
-
-### [`pauseAfterSeconds`][ref-watchoptions]: pace a busy pane
-
-tmux kills a client that lets a pane's output back up, so five minutes behind
-ends the whole connection with `too far behind`. `pauseAfterSeconds` asks tmux to
-pause the one pane instead:
-
-```ts
-await using paced = server.watch({ pauseAfterSeconds: 5 });
-```
-
-tmux then reports `pause` for the pane it stopped, the connection asks it back
-at once, and `continue` follows. The pair records what was missed; there is
-nothing to act on.
-
-### [`Server.connect`][ref-server-connect]: pair commands with the observer
-
-`watch()` is the notification observer. `connect()` adds the same event channel
-and daemon-lifetime tracking to a server; its commands still use ordinary tmux
-processes, and the API is the same [`Server`][ref-server].
-
-- A connection attaches, so it needs a session. `connect()` on a server with
-  none fails with tmux's own words.
-- Name the session with `target`; a client hears about the session it attached
-  to.
-- A connection can reopen itself with `watch({ reconnect: { attempts: 3 } })`,
-  which reports a `reconnected` event. It is off by default.
-
-```ts
-await server.connect(); // LibTmuxError: ... could not attach: no sessions
-```
-
-Commands remain process-boundary invocations, because control mode cannot
-delimit arbitrary alias-expanded or waiting command output truthfully:
-
-<!-- static: reads every event until the process is interrupted -->
-
-```ts
-await using live = await server.connect();
-
-for await (const event of live.subscribe()) {
-  if (event.kind !== "window-add") continue;
-  // One atomic invocation: identity plus four listings.
-  const snapshot = await live.snapshot();
-  console.log(snapshot.windows.count());
-}
-```
-
-### Subscribing to a format
-
-A snapshot reads a format when you ask for it. A subscription reports it when it
-changes:
-
-```ts
-await using events = server.watch({
-  subscriptions: [
-    { format: "#{pane_current_command}", name: "cmd", scope: "all-panes" },
-  ],
-});
-
-const report = await events.find(
-  (event) => event.kind === "subscription-changed",
-);
-if (report?.kind === "subscription-changed")
-  console.log(report.name, report.value);
-```
-
-- tmux expands each subscription at most once per second and reports only when
-  the value differs, so each report marks a change. The first evaluation always
-  reports.
-- `scope` takes a pane or window id, `"all-panes"`, or `"all-windows"`.
-- A connected server adds and drops subscriptions while it runs with
-  [`subscribeFormat`][ref-connected-subscribeformat] and
-  [`unsubscribeFormat`][ref-connected-unsubscribeformat].
-
-### [`waitFor`][ref-connected-waitfor]: wait for something to happen
-
-Most work is "do this, then wait until that". `waitFor` is the join between a
-snapshot and the stream, and it subscribes before it reads, so a change that
-lands in between is still seen:
-
-```ts
-await using live = await server.connect();
-
-await session.newWindow({ name: "build" });
-const settled = await live.waitFor((server) =>
-  server.windows.exists({ name: "build" }),
-);
-```
-
-To wait for a single event, [`find`][ref-tmuxeventstream] takes the first one
-that matches and gives up on a deadline. Each [`subscribe()`][ref-connected-subscribe] is an
-independent view with its own buffer:
-
-<!-- static: waits for a window the reader opens -->
-
-```ts
-const opened = await live
-  .subscribe()
-  .find((event) => event.kind === "window-add");
-```
-
-The same wait, asserting what it returned, and `find` with a deadline that
-answers `undefined` when the thing does not happen:
-
-```ts
-await using connected = await server.connect();
-
-await session.newWindow({ name: "build" });
-const settled = await connected.waitFor((current) =>
-  current.windows.exists({ name: "build" }),
-);
-
-settled.windows.count({ name: "build" }); // 1
-```
-
-```ts
-const opened = await live
-  .subscribe()
-  .find((event) => event.kind === "window-add", {
-    timeoutMs: 5_000,
-  });
-```
+The [control-mode guide](docs/watch.md) covers subscriptions, dropped
+events, busy panes, and waiting for a change to appear in a snapshot.
 
 ## Choosing how work is arranged
 
@@ -2955,7 +2597,7 @@ constant surface. Each model is also its own subpath:
   and pane input policy.
 - Import `ActivityJournal` from `libtmux/activity-journal` to retain command reports and pane events.
 - `libtmux/pane-tail` to
-  [follow pane output with a cursor](#panetailopen-retain-output-with-a-cursor).
+  [follow pane output with a cursor](docs/watch.md#panetailopen-retain-output-with-a-cursor).
 
 ## What it leaves out
 
