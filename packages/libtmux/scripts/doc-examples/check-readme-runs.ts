@@ -9,7 +9,12 @@ import {
   makeTestDirectory,
 } from "../../src/_internal/test/testkit.js";
 import { packageRoot } from "../package_root.js";
-import { bindingsFor, fencedBlocks, splitForExecution, type Example } from "./example_harness.js";
+import {
+  bindingsFor,
+  readGuideExamples,
+  splitForExecution,
+  type Example,
+} from "./example_harness.js";
 import { sweepStrayTmux } from "./tmux_sweep.js";
 
 /**
@@ -29,8 +34,6 @@ import { sweepStrayTmux } from "./tmux_sweep.js";
  * and is reported as excused rather than passing. Everything else runs, so a
  * block added tomorrow is executed without anyone remembering to say so.
  */
-
-const OUTPUT = "README.md";
 
 /**
  * Commands a machine running this can be assumed to have.
@@ -103,9 +106,7 @@ function generate(examples: readonly Example[]): string {
   return `${imports.join("\n")}\n\n${bodies.join("\n")}`;
 }
 
-const readme = await Bun.file(join(packageRoot, OUTPUT)).text();
-const blocks = fencedBlocks(readme, (line) => `${OUTPUT}:${String(line)}`);
-if (blocks.length === 0) throw new Error(`no \`\`\`ts blocks found in ${OUTPUT}`);
+const blocks = await readGuideExamples();
 
 const { STAYS_UP_COMMANDS } = await import("./readme_world.js");
 const supplied = new Set([...STAYS_UP_COMMANDS, "make"]);
@@ -242,24 +243,24 @@ for (const outcome of failed) {
 }
 if (leaks.length > 0) {
   process.stderr.write(`${leaks.join("\n")}\n`);
-  process.stderr.write(`\n${OUTPUT} examples left tmux servers behind.\n`);
+  process.stderr.write(`\nGuide examples left tmux servers behind.\n`);
   process.exit(1);
 }
 if (strayServers.length > 0) {
   process.stderr.write(`${strayServers.join("\n")}\n`);
   process.stderr.write(
-    `\n${OUTPUT} examples left tmux servers behind that this package's own fixtures do not track — a block built its own \`new Server()\` and nothing killed it. Killed above; the run is not clean.\n`,
+    `\nGuide examples left tmux servers behind that this package's own fixtures do not track — a block built its own \`new Server()\` and nothing killed it. Killed above; the run is not clean.\n`,
   );
   process.exit(1);
 }
 if (failed.length > 0) {
   process.stderr.write(
-    `\n${OUTPUT} examples that do not run. Fix the example, or mark it \`<!-- static: why -->\` when its effect cannot be observed here.\n`,
+    `\nGuide examples that do not run. Fix the example, or mark it \`<!-- static: why -->\` when its effect cannot be observed here.\n`,
   );
   process.exit(1);
 }
 process.stdout.write(
-  `${OUTPUT} examples: ${String(ran.length)} executed, ${String(covered.length)} covered by a runnable twin, ${String(excused.length)} excused\n`,
+  `Guide examples: ${String(ran.length)} executed, ${String(covered.length)} covered by a runnable twin, ${String(excused.length)} excused\n`,
 );
 for (const outcome of excused) {
   process.stdout.write(`  excused ${outcome.origin}: ${outcome.detail ?? ""}\n`);
