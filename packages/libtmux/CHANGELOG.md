@@ -53,6 +53,9 @@ Entries of that kind from before it existed are listed below.
 acquisition. `Window.selectLayout`, `Window.select`, and `Pane.select` accept
 command options so callers can cancel layout and focus requests.
 
+`Window.rename` accepts command options to cancel a pending rename or set
+its deadline.
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`
