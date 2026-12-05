@@ -121,14 +121,14 @@ More: [`examples/`](https://github.com/libtmux/libtmux-ts/tree/master/examples) 
 
 ### Choose a pane observation
 
-| What do you need? | What to call |
-| --- | --- |
-| Rows visible now or a slice of history | `pane.capture()`. For physical rows with history-entry timestamps use `captureRows()`. For cell styles and links use `captureCells()` on its qualified tmux versions. |
-| The line that matches a prompt or message | `pane.waitForText(pattern, { timeoutMs })` returns the matching line. |
-| The screen that meets a condition | `pane.waitForCapture()` returns the sampled capture that satisfies literal presence or absence. Use `waitForStable()` when samples must agree over an interval, or `watchScreen()` for successive frames. |
-| A literal the pane will emit during an action | Await `events.armTextMatch(pane.id, text)` before the action. The match can span output notifications and survive a screen redraw. |
-| Output since an earlier read | Open `PaneTail` before the action and keep each reader’s cursor. In MCP, seed `capture_since` and reuse its cursor. Inspect the loss fields. A null MCP cursor with `streaming: false` means a fresh screen sample. |
-| The exit status of a shell command | `pane.runCommand()` reports an exit status when `outcome === "completed"`. For a process started with `server.spawn()`, use `program.wait()`. |
+| What do you need?                             | What to call                                                                                                                                                                                                        |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rows visible now or a slice of history        | `pane.capture()`. For physical rows with history-entry timestamps use `captureRows()`. For cell styles and links use `captureCells()` on its qualified tmux versions.                                               |
+| The line that matches a prompt or message     | `pane.waitForText(pattern, { timeoutMs })` returns the matching line.                                                                                                                                               |
+| The screen that meets a condition             | `pane.waitForCapture()` returns the sampled capture that satisfies literal presence or absence. Use `waitForStable()` when samples must agree over an interval, or `watchScreen()` for successive frames.           |
+| A literal the pane will emit during an action | Await `events.armTextMatch(pane.id, text)` before the action. The match can span output notifications and survive a screen redraw.                                                                                  |
+| Output since an earlier read                  | Open `PaneTail` before the action and keep each reader’s cursor. In MCP, seed `capture_since` and reuse its cursor. Inspect the loss fields. A null MCP cursor with `streaming: false` means a fresh screen sample. |
+| The exit status of a shell command            | `pane.runCommand()` reports an exit status when `outcome === "completed"`. For a process started with `server.spawn()`, use `program.wait()`.                                                                       |
 
 The [control-mode guide](docs/watch.md) shows how to attach, register interest
 before an action, and close the observer.

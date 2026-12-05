@@ -111,8 +111,8 @@ Or with Bun:
 $ bun quickstart.ts
 ```
 
-More: [`examples/quickstart`](examples/quickstart) runs the same calls and adds
-a pane action and a failed command.
+The [runnable quickstart](examples/quickstart) adds a pane action and a failed
+command. To read what happens next, [choose a pane observation](packages/libtmux/README.md#choose-a-pane-observation).
 
 ## Find sessions, windows and panes
 
