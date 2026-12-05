@@ -131,8 +131,9 @@ when a shell prompt arrives before the command's output. (#402)
   in `bun.lock` before packing the release. (#301)
 
 - The pane observation example compares echoed input, erased output, reflow, redraw and command completion on a private tmux server.
-  The comparison requires tmux 3.8 or newer. Older supported releases report
-  the command-completion refusal. (#346)
+  Its guide distinguishes screen samples, matching lines, future output, MCP
+  cursor reads, and command exit status. The full comparison requires tmux 3.8
+  or newer. Older supported releases report the command-completion refusal. (#346)
 
 ### Development
 
