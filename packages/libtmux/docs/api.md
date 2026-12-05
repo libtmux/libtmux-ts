@@ -2278,12 +2278,13 @@ await window.kill();
 #### `Window.rename`
 
 ```ts
-rename(name: string): Promise<void>
+rename(name: string, options?: CommandOptions): Promise<void>
 ```
 
 Rename this window.
 
 Refuses a name the supported servers would not store identically.
+An abort can stop the wait after tmux has renamed the window.
 
 ```ts
 await window.rename("editor");
