@@ -79,6 +79,9 @@ release. (#225)
 scope. `TmuxOptionName` also admits caller-defined `@` options and array
 elements. (#225)
 
+`showHooks` retains tmux 3.8 string keys such as `[-1]` in native order.
+Built-in hooks append commands. An `@` user hook appends text. (#325)
+
 `hookNames` lists native hooks by scope and tmux release. `setHook`,
 `unsetHook`, and `showHooks` type their names by scope. TypeScript callers
 must narrow a general `string` before passing it to `setHook` or `unsetHook`.
