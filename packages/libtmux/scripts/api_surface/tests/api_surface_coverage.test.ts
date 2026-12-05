@@ -290,14 +290,37 @@ describe("api surface coverage", () => {
     expect(handles.filter((name) => !parsed.has(name))).toEqual([]);
   });
 
-  test("retains the mapped return type of a member with a body", async () => {
+  test("retains the mapped return type of a member with a body", () => {
+    const [entry] = classesOf(
+      `export class Planner {
+  results<T>(): Promise<{
+    -readonly [K in keyof T]: T[K];
+  }> {
+    throw new Error("fixture");
+  }
+}`,
+      "src/planner.ts",
+    );
+
+    expect(entry?.members[0]?.signature).toBe(
+      "results<T>(): Promise<{ -readonly [K in keyof T]: T[K]; }>",
+    );
+  });
+
+  test("uses the exported result tuple in the batch signature", async () => {
     const server = (await readApiSurface()).find((entry) => entry.name === "Server");
     const batch = server?.members.find(({ name }) => name === "batch");
+    const tuple = (await readRootApiSurface()).find((entry) => entry.name === "BatchResults");
 
-    expect(batch?.signature).toContain(
-      "-readonly [K in keyof T]: T[K] extends PlannedOperation<infer R> ? R : never;",
-    );
-    expect(batch?.signature).toEndWith("}>");
+    expect(batch?.signature).toEndWith(": Promise<BatchResults<T>>");
+    expect(tuple?.kind).toBe("type");
+    expect(tuple?.signatures).toEqual([
+      [
+        "type BatchResults<Plans extends readonly PlannedOperation<unknown>[]> = {",
+        "  -readonly [K in keyof Plans]: Plans[K] extends PlannedOperation<infer R> ? R : never;",
+        "};",
+      ].join("\n"),
+    ]);
   });
 
   test("keeps every root overload and omits its implementation", async () => {
