@@ -483,9 +483,10 @@ export class Window {
    * ```
    *
    * Refuses a name the supported servers would not store identically.
+   * An abort can stop the wait after tmux has renamed the window.
    */
-  rename(name: string): Promise<void> {
-    return renameWindow(runtimeForHandle(this), this.id, name);
+  rename(name: string, options?: CommandOptions): Promise<void> {
+    return renameWindow(runtimeForHandle(this), this.id, name, options);
   }
 
   /**
