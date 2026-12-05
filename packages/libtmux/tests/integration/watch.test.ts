@@ -854,31 +854,26 @@ describeControl("Server.watch", () => {
   test("gives each outage its own reconnect budget", async () => {
     await withServer(async (fixture) => {
       const server = serverFor(fixture);
-      const before = new Set(await clientNames(server));
+      const before = new Set((await server.clients()).map((client) => client.name));
       const events = server.watch({ reconnect: { attempts: 1, delayMs: 30 } });
       let reconnects = 0;
       const drain = (async () => {
         for await (const event of events) if (event.kind === "reconnected") reconnects += 1;
       })();
       try {
-        // A budget that is never restored reads as "reconnect once ever", so a
-        // long-lived watcher stops recovering after N drops across its whole
-        // life and reports nothing when it does.
+        await events.ready();
+        // Each pass detaches one attached observer. The reconnect event means
+        // its replacement is ready for the next pass.
         for (let outage = 1; outage <= 3; outage += 1) {
-          // Detaching can land while the client is still attaching, in which
-          // case it detaches nothing and there is no outage to recover from.
-          // Driving it until the reconnect is observed tests the budget rather
-          // than the timing of one command.
-          // eslint-disable-next-line no-await-in-loop -- one outage at a time, by design.
-          await waitUntil(
-            async () => {
-              if (reconnects >= outage) return true;
-              await detachOwn(server, before);
-              await new Promise((resolve) => setTimeout(resolve, 150));
-              return reconnects >= outage;
-            },
-            `reconnect ${String(outage)}`,
-          );
+          // eslint-disable-next-line no-await-in-loop -- the client changes after each outage.
+          const clients = await server.clients();
+          // eslint-disable-next-line no-await-in-loop -- confirm the detach before observing recovery.
+          await clients
+            .filter((client) => !before.has(client.name))
+            .one()
+            .detach();
+          // eslint-disable-next-line no-await-in-loop -- finish this outage before triggering another.
+          await waitUntil(() => reconnects >= outage, `reconnect ${String(outage)}`);
           expect(reconnects).toBe(outage);
         }
       } finally {
