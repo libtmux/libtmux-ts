@@ -49,6 +49,10 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+- `Pane.waitForCapture` returns the screen sample that matched a literal
+  presence or absence check. `PaneCaptureWaitError` carries the cause and
+  the last successful sample, when available. (#318)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`

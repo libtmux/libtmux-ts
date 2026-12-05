@@ -190,6 +190,7 @@ describe("package contract", () => {
       "OptionScope",
       "OutputLostError",
       "Pane",
+      "PaneCaptureWaitError",
       "PaneDirection",
       "Program",
       "ProgramStartError",
