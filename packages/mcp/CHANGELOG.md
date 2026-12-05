@@ -48,7 +48,9 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 ### Changes
 
 `capture_pane` and `capture_since` cancel tmux reads when the SDK client
-cancels a request, including cursor seeding and fallback capture. (#348)
+cancels a request, including cursor seeding and fallback capture.
+A reversed row range reads only the newest rows allowed by the capture
+limits. (#348)
 
 `get_server_info` returns `libraryFeatures` and `libraryWorkarounds` in text
 and structured results. The version, daemon PID and counts come from one
