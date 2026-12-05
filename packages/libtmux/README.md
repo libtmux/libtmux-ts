@@ -186,9 +186,6 @@ invocations a snapshot and a hundred queries make.
   - [`Server.pipeline`: raw arguments, one result each](#serverpipeline-raw-arguments-one-result-each)
   - [`Server.newSession`: build a workspace](#servernewsession-build-a-workspace)
 - [Own and reuse tmux resources](#own-and-reuse-tmux-resources)
-  - [`ownSession` and `withOwned`: clean up a temporary workspace](#ownsession-and-withowned-clean-up-a-temporary-workspace)
-  - [`findOrCreatePane`: reuse a pane by role](#findorcreatepane-reuse-a-pane-by-role)
-  - [`adoptPane`: take over cleanup after a handoff](#adoptpane-take-over-cleanup-after-a-handoff)
 - [Run a program and read its output](#run-a-program-and-read-its-output)
   - [`Server.run`: one call, only the output](#serverrun-one-call-only-the-output)
   - [`Server.spawn`: drive it, then wait](#serverspawn-drive-it-then-wait)
@@ -992,109 +989,12 @@ shell.name; // "shell"
 
 ## Own and reuse tmux resources
 
-An owner couples a handle with responsibility for destroying its tmux
-resource. Dispose it with `await using` or a callback. Call `owner.release()`
-to retrieve the handle and leave the resource alive.
+Use `ownSession()`, `ownWindow()`, or `ownPane()` when your program should
+clean up what it creates. Dispose the owner with `await using` or pass it
+to `withOwned()`. A find-or-create result identifies who owns the resource.
 
-### [`ownSession`](docs/api.md#ownsession) and [`withOwned`](docs/api.md#withowned): clean up a temporary workspace
-
-[`ownWindow`](docs/api.md#ownwindow) and [`ownPane`](docs/api.md#ownpane) let
-you give each part of the workspace a narrower lifetime.
-
-```ts
-import { Server, ownPane, ownSession, ownWindow, withOwned } from "libtmux";
-
-const server = new Server({ socketName: `ltx-${crypto.randomUUID()}` });
-try {
-  const preview = await ownSession(server, { name: "preview" });
-  await withOwned(preview, async (session) => {
-    await using window = await ownWindow(session, { name: "checks" });
-    await using pane = await ownPane(window.value);
-    console.log(pane.value.id); // e.g. "%2"
-  });
-  console.log(preview.state.status); // "cleaned"
-} finally {
-  if (await server.isAlive()) await server.kill();
-}
-```
-
-`withOwned` awaits disposal even if the callback throws. If both fail, its
-`AggregateError` holds the callback error first.
-[Disposal and release](docs/lifecycle.md)
-
-### [`findOrCreatePane`](docs/api.md#findorcreatepane): reuse a pane by role
-
-[`findOrCreateSession`](docs/api.md#findorcreatesession) and
-[`findOrCreateWindow`](docs/api.md#findorcreatewindow) match exact names.
-A pane matches an application value in a pane user option.
-
-```ts
-import { Server, findOrCreatePane } from "libtmux";
-import { findOrCreateSession, findOrCreateWindow } from "libtmux/lifecycle";
-
-const server = new Server({ socketName: `ltx-${crypto.randomUUID()}` });
-try {
-  await server.newSession({ name: "work", windowName: "shell" });
-  const work = await findOrCreateSession(server, "work");
-  await using sessionOwner = work.created ? work.owner : undefined;
-
-  const build = await findOrCreateWindow(work.value, "build");
-  await using windowOwner = build.created ? build.owner : undefined;
-
-  const role = { option: "@build_role", value: "diagnostics" };
-  const diagnostics = await findOrCreatePane(build.value, role);
-  await using paneOwner = diagnostics.created ? diagnostics.owner : undefined;
-  const again = await findOrCreatePane(build.value, role);
-  await using otherOwner = again.created ? again.owner : undefined;
-
-  console.log(work.created, build.created, diagnostics.created, again.created);
-  // false true true false
-  console.log(diagnostics.value.id === again.value.id); // true
-} finally {
-  await server.kill();
-}
-```
-
-A reused handle is borrowed. The `created` branch carries the owner.
-Calls on the same parent object serialize in this library instance. Other
-clients can race, and multiple window or pane matches raise
-[`MultipleMatchesError`][ref-multiplematcheserror].
-[Matching and reuse](docs/lifecycle.md#adopt-or-reuse-an-existing-resource)
-
-### [`adoptPane`](docs/api.md#adoptpane): take over cleanup after a handoff
-
-Adoption accepts responsibility for the current object with an exact ID on
-the selected server. [`adoptSession`](docs/api.md#adoptsession) and
-[`adoptWindow`](docs/api.md#adoptwindow) take over larger resources.
-Disposing an adopted window destroys all its links and panes.
-
-```ts
-import { Server, withOwned } from "libtmux";
-import { adoptPane } from "libtmux/lifecycle";
-
-const server = new Server({ socketName: `ltx-${crypto.randomUUID()}` });
-try {
-  const work = await server.newSession({ name: "work" });
-  const window = work.windows.one();
-  const shell = window.panes.one();
-  const handedOff = await window.split();
-
-  await withOwned(await adoptPane(server, handedOff.id), async (pane) => {
-    console.log(pane.id); // e.g. "%1"
-  });
-  const { panes } = await server.snapshot();
-  const shellRemains = panes.exists({ id: shell.id });
-  const handoffRemains = panes.exists({ id: handedOff.id });
-  console.log(shellRemains, handoffRemains); // true false
-} finally {
-  await server.kill();
-}
-```
-
-An ID from an earlier snapshot can identify a different resource after a
-server restart. The receipt returned by adoption binds later cleanup to
-the accepted daemon generation.
-[Adoption and receipts](docs/lifecycle.md#adopt-or-reuse-an-existing-resource)
+The [ownership guide](docs/lifecycle.md) shows how to match a pane by role,
+adopt a handed-off resource, and retry a failed disposal.
 
 ## Run a program and read its output
 
