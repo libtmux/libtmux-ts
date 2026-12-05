@@ -616,4 +616,4 @@ retainedTail.close("expired");
 retainedTail.close("hub_closed");
 
 // @ts-expect-error Bounded capture accepts a deadline or signal for the read.
-cancelPane.captureBounded({ byteLimit: 1_000, lineLimit: 1, stdin: "text" });
+void cancelPane.captureBounded({ byteLimit: 1_000, lineLimit: 1, stdin: "text" });
