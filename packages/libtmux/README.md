@@ -118,6 +118,18 @@ try {
 
 More: [`examples/`](https://github.com/libtmux/libtmux-ts/tree/master/examples) are runnable programs.
 
+### Choose a pane observation
+
+| What do you need? | What to call |
+| --- | --- |
+| The rows visible now or a range of scrollback | `pane.capture()` returns the rendered rows at one instant. |
+| The line containing a prompt or message | `pane.waitForText(pattern, { timeoutMs })` returns the matching line on tmux 3.8+. |
+| Output produced during an action | Target the session with `server.watch()` and await `events.ready()` before the action. Read the pane’s output events. This requires tmux 3.7+. |
+| Output since an earlier MCP read | Seed `capture_since` and pass its cursor back. Check `streaming` and `missedBytes` before treating the result as continuous. |
+| The exit status of a command | Use `program.wait()` for a process you started, or `pane.waitForCommand()` with a shell that emits command markers. Both require tmux 3.8+. |
+
+For session events and subscriptions, see the [control-mode guide](docs/watch.md).
+
 ## Start here
 
 The API is small and the pieces stack in one order. Read them in this order and
@@ -146,6 +158,7 @@ invocations a snapshot and a hundred queries make.
 <!-- toc -->
 
 - [Quick start](#quick-start)
+  - [Choose a pane observation](#choose-a-pane-observation)
 - [Start here](#start-here)
 - [Read what tmux holds](#read-what-tmux-holds)
   - [`Server.snapshot`: read the whole server once](#serversnapshot-read-the-whole-server-once)
@@ -204,11 +217,6 @@ invocations a snapshot and a hundred queries make.
   - [`Pane.waitForCommand`: a command's status from the shell's marks](#panewaitforcommand-a-commands-status-from-the-shells-marks)
   - [`Pane.waitForExit`: wait for a pane you did not start](#panewaitforexit-wait-for-a-pane-you-did-not-start)
 - [Watch tmux change](#watch-tmux-change)
-  - [`Server.watch`: hear changes as they happen](#serverwatch-hear-changes-as-they-happen)
-  - [`pauseAfterSeconds`: pace a busy pane](#pauseafterseconds-pace-a-busy-pane)
-  - [`Server.connect`: pair commands with the observer](#serverconnect-pair-commands-with-the-observer)
-  - [Subscribing to a format](#subscribing-to-a-format)
-  - [`waitFor`: wait for something to happen](#waitfor-wait-for-something-to-happen)
 - [Choosing how work is arranged](#choosing-how-work-is-arranged)
   - [`maxInFlight`: how many commands run at once](#maxinflight-how-many-commands-run-at-once)
   - [`TmuxEngine`: put tmux behind SSH, a container, or a daemon](#tmuxengine-put-tmux-behind-ssh-a-container-or-a-daemon)
@@ -1399,156 +1407,12 @@ const { exitCode } = await pane.waitForExit({ timeoutMs: 30_000 });
 
 ## Watch tmux change
 
-A snapshot answers what is true now. [`server.watch()`][ref-server-watch]
-answers what changed, over one persistent `tmux -C` connection with no command
-per read.
+Open a session-scoped control connection with `server.watch()` on tmux 3.7
+or newer. Await `events.ready()` before the action whose events you need. Keep the
+connection open while you read, then close it with `await using`.
 
-### [`Server.watch`][ref-server-watch]: hear changes as they happen
-
-Each `watch()` or `connect()` owns a real attached tmux client until it closes:
-
-- The client appears in snapshots and increments `session_attached`.
-- Client hooks and policy such as `destroy-unattached` see it.
-- Several watches or connections create several clients.
-
-<!-- static: reads every event until the process is interrupted -->
-
-```ts
-import { Server } from "libtmux";
-
-const server = new Server({ socketName: "libtmux-watch" });
-try {
-  const session = await server.newSession({ name: "work" });
-  await using events = server.watch({ target: session.id });
-  await events.ready(); // attached; changes from here on are announced
-
-  for await (const event of events) {
-    if (event.kind === "window-add") console.log("opened", event.windowId);
-    if (event.kind === "output") process.stdout.write(event.data);
-  }
-} finally {
-  await server.kill();
-}
-```
-
-- Events are a discriminated union, so `event.kind` narrows the rest of the
-  shape with no cast. Names are tmux's own, without the leading `%`.
-- A notification this version does not model arrives as
-  `{ kind: "unknown", name, args }` rather than being dropped.
-- The stream is an `AsyncDisposable`, so `await using` ends the tmux process when
-  the scope exits, including on a thrown error. `events.close()` is the same
-  operation where `lib` lacks `ESNext.Disposable`.
-- A consumer that falls behind loses its oldest events; `events.dropped` counts
-  them and `bufferSize` sets the bound. [More](docs/contracts.md#watching).
-
-### [`pauseAfterSeconds`][ref-watchoptions]: pace a busy pane
-
-tmux kills a client that lets a pane's output back up, so five minutes behind
-ends the whole connection with `too far behind`. `pauseAfterSeconds` asks tmux to
-pause the one pane instead:
-
-```ts
-await using paced = server.watch({ pauseAfterSeconds: 5 });
-```
-
-tmux then reports `pause` for the pane it stopped, the connection asks it back
-at once, and `continue` follows. The pair records what was missed; there is
-nothing to act on.
-
-### [`Server.connect`][ref-server-connect]: pair commands with the observer
-
-`watch()` is the notification observer. `connect()` adds the same event channel
-and daemon-lifetime tracking to a server; its commands still use ordinary tmux
-processes, and the API is the same [`Server`][ref-server].
-
-- A connection attaches, so it needs a session. `connect()` on a server with
-  none fails with tmux's own words.
-- Name the session with `target`; a client hears about the session it attached
-  to.
-- A connection can reopen itself with `watch({ reconnect: { attempts: 3 } })`,
-  which reports a `reconnected` event. It is off by default.
-
-```ts
-await server.connect(); // LibTmuxError: ... could not attach: no sessions
-```
-
-Commands remain process-boundary invocations, because control mode cannot
-delimit arbitrary alias-expanded or waiting command output truthfully:
-
-<!-- static: reads every event until the process is interrupted -->
-
-```ts
-await using live = await server.connect();
-
-for await (const event of live.subscribe()) {
-  if (event.kind !== "window-add") continue;
-  const snapshot = await live.snapshot(); // one atomic identity-plus-four-listings invocation
-  console.log(snapshot.windows.count());
-}
-```
-
-### Subscribing to a format
-
-A snapshot reads a format when you ask for it. A subscription reports it when it
-changes:
-
-```ts
-await using events = server.watch({
-  subscriptions: [{ format: "#{pane_current_command}", name: "cmd", scope: "all-panes" }],
-});
-
-const report = await events.find((event) => event.kind === "subscription-changed");
-if (report?.kind === "subscription-changed") console.log(report.name, report.value);
-```
-
-- tmux expands each subscription at most once per second and reports only when
-  the value differs, so each report marks a change. The first evaluation always
-  reports.
-- `scope` takes a pane or window id, `"all-panes"`, or `"all-windows"`.
-- A connected server adds and drops subscriptions while it runs with
-  [`subscribeFormat`][ref-connected-subscribeformat] and
-  [`unsubscribeFormat`][ref-connected-unsubscribeformat].
-
-### [`waitFor`][ref-connected-waitfor]: wait for something to happen
-
-Most work is "do this, then wait until that". `waitFor` is the join between a
-snapshot and the stream, and it subscribes before it reads, so a change that
-lands in between is still seen:
-
-```ts
-await using live = await server.connect();
-
-await session.newWindow({ name: "build" });
-const settled = await live.waitFor((server) => server.windows.exists({ name: "build" }));
-```
-
-To wait for a single event, [`find`][ref-tmuxeventstream] takes the first one
-that matches and gives up on a deadline. Each [`subscribe()`][ref-connected-subscribe] is an
-independent view with its own buffer:
-
-<!-- static: waits for a window the reader opens -->
-
-```ts
-const opened = await live.subscribe().find((event) => event.kind === "window-add");
-```
-
-The same wait, asserting what it returned, and `find` with a deadline that
-answers `undefined` when the thing does not happen:
-
-```ts
-await using connected = await server.connect();
-
-await session.newWindow({ name: "build" });
-const settled = await connected.waitFor((current) => current.windows.exists({ name: "build" }));
-
-settled.windows.count({ name: "build" }); // 1
-```
-
-```ts
-const opened = await live.subscribe().find((event) => event.kind === "window-add", {
-  timeoutMs: 5_000,
-});
-```
+The [control-mode guide](docs/watch.md) covers subscriptions, dropped
+events, busy panes, and waiting for a change to appear in a snapshot.
 
 ## Choosing how work is arranged
 
