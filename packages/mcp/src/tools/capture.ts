@@ -71,13 +71,14 @@ export function registerCapture(mcp: ToolRegistrar, context: ToolContext): void 
       },
       title: "Capture pane",
     },
-    async ({ end, joinWrapped, maxLines, paneId, start }) => {
-      const snapshot = await context.snapshot();
+    async ({ end, joinWrapped, maxLines, paneId, start }, extra) => {
+      const snapshot = await context.snapshot(extra.signal);
       const pane = requirePane(snapshot, paneId);
       if (isFailure(pane)) return pane;
 
       const limit = effectiveResultLines(context.policy, maxLines);
       const bounded = await captureGridBounded(pane, {
+        signal: extra.signal,
         byteLimit: MAX_RESULT_BYTES,
         ...(end === undefined ? {} : { end }),
         ...(joinWrapped === undefined ? {} : { joinWrapped }),
@@ -211,7 +212,7 @@ export function registerCapture(mcp: ToolRegistrar, context: ToolContext): void 
       title: live ? "Observe new output" : "Capture current pane",
     },
     async ({ cursor, maxLines, paneId, waitMs }, extra) => {
-      const snapshot = await context.snapshot();
+      const snapshot = await context.snapshot(extra.signal);
       const pane = requirePane(snapshot, paneId);
       if (isFailure(pane)) return pane;
       const sessionId = pane.format.session_id;
@@ -236,6 +237,7 @@ export function registerCapture(mcp: ToolRegistrar, context: ToolContext): void 
       if (tail === undefined) {
         const limit = effectiveResultLines(context.policy, maxLines);
         const captured = await captureGridBounded(pane, {
+          signal: extra.signal,
           byteLimit: MAX_RESULT_BYTES,
           lineLimit: limit,
         });
@@ -268,6 +270,7 @@ export function registerCapture(mcp: ToolRegistrar, context: ToolContext): void 
         const seededCursor = tail.cursor;
         const limit = effectiveResultLines(context.policy, maxLines);
         const captured = await captureGridBounded(pane, {
+          signal: extra.signal,
           byteLimit: MAX_RESULT_BYTES,
           lineLimit: limit,
           start: -SEED_LINES,
