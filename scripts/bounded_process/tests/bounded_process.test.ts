@@ -1,8 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import { mkdir, readFile, readdir, rm } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { makeTestDirectory } from "../../../packages/libtmux/src/_internal/test/testkit.js";
+import {
+  makeTestDirectory,
+  runWithCleanup,
+} from "../../../packages/libtmux/src/_internal/test/testkit.js";
 import { writeBunProgram } from "../../../packages/libtmux/tests/support/bun_program.js";
 import { killIfRunning, processExists } from "../../../packages/libtmux/tests/support/converge.js";
 import { runBoundedCommand } from "../bounded_process.js";
@@ -97,6 +100,53 @@ describe("bounded subprocesses", () => {
       expect(result.exitCode).not.toBe(0);
     },
   );
+
+  test.skipIf(process.platform !== "linux")("reaps a live process group on timeout", async () => {
+    const ready = Promise.withResolvers<readonly [number, number]>();
+    const source = `
+      const descendant = Bun.spawn(["sleep", "6"], { stdio: ["ignore", "ignore", "ignore"] });
+      console.log(process.pid + " " + descendant.pid);
+      await Bun.sleep(6_000);
+    `;
+    jest.useFakeTimers();
+    const running = runBoundedCommand([process.execPath, "-e", source], {
+      acceptStdoutLine(line) {
+        const match = /^([1-9]\d*) ([1-9]\d*)$/u.exec(line);
+        if (match !== null) ready.resolve([Number(match[1]), Number(match[2])]);
+        return false;
+      },
+      env: { ...process.env },
+      maxOutputBytes: 1_024,
+      timeoutMilliseconds: 30,
+    });
+    let pids: readonly [number, number] | undefined;
+
+    await runWithCleanup(
+      async () => {
+        try {
+          pids = await Promise.race([
+            ready.promise,
+            running.then(() => {
+              throw new Error("bounded-command fixture exited before reporting both PIDs");
+            }),
+          ]);
+          expect(pids.map(processExists)).toEqual([true, true]);
+          jest.advanceTimersByTime(30);
+          const result = await running;
+          expect(result.termination).toBe("timed_out");
+          expect(result.signalCode).not.toBeNull();
+        } finally {
+          jest.useRealTimers();
+        }
+        expect(await Promise.all(pids.map((pid) => exitsWithin(pid, 1_000)))).toEqual([true, true]);
+      },
+      async () => {
+        // The finite fixture can exit on its own if the group signal is broken.
+        await running;
+        if (pids !== undefined) await Promise.all(pids.map((pid) => exitsWithin(pid, 7_000)));
+      },
+    );
+  });
 
   test.skipIf(process.platform === "win32")(
     "reaps its process group after a successful parent exits",
