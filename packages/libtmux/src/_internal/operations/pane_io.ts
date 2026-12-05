@@ -1,5 +1,15 @@
-import type { CaptureOptions, SendKeysOptions } from "../../types.js";
+import { TmuxCommandError, TmuxServerRestartedError, TmuxTransportError } from "../../errors.js";
+import type {
+  BoundedCaptureOptions,
+  BoundedGridCapture,
+  CaptureOptions,
+  SendKeysOptions,
+} from "../../types.js";
+import type { GraphCapture } from "../graph/model.js";
 import type { RuntimeContext } from "../runtime/context.js";
+import { timerDuration } from "../timing.js";
+import { quoteCommand } from "../transport/lexer.js";
+import { uniqueUnknownCommand } from "../transport/refusal.js";
 import { runCommand, runCommands } from "./command.js";
 
 /**
@@ -35,29 +45,32 @@ export async function sendKeys(
   await runCommands(runtime, [text, ["send-keys", ...at, "Enter"]], options);
 }
 
+function captureArguments(paneId: string | null, options: CaptureOptions = {}): readonly string[] {
+  return [
+    "capture-pane",
+    "-p",
+    ...(paneId == null ? [] : ["-t", paneId]),
+    ...(options.alternateScreen === true ? ["-a"] : []),
+    ...(options.escapeSequences === true ? ["-e"] : []),
+    ...(options.joinWrapped === true ? ["-J"] : []),
+    ...(options.start === undefined ? [] : ["-S", String(options.start)]),
+    ...(options.end === undefined ? [] : ["-E", String(options.end)]),
+  ];
+}
+
+function captureLines(lines: readonly string[]): readonly string[] {
+  let end = lines.length;
+  while (lines[end - 1] === "") end -= 1;
+  return end === lines.length ? lines : Object.freeze(lines.slice(0, end));
+}
+
 /** Capture a pane's contents as lines, without the trailing blank line tmux emits. */
 export async function capturePane(
   runtime: RuntimeContext,
   paneId: string | null,
   options: CaptureOptions = {},
 ): Promise<readonly string[]> {
-  const lines = await runCommand(
-    runtime,
-    [
-      "capture-pane",
-      "-p",
-      ...(paneId == null ? [] : ["-t", paneId]),
-      ...(options.alternateScreen === true ? ["-a"] : []),
-      ...(options.escapeSequences === true ? ["-e"] : []),
-      ...(options.joinWrapped === true ? ["-J"] : []),
-      ...(options.start === undefined ? [] : ["-S", String(options.start)]),
-      ...(options.end === undefined ? [] : ["-E", String(options.end)]),
-    ],
-    options,
-  );
-  let end = lines.length;
-  while (lines[end - 1] === "") end -= 1;
-  return end === lines.length ? lines : Object.freeze(lines.slice(0, end));
+  return captureLines(await runCommand(runtime, captureArguments(paneId, options), options));
 }
 
 /** Discard a pane's scrollback history. */
@@ -98,4 +111,168 @@ export async function pipePane(
     // of pipe-pane's own flags (`-I` or `-O` close the existing pipe).
     ...(command === undefined ? [] : ["--", command]),
   ]);
+}
+
+// tmux's plain capture emits at most UTF8_SIZE bytes per cell and one newline per row.
+const MAX_GRID_CELL_BYTES = 32;
+
+/** Preserve the tail of a requested range without asking tmux for an unbounded grid. */
+function boundedCaptureRange(
+  paneHeight: number | null,
+  start: number | undefined,
+  end: number | undefined,
+  limit: number,
+): BoundedGridCapture["range"] & { readonly end: number; readonly start: number } {
+  for (const offset of [start, end]) {
+    if (
+      offset !== undefined &&
+      (!Number.isInteger(offset) || offset < -2_147_483_648 || offset > 32_767)
+    ) {
+      throw new RangeError("capture offset must fit tmux's native row range");
+    }
+  }
+  const bottom =
+    paneHeight !== null && Number.isSafeInteger(paneHeight) && paneHeight > 0
+      ? Math.min(paneHeight - 1, 32_767)
+      : undefined;
+  const from = Math.min(start ?? 0, bottom ?? 32_767);
+  const to = Math.min(end ?? bottom ?? Math.max(from, 0), bottom ?? 32_767);
+  // tmux clips each offset to the grid and swaps reversed endpoints.
+  const last = Math.max(from, to);
+  const first = Math.min(from, to);
+  const boundedStart = Math.max(first, last - limit + 1);
+  return {
+    clamped: boundedStart !== first || (end === undefined && bottom === undefined),
+    end: last,
+    start: boundedStart,
+  };
+}
+
+/** Bound rows before tmux serializes a grid into the command response. */
+function captureRowLimit(paneWidth: number | null, lineLimit: number, byteLimit: number): number {
+  if (paneWidth === null || !Number.isSafeInteger(paneWidth) || paneWidth <= 0) return 0;
+  const rowBytes = paneWidth * MAX_GRID_CELL_BYTES + 1;
+  if (!Number.isSafeInteger(rowBytes) || rowBytes > byteLimit) return 0;
+  return Math.min(lineLimit, Math.floor(byteLimit / rowBytes));
+}
+
+function resizedGeometry(
+  error: unknown,
+  prefix: string,
+): { readonly width: number; readonly height: number } | undefined {
+  if (!(error instanceof TmuxCommandError)) return undefined;
+  const line = error.stderr.find((item) => item.startsWith(prefix));
+  const match = /^(\d+)\/(\d+)$/u.exec(line?.slice(prefix.length) ?? "");
+  if (match === null) return undefined;
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
+    return undefined;
+  }
+  return { width, height };
+}
+
+interface CaptureTarget {
+  readonly height: number | null;
+  readonly id: string;
+  readonly width: number | null;
+}
+
+export async function captureGridBounded(
+  runtime: RuntimeContext,
+  pane: CaptureTarget,
+  origin: GraphCapture,
+  options: BoundedCaptureOptions,
+): Promise<BoundedGridCapture> {
+  const { byteLimit, lineLimit, start, end, joinWrapped } = options;
+  if (!Number.isSafeInteger(lineLimit) || lineLimit < 1) {
+    throw new RangeError("capture row limit must be a positive integer");
+  }
+  if (!Number.isSafeInteger(byteLimit) || byteLimit < 0) {
+    throw new RangeError("capture byte limit must be a non-negative integer");
+  }
+  const signal = options.signal;
+  const requestedTimeout = options.timeoutMs;
+  const commandTimeout = requestedTimeout === undefined ? runtime.timeoutMs : requestedTimeout;
+  const timeoutMs =
+    commandTimeout == null ? commandTimeout : timerDuration("timeoutMs", commandTimeout);
+  const started = performance.now();
+  let height: number | null = pane.height;
+  let width: number | null = pane.width;
+  let retry = true;
+  for (;;) {
+    if (origin.epoch !== runtime.daemonEpoch) {
+      throw new TmuxServerRestartedError(`tmux restarted while capturing pane ${pane.id}`);
+    }
+    const asked = boundedCaptureRange(height, start, end, lineLimit);
+    const rowLimit = captureRowLimit(width, lineLimit, byteLimit);
+    if (rowLimit === 0 && (!retry || byteLimit <= MAX_GRID_CELL_BYTES)) break;
+
+    const range =
+      rowLimit === 0
+        ? undefined
+        : rowLimit === lineLimit
+          ? asked
+          : boundedCaptureRange(height, start, end, rowLimit);
+    // A wide snapshot can hide a narrower pane. Check for a size change before giving up.
+    const compare = range === undefined ? "!=" : "==";
+    const condition =
+      height === null
+        ? `#{${compare}:#{pane_id}/#{pane_width},${pane.id}/${String(width)}}`
+        : `#{${compare}:#{pane_id}/#{pane_width}/#{pane_height},${pane.id}/${String(width)}/${String(height)}}`;
+    const refusal = uniqueUnknownCommand("capture-resized");
+    const readSize = [
+      "run-shell",
+      "-t",
+      pane.id,
+      "-C",
+      `${refusal}/#{pane_id}/#{pane_width}/#{pane_height}`,
+    ];
+    const argv = ["if-shell", "-t", pane.id, "-F", condition];
+    if (range !== undefined) {
+      argv.push(
+        quoteCommand(
+          captureArguments(pane.id, {
+            ...(joinWrapped === undefined ? {} : { joinWrapped }),
+            end: range.end,
+            start: range.start,
+          }),
+        ),
+      );
+    }
+    argv.push(quoteCommand(readSize));
+    const remaining =
+      timeoutMs == null ? timeoutMs : Math.ceil(timeoutMs - (performance.now() - started));
+    if (remaining != null && remaining < 1) {
+      throw new TmuxTransportError("pane capture timed out", {
+        delivery: "not_started",
+        kind: "timeout",
+        subcommand: "capture-pane",
+      });
+    }
+    try {
+      // if-shell -F checks the same pane in the command queue that runs capture-pane.
+      // eslint-disable-next-line no-await-in-loop -- Only a native size refusal can trigger one retry.
+      const lines = await runCommand(runtime, argv, {
+        daemon: origin.daemon,
+        ...(signal === undefined ? {} : { signal }),
+        ...(remaining === undefined ? {} : { timeoutMs: remaining }),
+      });
+      if (range === undefined) break;
+      const byteClamped = range.start !== asked.start || range.end !== asked.end;
+      return { byteClamped, lines: captureLines(lines), range };
+    } catch (error) {
+      const current = retry
+        ? resizedGeometry(error, `unknown command: ${refusal}/${pane.id}/`)
+        : undefined;
+      if (current === undefined) throw error;
+      ({ height, width } = current);
+      retry = false;
+    }
+  }
+  return {
+    byteClamped: true,
+    lines: [],
+    range: { clamped: true, end: undefined, start: undefined },
+  };
 }

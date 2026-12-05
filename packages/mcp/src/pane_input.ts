@@ -1,5 +1,5 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { Pane } from "libtmux";
+import type { CommandOptions, Pane } from "libtmux";
 import type { PaneInputConflict } from "./command.js";
 import type { PaneInputObservation } from "./context.js";
 import {
@@ -220,14 +220,15 @@ export async function dispatchPaneKeys(
     readonly enter?: boolean;
     readonly identity?: PaneServerIdentity;
     readonly literal?: boolean;
-  } = {},
+  } & Pick<CommandOptions, "signal" | "timeoutMs"> = {},
 ): Promise<void> {
-  const enter = options.enter !== false;
-  if (options.identity !== undefined) {
-    if (options.literal === true) {
-      noteLiteralWrite(pane.id, options.identity, keys, enter);
+  const { enter: requestedEnter, identity, literal, ...request } = options;
+  const enter = requestedEnter !== false;
+  if (identity !== undefined) {
+    if (literal === true) {
+      noteLiteralWrite(pane.id, identity, keys, enter);
     } else {
-      noteKeyDispatch(pane.id, options.identity, keys, enter);
+      noteKeyDispatch(pane.id, identity, keys, enter);
     }
   }
   // `--` keeps a value starting with `-` (`-R` resets the terminal) from being
@@ -235,8 +236,9 @@ export async function dispatchPaneKeys(
   // `Pane.sendKeys`, so it carries the same guard on its own.
   await pane.cmd(
     "send-keys",
-    options.literal === true
+    literal === true
       ? ["-l", "--", enter ? `${keys}\n` : keys]
       : ["--", keys, ...(enter ? ["Enter"] : [])],
+    request,
   );
 }

@@ -190,6 +190,7 @@ invocations a snapshot and a hundred queries make.
   - [`Program.stream`: follow it as it writes](#programstream-follow-it-as-it-writes)
   - [`Program.output`: read it once it ends](#programoutput-read-it-once-it-ends)
   - [`Program.kill`: end it yourself](#programkill-end-it-yourself)
+  - [`Pane.runCommand`: use the pane's shell](#paneruncommand-use-the-panes-shell)
   - [`input`: give it a stdin](#input-give-it-a-stdin)
   - [`separateStderr`: keep stderr apart](#separatestderr-keep-stderr-apart)
   - [`signal`: cancel a run](#signal-cancel-a-run)
@@ -789,10 +790,14 @@ await pane.sendKeys("ls -la");
 await pane.sendKeys("q", { enter: false, literal: true });
 await pane.sendPrefix();
 const lines = await pane.capture({ start: -100 });
+const newest = await pane.captureBounded({ byteLimit: 64_000, lineLimit: 20 });
 await pane.clearHistory();
 await pane.respawn("htop", { kill: true });
 await pane.displayMessage("#{pane_current_command}");
 ```
+
+`Pane.captureBounded` keeps the newest rows of the requested range within the
+row and byte limits.
 
 ### [`Pane.enterCopyMode`][ref-pane-entercopymode]: copy mode needs no client
 
@@ -1104,6 +1109,32 @@ await service.kill();
   pane, unless `keep` is set, and the program's files.
 - Every call waits for the same end, so a second `kill()`, or `await using`
   after one, is safe.
+
+### [`Pane.runCommand`](docs/api.md#paneruncommand): use the pane's shell
+
+Run inside a POSIX shell when the command needs that shell's directory,
+variables, or functions. Use [`Server.run`][ref-server-run] for an owned pane.
+`Pane.runCommand` requires tmux 3.3a or newer.
+
+```ts
+import { Server } from "libtmux";
+
+const server = new Server({ socketName: "libtmux-frames" });
+try {
+  const session = await server.newSession({ shellCommand: "sh -i" });
+  const pane = session.panes.one();
+  await pane.sendKeys("project=docs", { literal: true });
+  const result = await pane.runCommand("printf '%s\\n' \"$project\"");
+
+  result.outcome; // "completed"
+  result.output; // "docs"
+} finally {
+  await server.kill();
+}
+```
+
+See the [shell command contract](docs/contracts.md#shell-commands) before
+using output from a shared pane.
 
 ### [`input`][ref-spawnoptions]: give it a stdin
 
@@ -2198,6 +2229,8 @@ constant surface. Each model is also its own subpath:
   subpaths.
 - `libtmux/testing`, to [record and replay](#test-your-own-code) a server's
   answers.
+- `libtmux/shell-command` for adapters that supply their own observation
+  and pane input policy.
 - `libtmux/engine` for custom execution engines, `libtmux/types` for the full
   operation and event type inventory, and `libtmux/field-types` for generated
   format-field, decoded-value, and handle-alias types.

@@ -144,3 +144,5 @@ export { VersionTooLow } from "./errors.js";
 export { WaitTimeout } from "./errors.js";
 /** @deprecated Use {@link TmuxServerRestartedError}. Removed at `0.1.0`. */
 export { TmuxServerRestarted } from "./errors.js";
+
+export type { ShellCommandOptions, ShellCommandResult } from "./shell-command.js";

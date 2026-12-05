@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   prepareRunRoot,
   reapOwnedRunRoot,
@@ -12,11 +13,12 @@ import {
 import { flattenInvocation, guardRequest, MAX_PACKED_ARGV_BYTES } from "../../src/engine.js";
 import type {
   DaemonGuard,
+  TmuxCommand,
   TmuxCommandResult,
   TmuxEngine,
   TmuxInvocationRequest,
 } from "../../src/engine.js";
-import { TmuxServerRestartedError } from "../../src/errors.js";
+import { TmuxServerRestartedError, TmuxTransportError } from "../../src/errors.js";
 import { Server } from "../../src/server.js";
 
 /**
@@ -111,6 +113,117 @@ async function withServer(body: (fixture: TestServer) => Promise<void>): Promise
 }
 
 describe("a supplied engine", () => {
+  test("frames a shell command over the supplied engine", async () => {
+    await withServer(async (fixture) => {
+      const requests: TmuxInvocationRequest[] = [];
+      const transport = shellEngine(() => undefined);
+      const server = new Server({
+        engine: {
+          async execute(request) {
+            requests.push(request);
+            return transport.execute(request);
+          },
+        },
+        environment: fixture.controllerEnvironment,
+        socketPath: fixture.socketPath,
+        tmuxBin: fixture.tmuxExecutable,
+      });
+      const session = await server.newSession({ shellCommand: "exec /bin/sh -i" });
+      const pane = session.activePane;
+      if (pane === undefined) throw new Error("the session has no pane");
+      const result = await pane.runCommand("printf '%s' 'engine output'; exit 6", {
+        timeoutMs: 5000,
+      });
+      expect(result).toMatchObject({
+        exitStatus: 6,
+        outcome: "completed",
+        output: "engine output",
+        outputComplete: false,
+      });
+      const dispatch = requests.find(({ commands }) =>
+        commands.some(([name]) => name === "send-keys"),
+      );
+      expect(dispatch?.daemonGuard).toBeDefined();
+      expect(dispatch?.timeoutMs).toBeGreaterThan(0);
+      expect(dispatch?.timeoutMs).toBeLessThanOrEqual(5000);
+      expect(dispatch?.signal).toBeDefined();
+
+      const isGuardedCapture = ([name, ...args]: TmuxCommand): boolean =>
+        name === "if-shell" && args.some((arg) => arg.startsWith("'capture-pane' "));
+      const capture = requests.find(({ commands }) => commands.some(isGuardedCapture));
+      const captureCommand = capture?.commands.find(isGuardedCapture);
+      expect(captureCommand?.slice(0, 4)).toEqual(["if-shell", "-t", pane.id, "-F"]);
+      expect(captureCommand?.[4]).toContain("#{pane_width}");
+      expect(captureCommand?.[5]).toContain(`'capture-pane' '-p' '-t' '${pane.id}'`);
+      expect(capture?.daemonGuard).toEqual(dispatch?.daemonGuard);
+      expect(capture?.timeoutMs).toBeGreaterThan(0);
+      expect(capture?.timeoutMs).toBeLessThanOrEqual(5000);
+      expect(capture?.signal).toBeDefined();
+    });
+  }, 30_000);
+
+  test.each(["cancelled", "timed_out"] as const)(
+    "framed command keeps its first stop (%s) during dispatch cleanup",
+    async (first) => {
+      await withServer(async (fixture) => {
+        const transport = shellEngine(() => undefined);
+        const entered = Promise.withResolvers<void>();
+        const stopping = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const caller = new AbortController();
+        const cause = new Error("the caller stopped");
+        const timeoutMs = 400;
+        const server = new Server({
+          engine: {
+            async execute(request) {
+              if (!request.commands.some(([name]) => name === "send-keys")) {
+                return transport.execute(request);
+              }
+              await transport.execute(request);
+              entered.resolve();
+              const signal = request.signal;
+              if (signal === undefined) throw new Error("the dispatch supplied no cancellation");
+              await new Promise<void>((resolve) => {
+                if (signal.aborted) resolve();
+                else signal.addEventListener("abort", () => resolve(), { once: true });
+              });
+              stopping.resolve();
+              await release.promise;
+              throw new TmuxTransportError("the submitted dispatch did not get a reply", {
+                cause: signal.reason,
+                delivery: "written",
+                kind: "cancelled",
+              });
+            },
+          },
+          environment: fixture.controllerEnvironment,
+          socketPath: fixture.socketPath,
+          tmuxBin: fixture.tmuxExecutable,
+        });
+        const pane = (await server.newSession({ shellCommand: "exec /bin/sh -i" })).panes.one();
+        const running = pane.runCommand("printf applied", { signal: caller.signal, timeoutMs });
+        try {
+          await entered.promise;
+          if (first === "cancelled") {
+            caller.abort(cause);
+            await delay(timeoutMs + 100);
+          } else {
+            await stopping.promise;
+            caller.abort(cause);
+          }
+        } finally {
+          release.resolve();
+        }
+        expect(await running).toMatchObject({
+          commandStarted: true,
+          delivery: "written",
+          outcome: first,
+        });
+      });
+    },
+    30_000,
+  );
+
   test("carries the whole library, and the library spawns nothing itself", async () => {
     await withServer(async (fixture) => {
       const invocations: (readonly string[])[] = [];

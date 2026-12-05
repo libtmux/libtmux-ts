@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { shellQuote } from "./startup.js";
+import { shellQuote } from "./shell_quote.js";
 
 const INHERITED_TRAP_LIMIT = 64 * 1024;
 
@@ -71,17 +71,15 @@ export function frame(command: string, id: string, suppressHistory: boolean): st
 
 /** A framing marker: `<id>_S` or `<id>_E`, as the shell prints it. */
 const MARKER = /\b(ltx[0-9a-f]+)_([SE])\b/u;
-/**
- * A framing dispatch, as the pane echoes it back when somebody types one.
- *
- * The dispatched line sources a short path rather than carrying the script's
- * own body (see `sourcingDispatch`), so this matches that shape instead of
- * the function definition an older design typed in full. The directory is a
- * fresh `mkdtemp` result each run and not itself predictable, so only the
- * `<id>.sh` suffix is matched. A run that fell back to typing the script
- * still echoes the sourcing line it tried first, so this matches either.
- */
+/** A staged dispatch echoes the path to its private script. */
 const FRAMING_ECHO = /(?:^|\s)\. '[^']*\/ltx[0-9a-f]+\.sh'/u;
+
+/** An inline dispatch echoes its independent shell scope before the payload. */
+const INLINE_ECHO = /(?:^|\s)\( (__ltx_[0-9a-f]{10})_options=\$-; set \+x; set \+e; /u;
+
+export function inlineFrameScope(line: string): string | undefined {
+  return INLINE_ECHO.exec(line)?.[1];
+}
 
 /**
  * The line that sources the script, and says so when it cannot.
@@ -112,7 +110,7 @@ export function sourcingDispatch(path: string, id: string): string {
 
 /** Whether the shell answered that it could not read the script file. */
 export function sawSourcingFailure(stream: string, id: string): boolean {
-  return stream.includes(`${id}_N`);
+  return stream.split(/\r?\n/u).some((line) => line.trim() === `${id}_N`);
 }
 
 /**
@@ -141,6 +139,7 @@ export function sawSourcingFailure(stream: string, id: string): boolean {
 export function withoutForeignFraming(
   body: string,
   id: string,
+  ownInlineScope?: string,
 ): { readonly foreignOutputSuspected: boolean; readonly text: string } {
   const lines = body.split("\n");
   const foreign = (value: string): boolean => value !== id;
@@ -163,7 +162,8 @@ export function withoutForeignFraming(
   const kept = lines.filter((line, index) => {
     if (drop.has(index)) return false;
     const echo = FRAMING_ECHO.exec(line);
-    if (echo !== null) {
+    const inlineScope = inlineFrameScope(line);
+    if (echo !== null || (inlineScope !== undefined && inlineScope !== ownInlineScope)) {
       seen = true;
       return false;
     }
@@ -199,7 +199,11 @@ export interface ParsedFramedOutput {
  * was reported as still running after it had already finished, which is worse
  * than reporting it finished with output that starts partway through.
  */
-export function parseFramedOutput(stream: string, id: string): ParsedFramedOutput | undefined {
+export function parseFramedOutput(
+  stream: string,
+  id: string,
+  ownInlineScope?: string,
+): ParsedFramedOutput | undefined {
   const startAt = stream.indexOf(`${id}_S`);
   const endPrefix = `${id}_E `;
   const endSuffix = ` ${id}_D`;
@@ -227,7 +231,11 @@ export function parseFramedOutput(stream: string, id: string): ParsedFramedOutpu
     startAt >= 0 && (afterStart === 0 || afterStart > endAt) ? "" : stream.slice(afterStart, endAt);
 
   // Remove one line break before the marker and normalize the pty's CRLF.
-  const cleaned = withoutForeignFraming(body.replace(/\r?\n?$/, "").replaceAll("\r\n", "\n"), id);
+  const cleaned = withoutForeignFraming(
+    body.replace(/\r?\n?$/, "").replaceAll("\r\n", "\n"),
+    id,
+    ownInlineScope,
+  );
 
   return {
     exitStatus,

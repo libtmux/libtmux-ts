@@ -290,6 +290,7 @@ describe("package contract", () => {
       "./client",
       "./selection",
       "./engine",
+      "./shell-command",
       "./testing",
     ]);
     expect(packageManifest.exports["."]).toEqual({
@@ -334,6 +335,12 @@ describe("package contract", () => {
       bun: "./src/field_types.ts",
       import: "./dist/field_types.js",
       default: "./dist/field_types.js",
+    });
+    expect(packageManifest.exports["./shell-command"]).toEqual({
+      types: "./dist/shell-command.d.ts",
+      bun: "./src/shell-command.ts",
+      import: "./dist/shell-command.js",
+      default: "./dist/shell-command.js",
     });
     for (const model of ["server", "session", "window", "pane", "client", "selection", "engine"]) {
       expect(packageManifest.exports[`./${model}`]).toEqual({
