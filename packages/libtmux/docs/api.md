@@ -503,10 +503,10 @@ and a kill terminates the server and every session on it. A batch runs
 mutations planned through a handle's `plan`, such as [`Session.plan`](#sessionplan), in
 order and resolves each to what it made, all from one final snapshot. It is
 not atomic: tmux stops at the first failure and leaves everything before it
-applied. A direct command tmux refuses rejects with `TmuxCommandError`,
-which carries tmux's stderr. Batch validation throws its own error. A failure
-after validation gives `TmuxBatchError` with the original failure and
-the count of successful command replies.
+applied. A raw [`Server.cmd`](#servercmd) call can reject with
+`TmuxCommandError`, which carries tmux's stderr. Batch validation
+throws its own error. A later failure gives `TmuxBatchError` with the
+original failure and the count of successful command replies.
 
 [`Server.newSession`](#servernewsession), [`Server.kill`](#serverkill), and [`Server.batch`](#serverbatch)
 
@@ -1874,13 +1874,10 @@ cmd( command: string, args: readonly string[] = [], options?: CmdOptions, ): Pro
 
 Run a tmux command this package does not model.
 
-tmux has many more commands than any wrapper types. Rather than leaving a
-caller to build their own subprocess — and reproduce the socket, the
-environment, the deadline, and the error handling — this runs one through
-the same path every other operation uses.
+The command uses the server's socket, environment, and deadline policy.
 
-Failure raises `TmuxCommandError` like any other command, carrying
-tmux's own stderr.
+A tmux refusal can give `TmuxCommandError` with tmux's stderr.
+A timeout or cancellation raises `TmuxTransportError`.
 
 ```ts
 await server.cmd("list-keys", ["-T", "copy-mode"]);
