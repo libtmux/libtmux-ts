@@ -1,6 +1,11 @@
 import type { CommandOptions, CommandResult } from "../../common.js";
 import type { DaemonGuard } from "../../engine.js";
-import { LibTmuxError, TmuxCommandError, TmuxServerRestartedError } from "../../errors.js";
+import {
+  LibTmuxError,
+  TmuxCommandError,
+  TmuxServerRestartedError,
+  TmuxTransportError,
+} from "../../errors.js";
 import type { TmuxVersion } from "../../types.js";
 import { invalidateRuntimeEpoch, lastObservedDaemon } from "../runtime/context.js";
 import type { RuntimeContext } from "../runtime/context.js";
@@ -192,29 +197,34 @@ export async function executableTmuxVersion(
   return parseTmuxVersion(own);
 }
 
-/**
- * Whether a command failed only because no daemon is listening on the socket,
- * as opposed to a daemon that answered and refused the command, or a socket a
- * caller has no permission to reach.
- */
-export function isColdEndpoint(error: unknown): boolean {
-  const reason =
-    error instanceof TmuxCommandError
-      ? error.stderr.join("\n").trim()
-      : error instanceof LibTmuxError
-        ? error.message.replace(/^cannot reach tmux: /u, "")
-        : "";
+function endpointFailureReason(error: unknown): string {
+  if (error instanceof TmuxCommandError) return error.stderr.join("\n").trim();
+  if (error instanceof LibTmuxError) return error.message.replace(/^cannot reach tmux: /u, "");
+  return "";
+}
+
+function absentEndpointReason(reason: string): boolean {
   return (
     reason.startsWith("no server running on ") ||
     (reason.startsWith("error connecting to ") && reason.endsWith(" (No such file or directory)"))
   );
 }
 
+/**
+ * Whether a command failed only because no daemon is listening on the socket,
+ * as opposed to a daemon that answered and refused the command, or a socket a
+ * caller has no permission to reach.
+ */
+export function isColdEndpoint(error: unknown): boolean {
+  return absentEndpointReason(endpointFailureReason(error));
+}
+
 /** Whether a command failed because its daemon was gone, before it connected or after. */
 export function isServerGone(error: unknown): boolean {
+  const reason = endpointFailureReason(error);
   return (
-    isColdEndpoint(error) ||
-    (error instanceof TmuxCommandError &&
-      error.stderr.join("\n").trim() === "server exited unexpectedly")
+    absentEndpointReason(reason) ||
+    (reason === "server exited unexpectedly" &&
+      (!(error instanceof TmuxTransportError) || error.kind === "protocol"))
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   prepareRunRoot,
@@ -63,6 +63,31 @@ async function captureUntil(
 }
 
 describe("lifecycle mutations", () => {
+  test.each(["destroy-unattached", "exit-unattached"])(
+    "names %s when it ends a detached session",
+    async (option) => {
+      await withServer(async (fixture) => {
+        const directory = await makeTestDirectory("ltx-detach-");
+        const configFile = join(directory, "conf");
+        const server = new Server({
+          configFile,
+          environment: fixture.controllerEnvironment,
+          socketPath: join(directory, "s"),
+          tmuxBin: fixture.tmuxExecutable,
+        });
+        try {
+          await writeFile(configFile, `set -g ${option} on\n`);
+          await expect(server.newSession({ name: "detached" })).rejects.toThrow(option);
+          expect(await server.hasSession("detached")).toBe(false);
+        } finally {
+          if (await server.isAlive()) await server.kill();
+          await rm(directory, { force: true, recursive: true });
+        }
+      });
+    },
+    30_000,
+  );
+
   /**
    * `newSession`, `newWindow` and `split` take `CommandOptions` and were typed
    * as though they honoured them, while the plan path called `runCommand` with
