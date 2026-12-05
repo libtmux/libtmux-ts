@@ -124,7 +124,7 @@ describe("shell execution and pane movement", () => {
             {
               buffers: recordStaging(server, paths),
               async checkPane(signal) {
-                const alive = (await server.panes({ signal })).exists({ id: pane.id });
+                const alive = (await server.snapshot({ signal })).panes.exists({ id: pane.id });
                 waiting.resolve();
                 return alive ? "alive" : "gone";
               },
@@ -187,7 +187,7 @@ describe("shell execution and pane movement", () => {
           {
             buffers: recordStaging(server, paths),
             checkPane: async (signal) =>
-              (await server.panes({ signal })).exists({ id: pane.id }) ? "alive" : "gone",
+              (await server.snapshot({ signal })).panes.exists({ id: pane.id }) ? "alive" : "gone",
             async dispatch(target, line, options) {
               dispatches += 1;
               if (dispatches === 1) {
