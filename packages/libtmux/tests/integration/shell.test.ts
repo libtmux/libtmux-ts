@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { readdir, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import {
   prepareRunRoot,
   reapOwnedRunRoot,
@@ -13,6 +13,11 @@ import { safeInteger } from "../../src/common.js";
 import { TmuxCommandError, TmuxTransportError, VersionTooLowError } from "../../src/errors.js";
 import { Server } from "../../src/server.js";
 import { Session } from "../../src/session.js";
+import {
+  type FramedCommandDriver,
+  type FramedResult,
+  runFramedShellCommand,
+} from "../../src/shell-command.js";
 import { testControl, tmuxAtLeast } from "../support/tmux_release.js";
 
 function serverFor(fixture: TestServer): Server {
@@ -51,6 +56,22 @@ async function withServer(body: (fixture: TestServer) => Promise<void>): Promise
 /** `runShell` returns output from tmux 3.5; earlier releases refuse it, which the first test below checks. */
 const testCaptured = tmuxAtLeast("3.5") ? test : test.skip;
 const testNativeWait = tmuxAtLeast("3.8") ? test : test.skip;
+const testStaging = tmuxAtLeast("3.4") ? test : test.skip;
+
+function recordStaging(
+  server: Server,
+  paths: string[],
+): NonNullable<FramedCommandDriver["buffers"]> {
+  return {
+    deleteBuffer: server.deleteBuffer.bind(server),
+    loadBuffer: server.loadBuffer.bind(server),
+    async saveBuffer(name, path, options) {
+      await server.saveBuffer(name, path, options);
+      paths.push(path);
+    },
+    versionAtLeast: server.versionAtLeast.bind(server),
+  };
+}
 
 describe("shell execution and pane movement", () => {
   test("runs a framed command in the pane's existing shell", async () => {
@@ -74,6 +95,130 @@ describe("shell execution and pane movement", () => {
       });
     });
   }, 30_000);
+
+  testStaging(
+    "keeps a queued frame available through caller cancellation",
+    async () => {
+      await withServer(async (fixture) => {
+        const server = serverFor(fixture);
+        const directory = await makeTestDirectory("ltx-queued-frame-");
+        const release = join(directory, "release");
+        const ran = join(directory, "ran");
+        const paths: string[] = [];
+        const waiting = Promise.withResolvers<void>();
+        const controller = new AbortController();
+        let session: Session | undefined;
+        let result: FramedResult | undefined;
+        try {
+          session = await server.newSession({
+            environment: { LTX_FRAME_RAN: ran, LTX_FRAME_RELEASE: release },
+            shellCommand: "exec /bin/sh -i",
+          });
+          const pane = session.panes.one();
+          await pane.sendKeys('while [ ! -e "$LTX_FRAME_RELEASE" ]; do sleep 0.02; done');
+
+          result = await runFramedShellCommand(
+            pane,
+            `printf 'once\\n' >> "$LTX_FRAME_RAN"`,
+            { signal: controller.signal, timeoutMs: 5_000 },
+            {
+              buffers: recordStaging(server, paths),
+              async checkPane(signal) {
+                const alive = (await server.snapshot({ signal })).panes.exists({ id: pane.id });
+                waiting.resolve();
+                return alive ? "alive" : "gone";
+              },
+              async dispatch(target, line, options) {
+                await target.sendKeys(line, { ...options, literal: true });
+                controller.abort();
+              },
+              openTranscript: async () => undefined,
+              settlementProbeTimeoutMs: 2_000,
+            },
+          );
+
+          expect(result).toMatchObject({
+            commandStarted: true,
+            delivery: "replied",
+            outcome: "cancelled",
+          });
+          expect(
+            await Promise.race([
+              result.settled.then(() => "settled"),
+              waiting.promise.then(() => "waiting"),
+            ]),
+          ).toBe("waiting");
+          const [path] = paths;
+          if (path === undefined) throw new Error("shell frame was not staged");
+          expect(existsSync(path)).toBe(true);
+          expect(existsSync(ran)).toBe(false);
+
+          await writeFile(release, "");
+          await result.settled;
+          expect(await readFile(ran, "utf8")).toBe("once\n");
+          expect(existsSync(dirname(path))).toBe(false);
+        } finally {
+          await runWithCleanup(
+            async () => {
+              await session?.kill();
+              await result?.settled;
+            },
+            () => rm(directory, { force: true, recursive: true }),
+          );
+        }
+      });
+    },
+    30_000,
+  );
+
+  testStaging(
+    "runs an inline frame once when the staged file is unavailable",
+    async () => {
+      await withServer(async (fixture) => {
+        const server = serverFor(fixture);
+        const session = await server.newSession({ shellCommand: "exec /bin/sh -i" });
+        const pane = session.panes.one();
+        const paths: string[] = [];
+        let dispatches = 0;
+        const result = await runFramedShellCommand(
+          pane,
+          "printf 'inline frame'; exit 27",
+          { timeoutMs: 5_000 },
+          {
+            buffers: recordStaging(server, paths),
+            checkPane: async (signal) =>
+              (await server.snapshot({ signal })).panes.exists({ id: pane.id }) ? "alive" : "gone",
+            async dispatch(target, line, options) {
+              dispatches += 1;
+              if (dispatches === 1) {
+                const [path] = paths;
+                if (path === undefined) throw new Error("shell frame was not staged");
+                await rm(path);
+              }
+              await target.sendKeys(line, { ...options, literal: true });
+            },
+            openTranscript: async () => undefined,
+            settlementProbeTimeoutMs: 2_000,
+          },
+        );
+        try {
+          expect(result).toMatchObject({
+            exitStatus: 27,
+            outcome: "completed",
+            output: "inline frame",
+          });
+          expect(dispatches).toBe(2);
+          const [path] = paths;
+          if (path === undefined) throw new Error("shell frame was not staged");
+          expect(existsSync(dirname(path))).toBe(false);
+        } finally {
+          await session.kill();
+          await result.settled;
+        }
+      });
+    },
+    30_000,
+  );
 
   testNativeWait(
     "leaves no dispatch files after a shell builtin reads its frame",
