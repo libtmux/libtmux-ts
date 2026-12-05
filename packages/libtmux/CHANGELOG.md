@@ -54,6 +54,10 @@ Entries of that kind from before it existed are listed below.
   and `endReason` reports why the tail closed. The API reference
   includes examples for reading, waiting and closing a tail. (#316)
 
+- `PaneTail.open` follows zero-padded pane IDs and keeps the same pane for the
+  life of its cursor. `PaneTail.changed` accepts zero and rejects invalid
+  active delays. (#316)
+
 - `libtmux/pane-tail` exports `TextFilter` to strip terminal escapes across
   output chunks. (#316)
 
