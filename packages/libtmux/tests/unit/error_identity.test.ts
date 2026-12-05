@@ -32,6 +32,7 @@ const ERROR_CLASSES: readonly (readonly [string, ErrorClass])[] = Object.entries
  */
 const ARGUMENTS: Readonly<Record<string, readonly unknown[]>> = Object.freeze({
   QueryValidationError: [{ message: "m", reason: "invalid-query" }],
+  TmuxBatchError: ["command", 0, "m"],
   TmuxCommandError: [{ args: ["list-sessions"], exitCode: 1, stderr: [] }],
   TmuxTransportError: ["m", { delivery: "not_started", kind: "timeout" }],
 });

@@ -49,6 +49,27 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+`Server.batch` rejects plans made for a different server or daemon. A second
+`Server` for the same socket and daemon can execute the plan. (#195)
+
+`Server.batch` records each failure after validation in a `TmuxBatchError`.
+`applied` counts the commands that replied successfully, and `phase` locates
+the failure. A replacement daemon found during the final snapshot gives a
+`TmuxServerRestartedError` cause with `delivery: "replied"`. (#195)
+
+**Before:** Catch the command or transport error and read `applied` there.
+**After:** Read `applied` on `TmuxBatchError` and narrow its `cause` for the
+underlying failure. Validation errors keep their original class.
+
+`Server.batch` honors the plan’s signal and the shorter of the plan and batch
+deadlines. Plan builders reject `stdin`. Deleting the last session can
+complete without a final snapshot. (#195)
+
+`Session.selectWindow` and placement mutations check the captured window
+identity before writing. **Before:** A saved placement could select the new
+occupant of a reused index. **After:** Read a fresh window handle after moving
+or swapping windows and pass it to `session.selectWindow(window)`. (#195)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`
