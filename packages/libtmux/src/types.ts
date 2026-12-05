@@ -1469,6 +1469,22 @@ export type PlannedOperation<T> =
     };
 
 /**
+ * The result tuple from {@link Server.batch}, in the plans' order.
+ *
+ * The tuple is writable even when the caller supplies readonly plans.
+ *
+ * ```ts
+ * import type { BatchResults, PlannedOperation, Window } from "libtmux";
+ *
+ * type Plans = readonly [PlannedOperation<Window>, PlannedOperation<void>];
+ * type Result = BatchResults<Plans>; // [Window, void]
+ * ```
+ */
+export type BatchResults<Plans extends readonly PlannedOperation<unknown>[]> = {
+  -readonly [K in keyof Plans]: Plans[K] extends PlannedOperation<infer R> ? R : never;
+};
+
+/**
  * The options a plan builder takes: the direct call's, less `stdin`.
  *
  * A plan honours `signal` and `timeoutMs` when {@link Server.batch} runs it. It

@@ -1007,9 +1007,10 @@ const lines = await created.capture();
   `server.cmd("new-window", ["-d", "-P", "-F", "#{window_id}"])` is one
   invocation, and its printed line is a target every other method accepts.
 - A plan belongs to the tmux daemon and socket its handle came from. A
-  `Server` for a different socket rejects it with `TypeError`. A command
-  refused after a daemon restart raises `TmuxServerRestartedError`. Another
-  `Server` for the original socket and daemon can run the plan. Copying a plan
+  `Server` for a different socket rejects it with `TypeError`. A known restart
+  fails validation with `TmuxServerRestartedError`. A guard that discovers a
+  restart during a command gives that cause to `TmuxBatchError`. Another
+  `Server` for the original socket and daemon can run the plan. Copying
   preserves its origin.
 - A plan builder takes the direct call's options except `stdin`. An object
   literal that names it is a compile error; a value held in a variable is not
@@ -1021,13 +1022,13 @@ const lines = await created.capture();
   deadline the batch names. Every deadline is validated before the first command
   runs, so `2 ** 40`, `1.5` and `-1` refuse the whole batch. A signal that has
   already fired stops the batch before that command is sent.
-- A batch that fails after some commands ran carries `applied` on its error,
-  the number of commands that completed before the failure. A command that
-  timed out may still have taken effect. A refusal before the first dispatch
-  has no `applied` count.
+- `TmuxBatchError.applied` counts the commands that replied successfully before the
+  failure. Inspect `phase` for where it stopped and `cause` for the original
+  error. A command that timed out may still have taken effect. Validation
+  before the command loop throws its own error.
 - If tmux restarts after the commands reply, a batch that returns handles
-  rejects with `TmuxServerRestartedError`, `delivery: "replied"` and the full
-  `applied` count.
+  rejects with the full `applied` count and a `TmuxServerRestartedError` cause
+  with `delivery: "replied"`.
 - "The same socket" is compared by absolute path with `.`, `..` and doubled or
   trailing slashes removed. A symbolic link, a relative path, or a `socketName`
   against the `socketPath` it resolves to compare as different, so a plan

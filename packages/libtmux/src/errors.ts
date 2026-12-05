@@ -159,6 +159,7 @@ export type LibTmuxErrorCode =
   | "ProgramStartError"
   | "ServerNotLocalError"
   | "StreamLimitError"
+  | "TmuxBatchError"
   | "TmuxCommandError"
   | "TmuxObjectNotFoundError"
   | "TmuxServerRestartedError"
@@ -207,6 +208,38 @@ export class LibTmuxError extends Error {
     return this.subcommand === undefined
       ? `${this.name}: ${this.message}`
       : `${this.subcommand}: ${this.message}`;
+  }
+}
+
+type BatchPhase = "command" | "snapshot" | "resolve";
+
+/**
+ * A batch stopped during its commands, its final snapshot, or result resolution.
+ *
+ * The count belongs to this invocation even when another batch throws the same
+ * cause. The cause can be any JavaScript value.
+ */
+export class TmuxBatchError extends LibTmuxError {
+  static override readonly code: LibTmuxErrorCode = "TmuxBatchError";
+
+  /** The failure this batch encountered, kept by reference. */
+  declare readonly cause: unknown;
+  /** How many commands replied successfully before the failure. */
+  readonly applied: number;
+  /** The phase that failed. */
+  readonly phase: BatchPhase;
+
+  constructor(phase: BatchPhase, applied: number, cause: unknown) {
+    const message: unknown = nodeTypes.isNativeError(cause)
+      ? Object.getOwnPropertyDescriptor(cause, "message")?.value
+      : cause;
+    super(typeof message === "string" ? message : `batch failed during ${phase}`, {
+      subcommand: "batch",
+    });
+    Object.defineProperty(this, "cause", { value: cause });
+    this.applied = applied;
+    this.phase = phase;
+    Object.freeze(this);
   }
 }
 
@@ -549,7 +582,8 @@ export class QueryValidationError extends LibTmuxError {
  *
  * A refusal before a command runs has `delivery: "not_started"`. When a
  * batch's commands reply and its resolving snapshot comes from a replacement
- * daemon, the batch reports `delivery: "replied"` and its `applied` count.
+ * daemon, {@link TmuxBatchError} carries the command count and this cause has
+ * `delivery: "replied"`.
  *
  * ```ts
  * try {
@@ -563,9 +597,6 @@ export class QueryValidationError extends LibTmuxError {
  */
 export class TmuxServerRestartedError extends LibTmuxError {
   static override readonly code: LibTmuxErrorCode = "TmuxServerRestartedError";
-
-  /** How many batch commands completed before a failure. */
-  declare readonly applied?: number;
 
   /** Whether tmux refused the command or replied before resolution failed. */
   readonly delivery: DeliveryStatus;

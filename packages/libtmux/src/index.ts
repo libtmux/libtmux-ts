@@ -36,6 +36,7 @@ export {
 
 export type {
   AbortLike,
+  BatchResults,
   CapabilityAvailability,
   CapabilityCommand,
   CapabilityHandling,
@@ -122,6 +123,7 @@ export {
   NoMatchError,
   ObjectNotFoundError,
   QueryValidationError,
+  TmuxBatchError,
   TmuxCommandError,
   TmuxServerRestartedError,
   TmuxTransportError,

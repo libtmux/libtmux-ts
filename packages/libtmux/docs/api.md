@@ -236,7 +236,7 @@ MINIMUM_TMUX; // "3.3a"
 
 ## Type aliases
 
-[`SplitCellSize`](#splitcellsize-type) · [`SplitPercentage`](#splitpercentage-type) · [`SplitSize`](#splitsize-type) · [`SafeInteger`](#safeinteger-type) · [`ShellCommandResult`](#shellcommandresult-type)
+[`SplitCellSize`](#splitcellsize-type) · [`SplitPercentage`](#splitpercentage-type) · [`SplitSize`](#splitsize-type) · [`BatchResults`](#batchresults-type) · [`SafeInteger`](#safeinteger-type) · [`ShellCommandResult`](#shellcommandresult-type)
 
 ### `SplitCellSize` type
 
@@ -280,6 +280,25 @@ An authenticated cell count or canonical percentage for a pane split.
 import type { SplitSize } from "libtmux";
 const size: SplitSize = "30%";
 void size;
+```
+
+### `BatchResults` type
+
+```ts
+type BatchResults<Plans extends readonly PlannedOperation<unknown>[]> = {
+  -readonly [K in keyof Plans]: Plans[K] extends PlannedOperation<infer R> ? R : never;
+};
+```
+
+The result tuple from [`Server.batch`](#serverbatch), in the plans' order.
+
+The tuple is writable even when the caller supplies readonly plans.
+
+```ts
+import type { BatchResults, PlannedOperation, Window } from "libtmux";
+
+type Plans = readonly [PlannedOperation<Window>, PlannedOperation<void>];
+type Result = BatchResults<Plans>; // [Window, void]
 ```
 
 ### `SafeInteger` type
@@ -1727,15 +1746,14 @@ const [[first], [second]] = await server.pipeline([
 #### `Server.batch`
 
 ```ts
-async batch<const T extends readonly PlannedOperation<unknown>[]>( operations: T, options?: CommandOptions, ): Promise<
+async batch<const T extends readonly PlannedOperation<unknown>[]>( operations: T, options?: CommandOptions, ): Promise<BatchResults<T>>
 ```
 
 Run planned mutations in order, resolving each to what it made.
 
 The batched form of calling them one at a time: the same options go in and
-the same handles come out, positionally and individually typed. Calling
-`newWindow` repeatedly takes one snapshot after each mutation; a batch runs
-the mutations in order and resolves all of them from one final snapshot.
+the same handles come out as a [`BatchResults`](#batchresults-type) tuple. A batch runs
+the mutations in order and resolves them from one final snapshot.
 
 Not atomic, for the same reason [`Server.pipeline`](#serverpipeline) is not: tmux runs
 them in order and stops at the first failure, leaving everything before it
@@ -1743,10 +1761,10 @@ applied.
 
 A plan belongs to the tmux server its handle came from and to the daemon
 that handle was read from. A `Server` for another tmux server refuses it
-with `TypeError`, and a daemon that has since been replaced refuses it with
-`TmuxServerRestartedError`, before any command is sent; another
-`Server` over the same socket and daemon runs it. Each command is also
-guarded inside tmux so a restart mid-batch cannot apply it to a stranger.
+with `TypeError`. Validation refuses a known restart with
+`TmuxServerRestartedError`. Another `Server` over the same socket and
+daemon runs the plan. Each command is guarded inside tmux, so a restart
+mid-batch stops the commands meant for the previous daemon.
 A copy of a plan, by spread or `.map`, is checked like the original. A plan
 written by hand has no origin and runs here.
 
@@ -1758,14 +1776,13 @@ relaxes only the server's default when `options` names none. Every
 deadline is validated before the first command runs. A signal that has
 already fired stops the batch before its command is sent.
 
-When the batch fails after some commands ran, the error keeps its class
-and carries `applied`, the number of commands that had completed. The
-failing command is not counted, and one that timed out or was abandoned may
-still have taken effect. A failure during the final snapshot or result
-resolution carries the full command count. If the snapshot comes from a
-replacement daemon, the batch rejects with `TmuxServerRestartedError`
-and `delivery: "replied"`. An invalid origin or deadline has no `applied`
-count. A signal already aborted at the first command gives `applied: 0`.
+`TmuxBatchError` carries the cause, the phase, and `applied`, the
+number of commands that replied successfully. A command that timed out
+or was abandoned may still have taken effect. A snapshot or resolver
+failure carries the full count. A snapshot from a replacement daemon
+gives a `TmuxServerRestartedError` cause with `delivery: "replied"`.
+Validation before the command loop throws its own error. A signal
+already aborted at the first command gives `applied: 0`.
 Only plans that read the snapshot need it, so a batch of kills
 resolves even when it removed the last session.
 
@@ -4030,6 +4047,7 @@ described by its doc comment in the file named here.
 | `NoMatchError`                  | class     | A selection that required exactly one match found none.                                                                                                                                                | `src/errors.ts`        |
 | `ObjectNotFoundError`           | class     | A lookup that required one object found none.                                                                                                                                                          | `src/errors.ts`        |
 | `QueryValidationError`          | class     | Criteria that could not be evaluated, rejected before any command ran.                                                                                                                                 | `src/errors.ts`        |
+| `TmuxBatchError`                | class     | A batch stopped during its commands, its final snapshot, or result resolution.                                                                                                                         | `src/errors.ts`        |
 | `TmuxCommandError`              | class     | A tmux command that exited non-zero.                                                                                                                                                                   | `src/errors.ts`        |
 | `TmuxServerRestartedError`      | class     | A handle outlived the daemon that issued its id.                                                                                                                                                       | `src/errors.ts`        |
 | `TmuxTransportError`            | class     | A command did not complete, and this is how far it got.                                                                                                                                                | `src/errors.ts`        |

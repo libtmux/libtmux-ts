@@ -11,7 +11,12 @@ import {
   makeTestDirectory,
 } from "../../src/_internal/test/testkit.js";
 import { safeInteger } from "../../src/common.js";
-import { LibTmuxError, TmuxCommandError, TmuxServerRestartedError } from "../../src/errors.js";
+import {
+  LibTmuxError,
+  TmuxBatchError,
+  TmuxCommandError,
+  TmuxServerRestartedError,
+} from "../../src/errors.js";
 import type { Pane } from "../../src/pane.js";
 import { Server } from "../../src/server.js";
 import type { PlannedOperation } from "../../src/types.js";
@@ -147,7 +152,11 @@ describe("lifecycle mutations", () => {
         server.batch([session.plan.newWindow({ name: "batched" })], {
           signal: controller.signal,
         }),
-      ).rejects.toMatchObject({ code: "TmuxTransportError", kind: "cancelled" });
+      ).rejects.toMatchObject({
+        applied: 1,
+        cause: { code: "TmuxTransportError", delivery: "not_started", kind: "cancelled" },
+        phase: "snapshot",
+      });
     });
   }, 60_000);
 
@@ -663,6 +672,28 @@ describe("lifecycle mutations", () => {
       }
     }
 
+    test("checks every JavaScript deadline before sending a batch", async () => {
+      await withServer(async (fixture) => {
+        const server = serverFor(fixture);
+        const session = await server.newSession({ name: "deadline" });
+        const first = session.plan.newWindow({ name: "early" });
+        // @ts-expect-error JavaScript callers can supply a string.
+        const invalid = session.plan.newWindow({ name: "bad", timeoutMs: "3" });
+
+        await expect(server.batch([first, invalid])).rejects.toThrow(TypeError);
+        // @ts-expect-error An untyped caller can also supply a bad batch deadline.
+        await expect(server.batch([first], { timeoutMs: false })).rejects.toThrow(TypeError);
+        const windows = await server.windows();
+        expect(windows.exists({ name: "early" })).toBe(false);
+        expect(windows.exists({ name: "bad" })).toBe(false);
+        await expect(
+          server.batch([session.plan.newWindow({ name: "nullable", timeoutMs: null })], {
+            timeoutMs: null,
+          }),
+        ).resolves.toHaveLength(1);
+      });
+    }, 40_000);
+
     test("refuses a plan made on another server before running anything", async () => {
       await withServer(async (fixture) => {
         const server = serverFor(fixture);
@@ -705,7 +736,11 @@ describe("lifecycle mutations", () => {
         await replacement.newSession({ name: "replacement" });
 
         await expect(replacement.batch([plan])).rejects.toThrow(TmuxServerRestartedError);
-        await expect(server.batch([plan])).rejects.toThrow(TmuxServerRestartedError);
+        await expect(server.batch([plan])).rejects.toMatchObject({
+          applied: 0,
+          cause: { code: "TmuxServerRestartedError", delivery: "not_started" },
+          phase: "command",
+        });
         expect((await replacement.snapshot()).windows.count({ name: "via-plan" })).toBe(0);
       } finally {
         await new Server(options).cmd("kill-server").catch(() => undefined);
@@ -792,8 +827,12 @@ describe("lifecycle mutations", () => {
         const after = await new Server(options).snapshot();
         expect(after.daemonIdentity).not.toEqual(before);
         expect(String(after.windows.one({ name: "impostor" }).id)).toBe("@2");
-        expect(error).toBeInstanceOf(TmuxServerRestartedError);
-        expect(error).toMatchObject({ applied: 2, delivery: "replied" });
+        expect(error).toBeInstanceOf(TmuxBatchError);
+        expect(error).toMatchObject({
+          applied: 2,
+          cause: { code: "TmuxServerRestartedError", delivery: "replied" },
+          phase: "snapshot",
+        });
       } finally {
         await new Server(options).kill().catch(() => undefined);
         await rm(directory, { force: true, recursive: true });
@@ -832,7 +871,11 @@ describe("lifecycle mutations", () => {
             session.plan.newWindow({ name: "aborted", signal: controller.signal }),
             session.plan.newWindow({ name: "after" }),
           ]),
-        ).rejects.toMatchObject({ code: "TmuxTransportError", kind: "cancelled" });
+        ).rejects.toMatchObject({
+          applied: 1,
+          cause: { code: "TmuxTransportError", delivery: "not_started", kind: "cancelled" },
+          phase: "command",
+        });
 
         const windows = (await server.snapshot()).windows;
         expect(windows.count({ name: "before" })).toBe(1);
@@ -859,7 +902,11 @@ describe("lifecycle mutations", () => {
             session.plan.newWindow({ name: "first" }),
             session.plan.newWindow({ name: "second", signal: controller.signal }),
           ]),
-        ).rejects.toMatchObject({ code: "TmuxTransportError", kind: "cancelled" });
+        ).rejects.toMatchObject({
+          applied: 1,
+          cause: { code: "TmuxTransportError", delivery: "not_started", kind: "cancelled" },
+          phase: "command",
+        });
         expect((await server.snapshot()).windows.count({ name: "second" })).toBe(0);
       });
     }, 40_000);
@@ -937,7 +984,6 @@ describe("lifecycle mutations", () => {
         const session = (await server.snapshot()).sessions.one();
         const controller = new AbortController();
         controller.abort();
-        const applied = (error: unknown): unknown => (error as { applied?: unknown }).applied;
 
         // A tmux refusal at the third command.
         const refused = await server
@@ -948,8 +994,12 @@ describe("lifecycle mutations", () => {
             session.plan.newWindow({ name: "never" }),
           ])
           .catch((error: unknown) => error);
-        expect(refused).toBeInstanceOf(TmuxCommandError);
-        expect(applied(refused)).toBe(2);
+        expect(refused).toBeInstanceOf(TmuxBatchError);
+        expect(refused).toMatchObject({
+          applied: 2,
+          cause: expect.any(TmuxCommandError),
+          phase: "command",
+        });
 
         // A signal that fired before the second command.
         const cancelled = await server
@@ -958,15 +1008,26 @@ describe("lifecycle mutations", () => {
             session.plan.newWindow({ name: "four", signal: controller.signal }),
           ])
           .catch((error: unknown) => error);
-        expect(cancelled).toMatchObject({ code: "TmuxTransportError", kind: "cancelled" });
-        expect(applied(cancelled)).toBe(1);
+        expect(cancelled).toMatchObject({
+          applied: 1,
+          cause: { code: "TmuxTransportError", delivery: "not_started", kind: "cancelled" },
+          phase: "command",
+        });
+
+        await expect(
+          server.batch([session.plan.newWindow({ name: "zero" })], { signal: controller.signal }),
+        ).rejects.toMatchObject({
+          applied: 0,
+          cause: { code: "TmuxTransportError", delivery: "not_started", kind: "cancelled" },
+          phase: "command",
+        });
 
         // A refusal before dispatch ran nothing, so it carries no count.
         const early = await server
           .batch([session.plan.newWindow({ name: "x" }), { argv: [], resolve: () => undefined }])
           .catch((error: unknown) => error);
         expect(early).toBeInstanceOf(TypeError);
-        expect(applied(early)).toBeUndefined();
+        expect(early).not.toHaveProperty("applied");
       });
     }, 40_000);
 
@@ -985,10 +1046,59 @@ describe("lifecycle mutations", () => {
         const error = await server
           .batch([session.plan.newWindow({ name: "snap" })], { signal: controller.signal })
           .catch((thrown: unknown) => thrown);
-        expect(error).toMatchObject({ kind: "cancelled" });
-        expect((error as { applied?: unknown }).applied).toBe(1);
+        expect(error).toMatchObject({
+          applied: 1,
+          cause: { delivery: "not_started", kind: "cancelled" },
+          phase: "snapshot",
+        });
       });
     }, 40_000);
+
+    test.each([
+      ["a shared error", new Error("resolver")],
+      ["a shared frozen error", Object.freeze(new Error("resolver"))],
+      ["a string", "resolver"],
+      ["undefined", undefined],
+    ] as const)(
+      "keeps independent progress when a resolver throws %s",
+      async (_, cause) => {
+        await withServer(async (fixture) => {
+          const server = serverFor(fixture);
+          const session = (await server.snapshot()).sessions.one();
+          const plan: PlannedOperation<never> = {
+            argv: ["display-message", "-p", "batch"],
+            needsSnapshot: false,
+            resolve() {
+              throw cause;
+            },
+          };
+          const first = await server.batch([plan]).catch((error: unknown) => error);
+          const second = await server
+            .batch([
+              plan,
+              session.plan.newWindow({ name: "first-window" }),
+              session.plan.newWindow({ name: "second-window" }),
+            ])
+            .catch((error: unknown) => error);
+
+          expect(first).not.toBe(second);
+          for (const [failure, applied] of [
+            [first, 1],
+            [second, 3],
+          ] as const) {
+            if (!(failure instanceof TmuxBatchError)) throw new Error("expected a batch error");
+            expect(failure).toMatchObject({ applied, code: "TmuxBatchError", phase: "resolve" });
+            expect(Object.isFrozen(failure)).toBe(true);
+            expect(Object.hasOwn(failure, "cause")).toBe(true);
+            expect(failure.cause).toBe(cause);
+          }
+          if (cause instanceof Error) expect(cause).not.toHaveProperty("applied");
+          expect((await server.snapshot()).windows.count({ name: "first-window" })).toBe(1);
+          expect((await server.snapshot()).windows.count({ name: "second-window" })).toBe(1);
+        });
+      },
+      40_000,
+    );
 
     test("still takes the snapshot when any plan resolves a handle", async () => {
       await withServer(async (fixture) => {
