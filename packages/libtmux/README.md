@@ -1681,11 +1681,17 @@ await lines.catch(() => undefined);
 
 ### [`Session.setOption`][ref-session-setoption]: read and write options and hooks
 
-[`Server.setHook`][ref-server-sethook] takes tmux's hook names, and the
-[options and hooks topic][topic-options-and-hooks] has the rest:
+[`Server.setHook`][ref-server-sethook] accepts built-in names and user hooks
+beginning with `@`. `hookNames("session", await server.version())` lists the
+native hooks available on that daemon for a session handle. Use `"pane"` or
+`"window"` for those handles and `"server"` for global hooks.
+Appending to a built-in hook adds a command. Appending to an `@` user hook
+concatenates its text. tmux 3.8 lists string keys such as `[-1]` after
+numeric indices. See the [options and hooks topic][topic-options-and-hooks]
+for scope and inheritance.
 
 ```ts
-import { Server } from "libtmux";
+import { hookNames, Server } from "libtmux";
 
 const server = new Server({ socketName: "libtmux-options" });
 try {
@@ -1716,6 +1722,9 @@ try {
   (await window.showResolvedOptions()).get("main-pane-width");
   (await pane.showResolvedOptions()).get("allow-rename");
   (await server.showResolvedOptions()).get("message-limit");
+
+  const knownPaneHooks = hookNames("pane", await server.version());
+  knownPaneHooks.includes("pane-title-changed");
 
   // A hook holds a list of commands; a write replaces it unless it appends.
   await server.setHook("after-new-window", "display-message created");

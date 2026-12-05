@@ -213,6 +213,7 @@ describe("package contract", () => {
       "compileBoundedRegex",
       "decodeWhereDocument",
       "encodeWhereDocument",
+      "hookNames",
       "isSafeInteger",
       "isSplitSize",
       "isTmuxName",

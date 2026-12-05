@@ -58,6 +58,8 @@ import type {
   SetHookOptions,
   SetOptionOptions,
   SplitOptions,
+  HookBindingName,
+  HookName,
 } from "./types.js";
 
 /** Resolve a destination session to its id, refusing one on another server. */
@@ -267,7 +269,7 @@ export class Window {
    * hooks.get("window-renamed")?.[0];
    * ```
    */
-  showHooks(): Promise<ReadonlyMap<string, readonly string[]>> {
+  showHooks(): Promise<ReadonlyMap<HookName<"window">, readonly string[]>> {
     return showHooks(runtimeForHandle(this), "window", this.id);
   }
 
@@ -278,7 +280,11 @@ export class Window {
    * await window.setHook("window-renamed", "display-message 'renamed'");
    * ```
    */
-  setHook(name: string, command: string, options?: SetHookOptions): Promise<void> {
+  setHook(
+    name: HookBindingName<"window">,
+    command: string,
+    options?: SetHookOptions,
+  ): Promise<void> {
     return setHook(runtimeForHandle(this), "window", this.id, name, command, options);
   }
 
@@ -289,7 +295,7 @@ export class Window {
    * await window.unsetHook("window-renamed");
    * ```
    */
-  unsetHook(name: string): Promise<void> {
+  unsetHook(name: HookBindingName<"window">): Promise<void> {
     return unsetHook(runtimeForHandle(this), "window", this.id, name);
   }
 
