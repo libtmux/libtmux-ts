@@ -35,6 +35,12 @@ interface PanePlacementPlan {
   readonly state: Readonly<Record<string, unknown>>;
 }
 
+/** The process tmux started for this pane, which changes when the pane respawns. */
+export function paneProcessId(pane: Pane): string | undefined {
+  const pid = pane.format?.pane_pid;
+  return typeof pid === "string" && /^[1-9][0-9]*$/u.test(pid) ? pid : undefined;
+}
+
 function canonicalIndex(value: unknown): number | undefined {
   if (typeof value === "number") {
     return Number.isSafeInteger(value) && value >= 0 ? value : undefined;
@@ -58,6 +64,7 @@ function stablePanePlacements(
     dead: first.dead,
     inputOff: first.inputOff,
     mode: first.inMode,
+    pid: paneProcessId(first),
     synchronized: first.synchronized,
   };
   const encodedState = JSON.stringify(state);
@@ -71,6 +78,7 @@ function stablePanePlacements(
         dead: placement.dead,
         inputOff: placement.inputOff,
         mode: placement.inMode,
+        pid: paneProcessId(placement),
         synchronized: placement.synchronized,
       }) !== encodedState
     ) {

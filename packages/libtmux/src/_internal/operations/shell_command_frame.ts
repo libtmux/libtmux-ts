@@ -54,6 +54,8 @@ export function frame(command: string, id: string, suppressHistory: boolean): st
   return (
     `${prefix}( ${options}=$-; set +x; set +e; ` +
     captureInheritedTraps(scope, traps, trapStatus) +
+    // The outer subshell must survive SIGINT to report the payload's status.
+    `trap ':' INT; ` +
     `${payload}=$(command printf '%bX' '${encoded}'); ${payload}=\${${payload}%X}; ` +
     `${marker}=$(command printf '%b' '${encodedMarker}'); ` +
     `${scope}() { command printf '%s\\n' "\${${marker}}_S"; ` +

@@ -76,8 +76,18 @@ export type ShellCommandResult = ShellCommandEvidence &
       }
   );
 
+interface FramedSettlement {
+  readonly pending?: {
+    /** Whether the shell printed this invocation's authenticated start marker. */
+    readonly startObserved: boolean;
+    /** Finish observation once the pane process can no longer run this frame. */
+    stop(): void;
+  };
+  readonly settled: Promise<void>;
+}
+
 /** The framed result and settlement used by an adapter that reserves its pane. */
-export type FramedResult = ShellCommandResult & { readonly settled: Promise<void> };
+export type FramedResult = ShellCommandResult & FramedSettlement;
 
 interface TranscriptRead {
   readonly incomplete?: boolean;
@@ -153,26 +163,28 @@ async function waitForSettlement(
   transcript: CommandTranscript | undefined,
   removeScript: () => Promise<void>,
   probeTimeoutMs: number,
+  signal: AbortSignal,
 ): Promise<void> {
   let tail = transcript;
   let askedAlive = -Infinity;
-  for (;;) {
+  while (!signal.aborted) {
     // eslint-disable-next-line no-await-in-loop -- wait for this invocation's own marker.
-    const text = tail?.read().text ?? (await fallbackStream(pane, probeTimeoutMs)) ?? "";
+    const text = tail?.read().text ?? (await fallbackStream(pane, probeTimeoutMs, signal)) ?? "";
     if (parseFramedOutput(text, id) !== undefined) break;
     if (tail?.ended() === true) tail = undefined;
     if (performance.now() - askedAlive >= SETTLEMENT_LIVENESS_MS) {
       askedAlive = performance.now();
+      const probe = AbortSignal.any([signal, AbortSignal.timeout(probeTimeoutMs)]);
       // eslint-disable-next-line no-await-in-loop -- each sample follows the last.
-      if ((await driver.checkPane(AbortSignal.timeout(probeTimeoutMs))) === "gone") break;
+      if ((await driver.checkPane(probe)) === "gone") break;
     }
     if (tail === undefined) {
       // eslint-disable-next-line no-await-in-loop -- streamless settlement polls after each sample.
-      await delay(SETTLEMENT_POLL_MS, undefined, { ref: false });
+      await delay(SETTLEMENT_POLL_MS, undefined, { ref: false, signal }).catch(() => undefined);
     } else {
       try {
         // eslint-disable-next-line no-await-in-loop -- each wait follows the last read.
-        await tail.changed(SETTLEMENT_POLL_MS);
+        await tail.changed(SETTLEMENT_POLL_MS, signal);
       } catch {
         tail = undefined;
       }
@@ -305,6 +317,7 @@ export async function runFramedShellCommand(
     let stream = "";
     let osc133CompletionSeen = false;
     let paneGone = false;
+    let startObserved = false;
     let askedAlive = performance.now();
     for (;;) {
       if (tail !== undefined) {
@@ -319,6 +332,7 @@ export async function runFramedShellCommand(
         // eslint-disable-next-line no-await-in-loop -- each capture follows the last read.
         stream = (await fallbackStream(target, remaining(), stop.signal)) ?? stream;
       }
+      startObserved ||= stream.includes(`${id}_S`);
       const found = parseFramedOutput(stream, id, scope);
       if (found !== undefined) {
         return {
@@ -374,7 +388,23 @@ export async function runFramedShellCommand(
     const bodyStart = startAt < 0 ? -1 : stream.indexOf("\n", startAt);
     const output = bodyStart < 0 ? "" : stream.slice(bodyStart + 1);
     const partial = withoutForeignFraming(output.replaceAll("\r\n", "\n"), id, scope);
-    if (startAt >= 0 || paneGone) await removeScript();
+    if (startObserved || paneGone) await removeScript();
+    let monitored: FramedSettlement = { settled: Promise.resolve() };
+    if (settlement !== undefined && !paneGone) {
+      const controller = new AbortController();
+      monitored = {
+        pending: { startObserved, stop: () => controller.abort() },
+        settled: waitForSettlement(
+          driver,
+          target,
+          id,
+          tail,
+          removeScript,
+          settlement,
+          controller.signal,
+        ),
+      };
+    }
     return {
       commandStarted: true,
       delivery,
@@ -386,10 +416,7 @@ export async function runFramedShellCommand(
       outcome: paneGone ? "pane_died" : stoppedBy,
       output: partial.text,
       outputComplete: false,
-      settled:
-        settlement === undefined || paneGone
-          ? Promise.resolve()
-          : waitForSettlement(driver, target, id, tail, removeScript, settlement),
+      ...monitored,
     };
   } catch (error) {
     if (
