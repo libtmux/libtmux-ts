@@ -61,6 +61,7 @@ import { Session } from "../../src/session.js";
 import {
   isSplitSize,
   splitSize,
+  type SnapshotOptions,
   type SplitCellSize,
   type SplitOptions,
   type SplitPercentage,
@@ -243,8 +244,12 @@ type _PaneWindow = Expect<Equal<Pane["window"], Window | undefined>>;
 // re-narrow what it already knew.
 type _ClientRefreshed = Expect<Equal<Client["refreshed"], () => Promise<Client>>>;
 type _PaneRefreshed = Expect<Equal<Pane["refreshed"], () => Promise<Pane>>>;
-type _SessionRefreshed = Expect<Equal<Session["refreshed"], () => Promise<Session>>>;
-type _WindowRefreshed = Expect<Equal<Window["refreshed"], () => Promise<Window>>>;
+type _SessionRefreshed = Expect<
+  Equal<Session["refreshed"], (options?: SnapshotOptions) => Promise<Session>>
+>;
+type _WindowRefreshed = Expect<
+  Equal<Window["refreshed"], (options?: SnapshotOptions) => Promise<Window>>
+>;
 
 // `sameTmuxIdAs` takes its own model rather than `unknown`: comparing raw ids
 // across models is a question with no useful answer, and the type says so.

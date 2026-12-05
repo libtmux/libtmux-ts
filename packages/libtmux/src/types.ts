@@ -49,7 +49,7 @@ export interface ServerSnapshot {
   readonly windows: Selection<Window>;
 }
 
-/** Options for {@link Server.snapshot}. */
+/** Options for snapshot acquisition, including session and window refreshes. */
 export interface SnapshotOptions {
   /** Abort acquisition and join the command that was running. */
   readonly signal?: AbortLike;
