@@ -45,6 +45,9 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 
 ## Unreleased
 
+`find_pane_by_position` returns the visible pane for every corner of a zoomed
+window. (#338)
+
 ## 0.1.4 (2026-11-22)
 
 ### `@libtmux/mcp`
