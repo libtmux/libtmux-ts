@@ -1,23 +1,3 @@
-/**
- * Turning a pane's byte stream into text worth reading.
- *
- * A pane writes for a terminal, not for a reader: the bytes carry cursor
- * movement, colour, and repaint alongside the characters. A shell that colours
- * its input puts an escape between every pair of letters, so a pattern matched
- * against the raw stream matches only when nothing coloured it.
- *
- * This is not a terminal. It removes the sequences that sit between characters
- * and turns carriage returns into line breaks, so a line rewritten in place
- * reads as a later line rather than running into the one it replaced. What it
- * cannot do is resolve cursor addressing: a program that draws by moving the
- * cursor comes out here in the order it was written, not the order it appears.
- * `capture_pane` reads tmux's rendered grid and is the answer when that matters.
- *
- * Ported from the same filter in libtmux-rs, which this shares a wire format
- * with. Stateful on purpose — tmux splits its notifications wherever it likes,
- * so an escape sequence can straddle two of them.
- */
-
 const ESCAPE = 0x1b;
 const BELL = 0x07;
 const BACKSPACE = 0x08;
@@ -35,8 +15,8 @@ type State =
   | "string-escape"
   | "text";
 
-/** Strips escape sequences from a pane's output, across chunk boundaries. */
-export class TextFilter {
+/** Filter terminal escapes and retain the current line across chunks. */
+export class TerminalTextFilter {
   #state: State = "text";
   /** The readable code points on the line currently being emitted. */
   readonly #line: string[] = [];
@@ -46,14 +26,13 @@ export class TextFilter {
   /** Whether the last byte was a carriage return, which decides the next break. */
   #pendingReturn = false;
 
-  constructor(lineLimit: number = 256 * 1024) {
+  constructor(lineLimit: number) {
     if (!Number.isSafeInteger(lineLimit) || lineLimit < 0) {
       throw new RangeError("text filter line limit must be a non-negative safe integer");
     }
     this.#lineLimit = lineLimit;
   }
 
-  /** The readable text of one chunk. */
   push(chunk: string): string {
     let out = "";
     for (const character of chunk) {

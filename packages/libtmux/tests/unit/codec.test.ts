@@ -16,6 +16,32 @@ import { TmuxConnection } from "../../src/_internal/runtime/connection.js";
 import { parseTmuxVersion } from "../../src/_internal/runtime/tmux_version.js";
 import type { ConnectionAlias, DaemonEpoch } from "../../src/common.js";
 import { LibTmuxError } from "../../src/errors.js";
+import { PaneTail, TextFilter } from "../../src/pane_tail.js";
+
+describe("terminal text codec", () => {
+  test("keeps split hyperlink and title escapes out of readable text", () => {
+    const filter = new TextFilter();
+
+    expect(filter.push("See \x1b]8;;https://example.test/\x1b")).toBe("See ");
+    expect(filter.push("\\résumé\x1b]8;;\x1b")).toBe("résumé");
+    expect(filter.push("\\\x1b]0;status\x07.")).toBe(".");
+  });
+
+  test("reads Unicode corrections and split line endings from successive cursors", () => {
+    const tail = new PaneTail("%0");
+    tail.append("draft🙂");
+    const draft = tail.cursor;
+
+    tail.append("\x1b(");
+    expect(tail.cursor).toBe(draft);
+    tail.append("B\b!\r");
+    expect(tail.read(draft).text).toBe("\ndraft!");
+    const edited = tail.cursor;
+
+    tail.append("\n\bnext🙂\b");
+    expect(tail.read(edited).text).toBe("\nnext");
+  });
+});
 
 const encoder = new TextEncoder();
 const daemon = Object.freeze({ pid: "101", startTime: "202" });

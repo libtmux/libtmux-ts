@@ -51,6 +51,7 @@ import type {
 } from "../../src/common.js";
 import type { TmuxEngine } from "../../src/engine.js";
 import type { RowWithIdentities } from "../../src/field_types.js";
+import { PaneTail } from "../../src/index.js";
 import * as paneModule from "../../src/pane.js";
 import { Pane } from "../../src/pane.js";
 import type { Selection } from "../../src/selection.js";
@@ -473,3 +474,11 @@ export const boundable: readonly Promise<unknown>[] = [
   cancelPane.sendKeys("x", { timeoutMs: 1_000 }),
   cancelServer.newSession({ timeoutMs: 1_000 }),
 ];
+
+declare const retainedTail: PaneTail;
+// @ts-expect-error A bare tail has no idle eviction policy.
+retainedTail.idleMs(0);
+// @ts-expect-error Expiry belongs to the caller that owns the observation.
+retainedTail.close("expired");
+// @ts-expect-error Hub shutdown belongs to the hub.
+retainedTail.close("hub_closed");

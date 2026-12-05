@@ -49,6 +49,22 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+- `PaneTail.open` retains bounded, filtered pane output on tmux 3.7 or newer.
+  Each reader resumes from its own cursor. `missedBytes` counts evicted bytes
+  and `endReason` reports why the tail closed. The API reference
+  includes examples for reading, waiting and closing a tail. (#316)
+
+- `PaneTail.open` follows zero-padded pane IDs and keeps the same pane for the
+  life of its cursor. `PaneTail.changed` accepts zero and rejects invalid
+  active delays. (#316)
+
+- `libtmux/pane-tail` exports `TextFilter` to strip terminal escapes across
+  output chunks. (#316)
+
+- Callers that close idle `PaneTail` buffers now track reads and pending waits.
+  `PaneTail.idleMs` and the `expired` and `hub_closed` end reasons were
+  removed from Core. MCP still reports both reasons. (#316)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`

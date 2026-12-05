@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { ConnectedServer, TmuxEvent, TmuxEventStream } from "libtmux";
 import { Server } from "libtmux/server";
+import { testControl } from "../../libtmux/tests/support/tmux_release.js";
 import { LiveHub } from "../src/live.js";
+import { serverFor, withServer } from "./support/server_harness.js";
 
 class FakeEventStream {
   readonly #events: TmuxEvent[] = [];
@@ -560,3 +562,52 @@ describe("live hub", () => {
     await hub.close();
   });
 });
+
+testControl(
+  "a waiting reader keeps its shared client while an idle pane expires",
+  async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = await server.newSession({ name: "active-readers", shellCommand: "cat" });
+      const readingPane = session.panes.one();
+      const idlePane = await readingPane.split({ shellCommand: "cat" });
+      const clientCount = async (): Promise<number> =>
+        (await server.clients()).filter((client) => client.session?.id === session.id).count();
+      const lingerMs = 100;
+      const hub = new LiveHub(server, { lingerMs });
+      try {
+        const [reading, idle] = await Promise.all([
+          hub.tail(session.id, readingPane.id),
+          hub.tail(session.id, idlePane.id),
+        ]);
+        if (reading === undefined || idle === undefined) throw new Error("tails did not attach");
+        const cursor = reading.cursor;
+        const waiting = reading.changed(5_000);
+        const controller = new AbortController();
+        const cancelled = reading.changed(5_000, controller.signal);
+        controller.abort();
+        expect(await cancelled).toBe("cancelled");
+        expect(await clientCount()).toBe(1);
+        await idlePane.sendKeys("unread-marker", { enter: false, literal: true });
+
+        await new Promise((resolve) => setTimeout(resolve, lingerMs * 3));
+        expect(idle.endReason).toBe("expired");
+        expect(idle.read().text).toContain("unread-marker");
+        expect(hub.hasTail(session.id, idlePane.id)).toBe(false);
+        expect(reading.endReason).toBeUndefined();
+        expect(await clientCount()).toBe(1);
+
+        await readingPane.sendKeys("reader-marker", { enter: false, literal: true });
+        expect(await waiting).toBe("changed");
+        expect(reading.read(cursor).text).toContain("reader-marker");
+
+        await hub.close();
+        expect(reading.endReason).toBe("hub_closed");
+        expect(await clientCount()).toBe(0);
+      } finally {
+        await hub.close();
+      }
+    });
+  },
+  20_000,
+);
