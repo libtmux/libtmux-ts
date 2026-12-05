@@ -100,6 +100,7 @@ describe("generated API reference", () => {
       "`SplitCellSize` type",
       "`SplitPercentage` type",
       "`SplitSize` type",
+      "`BatchResults` type",
       "`SafeInteger` type",
     ]);
   });

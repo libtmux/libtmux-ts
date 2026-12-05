@@ -104,8 +104,10 @@ If tmux rejects a later operation, `applyWorkspace` throws
 [`completed`][wsref-workspaceapplyerror-completed] milestones name the
 high-level work that finished, and
 [`failed`][wsref-workspaceapplyerror-failed] names the stage that stopped.
-When a pruning batch fails, `cause` holds a `TmuxBatchError`. Its `applied`
-field counts successful replies and its `cause` holds the underlying error.
+If a pruning batch fails after validation, `cause` holds a `TmuxBatchError`.
+Its `applied` field counts successful replies and its `cause` holds the
+underlying error. A validation failure gives `WorkspaceApplyError.cause`
+the validation error directly.
 
 [`requiresReplan`][wsref-workspaceapplyerror-requiresreplan] is always true:
 callers must rediscover tmux structure before deciding what to do next.
