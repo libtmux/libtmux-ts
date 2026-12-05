@@ -26,8 +26,6 @@ import {
   pipePane,
   sendKeys,
   captureGridBounded,
-  type BoundedCaptureOptions,
-  type BoundedGridCapture,
 } from "./_internal/operations/pane_io.js";
 import { runPaneShell } from "./_internal/operations/pane_shell.js";
 import {
@@ -70,6 +68,8 @@ import type { Server } from "./server.js";
 import type { Session } from "./session.js";
 import type { ShellCommandOptions, ShellCommandResult } from "./shell-command.js";
 import type {
+  BoundedCaptureOptions,
+  BoundedGridCapture,
   CaptureOptions,
   ChooseTreeOptions,
   CmdOptions,
@@ -89,7 +89,7 @@ import type {
 } from "./types.js";
 import type { Window } from "./window.js";
 
-export type { BoundedCaptureOptions, BoundedGridCapture } from "./_internal/operations/pane_io.js";
+export type { BoundedCaptureOptions, BoundedGridCapture } from "./types.js";
 
 /** What {@link Pane.plan} offers, one entry per mutation it can describe. */
 export interface PanePlans {
@@ -460,7 +460,8 @@ export class Pane {
    * resize can be retried against the same daemon within the original deadline.
    *
    * ```ts
-   * const { lines } = await pane.captureBounded({ byteLimit: 64_000, lineLimit: 12 });
+   * const limits = { byteLimit: 64_000, lineLimit: 12 };
+   * const { lines } = await pane.captureBounded(limits);
    * ```
    *
    * @throws RangeError for invalid row or byte limits or native row offsets.

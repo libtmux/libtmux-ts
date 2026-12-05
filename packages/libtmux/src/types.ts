@@ -406,6 +406,31 @@ export interface CaptureOptions extends CommandOptions {
   readonly start?: number;
 }
 
+/** Limits for a plain-text read through {@link Pane.captureBounded}. */
+export interface BoundedCaptureOptions extends Pick<CommandOptions, "signal" | "timeoutMs"> {
+  /** Maximum UTF-8 bytes in the native grid response. */
+  readonly byteLimit: number;
+  /** Last row. Zero is the top visible row and negative offsets reach into history. */
+  readonly end?: number;
+  /** Join wrapped lines, matching tmux's `-J`. */
+  readonly joinWrapped?: boolean;
+  /** Maximum physical rows to read, before joining wrapped lines. */
+  readonly lineLimit: number;
+  /** First row. Zero is the top visible row and negative offsets reach into history. */
+  readonly start?: number;
+}
+
+/** Text and range returned by {@link Pane.captureBounded}. */
+export interface BoundedGridCapture {
+  readonly byteClamped: boolean;
+  readonly lines: readonly string[];
+  readonly range: {
+    readonly clamped: boolean;
+    readonly end: number | undefined;
+    readonly start: number | undefined;
+  };
+}
+
 export interface SaveBufferOptions extends CommandOptions {
   /** Append to the file rather than replacing it, tmux's `-a`. */
   readonly append?: boolean;
