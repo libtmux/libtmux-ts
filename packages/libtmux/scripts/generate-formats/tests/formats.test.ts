@@ -4,7 +4,10 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FormatFieldName, FormatScope } from "../../../src/_generated/format_field_names.js";
-import { FORMAT_FIELD_TOKENS } from "../../../src/_generated/format_fields.js";
+import {
+  FORMAT_FIELD_TOKENS,
+  GENERATED_FORMAT_FIELDS,
+} from "../../../src/_generated/format_fields.js";
 import { WHERE_ALIASES_V1, WHERE_FIELDS_V1 } from "../../../src/_generated/where_fields.js";
 import {
   FORMAT_REGISTRY,
@@ -86,6 +89,8 @@ describe("format registry", () => {
     expect(new Set(FORMAT_REGISTRY.map(({ token }) => token)).size).toBe(fields.length);
     expect(Object.isFrozen(FORMAT_REGISTRY)).toBe(true);
     expect(Object.isFrozen(FORMAT_FIELD_TOKENS)).toBe(true);
+    expect(Object.isFrozen(GENERATED_FORMAT_FIELDS)).toBe(true);
+    expect(GENERATED_FORMAT_FIELDS.every(Object.isFrozen)).toBe(true);
     for (const field of FORMAT_REGISTRY) {
       expect(Object.keys(field).sort(), field.token).toEqual([
         "criteriaWireNames",
