@@ -66,7 +66,7 @@ describe("option reads", () => {
         .filter(([, entry]) => entry?.scopes.includes("session"))
         .map(([name]) => name)
         .sort();
-      expect([...(await server.showHooks()).keys()].sort()).toEqual(sessionHooks);
+      expect((await server.cmd("show-hooks", ["-g"])).toSorted()).toEqual(sessionHooks);
 
       const window = snapshot.windows.one();
       if (catalogue.options["tiled-layout-max-columns"] !== undefined) {
