@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
-import { chmod, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -146,7 +146,11 @@ describe("supervisor status and signal semantics", () => {
 
   test("standalone reaper cleans only after a SIGKILLed supervisor owner is dead", async () => {
     const parent = await makeTestDirectory("ltx4-dead-supervisor-");
-    const root = join(parent, "root");
+    // Only the explicit reaper should see the orphan after the supervisor dies.
+    const tmp = join(parent, "tmp");
+    await mkdir(tmp, { mode: 0o700 });
+    const env = { ...process.env, TMPDIR: tmp };
+    const root = join(tmp, "ltx-root");
     const marker = join(parent, "ready.json");
     const supervisor = spawn(
       "bun",
@@ -164,7 +168,7 @@ describe("supervisor status and signal semantics", () => {
         "--marker",
         marker,
       ],
-      { cwd: tsRoot, stdio: ["ignore", "pipe", "pipe"] },
+      { cwd: tsRoot, env, stdio: ["ignore", "pipe", "pipe"] },
     );
     let workerPid: number | undefined;
     try {
@@ -176,10 +180,12 @@ describe("supervisor status and signal semantics", () => {
       expect(processExists(state.daemonPid)).toBe(true);
       const reaper = spawn("bun", [reaperPath, "--run-root", root], {
         cwd: tsRoot,
+        env,
         stdio: ["ignore", "pipe", "pipe"],
       });
       const closed = await closeChild(reaper);
       expect(closed.code, `${closed.stderr}\n${closed.stdout}`).toBe(0);
+      expect(JSON.parse(closed.stdout)).toMatchObject({ reservationsFound: 1, rootRemoved: true });
       await waitForProcessExit(state.daemonPid);
       await expect(stat(root)).rejects.toMatchObject({ code: "ENOENT" });
       killIfRunning(state.workerPid);
