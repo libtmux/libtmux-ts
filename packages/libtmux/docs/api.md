@@ -3184,7 +3184,7 @@ Follow a pane's filtered output with a bounded buffer and a resumable cursor.
 Cursors count UTF-8 bytes after [`TextFilter`](#textfilter) and survive tmux history
 trimming. [`read`](#panetailread) reports any bytes a saved cursor can no longer reach.
 
-[`paneId`](#panetailpaneid) · [`open`](#panetailopen) · [`cursor`](#panetailcursor) · [`endReason`](#panetailendreason) · [`sourceError`](#panetailsourceerror) · [`append`](#panetailappend) · [`close`](#panetailclose) · [`[Symbol.asyncDispose]`](#panetailsymbolasyncdispose) · [`changed`](#panetailchanged) · [`idleMs`](#panetailidlems) · [`cursorProblem`](#panetailcursorproblem) · [`read`](#panetailread)
+[`paneId`](#panetailpaneid) · [`open`](#panetailopen) · [`cursor`](#panetailcursor) · [`endReason`](#panetailendreason) · [`sourceError`](#panetailsourceerror) · [`append`](#panetailappend) · [`close`](#panetailclose) · [`[Symbol.asyncDispose]`](#panetailsymbolasyncdispose) · [`changed`](#panetailchanged) · [`cursorProblem`](#panetailcursorproblem) · [`read`](#panetailread)
 
 ### Properties
 
@@ -3231,8 +3231,8 @@ Why collection stopped. A running tail has no end reason.
 ```ts
 import { PaneTail } from "libtmux";
 const tail = new PaneTail("%1");
-tail.close("expired");
-console.log(tail.endReason); // "expired"
+tail.close("events_dropped");
+console.log(tail.endReason); // "events_dropped"
 ```
 
 #### `PaneTail.sourceError`
@@ -3373,26 +3373,6 @@ const tail = new PaneTail("%1");
 const update = tail.changed(1_000);
 tail.append("ready");
 console.log(await update); // "changed"
-```
-
-#### `PaneTail.idleMs`
-
-```ts
-idleMs(now: number): number
-```
-
-Measure reader inactivity in milliseconds using `Date.now()`.
-
-Reading or starting a wait resets the idle time. A pending wait reports
-zero, and incoming pane output leaves the idle time alone.
-
-```ts
-import { PaneTail } from "libtmux";
-const tail = new PaneTail("%1");
-const update = tail.changed(1_000);
-console.log(tail.idleMs(Date.now())); // 0
-tail.close();
-await update;
 ```
 
 #### `PaneTail.cursorProblem`

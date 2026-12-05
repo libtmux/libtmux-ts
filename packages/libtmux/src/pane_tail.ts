@@ -16,8 +16,6 @@ export type PaneTailEndReason =
   | "closed"
   | "connection_lost"
   | "events_dropped"
-  | "expired"
-  | "hub_closed"
   | "topology_changed";
 
 export type PaneCursorProblem =
@@ -61,8 +59,6 @@ export class PaneTail implements AsyncDisposable {
   #chunks: Buffer[] = [];
   #chunkHead = 0;
   #bufferedBytes = 0;
-  /** When something last read this tail, for deciding whether it is still wanted. */
-  #touched = Date.now();
   /** Absolute byte offset of the first character still held. */
   #base = 0;
   #end = 0;
@@ -208,8 +204,8 @@ export class PaneTail implements AsyncDisposable {
    * ```ts
    * import { PaneTail } from "libtmux";
    * const tail = new PaneTail("%1");
-   * tail.close("expired");
-   * console.log(tail.endReason); // "expired"
+   * tail.close("events_dropped");
+   * console.log(tail.endReason); // "events_dropped"
    * ```
    */
   get endReason(): PaneTailEndReason | undefined {
@@ -363,7 +359,6 @@ export class PaneTail implements AsyncDisposable {
    * ```
    */
   changed(timeoutMs: number, signal?: AbortLike): Promise<PaneTailChange> {
-    this.#touched = Date.now();
     if (signal?.aborted === true) return Promise.resolve("cancelled");
     if (this.#endReason !== undefined) return Promise.resolve("closed");
     return new Promise((resolve) => {
@@ -387,25 +382,6 @@ export class PaneTail implements AsyncDisposable {
       signal?.addEventListener("abort", cancelled, { once: true });
       this.#waiters.add(wake);
     });
-  }
-
-  /**
-   * Measure reader inactivity in milliseconds using `Date.now()`.
-   *
-   * Reading or starting a wait resets the idle time. A pending wait reports
-   * zero, and incoming pane output leaves the idle time alone.
-   *
-   * ```ts
-   * import { PaneTail } from "libtmux";
-   * const tail = new PaneTail("%1");
-   * const update = tail.changed(1_000);
-   * console.log(tail.idleMs(Date.now())); // 0
-   * tail.close();
-   * await update;
-   * ```
-   */
-  idleMs(now: number): number {
-    return this.#waiters.size > 0 ? 0 : now - this.#touched;
   }
 
   /**
@@ -449,7 +425,6 @@ export class PaneTail implements AsyncDisposable {
    * @throws RangeError when the cursor is malformed, from another tail, or ahead.
    */
   read(from?: string): PaneTailRead {
-    this.#touched = Date.now();
     const problem = this.cursorProblem(from);
     if (problem !== undefined) {
       const reason =
