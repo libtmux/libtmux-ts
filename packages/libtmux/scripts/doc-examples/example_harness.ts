@@ -99,17 +99,7 @@ export function bindingsFor(body: string): readonly string[] {
 
 /** Names an example may use without introducing them, and what they are. */
 const PREAMBLE = `
-import { Server, Session } from "../../src/index.js";
-import type {
-  Client as ClientHandle,
-  ConnectedServer as ConnectedServerHandle,
-  Pane as PaneHandle,
-  Selection as SelectionOf,
-  Server as ServerHandle,
-  ServerSnapshot as SnapshotOf,
-  Session as SessionHandle,
-  Window as WindowHandle,
-} from "../../src/index.js";
+import { type Client as ClientHandle, type ConnectedServer as ConnectedServerHandle, type Pane as PaneHandle, type Selection as SelectionOf, Server, type Server as ServerHandle, type ServerSnapshot as SnapshotOf, Session, type Session as SessionHandle, type Window as WindowHandle } from "../../src/index.js";
 
 declare const server: ServerHandle;
 declare const session: SessionHandle;
@@ -174,6 +164,19 @@ export async function readGuideExamples(): Promise<readonly Example[]> {
     if (examples.length === 0) throw new Error(`No TypeScript examples in ${path}`);
     return examples;
   });
+}
+
+export async function readGuideExamples(): Promise<readonly Example[]> {
+  const documents = ["README.md", "docs/watch.md"];
+  const blocks = await Promise.all(
+    documents.map(async (path) => {
+      const markdown = await Bun.file(join(packageRoot, path)).text();
+      const examples = fencedBlocks(markdown, (line) => `${path}:${String(line)}`);
+      if (examples.length === 0) throw new Error(`No TypeScript examples in ${path}`);
+      return examples;
+    }),
+  );
+  return blocks.flat();
 }
 
 export function fencedBlocks(text: string, origin: (line: number) => string): readonly Example[] {
