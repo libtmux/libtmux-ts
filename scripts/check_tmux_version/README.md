@@ -1,8 +1,9 @@
 # check_tmux_version
 
-Fails a tmux lane that is running a different tmux from the one it asked for. The
-`build-tmux` action can restore a cached build, and a lane that silently runs
-another release proves nothing about the one it names.
+Fails a tmux lane that is running a different tmux from the one it asked for.
+[libtmux/setup-tmux](https://github.com/libtmux/setup-tmux) can restore a cached
+build, and a lane that silently runs another release proves nothing about the
+one it names.
 
 The `tmux` job of the typescript workflow runs it after the build, with the
 prefix the build action reports and the expectation the plan wrote:
