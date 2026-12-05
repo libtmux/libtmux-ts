@@ -44,7 +44,7 @@ export async function withClient(
     ...callerEnvironment,
     HOME: clientHome,
     LIBTMUX_SOCKET_PATH: fixture.socketPath,
-    LIBTMUX_TMUX_BIN: fixture.tmuxExecutable,
+    LIBTMUX_TMUX_BIN: callerEnvironment.LIBTMUX_TMUX_BIN ?? fixture.tmuxExecutable,
     LIBTMUX_TOOLSETS: "inspect,manage,execute,teardown",
     XDG_CACHE_HOME: join(clientHome, "cache"),
     XDG_CONFIG_HOME: join(clientHome, "config"),
