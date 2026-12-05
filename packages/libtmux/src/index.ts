@@ -21,6 +21,7 @@ export {
 
 export type {
   AbortLike,
+  CaptureCellsOptions,
   CaptureOptions,
   ConnectOptions,
   ConnectionOptions,
@@ -36,6 +37,10 @@ export type {
   MenuEntry,
   MenuItem,
   MoveWindowOptions,
+  PaneCell,
+  PaneCellCapture,
+  PaneCellColour,
+  PaneCellLink,
   PlannedOperation,
   NewSessionOptions,
   NewWindowOptions,
@@ -105,6 +110,7 @@ export {
   type ProgramStartFailure,
   ServerNotLocalError,
   StreamLimitError,
+  UnsupportedCellCaptureError,
   VersionTooLowError,
   WaitTimeoutError,
 } from "./errors.js";

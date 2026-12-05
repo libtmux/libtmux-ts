@@ -49,6 +49,12 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+### `libtmux`
+
+`Pane.captureCells` reads immutable cell grids, styles and hyperlink values
+with the built-in engine on tmux 3.8 and 3.8a. Large captures yield during
+decoding and can be cancelled after tmux replies. (#323)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`

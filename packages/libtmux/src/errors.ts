@@ -163,6 +163,7 @@ export type LibTmuxErrorCode =
   | "TmuxObjectNotFoundError"
   | "TmuxServerRestartedError"
   | "TmuxTransportError"
+  | "UnsupportedCellCaptureError"
   | "VersionTooLowError"
   | "WaitTimeoutError";
 
@@ -431,6 +432,11 @@ export class VersionTooLowError extends LibTmuxError {
  */
 export class WaitTimeoutError extends LibTmuxError {
   static override readonly code: LibTmuxErrorCode = "WaitTimeoutError";
+}
+
+/** Cell capture requires a qualified native export and its bounded local transport. */
+export class UnsupportedCellCaptureError extends LibTmuxError {
+  static override readonly code: LibTmuxErrorCode = "UnsupportedCellCaptureError";
 }
 
 /**

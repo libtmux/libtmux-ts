@@ -92,6 +92,23 @@ describe("server utilities", () => {
     });
   }, 40_000);
 
+  test("keeps byte reads independent and reports a missing buffer", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const bytes = new Uint8Array([0x61, 0x00, 0xc3, 0x28, 0x80, 0xff, 13, 10, 10]);
+      await server.loadBuffer("binary", bytes);
+      const read = await server.showBufferBytes("binary");
+      expect(read).toEqual(bytes);
+      read[0] = 0;
+      expect(await server.showBufferBytes("binary")).toEqual(bytes);
+      await expect(server.showBufferBytes("absent")).rejects.toMatchObject({
+        args: ["show-buffer", "-b", "absent"],
+        exitCode: 1,
+        stderr: [expect.stringContaining("no buffer absent")],
+      });
+    });
+  }, 40_000);
+
   test("keeps a dash-prefixed buffer payload literal", async () => {
     await withServer(async (fixture) => {
       const server = serverFor(fixture);

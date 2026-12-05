@@ -173,6 +173,7 @@ invocations a snapshot and a hundred queries make.
   - [Handles as targets](#handles-as-targets)
   - [`Window.unlink` and `Window.removePlacement`](#windowunlink-and-windowremoveplacement)
   - [`Pane.sendKeys` and `Pane.capture`: pane input and contents](#panesendkeys-and-panecapture-pane-input-and-contents)
+  - [`Pane.captureCells`: read the pane grid](#panecapturecells-read-the-pane-grid)
   - [`Pane.enterCopyMode`: copy mode needs no client](#paneentercopymode-copy-mode-needs-no-client)
   - [`Pane.displayPopup` and the choosers need a client](#panedisplaypopup-and-the-choosers-need-a-client)
   - [Server-wide commands and paste buffers](#server-wide-commands-and-paste-buffers)
@@ -793,6 +794,50 @@ await pane.clearHistory();
 await pane.respawn("htop", { kill: true });
 await pane.displayMessage("#{pane_current_command}");
 ```
+
+### [`Pane.captureCells`](docs/api.md#panecapturecells): read the pane grid
+
+With the built-in engine on tmux 3.8 or 3.8a, this reads the application's
+active grid, including its alternate screen when open. Fall back to
+[`Pane.capture`][ref-pane-capture] on `UnsupportedCellCaptureError`.
+
+```ts
+import { setTimeout as delay } from "node:timers/promises";
+import { Server, UnsupportedCellCaptureError } from "libtmux";
+
+const server = new Server({ socketName: `ltx-cells-${process.pid}`, configFile: "/dev/null" });
+try {
+  const session = await server.newSession({
+    name: "cells",
+    shellCommand: "printf '界\\n'; cat",
+  });
+  const pane = session.panes.one();
+  const signal = AbortSignal.timeout(5_000);
+  let lines = await pane.capture({ signal });
+  while (!lines.includes("界")) {
+    await delay(25, undefined, { signal });
+    lines = await pane.capture({ signal });
+  }
+
+  try {
+    const { rows } = await pane.captureCells({ signal });
+    const lead = rows[0]?.[0];
+    const continuation = rows[0]?.[1];
+    console.log(lead?.glyph, lead?.width, continuation?.continuation); // 界 2 true
+  } catch (error) {
+    if (!(error instanceof UnsupportedCellCaptureError)) throw error;
+    console.log(lines.join("\n")); // 界
+  }
+} finally {
+  await server.kill();
+}
+```
+
+Index `rows[row][column]` from zero in terminal cells. A wide glyph's
+continuation occupies its own column with width zero and an empty glyph.
+Scrollback counts toward `maxCells`, and `rows` contains the visible grid.
+
+More: [Pane cells](docs/contracts.md#pane-cells).
 
 ### [`Pane.enterCopyMode`][ref-pane-entercopymode]: copy mode needs no client
 
