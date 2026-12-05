@@ -127,8 +127,9 @@ linked with `libutempter`. (#313)
   with opt-in text capture, local epochs and loss counters. (#315)
 
 - `PaneTail.open` retains bounded, filtered pane output on tmux 3.7 or newer.
-  Each reader resumes from its own cursor. `missedBytes` counts evicted bytes
-  and `endReason` reports why the tail closed. The API reference
+  Each reader resumes from its own cursor. `missedBytes` counts filtered
+  bytes lost to eviction or skipped when a cursor starts inside a UTF-8
+  character. `endReason` reports why the tail closed. The API reference
   includes examples for reading, waiting and closing a tail. (#316)
 
 - `libtmux/pane-tail` exports `TextFilter` to strip terminal escapes across
