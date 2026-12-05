@@ -56,6 +56,7 @@ import type { RowWithIdentities } from "../../src/field_types.js";
 import {
   PaneSet,
   type PaneSetOutcome,
+  type PaneTail,
   type TmuxBuiltinOptionName,
   type TmuxOptionMap,
   type TmuxOptionName,
@@ -603,3 +604,11 @@ void hookPane.setHook("after-new-window", "display-message hi");
 void hookServer.setHook("window-renmaed", "display-message hi");
 // @ts-expect-error The session's hook map has no window hook key.
 void hookSession.showHooks().then((hooks) => hooks.get("window-renamed"));
+
+declare const retainedTail: PaneTail;
+// @ts-expect-error A bare tail has no idle eviction policy.
+retainedTail.idleMs(0);
+// @ts-expect-error Expiry belongs to the caller that owns the observation.
+retainedTail.close("expired");
+// @ts-expect-error Hub shutdown belongs to the hub.
+retainedTail.close("hub_closed");
