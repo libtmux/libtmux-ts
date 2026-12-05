@@ -48,6 +48,10 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+The Linux integration fixtures now start with `LANG` and `LC_*` unset.
+The bootstrap client requests UTF-8 so tmux preserves the separators in
+its launch response.
+
 ## 0.1.4 (2026-11-22)
 
 Versions: `libtmux` 0.1.4, `@libtmux/mcp` 0.1.4, `@libtmux/workspace` 0.1.4 and
