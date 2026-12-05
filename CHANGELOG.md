@@ -111,8 +111,9 @@ client. It reads scores from the match panes and uses those readings to rank
 the teams. (#272)
 
 - The pane observation example compares echoed input, erased output, reflow, redraw and command completion on a private tmux server.
-  The comparison requires tmux 3.8 or newer. Older supported releases report
-  the command-completion refusal. (#346)
+  Its guide distinguishes screen samples, matching lines, future output, MCP
+  cursor reads, and command exit status. The full comparison requires tmux 3.8
+  or newer. Older supported releases report the command-completion refusal. (#346)
 
 ### Development
 
