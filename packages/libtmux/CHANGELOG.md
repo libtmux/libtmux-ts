@@ -49,6 +49,11 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+Raw pane output carries the original bytes on an opt-in control stream. The
+connection numbers output notifications before buffering them. Subscribers can
+identify missing data after their buffers fill. `outputEpoch` changes on
+reattachment even when the sequence stays consecutive. (#171)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`
