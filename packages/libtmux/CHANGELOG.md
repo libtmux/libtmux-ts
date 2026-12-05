@@ -51,15 +51,19 @@ Entries of that kind from before it existed are listed below.
 
 ### Changes
 
-The API reference shows the complete mapped return type of `Server.batch`. (#52)
+The API reference links the result of `Server.batch` to its exported
+`BatchResults` tuple. (#52, #195)
 
 `ownSession`, `ownWindow` and `ownPane` return scoped ownership receipts.
-Adoption is explicit. Cleanup checks the receipt inside tmux before acting,
-including after daemon replacement. (#63)
+Adoption is explicit. Cleanup checks the receipt inside tmux before acting.
+A connected owner refuses disposal if the generation changes, even when the
+daemon PID and start time still match. (#63)
 
 `findOrCreateSession`, `findOrCreateWindow` and `findOrCreatePane` return
 an owner for a new resource or a borrowed handle for an existing one.
-`withOwned` disposes an owner when its callback returns or throws. (#63)
+`withOwned` disposes an owner when its callback returns or throws. The
+[ownership guide](docs/lifecycle.md) shows how to reuse a pane by role and
+adopt a resource after a handoff. (#63)
 
 Raw pane output carries the original bytes on an opt-in control stream. The
 connection numbers output notifications before buffering them. Subscribers can
@@ -75,9 +79,16 @@ and native reply. A complete send provides its reply and an `undefined`
 value. (#172)
 
 `Server.batch` rejects plans made for a different server or daemon. A second
-`Server` for the same socket and daemon can execute the plan. After a restart
-following native replies, `TmuxServerRestartedError` carries `delivery:
-"replied"` and the applied count. (#195)
+`Server` for the same socket and daemon can execute the plan. (#195)
+
+`Server.batch` records each failure after validation in a `TmuxBatchError`.
+`applied` counts the commands that replied successfully, and `phase` locates
+the failure. A replacement daemon found during the final snapshot gives a
+`TmuxServerRestartedError` cause with `delivery: "replied"`. (#195)
+
+**Before:** Catch the command or transport error and read `applied` there.
+**After:** Read `applied` on `TmuxBatchError` and narrow its `cause` for the
+underlying failure. Validation errors keep their original class.
 
 `Server.batch` honors the plan’s signal and the shorter of the plan and batch
 deadlines. Plan builders reject `stdin`. Deleting the last session can
@@ -167,6 +178,11 @@ manage sampled formats on tmux 3.8 or newer. (#324)
 `Server.armEvent` and `Server.fireEvent` coordinate native and application
 events with target attribution on tmux 3.8 or newer. (#324)
 
+`showHooks` retains tmux 3.8 string keys such as `[-1]` in native order.
+Built-in hooks append commands. An `@` user hook appends text. (#325)
+
+`Server.unsetHook` sends one guarded removal for a server hook. (#348)
+
 `hookNames` lists native hooks by scope and tmux release. `setHook`,
 `unsetHook`, and `showHooks` type their names by scope. TypeScript callers
 must narrow a general `string` before passing it to `setHook` or `unsetHook`.
@@ -210,8 +226,6 @@ inherited policy. (#345)
 
 - `Server.run` preserves a leading U+FEFF in `stderr` when
   `separateStderr` is set. (#334)
-
-### `libtmux`
 
 `Pane.waitForStable` waits for sampled text, with optional geometry,
 to agree for a caller-selected interval and retains the final observation.
