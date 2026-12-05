@@ -60,6 +60,10 @@ window names and IDs. (#305)
 `applyWorkspace` selects the last pane marked `focus: true` in each window.
 (#339)
 
+`applyWorkspace` forwards cancellation through session and window refreshes,
+layout changes, and focus selection. `WorkspaceApplyError.failed` identifies
+the stage that was active when the apply stopped. (#348)
+
 ## 0.1.4 (2026-11-22)
 
 ### `@libtmux/workspace`
