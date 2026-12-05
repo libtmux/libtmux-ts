@@ -49,6 +49,14 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+`PaneSet` captures text or sends keys across an ordered collection of panes.
+Each input slot receives an outcome, including duplicate targets. Bounded
+concurrent work retains completed outcomes on cancellation. (#172)
+
+`PaneSet` outcomes narrow by status. A complete capture provides its lines
+and native reply. A complete send provides its reply and an `undefined`
+value. (#172)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`
