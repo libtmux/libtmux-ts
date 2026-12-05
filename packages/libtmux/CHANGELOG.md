@@ -151,6 +151,10 @@ linked with `libutempter`. (#313)
   life of its cursor. `PaneTail.changed` accepts zero and rejects invalid
   active delays. (#316)
 
+- Callers that close idle `PaneTail` buffers now track reads and pending waits.
+  `PaneTail.idleMs` and the `expired` and `hub_closed` end reasons were
+  removed from Core. MCP still reports both reasons. (#316)
+
 - `libtmux/pane-tail` exports `TextFilter` to strip terminal escapes across
   output chunks. (#316)
 
