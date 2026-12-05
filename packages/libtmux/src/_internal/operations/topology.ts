@@ -2,6 +2,7 @@ import type { CommandOptions } from "../../common.js";
 import { RESIZE_ADJUSTMENT_DIRECTION_FLAG_MAP } from "../../constants.js";
 import { VersionTooLowError } from "../../errors.js";
 import type {
+  AbortLike,
   MoveWindowOptions,
   PasteBufferOptions,
   ResizeOptions,
@@ -134,11 +135,13 @@ export async function swapWindows(
 export async function selectPlacement(
   runtime: RuntimeContext,
   placement: Placement,
+  options?: CommandOptions,
 ): Promise<void> {
   await runPlaced(
     runtime,
     placement,
     guardPlacements([placement], ["select-window", "-t", placement.target]),
+    options,
   );
 }
 
@@ -197,8 +200,11 @@ function lookupLayoutPreset(
  * to 3.5), so `main-v` is a unique prefix of `main-vertical` below that
  * release and ambiguous from it on.
  */
-async function versionedLayoutPresetNames(runtime: RuntimeContext): Promise<readonly string[]> {
-  const { tmuxVersion } = await runtime.capabilities.bind();
+async function versionedLayoutPresetNames(
+  runtime: RuntimeContext,
+  signal?: AbortLike,
+): Promise<readonly string[]> {
+  const { tmuxVersion } = await runtime.capabilities.bind(signal);
   return tmuxVersionAtLeast(tmuxVersion, MIRRORED_LAYOUTS_SINCE)
     ? LAYOUT_SET_NAMES
     : [...LAYOUT_PRESETS];
@@ -226,12 +232,16 @@ async function versionedLayoutPresetNames(runtime: RuntimeContext): Promise<read
  * between two, the answer cannot change with the running tmux's own
  * (possibly smaller) table, so the common case never pays for one.
  */
-async function assertLayoutValue(runtime: RuntimeContext, layout: string): Promise<void> {
+async function assertLayoutValue(
+  runtime: RuntimeContext,
+  layout: string,
+  signal?: AbortLike,
+): Promise<void> {
   const broad = lookupLayoutPreset(layout, LAYOUT_SET_NAMES);
   const preset =
     broad.kind === "ambiguous" ||
     (broad.kind === "resolved" && MIRRORED_LAYOUT_PRESETS.has(broad.name))
-      ? lookupLayoutPreset(layout, await versionedLayoutPresetNames(runtime))
+      ? lookupLayoutPreset(layout, await versionedLayoutPresetNames(runtime, signal))
       : broad;
   if (preset.kind === "ambiguous") {
     throw new TypeError(
@@ -258,7 +268,7 @@ async function assertLayoutValue(runtime: RuntimeContext, layout: string): Promi
       `${JSON.stringify(layout)} is neither a tmux layout preset nor a layout string tmux reported`,
     );
   }
-  const { tmuxVersion } = await runtime.capabilities.bind();
+  const { tmuxVersion } = await runtime.capabilities.bind(signal);
   if (!tmuxVersionAtLeast(tmuxVersion, since)) {
     throw new VersionTooLowError({
       criteriaName: resolved !== undefined ? `the ${resolved} layout` : "a JSON layout string",
@@ -280,9 +290,10 @@ export async function selectLayout(
   runtime: RuntimeContext,
   windowId: string | null,
   layout: string,
+  options: CommandOptions = {},
 ): Promise<void> {
-  await assertLayoutValue(runtime, layout);
-  await runCommand(runtime, ["select-layout", ...target(windowId), "--", layout]);
+  await assertLayoutValue(runtime, layout, options.signal);
+  await runCommand(runtime, ["select-layout", ...target(windowId), "--", layout], options);
 }
 
 /**
@@ -431,8 +442,9 @@ export async function selectTarget(
   runtime: RuntimeContext,
   command: "select-pane" | "select-window",
   id: string | null,
+  options?: CommandOptions,
 ): Promise<void> {
-  await runCommand(runtime, [command, ...target(id)]);
+  await runCommand(runtime, [command, ...target(id)], options);
 }
 
 /** Set a pane's title, which is what `#{pane_title}` reports. */

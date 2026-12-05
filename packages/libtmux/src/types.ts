@@ -170,7 +170,10 @@ export interface TmuxFormatSupport {
   readonly version: string;
 }
 
-/** Options for server snapshots, identity reads and capability discovery. */
+/**
+ * Options for snapshots, session and window refreshes, daemon identity reads,
+ * and capability discovery.
+ */
 export interface SnapshotOptions {
   /** Abort acquisition and join the command that was running. */
   readonly signal?: AbortLike;

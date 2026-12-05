@@ -243,11 +243,8 @@ export async function applyWorkspace(
     for (const [index, desired] of workspace.windows.entries()) {
       failed = { index, kind: "window" };
       throwIfAborted(signal);
-      // Session.refreshed() re-reads the server but takes no options yet, so
-      // this call itself cannot be cancelled; the check above still catches an
-      // abort that fired between windows.
       // eslint-disable-next-line no-await-in-loop -- Window order is observable, so creation is sequential.
-      session = await session.refreshed();
+      session = await session.refreshed(acquisition);
       // A session created for this workspace had its first window made by tmux,
       // so that window is this apply's too, and its panes take the commands.
       const born = existing === undefined && index === 0;
@@ -375,7 +372,7 @@ async function windowAt(
   }
   if (desired.window_name !== undefined && existing.name !== desired.window_name) {
     await existing.rename(desired.window_name);
-    return { created: false, window: await existing.refreshed() };
+    return { created: false, window: await existing.refreshed(acquisition) };
   }
   return { created: false, window: existing };
 }
@@ -490,7 +487,7 @@ async function applyWindow(
   }
 
   const wanted = desired.panes.length;
-  let current = await window.refreshed();
+  let current = await window.refreshed(acquisition);
   // The surplus set is known before any pane goes, so one final snapshot can
   // resolve all removals.
   const surplus =
@@ -500,7 +497,7 @@ async function applyWindow(
       surplus.map((pane) => pane.plan.killIfWindowUnshared()),
       acquisition,
     );
-    current = await current.refreshed();
+    current = await current.refreshed(acquisition);
   }
   // Halving one pane in turn runs out of room by the fifth at a default 80x24,
   // where tmux answers "no space for a new pane", so the window is rebalanced
@@ -529,7 +526,7 @@ async function applyWindow(
       context.paneInputs.set(context.windowIndex, splitInputs);
     }
     // eslint-disable-next-line no-await-in-loop -- The layout pass is what reclaims the room.
-    await current.selectLayout("tiled");
+    await current.selectLayout("tiled", acquisition);
   }
 
   // Panes at or past the count this apply found are the ones it just split; a
@@ -558,7 +555,7 @@ async function applyWindow(
 
   // Layout requires the final pane count and stays last so its failure cannot
   // strand new panes before create-only command delivery.
-  if (desired.layout) await current.selectLayout(desired.layout);
+  if (desired.layout) await current.selectLayout(desired.layout, acquisition);
 }
 
 async function pruneWindows(
@@ -566,7 +563,7 @@ async function pruneWindows(
   wanted: number,
   acquisition: { signal?: AbortLike },
 ): Promise<Session> {
-  const current = await session.refreshed();
+  const current = await session.refreshed(acquisition);
   if (current.grouped !== false) return current;
   const surplus = current.windows.toArray().slice(wanted);
   if (surplus.length === 0) return current;
@@ -574,7 +571,7 @@ async function pruneWindows(
     surplus.map((window) => window.plan.removePlacement()),
     acquisition,
   );
-  return current.refreshed();
+  return current.refreshed(acquisition);
 }
 
 async function focusRequested(
@@ -583,7 +580,7 @@ async function focusRequested(
   acquisition: { signal?: AbortLike },
 ): Promise<void> {
   throwIfAborted(acquisition.signal);
-  const current = await session.refreshed();
+  const current = await session.refreshed(acquisition);
   for (const [index, desired] of workspace.windows.entries()) {
     const window = current.windows.at(index);
     if (window === undefined) continue;
@@ -591,9 +588,9 @@ async function focusRequested(
     if (paneIndex >= 0) {
       const pane = window.panes.at(paneIndex);
       // eslint-disable-next-line no-await-in-loop -- Selection is ordered; the last one wins.
-      if (pane !== undefined) await pane.select();
+      if (pane !== undefined) await pane.select(acquisition);
     }
     // eslint-disable-next-line no-await-in-loop -- Selection is ordered; the last one wins.
-    if (desired.focus === true) await window.select();
+    if (desired.focus === true) await window.select(acquisition);
   }
 }

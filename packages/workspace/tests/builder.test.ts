@@ -1488,3 +1488,101 @@ test("an already-aborted signal stops applyWorkspace before any session exists",
     expect(await server.hasSession("aborted-before-build")).toBe(false);
   });
 });
+
+test.each([
+  ["session refresh", "list-panes", "@before-session-refresh", "window"],
+  ["window refresh", "list-panes", "@before-window-refresh", "window"],
+  ["layout", "select-layout", undefined, "window"],
+  ["pane focus", "select-pane", undefined, "focus"],
+  ["window focus", "select-window", undefined, "focus"],
+] as const)(
+  "passes cancellation to %s during apply",
+  async (_, command, marker, stage) => {
+    await withServer(async (fixture) => {
+      const controller = new AbortController();
+      const native = shellEngine(() => undefined);
+      let ready = marker === undefined;
+      const intercepted: TmuxInvocationRequest[] = [];
+      const server = new Server({
+        engine: {
+          async execute(request) {
+            if (
+              ready &&
+              intercepted.length === 0 &&
+              request.commands.some(
+                (candidate) =>
+                  candidate[0] === command ||
+                  (command === "select-window" &&
+                    candidate[0] === "if-shell" &&
+                    candidate[5]?.startsWith("'select-window' ") === true),
+              )
+            ) {
+              intercepted.push(request);
+              controller.abort();
+              if (request.signal?.aborted === true) {
+                throw new TmuxTransportError("workspace cancelled", {
+                  kind: "cancelled",
+                  delivery: "not_started",
+                });
+              }
+            }
+            if (
+              marker !== undefined &&
+              request.commands.some(
+                ([name, ...args]) => name === "set-option" && args.includes(marker),
+              )
+            ) {
+              ready = true;
+            }
+            return native.execute(request);
+          },
+        },
+        environment: fixture.controllerEnvironment,
+        socketPath: fixture.socketPath,
+        tmuxBin: fixture.tmuxExecutable,
+      });
+      const result = await applyWorkspace(
+        server,
+        {
+          session_name: "cancel-in-flight",
+          options: { "@before-session-refresh": "1" },
+          windows: [
+            {
+              layout: "tiled",
+              focus: true,
+              options: { "@before-window-refresh": "1" },
+              panes: [{ focus: true }],
+            },
+          ],
+        },
+        { prune: "never", signal: controller.signal },
+      ).catch((error: unknown) => error);
+
+      expect(intercepted).toHaveLength(1);
+      const request = intercepted[0]!;
+      if (command === "select-window") {
+        const placement = request.commands.find(
+          (candidate) =>
+            candidate[0] === "if-shell" && candidate[5]?.startsWith("'select-window' ") === true,
+        );
+        expect(placement).toEqual([
+          "if-shell",
+          "-F",
+          "-t",
+          expect.stringMatching(/^\$\d+:\d+$/u),
+          expect.stringMatching(/^#\{==:#\{window_id\},@\d+\}$/u),
+          expect.stringMatching(/^'select-window' '-t' /u),
+          expect.stringMatching(/^'libtmux-placement-moved-[0-9a-f]{32}'$/u),
+        ]);
+        expect(request.daemonGuard).toMatchObject(await server.daemonIdentity());
+      }
+      expect(request.signal?.aborted).toBe(true);
+      expect(result).toBeInstanceOf(WorkspaceApplyError);
+      expect(result).toMatchObject({
+        failed: { kind: stage },
+        cause: { code: "TmuxTransportError", delivery: "not_started", kind: "cancelled" },
+      });
+    });
+  },
+  40_000,
+);

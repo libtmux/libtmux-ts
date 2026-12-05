@@ -379,9 +379,9 @@ the application separately to learn whether it ran.
 
 ### [`signal`][wsref-applyworkspaceoptions-signal]: abandon an apply
 
-Pass `signal` in the options to abandon an apply when it fires. A build already
-begun is not rolled back. Planning changes nothing, so there is nothing to
-unwind.
+Pass `signal` in the options to cancel an apply, including during a refresh,
+layout change, or focus selection. A cancelled apply may have changed the
+session. Run `planWorkspace` again before retrying.
 
 ## Load a file from the shell
 

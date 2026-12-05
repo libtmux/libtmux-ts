@@ -47,6 +47,7 @@ import type {
   SetEnvironmentOptions,
   SetHookOptions,
   SetOptionOptions,
+  SnapshotOptions,
   WindowTarget,
   HookBindingName,
   HookName,
@@ -427,16 +428,16 @@ export class Session {
   /**
    * This session, read again at a new instant.
    *
-   * The receiver keeps the instant it was read at; the answer is a new handle
-   * on a new snapshot, so neither reading contradicts itself.
+   * The receiver keeps the instant it was read at. The answer is a new handle
+   * on a new snapshot. Pass `signal` to cancel the read.
    *
    * ```ts
    * const later = await session.refreshed();
    * later.windows.count();
    * ```
    */
-  refreshed(): Promise<Session> {
-    return refreshedHandle(this, runtimeForHandle(this));
+  refreshed(options: SnapshotOptions = {}): Promise<Session> {
+    return refreshedHandle(this, runtimeForHandle(this), options.signal);
   }
 
   /**
