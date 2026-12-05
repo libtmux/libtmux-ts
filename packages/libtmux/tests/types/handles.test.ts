@@ -51,7 +51,12 @@ import type {
 } from "../../src/common.js";
 import type { TmuxEngine } from "../../src/engine.js";
 import type { RowWithIdentities } from "../../src/field_types.js";
-import type { TmuxBuiltinOptionName, TmuxOptionMap, TmuxOptionName } from "../../src/index.js";
+import {
+  PaneTail,
+  type TmuxBuiltinOptionName,
+  type TmuxOptionMap,
+  type TmuxOptionName,
+} from "../../src/index.js";
 import * as paneModule from "../../src/pane.js";
 import { Pane } from "../../src/pane.js";
 import type { Selection } from "../../src/selection.js";
@@ -502,3 +507,11 @@ export const boundable: readonly Promise<unknown>[] = [
 
 // @ts-expect-error Bounded capture accepts a deadline or signal for the read.
 void cancelPane.captureBounded({ byteLimit: 1_000, lineLimit: 1, stdin: "text" });
+
+declare const retainedTail: PaneTail;
+// @ts-expect-error A bare tail has no idle eviction policy.
+retainedTail.idleMs(0);
+// @ts-expect-error Expiry belongs to the caller that owns the observation.
+retainedTail.close("expired");
+// @ts-expect-error Hub shutdown belongs to the hub.
+retainedTail.close("hub_closed");
