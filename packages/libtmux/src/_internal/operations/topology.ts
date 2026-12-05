@@ -47,15 +47,15 @@ export async function renameWindow(
   runtime: RuntimeContext,
   windowId: string | null,
   name: string,
+  options?: CommandOptions,
 ): Promise<void> {
   // `--` keeps a name starting with `-` from being read as a flag:
   // `assertName` refuses `.`, `:`, and control characters, not a dash.
-  await runCommand(runtime, [
-    "rename-window",
-    ...target(windowId),
-    "--",
-    literalFormat(assertName("window", name)),
-  ]);
+  await runCommand(
+    runtime,
+    ["rename-window", ...target(windowId), "--", literalFormat(assertName("window", name))],
+    options,
+  );
 }
 
 /**

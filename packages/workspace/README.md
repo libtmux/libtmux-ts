@@ -379,9 +379,9 @@ the application separately to learn whether it ran.
 
 ### [`signal`][wsref-applyworkspaceoptions-signal]: abandon an apply
 
-Pass `signal` in the options to cancel an apply, including during a refresh,
-layout change, or focus selection. A cancelled apply may have changed the
-session. Run `planWorkspace` again before retrying.
+Pass `signal` in the options to cancel an apply, including during a window
+rename, refresh, layout change, or focus selection. A cancelled apply may have
+changed the session. Run `planWorkspace` again before retrying.
 
 ## Load a file from the shell
 

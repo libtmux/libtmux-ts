@@ -371,7 +371,7 @@ async function windowAt(
     };
   }
   if (desired.window_name !== undefined && existing.name !== desired.window_name) {
-    await existing.rename(desired.window_name);
+    await existing.rename(desired.window_name, acquisition);
     return { created: false, window: await existing.refreshed(acquisition) };
   }
   return { created: false, window: existing };
