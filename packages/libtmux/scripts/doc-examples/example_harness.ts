@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import manifest from "../../package.json" with { type: "json" };
@@ -157,17 +157,24 @@ export interface Example {
   readonly origin: string;
 }
 
-export async function readGuideExamples(): Promise<readonly Example[]> {
+export function readGuideDocuments(): Promise<
+  readonly { readonly path: string; readonly markdown: string }[]
+> {
   const documents = ["README.md", "docs/lifecycle.md"];
-  const blocks = await Promise.all(
-    documents.map(async (path) => {
-      const markdown = await Bun.file(join(packageRoot, path)).text();
-      const examples = fencedBlocks(markdown, (line) => `${path}:${String(line)}`);
-      if (examples.length === 0) throw new Error(`No TypeScript examples in ${path}`);
-      return examples;
-    }),
+  return Promise.all(
+    documents.map(async (path) => ({
+      path,
+      markdown: await readFile(join(packageRoot, path), "utf8"),
+    })),
   );
-  return blocks.flat();
+}
+
+export async function readGuideExamples(): Promise<readonly Example[]> {
+  return (await readGuideDocuments()).flatMap(({ path, markdown }) => {
+    const examples = fencedBlocks(markdown, (line) => `${path}:${String(line)}`);
+    if (examples.length === 0) throw new Error(`No TypeScript examples in ${path}`);
+    return examples;
+  });
 }
 
 export function fencedBlocks(text: string, origin: (line: number) => string): readonly Example[] {
