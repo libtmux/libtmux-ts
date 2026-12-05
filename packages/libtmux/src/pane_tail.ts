@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { parsePaneId } from "./_internal/runtime/ids.js";
+import { timerDelay } from "./_internal/timing.js";
 import type { PaneIdInput, SessionId } from "./common.js";
 import type { AbortLike, TmuxEventStream } from "./types.js";
 
@@ -94,7 +95,7 @@ export class PaneTail implements AsyncDisposable {
   #sourceError: unknown;
 
   /**
-   * The ID of the pane whose output this tail follows.
+   * The canonical ID of a live tail or the label of a manually fed tail.
    *
    * ```ts
    * import { PaneTail } from "libtmux";
@@ -102,7 +103,7 @@ export class PaneTail implements AsyncDisposable {
    * console.log(tail.paneId); // "%1"
    * ```
    */
-  readonly paneId: string;
+  declare readonly paneId: string;
 
   /**
    * Construct a tail and feed output with {@link append}.
@@ -114,7 +115,7 @@ export class PaneTail implements AsyncDisposable {
     if (!Number.isSafeInteger(limit) || limit < 0) {
       throw new RangeError("pane tail limit must be a non-negative safe integer");
     }
-    this.paneId = paneId;
+    Object.defineProperty(this, "paneId", { enumerable: true, value: paneId });
     this.#limit = limit;
     this.#filter = new TextFilter(limit);
   }
@@ -123,8 +124,10 @@ export class PaneTail implements AsyncDisposable {
    * Start collecting live pane output from a control stream.
    *
    * Pass a fresh stream from `Server.watch` or `ConnectedServer.subscribe`
-   * attached to the pane's session. Opening waits for the stream to be ready.
-   * The tail owns the stream and closes it on disposal or loss of continuity.
+   * attached to the pane's session. Opening canonicalizes the pane ID and
+   * waits for the stream to be ready. The tail receives the pane's output
+   * when the attached session can see it, and closes the stream on disposal
+   * or loss of continuity.
    * Control mode requires tmux 3.7 or newer.
    *
    * ```ts
@@ -153,7 +156,8 @@ export class PaneTail implements AsyncDisposable {
   ): Promise<PaneTail> {
     let tail: PaneTail;
     try {
-      tail = new PaneTail(parsePaneId(paneId), options.maxBytes);
+      const canonicalId = parsePaneId(paneId).replace(/^%0+(?=\d)/u, "%");
+      tail = new PaneTail(canonicalId, options.maxBytes);
       await events.ready();
     } catch (error) {
       await events.close().catch((cleanup: unknown) => {
@@ -239,9 +243,18 @@ export class PaneTail implements AsyncDisposable {
    *
    * ```ts
    * import { PaneTail } from "libtmux";
-   * const tail = new PaneTail("%1");
-   * await tail[Symbol.asyncDispose]();
-   * console.log(tail.sourceError ?? tail.endReason); // "closed"
+   * if (await server.versionAtLeast("3.7")) {
+   *   const failure = new Error("source read failed");
+   *   const events = server.watch({ target: session.id });
+   *   const source = Object.assign(events, {
+   *     [Symbol.asyncIterator]() {
+   *       throw failure;
+   *     },
+   *   });
+   *   await using tail = await PaneTail.open(source, pane.id);
+   *   await tail[Symbol.asyncDispose]();
+   *   console.log(tail.sourceError === failure); // true
+   * }
    * ```
    */
   get sourceError(): unknown {
@@ -352,9 +365,14 @@ export class PaneTail implements AsyncDisposable {
   /**
    * Wait for the next chunk of readable text.
    *
-   * Begin the wait before the action that produces output. The timeout is in
-   * milliseconds. The result distinguishes timeout, cancellation, and closure.
-   * Aborting the signal ends only this wait.
+   * Begin the wait before producing output. A delay of zero races output
+   * against the next timer turn. Aborting ends only this wait.
+   *
+   * An already aborted signal returns `"cancelled"`. A closed tail returns
+   * `"closed"`. Both settle before checking the delay.
+   *
+   * @throws TypeError when an active wait's delay is outside 0 to 2147483647
+   * milliseconds or is not a whole number.
    *
    * ```ts
    * import { PaneTail } from "libtmux";
@@ -369,6 +387,7 @@ export class PaneTail implements AsyncDisposable {
     if (signal?.aborted === true) return Promise.resolve("cancelled");
     if (this.#endReason !== undefined) return Promise.resolve("closed");
     return new Promise((resolve) => {
+      const delay = timerDelay("timeoutMs", timeoutMs);
       let settled = false;
       const finish = (change: PaneTailChange): void => {
         if (settled) return;
@@ -384,7 +403,7 @@ export class PaneTail implements AsyncDisposable {
       const cancelled = (): void => {
         finish("cancelled");
       };
-      const timer = setTimeout(() => finish("timed_out"), timeoutMs);
+      const timer = setTimeout(() => finish("timed_out"), delay);
       signal?.addEventListener("abort", cancelled, { once: true });
       this.#waiters.add(wake);
     });

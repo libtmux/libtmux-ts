@@ -4204,10 +4204,10 @@ trimming. [`read`](#panetailread) reports any bytes a saved cursor can no longer
 #### `PaneTail.paneId`
 
 ```ts
-readonly paneId: string
+declare readonly paneId: string
 ```
 
-The ID of the pane whose output this tail follows.
+The canonical ID of a live tail or the label of a manually fed tail.
 
 ```ts
 import { PaneTail } from "libtmux";
@@ -4260,9 +4260,18 @@ Await disposal before checking for errors during shutdown.
 
 ```ts
 import { PaneTail } from "libtmux";
-const tail = new PaneTail("%1");
-await tail[Symbol.asyncDispose]();
-console.log(tail.sourceError ?? tail.endReason); // "closed"
+if (await server.versionAtLeast("3.7")) {
+  const failure = new Error("source read failed");
+  const events = server.watch({ target: session.id });
+  const source = Object.assign(events, {
+    [Symbol.asyncIterator]() {
+      throw failure;
+    },
+  });
+  await using tail = await PaneTail.open(source, pane.id);
+  await tail[Symbol.asyncDispose]();
+  console.log(tail.sourceError === failure); // true
+}
 ```
 
 ### Methods
@@ -4280,8 +4289,10 @@ static async open(
 Start collecting live pane output from a control stream.
 
 Pass a fresh stream from `Server.watch` or `ConnectedServer.subscribe`
-attached to the pane's session. Opening waits for the stream to be ready.
-The tail owns the stream and closes it on disposal or loss of continuity.
+attached to the pane's session. Opening canonicalizes the pane ID and
+waits for the stream to be ready. The tail receives the pane's output
+when the attached session can see it, and closes the stream on disposal
+or loss of continuity.
 Control mode requires tmux 3.7 or newer.
 
 @throws QueryValidationError when the pane ID is invalid.
@@ -4365,9 +4376,14 @@ changed(timeoutMs: number, signal?: AbortLike): Promise<PaneTailChange>
 
 Wait for the next chunk of readable text.
 
-Begin the wait before the action that produces output. The timeout is in
-milliseconds. The result distinguishes timeout, cancellation, and closure.
-Aborting the signal ends only this wait.
+Begin the wait before producing output. A delay of zero races output
+against the next timer turn. Aborting ends only this wait.
+
+An already aborted signal returns `"cancelled"`. A closed tail returns
+`"closed"`. Both settle before checking the delay.
+
+@throws TypeError when an active wait's delay is outside 0 to 2147483647
+milliseconds or is not a whole number.
 
 ```ts
 import { PaneTail } from "libtmux";
