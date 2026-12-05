@@ -45,6 +45,9 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 
 ## Unreleased
 
+`search_panes` documents its session filter and how to read a pane in a
+particular window. (#314)
+
 `find_pane_by_position` returns the visible pane for every corner of a zoomed
 window. (#338)
 

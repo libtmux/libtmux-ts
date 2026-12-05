@@ -418,7 +418,8 @@ search_panes  pattern='Listening on'  scrollbackLines=200
 ```
 
 - A search is bounded across the whole socket. The result names the aggregate
-  limit that stopped it; narrow by session, window, or pane instead of retrying.
+  limit that stopped it. Pass `session` to narrow the search, or use
+  `capture_pane` to read a known pane.
 - [The limits](docs/contracts.md#reading-panes-and-limits).
 
 ### [`capture_pane`][tool-capture_pane]: read the rendered screen
