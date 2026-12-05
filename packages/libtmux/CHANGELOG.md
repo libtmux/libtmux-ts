@@ -211,6 +211,9 @@ probe with no local file raises `ServerNotLocalError`. (#337)
 `Window.resize` documents the switch to manual sizing and how to restore the
 inherited policy. (#345)
 
+`Window.rename` accepts command options to cancel a pending rename or set
+its deadline. (#348)
+
 ### Added
 
 - `Program.streamBytes` yields owned byte chunks from the terminal copy, with
