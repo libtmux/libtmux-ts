@@ -1906,8 +1906,8 @@ also answer `undefined`:
 
 ## Errors
 
-A failing call raises a typed error you can branch on without parsing a
-message. The [errors topic][topic-errors] describes the whole family.
+Check the error type to decide how to handle a failed call. The
+[errors topic][topic-errors] covers the error classes.
 
 ### [`TmuxCommandError`][ref-tmuxcommanderror]: tmux said no
 

@@ -158,10 +158,9 @@ For a command this package does not model, or one whose output you want raw,
 creating command's `-P -F` lands where you asked for it and a silent command
 stays empty rather than shifting the one behind it:
 
-It is not atomic. tmux runs the commands in order and stops at the first
-failure, leaving everything before it applied; the `TmuxCommandError` names the
-command that failed rather than the whole sequence. Take a `snapshot()`
-afterwards when you need to know what survived.
+`pipeline` stops at the first failure and leaves earlier changes applied.
+A tmux refusal can give a `TmuxCommandError` for the failed command. Take a
+`snapshot()` afterwards when you need to know what survived.
 
 Each command is a separate tmux invocation. Arbitrary command output has no
 delimiter that a command alias cannot replace or print, so one combined stream
@@ -708,7 +707,7 @@ than restate them.
 
 ## Deadlines and cancellation
 
-A direct command that is cancelled or times out rejects with
+A direct `Server.cmd` call that is cancelled or times out rejects with
 [`TmuxTransportError`](https://libtmux.org/en/ts/latest/reference/errors-tmuxtransporterror/).
 Its `delivery` says how far the command got. Calling `abort(reason)` preserves
 `reason` as the transport error's `cause`. A batch exposes the transport error

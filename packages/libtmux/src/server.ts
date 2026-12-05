@@ -350,10 +350,10 @@ async function checkServerVersion(runtime: RuntimeContext): Promise<DaemonGuard>
  * mutations planned through a handle's `plan`, such as {@link Session.plan}, in
  * order and resolves each to what it made, all from one final snapshot. It is
  * not atomic: tmux stops at the first failure and leaves everything before it
- * applied. A direct command tmux refuses rejects with {@link TmuxCommandError},
- * which carries tmux's stderr. Batch validation throws its own error. A failure
- * after validation gives {@link TmuxBatchError} with the original failure and
- * the count of successful command replies.
+ * applied. A raw {@link Server.cmd} call can reject with
+ * {@link TmuxCommandError}, which carries tmux's stderr. Batch validation
+ * throws its own error. A later failure gives {@link TmuxBatchError} with the
+ * original failure and the count of successful command replies.
  *
  * {@link Server.newSession}, {@link Server.kill}, and {@link Server.batch}
  *
@@ -1719,17 +1719,14 @@ export class Server {
   /**
    * Run a tmux command this package does not model.
    *
-   * tmux has many more commands than any wrapper types. Rather than leaving a
-   * caller to build their own subprocess — and reproduce the socket, the
-   * environment, the deadline, and the error handling — this runs one through
-   * the same path every other operation uses.
+   * The command uses the server's socket, environment, and deadline policy.
    *
    * ```ts
    * await server.cmd("list-keys", ["-T", "copy-mode"]);
    * ```
    *
-   * Failure raises {@link TmuxCommandError} like any other command, carrying
-   * tmux's own stderr.
+   * A tmux refusal can give {@link TmuxCommandError} with tmux's stderr.
+   * A timeout or cancellation raises {@link TmuxTransportError}.
    */
   cmd(
     command: string,
