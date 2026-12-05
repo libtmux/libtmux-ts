@@ -48,6 +48,16 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+`PaneTail` lets readers resume pane output from a saved cursor.
+`get_server_info` reports which features the tmux daemon supports.
+When `applyWorkspace` fails, it reports startup input delivery by pane.
+`tmux-workspace load` accepts implicit windows. (#348)
+
+[`libtmux`](packages/libtmux/CHANGELOG.md#unreleased) ·
+[`@libtmux/mcp`](packages/mcp/CHANGELOG.md#unreleased) ·
+[`@libtmux/workspace`](packages/workspace/CHANGELOG.md#unreleased) ·
+[`@libtmux/workspace-cli`](packages/workspace-cli/CHANGELOG.md#unreleased)
+
 ### Development
 
 - Run the quickstart, capture, agent, and workspace examples on a tmux server
@@ -146,9 +156,9 @@ private server. A refused shutdown leaves its address available. (#273)
 The pane-output example test waits for its control client to attach before the
 writer emits the marker. (#291)
 
-`examples/quickstart/quickstart.ts` runs directly on Bun and on Node 22.18 or
-newer. It creates a private server, prints the window rename and cleans up its
-socket. (#336)
+`examples/quickstart/quickstart.ts` runs directly on Bun. To run it from a
+source checkout on Node 22.18 or newer, build `libtmux` first. The example
+prints `editor build` and removes its private server and socket. (#336)
 
 - The pane observation example compares echoed input, erased output, reflow, redraw and command completion on a private tmux server.
   The comparison requires tmux 3.8 or newer. Older supported releases report
