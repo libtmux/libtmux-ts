@@ -117,6 +117,24 @@ describe("server utility requests", () => {
     expect(requests[0]?.timeoutMs).toBe(37);
   });
 
+  test("removes a server hook once on the daemon that supplied its scope", async () => {
+    const requests: TmuxInvocationRequest[] = [];
+    const daemon = { pid: "121", startTime: "343" };
+    const engine = checkedEngine(
+      (request) => {
+        requests.push(request);
+        return Promise.resolve(success(request));
+      },
+      { probe: (request) => answerVersionProbe(request, "3.8", daemon) },
+    );
+
+    await new Server({ engine }).unsetHook("after-new-window");
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.commands).toEqual([["set-hook", "-u", "-g", "--", "after-new-window"]]);
+    expect(requests[0]?.daemonGuard).toEqual(daemon);
+  });
+
   test("rejects on a timeout rather than answering that nothing is there", async () => {
     const engine = checkedEngine(() =>
       Promise.reject(
