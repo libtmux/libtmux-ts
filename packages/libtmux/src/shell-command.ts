@@ -67,6 +67,24 @@ interface ShellCommandEvidence {
   readonly outputComplete: boolean;
 }
 
+/**
+ * The outcome and bounded output of a command run in an existing pane shell.
+ *
+ * A completed result carries the exit status from the command's own frame.
+ * A timeout or cancellation can leave accepted input for the shell to run.
+ * Check `outputComplete` before using the output as a full transcript.
+ *
+ * ```ts
+ * import type { ShellCommandResult } from "libtmux";
+ * const session = await server.newSession({ shellCommand: "exec sh -i" });
+ * try {
+ *   const result: ShellCommandResult = await session.panes.one().runCommand("printf ready");
+ *   if (result.outcome === "completed" && result.outputComplete) console.log(result.output);
+ * } finally {
+ *   await session.kill();
+ * }
+ * ```
+ */
 export type ShellCommandResult = ShellCommandEvidence &
   (
     | { readonly exitStatus: number; readonly outcome: "completed" }

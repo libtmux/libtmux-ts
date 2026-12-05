@@ -146,9 +146,9 @@ import { splitSize } from "libtmux";
 const size = splitSize(20);
 ```
 
-## Scalar types
+## Type aliases
 
-[`SafeInteger`](#safeinteger-type) · [`SplitCellSize`](#splitcellsize-type) · [`SplitPercentage`](#splitpercentage-type) · [`SplitSize`](#splitsize-type)
+[`SafeInteger`](#safeinteger-type) · [`SplitCellSize`](#splitcellsize-type) · [`SplitPercentage`](#splitpercentage-type) · [`SplitSize`](#splitsize-type) · [`ShellCommandResult`](#shellcommandresult-type)
 
 ### `SafeInteger` type
 
@@ -206,6 +206,36 @@ An authenticated cell count or canonical percentage for a pane split.
 import type { SplitSize } from "libtmux";
 const size: SplitSize = "30%";
 void size;
+```
+
+### `ShellCommandResult` type
+
+```ts
+type ShellCommandResult = ShellCommandEvidence &
+  (
+    | { readonly exitStatus: number; readonly outcome: "completed" }
+    | {
+        readonly exitStatus: null;
+        readonly outcome: "cancelled" | "pane_died" | "timed_out";
+      }
+  );
+```
+
+The outcome and bounded output of a command run in an existing pane shell.
+
+A completed result carries the exit status from the command's own frame.
+A timeout or cancellation can leave accepted input for the shell to run.
+Check `outputComplete` before using the output as a full transcript.
+
+```ts
+import type { ShellCommandResult } from "libtmux";
+const session = await server.newSession({ shellCommand: "exec sh -i" });
+try {
+  const result: ShellCommandResult = await session.panes.one().runCommand("printf ready");
+  if (result.outcome === "completed" && result.outputComplete) console.log(result.output);
+} finally {
+  await session.kill();
+}
 ```
 
 ## Server

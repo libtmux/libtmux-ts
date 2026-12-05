@@ -39,6 +39,11 @@ const ROOT_SOURCES = [
     functions: ["isSplitSize", "isTmuxName", "splitSize"],
     types: ["SplitCellSize", "SplitPercentage", "SplitSize"],
   },
+  {
+    file: "src/shell-command.ts",
+    functions: [],
+    types: ["ShellCommandResult"],
+  },
 ] as const;
 
 /**
