@@ -13,7 +13,8 @@ $ bun scripts/ci_plan/plan-ci.ts
 Pushes, pull requests, and the publish workflow run the first and last supported
 tmux release. A dispatch (or explicit workflow call) with `scope=full` runs the
 whole table with the preview and development lanes; `scope=custom` runs the refs
-a dispatch names. The plan reads `.github/ci-matrix.txt` through
+a dispatch names. The first full-scope floor lane also runs a supported client
+against the real daemon marked `refused` in the table. The plan reads `.github/ci-matrix.txt` through
 [`ci_matrix`](../ci_matrix/README.md) and writes `$GITHUB_OUTPUT`. Inputs arrive
 through the environment, never inline in a workflow script.
 
