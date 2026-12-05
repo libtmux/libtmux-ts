@@ -1,4 +1,12 @@
-import type { AbortLike } from "libtmux";
+import { randomUUID } from "node:crypto";
+import {
+  TmuxServerRestartedError,
+  TmuxTransportError,
+  VersionTooLowError,
+  type AbortLike,
+  type PaneId,
+} from "libtmux";
+import type { Pane } from "libtmux/pane";
 import type { Server } from "libtmux/server";
 import type { Session } from "libtmux/session";
 import type { Window } from "libtmux/window";
@@ -75,6 +83,40 @@ export type WorkspaceApplyStage =
   | { readonly kind: "focus" };
 
 /**
+ * Delivery of one startup input, including its terminating Enter.
+ *
+ * `acknowledged` means the tmux invocation returned successfully.
+ * `unsent` means the builder never submitted it or the transport confirmed it
+ * did not start. `indeterminate` means any part of the input may have reached
+ * tmux. Shell execution and completion require separate observation.
+ */
+export type WorkspaceInputDelivery = "acknowledged" | "unsent" | "indeterminate";
+
+/** A pane's startup inputs for one placement in the submitted workspace. */
+export interface WorkspacePaneInputDelivery {
+  readonly windowIndex: number;
+  readonly paneIndex: number;
+  /** In delivery order, with window startup inputs before the pane's own. */
+  readonly inputs: readonly WorkspaceInputDelivery[];
+}
+
+/**
+ * Startup input delivery for pane targets the builder resolved before it stopped.
+ * A pane reached through more than one placement has a record for each placement.
+ *
+ * Panes skipped by command policy and placements the builder has yet to resolve
+ * are absent. The IDs name targets in the daemon used by this apply.
+ */
+export type WorkspaceInputDeliveryByPane = Readonly<
+  Partial<Record<PaneId, readonly WorkspacePaneInputDelivery[]>>
+>;
+
+interface TrackedPaneInput extends WorkspacePaneInputDelivery {
+  readonly id: PaneId;
+  readonly inputs: WorkspaceInputDelivery[];
+}
+
+/**
  * Applying stopped after tmux may already have changed.
  *
  * `completed` records whole high-level milestones. The failed stage itself may
@@ -86,12 +128,24 @@ export class WorkspaceApplyError extends Error {
   readonly completed: readonly WorkspaceApplyMilestone[];
   readonly failed: WorkspaceApplyStage;
   readonly requiresReplan = true;
+  /**
+   * Frozen startup input records for this apply.
+   *
+   * ```ts
+   * if (error instanceof WorkspaceApplyError) {
+   *   const delivery = error.paneInputDelivery[pane.id]?.[0]?.inputs;
+   *   console.log(delivery);
+   * }
+   * ```
+   */
+  readonly paneInputDelivery: WorkspaceInputDeliveryByPane;
 
   constructor(
     workspace: string,
     completed: readonly WorkspaceApplyMilestone[],
     failed: WorkspaceApplyStage,
     cause: unknown,
+    paneInputDelivery: WorkspaceInputDeliveryByPane = {},
   ) {
     super(`workspace ${workspace} failed during ${failed.kind}`, { cause });
     this.name = "WorkspaceApplyError";
@@ -99,6 +153,16 @@ export class WorkspaceApplyError extends Error {
       completed.map((milestone) => Object.freeze({ ...milestone } as WorkspaceApplyMilestone)),
     );
     this.failed = Object.freeze({ ...failed } as WorkspaceApplyStage);
+    const delivery: Partial<Record<PaneId, readonly WorkspacePaneInputDelivery[]>> = {};
+    for (const [id, placements] of Object.entries(paneInputDelivery)) {
+      if (placements === undefined) continue;
+      delivery[id as PaneId] = Object.freeze(
+        placements.map(({ windowIndex, paneIndex, inputs }) =>
+          Object.freeze({ windowIndex, paneIndex, inputs: Object.freeze([...inputs]) }),
+        ),
+      );
+    }
+    this.paneInputDelivery = Object.freeze(delivery);
   }
 }
 
@@ -144,6 +208,7 @@ export async function applyWorkspace(
     acquisition,
   );
   const completed: WorkspaceApplyMilestone[] = [];
+  const paneInputs = new Map<number, TrackedPaneInput[]>();
   let failed: WorkspaceApplyStage = { action: "lookup", kind: "session" };
   try {
     const existing = await runningSession(server, workspace.session_name, acquisition);
@@ -191,7 +256,9 @@ export async function applyWorkspace(
       // eslint-disable-next-line no-await-in-loop -- Window order is observable, so creation is sequential.
       await applyWindow(placed.window, desired, workspace, {
         commands,
+        paneInputs,
         pruning,
+        windowIndex: index,
         signal,
         windowIsNew: placed.created || born,
       });
@@ -208,7 +275,21 @@ export async function applyWorkspace(
     failed = { action: "result", kind: "session" };
     return (await server.snapshot(acquisition)).sessions.one({ id: created.id });
   } catch (error) {
-    throw new WorkspaceApplyError(workspace.session_name, completed, failed, error);
+    const delivery = new Map<PaneId, WorkspacePaneInputDelivery[]>();
+    for (const windowInputs of paneInputs.values()) {
+      for (const input of windowInputs) {
+        const placements = delivery.get(input.id);
+        if (placements === undefined) delivery.set(input.id, [input]);
+        else placements.push(input);
+      }
+    }
+    throw new WorkspaceApplyError(
+      workspace.session_name,
+      completed,
+      failed,
+      error,
+      Object.fromEntries(delivery),
+    );
   }
 }
 
@@ -299,9 +380,88 @@ async function windowAt(
  */
 interface ApplyWindowContext {
   readonly commands: CommandPolicy;
+  readonly paneInputs: Map<number, TrackedPaneInput[]>;
   readonly pruning: boolean;
   readonly signal: AbortLike | undefined;
+  readonly windowIndex: number;
   readonly windowIsNew: boolean;
+}
+
+function unsentPaneInputs(
+  id: PaneId,
+  windowIndex: number,
+  paneIndex: number,
+  commands: readonly string[],
+): TrackedPaneInput {
+  return { id, windowIndex, paneIndex, inputs: commands.map(() => "unsent") };
+}
+
+function trackPaneInputs(
+  panes: readonly Pane[],
+  inputCommands: readonly (readonly string[])[],
+  firstTarget: number,
+  context: ApplyWindowContext,
+): ReadonlyMap<number, TrackedPaneInput> {
+  const targets = new Map<number, TrackedPaneInput>();
+  for (const [paneIndex, commands] of inputCommands.entries()) {
+    if (paneIndex < firstTarget || commands.length === 0) continue;
+    const pane = panes.at(paneIndex);
+    if (pane === undefined) continue;
+    targets.set(paneIndex, unsentPaneInputs(pane.id, context.windowIndex, paneIndex, commands));
+  }
+  context.paneInputs.set(context.windowIndex, [...targets.values()]);
+  return targets;
+}
+
+function knownUnsent(error: unknown): boolean {
+  return (
+    (error instanceof TmuxTransportError ||
+      error instanceof TmuxServerRestartedError ||
+      error instanceof VersionTooLowError) &&
+    error.delivery === "not_started"
+  );
+}
+
+async function sendStartupInput(
+  pane: Pane,
+  command: string,
+  tracked: TrackedPaneInput,
+  index: number,
+  acquisition: { readonly signal?: AbortLike },
+): Promise<void> {
+  const name = "workspace-" + randomUUID();
+  // From tmux 3.7, -S preserves control characters in paste-buffer. Earlier
+  // versions already paste the bytes verbatim. Keep embedded LF and append Enter.
+  const flags = (await pane.server.versionAtLeast("3.7")) ? "-drS" : "-dr";
+  // if-shell parses its branch as a tmux command list. Only the input is
+  // caller-supplied. Single-quote it for tmux's lexer, including an embedded quote.
+  const line = "'" + (command + "\r").replaceAll("'", "'\\''") + "'";
+  const stage = "set-buffer -b " + name + " -- " + line;
+  const paste = "paste-buffer " + flags + " -b " + name + " -t " + pane.id;
+  try {
+    // The daemon runs both commands even if the caller stops waiting. paste-buffer
+    // writes directly to this pane even when synchronize-panes is enabled.
+    await pane.cmd("if-shell", ["-F", "1", stage + " ; " + paste], acquisition);
+    tracked.inputs[index] = "acknowledged";
+  } catch (error) {
+    if (knownUnsent(error)) throw error;
+    tracked.inputs[index] = "indeterminate";
+    // A lost paste reply may mean -d already consumed the buffer. tmux 3.3a
+    // deletes the top buffer when a named one is missing. Recreate our unique
+    // name and delete it in the same tmux queue, preserving unrelated buffers.
+    try {
+      await pane.server.cmd("if-shell", [
+        "-F",
+        "1",
+        "set-buffer -b " + name + " x ; delete-buffer -b " + name,
+      ]);
+    } catch (cleanup) {
+      throw new AggregateError([error, cleanup], "startup input and buffer cleanup failed", {
+        cause: cleanup,
+      });
+    }
+    throw error;
+  }
 }
 
 async function applyWindow(
@@ -311,6 +471,10 @@ async function applyWindow(
   context: ApplyWindowContext,
 ): Promise<void> {
   const acquisition = context.signal ? { signal: context.signal } : {};
+  const inputCommands = desired.panes.map((entry) => paneCommands(entry, desired));
+  if (context.windowIsNew || context.commands === "always") {
+    trackPaneInputs(window.panes.toArray(), inputCommands, 0, context);
+  }
   for (const [option, value] of Object.entries(desired.options ?? {})) {
     // eslint-disable-next-line no-await-in-loop -- Later options may depend on earlier ones.
     await window.setOption(option, optionValue(value), acquisition);
@@ -333,33 +497,53 @@ async function applyWindow(
   // where tmux answers "no space for a new pane", so the window is rebalanced
   // between splits. `desired.layout` below still has the final say, and a
   // batch cannot interleave the layout pass.
-  const present = current.panes.length;
-  for (let offset = 0; present + offset < wanted; offset += 1) {
+  const panes = current.panes.toArray();
+  const present = panes.length;
+  const splitInputs = context.paneInputs.get(context.windowIndex) ?? [];
+  for (let paneIndex = present; paneIndex < wanted; paneIndex += 1) {
     throwIfAborted(context.signal);
-    const entry = desired.panes[present + offset];
+    const entry = desired.panes[paneIndex];
     const directory =
       entry === undefined ? undefined : paneStartDirectory(entry, desired, workspace);
-    // eslint-disable-next-line no-await-in-loop -- Each split needs the room the last one left.
-    await current.split({
+    const last = panes.at(-1);
+    if (last === undefined) throw new Error(`window ${current.name} lost its last pane`);
+    // tmux inserts after the split target, even when another pane has focus.
+    // eslint-disable-next-line no-await-in-loop -- Split the preceding append before selecting a layout.
+    const split = await last.split({
       ...(directory === undefined ? {} : { startDirectory: directory }),
       ...acquisition,
     });
+    panes.push(split);
+    const startup = inputCommands[paneIndex];
+    if (startup !== undefined && startup.length > 0) {
+      splitInputs.push(unsentPaneInputs(split.id, context.windowIndex, paneIndex, startup));
+      context.paneInputs.set(context.windowIndex, splitInputs);
+    }
     // eslint-disable-next-line no-await-in-loop -- The layout pass is what reclaims the room.
     await current.selectLayout("tiled");
   }
-  if (present < wanted) current = await current.refreshed();
 
   // Panes at or past the count this apply found are the ones it just split; a
   // window it created has no older panes at all.
   const firstNewPane = context.windowIsNew ? 0 : present;
-  for (const [index, entry] of desired.panes.entries()) {
+  // Both the receipt and startup input use the pane returned by its split.
+  const targets = trackPaneInputs(
+    panes,
+    inputCommands,
+    context.commands === "create-only" ? firstNewPane : 0,
+    context,
+  );
+  for (const [index, commands] of inputCommands.entries()) {
     if (context.commands === "create-only" && index < firstNewPane) continue;
     throwIfAborted(context.signal);
-    const pane = current.panes.at(index);
+    const pane = panes.at(index);
     if (pane === undefined) throw new Error(`window ${current.name} lost pane ${String(index)}`);
-    for (const command of paneCommands(entry, desired)) {
+    const tracked = targets.get(index);
+    if (tracked === undefined) continue;
+    for (const [inputIndex, command] of commands.entries()) {
+      throwIfAborted(context.signal);
       // eslint-disable-next-line no-await-in-loop -- Commands run in the order written.
-      await pane.sendKeys(command, { literal: true, ...acquisition });
+      await sendStartupInput(pane, command, tracked, inputIndex, acquisition);
     }
   }
 

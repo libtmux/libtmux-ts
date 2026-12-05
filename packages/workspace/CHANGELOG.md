@@ -45,6 +45,12 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 
 ## Unreleased
 
+`applyWorkspace` preserves existing pane identities as a window grows, sends
+startup input only to its declared pane even in synchronized windows, and
+prunes surplus panes from the end when allowed.
+`WorkspaceApplyError.paneInputDelivery` records the target pane and how far
+tmux got with each startup input. (#269)
+
 ## 0.1.4 (2026-11-22)
 
 ### `@libtmux/workspace`
