@@ -36,11 +36,18 @@ const KILL_GRACE_MS = 2000;
 const CHANNEL_DRAIN_MS = 1000;
 export const MAX_TIMER_MS: number = 2 ** 31 - 1;
 
+export type DaemonCommandOption = { readonly daemon?: PinnedCommandOptions["daemon"] };
+
 /** Consume the wake a list may still leave on `channel` after its waiter gave up. */
-export function drainChannel(runtime: RuntimeContext, channel: string): void {
-  void runCommand(runtime, ["wait-for", channel], { timeoutMs: CHANNEL_DRAIN_MS }).catch(
-    () => undefined,
-  );
+export function drainChannel(
+  runtime: RuntimeContext,
+  channel: string,
+  options: DaemonCommandOption = {},
+): void {
+  void runCommand(runtime, ["wait-for", channel], {
+    ...options,
+    timeoutMs: CHANNEL_DRAIN_MS,
+  }).catch(() => undefined);
 }
 
 /** The run's private directory, holding its input, its stream copy and its stderr. */

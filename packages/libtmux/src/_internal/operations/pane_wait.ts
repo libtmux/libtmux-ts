@@ -2,7 +2,9 @@
 import { randomUUID } from "node:crypto";
 import {
   LibTmuxError,
+  TmuxCommandError,
   TmuxObjectNotFoundError,
+  TmuxServerRestartedError,
   VersionTooLowError,
   WaitTimeoutError,
 } from "../../errors.js";
@@ -14,6 +16,7 @@ import { sendKeys } from "./pane_io.js";
 import {
   BACKSTOP_MS,
   cancelled,
+  type DaemonCommandOption,
   drainChannel,
   isAborted,
   paneGone,
@@ -30,8 +33,14 @@ const ARM_MS = 10_000;
 const DELIVERY_MS = 1000;
 /** The least time between two reads of a busy pane's screen. */
 const TEXT_ROUND_MS = 50;
+/** How often to read the screen on tmux without pane activity events. */
+const TEXT_POLL_MS = 100;
 
 type Payload = ReadonlyMap<string, string>;
+
+interface ArmedPaneWait {
+  readonly fired: Promise<Payload | undefined>;
+}
 
 /**
  * The last of the payloads a `wait-for -E -v` client printed, one per event it
@@ -73,7 +82,8 @@ async function arm(
   paneId: string,
   event: string,
   stop: AbortSignal,
-): Promise<{ readonly fired: Promise<Payload | undefined> }> {
+  options: DaemonCommandOption = {},
+): Promise<ArmedPaneWait> {
   const armed = `libtmux-wait-${randomUUID()}`;
   let failure: unknown;
   const fired = runCommands(
@@ -82,7 +92,7 @@ async function arm(
       ["wait-for", "-S", armed],
       ["wait-for", "-E", "-v", "-F", `#{==:#{pane},${paneId}}`, event],
     ],
-    { signal: stop, timeoutMs: null },
+    { ...options, signal: stop, timeoutMs: null },
   ).then(lastPayload, (error: unknown) => {
     failure = error;
     return undefined;
@@ -94,7 +104,11 @@ async function arm(
     if (failure !== undefined) giveUp.abort();
   });
   try {
-    await runCommand(runtime, ["wait-for", armed], { signal: giveUp.signal, timeoutMs: ARM_MS });
+    await runCommand(runtime, ["wait-for", armed], {
+      ...options,
+      signal: giveUp.signal,
+      timeoutMs: ARM_MS,
+    });
   } catch (error) {
     // A server that exited with the pane, its last, took the pane with it.
     if (failure !== undefined && !stop.aborted) {
@@ -102,7 +116,7 @@ async function arm(
     }
     if (!stop.aborted) throw isServerGone(error) ? paneGone(paneId) : error;
     // Cancelled: a list that signalled left the channel woken, which one more wait consumes.
-    drainChannel(runtime, armed);
+    drainChannel(runtime, armed, options);
   }
   return { fired };
 }
@@ -261,20 +275,18 @@ export async function waitForPaneCommand(
 }
 
 /**
- * Resolve with the first line of the pane's screen that `pattern` matches. tmux
- * fires `pane-activity` on each server loop in which the pane printed, so a
- * waiter armed before each read wakes for any output after it.
+ * Resolve with the first line of the pane's screen that `pattern` matches.
+ * On tmux 3.8 and newer, a waiter armed before the read wakes on pane output.
  */
 export async function waitForPaneText(
   runtime: RuntimeContext,
   paneId: string,
   pattern: string | RegExp,
-  options: ProgramWaitOptions = {},
+  options: ProgramWaitOptions & DaemonCommandOption = {},
 ): Promise<string> {
-  const { signal, timeoutMs } = options;
+  const { daemon, signal, timeoutMs } = options;
   requireCount("timeoutMs", timeoutMs, MAX_TIMER_MS);
-  if (isAborted(signal)) throw cancelled(signal);
-  await requirePaneWait(runtime);
+  if (signal?.aborted === true) throw cancelled(signal);
   const matches =
     typeof pattern === "string"
       ? (line: string): boolean => line.includes(pattern)
@@ -283,57 +295,90 @@ export async function waitForPaneText(
           return pattern.test(line);
         };
   const deadline = timeoutMs === undefined ? Infinity : performance.now() + timeoutMs;
-  // The waiter armed for this round, and what wakes the sleep after its read.
-  let round: AbortController | undefined;
-  let fired: Promise<Payload | undefined> | undefined;
-  let wake = new AbortController();
   const stop = new AbortController();
+  const epoch = runtime.daemonEpoch;
+  const invocation = { daemon, signal: stop.signal };
+  const expired =
+    timeoutMs === undefined
+      ? undefined
+      : new WaitTimeoutError(
+          `${paneId}: after ${String(timeoutMs)}ms, no line matched ${String(pattern)}`,
+        );
+  const timer =
+    timeoutMs === undefined ? undefined : setTimeout(() => stop.abort(expired), timeoutMs);
   const onAbort = (): void => {
-    stop.abort();
-    wake.abort();
+    if (signal !== undefined) stop.abort(cancelled(signal));
   };
-  options.signal?.addEventListener("abort", onAbort, { once: true });
+  const checkDeadline = (): void => {
+    if (performance.now() >= deadline) stop.abort(expired);
+    stop.signal.throwIfAborted();
+  };
+  const checkDaemon = (): void => {
+    if (runtime.daemonEpoch !== epoch) {
+      throw new TmuxServerRestartedError(`${paneId}: tmux restarted during the text wait`);
+    }
+  };
+  let fired: Promise<Payload | undefined> | undefined;
+  let wake = stop.signal;
+  signal?.addEventListener("abort", onAbort, { once: true });
+  if (isAborted(signal)) onAbort();
   try {
+    const { tmuxVersion } = await runtime.capabilities.bind(stop.signal);
+    const wakeOnActivity = hasCapability("pane-wait", tmuxVersion);
     for (;;) {
-      if (fired === undefined) {
-        round = new AbortController();
+      checkDeadline();
+      checkDaemon();
+      if (wakeOnActivity && fired === undefined) {
         // eslint-disable-next-line no-await-in-loop -- armed before the read it follows.
-        ({ fired } = await arm(runtime, paneId, "pane-activity", round.signal));
+        ({ fired } = await arm(runtime, paneId, "pane-activity", stop.signal, { daemon }));
         const woken = new AbortController();
-        wake = woken;
+        wake = AbortSignal.any([stop.signal, woken.signal]);
         void fired.then(() => woken.abort());
       }
-      if (isAborted(signal)) throw cancelled(signal);
+      checkDeadline();
+      checkDaemon();
       // eslint-disable-next-line no-await-in-loop -- each read follows the last wake.
-      const [dead = "", ...screen] = await runCommands(runtime, [
-        ["display-message", "-p", "-t", paneId, "#{pane_dead}"],
-        ["capture-pane", "-p", "-J", "-t", paneId],
-      ]).catch(async (error: unknown) => {
-        // A pane that is gone fails the list; say so as a missing pane.
-        await readPane(runtime, paneId, []);
+      const [dead = "", ...screen] = await runCommands(
+        runtime,
+        [
+          ["display-message", "-p", "-t", paneId, "#{pane_dead}"],
+          ["capture-pane", "-p", "-J", "-t", paneId],
+        ],
+        invocation,
+      ).catch(async (error: unknown) => {
+        if (error instanceof TmuxCommandError && !stop.signal.aborted) {
+          await readPane(runtime, paneId, [], invocation);
+        }
         throw error;
       });
+      checkDeadline();
+      checkDaemon();
       const found = screen.find(matches);
       if (found !== undefined) return found;
       if (dead === "1") throw new LibTmuxError(`${paneId} has exited; its screen will not change`);
-      if (performance.now() >= deadline) {
-        throw new WaitTimeoutError(
-          `${paneId}: after ${String(timeoutMs)}ms, no line matched ${String(pattern)}`,
-        );
-      }
       // eslint-disable-next-line no-await-in-loop -- sleep until output, an abort, or the next read.
-      await sleep(Math.min(BACKSTOP_MS, Math.max(1, deadline - performance.now())), wake.signal);
-      if (isAborted(signal)) throw cancelled(signal);
-      if (wake.signal.aborted) {
+      await sleep(
+        Math.min(
+          wakeOnActivity ? BACKSTOP_MS : TEXT_POLL_MS,
+          Math.max(1, deadline - performance.now()),
+        ),
+        wake,
+      );
+      checkDeadline();
+      if (wake.aborted) {
         // That waiter is spent; the next round arms another before reading.
         fired = undefined;
         // eslint-disable-next-line no-await-in-loop -- a busy pane is read at most this often.
         await sleep(TEXT_ROUND_MS, stop.signal);
       }
     }
+  } catch (error) {
+    checkDeadline();
+    throw error;
   } finally {
-    options.signal?.removeEventListener("abort", onAbort);
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
     stop.abort();
-    round?.abort();
+    await fired;
   }
 }

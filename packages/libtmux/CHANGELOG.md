@@ -49,6 +49,10 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+- `Pane.waitForText` polls the visible screen on tmux 3.3a through 3.7c.
+  Its deadline and cancellation cover setup and each screen read. A daemon
+  restart ends the wait. (#330)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`
