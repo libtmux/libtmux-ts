@@ -362,8 +362,9 @@ async function checkServerVersion(runtime: RuntimeContext): Promise<DaemonGuard>
  * mutations planned through a handle's `plan`, such as {@link Session.plan}, in
  * order and resolves each to what it made, all from one final snapshot. It is
  * not atomic: tmux stops at the first failure and leaves everything before it
- * applied. A command tmux refuses rejects with {@link TmuxCommandError}, which
- * carries tmux's own stderr.
+ * applied. A raw {@link Server.cmd} call can reject with
+ * {@link TmuxCommandError}, which carries tmux's stderr. See
+ * {@link Server.batch} for partial completion before retrying a group of plans.
  *
  * {@link Server.newSession}, {@link Server.kill}, and {@link Server.batch}
  *

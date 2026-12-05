@@ -293,8 +293,9 @@ and a kill terminates the server and every session on it. A batch runs
 mutations planned through a handle's `plan`, such as [`Session.plan`](#sessionplan), in
 order and resolves each to what it made, all from one final snapshot. It is
 not atomic: tmux stops at the first failure and leaves everything before it
-applied. A command tmux refuses rejects with `TmuxCommandError`, which
-carries tmux's own stderr.
+applied. A raw [`Server.cmd`](#servercmd) call can reject with
+`TmuxCommandError`, which carries tmux's stderr. See
+[`Server.batch`](#serverbatch) for partial completion before retrying a group of plans.
 
 [`Server.newSession`](#servernewsession), [`Server.kill`](#serverkill), and [`Server.batch`](#serverbatch)
 
