@@ -13,6 +13,7 @@ import {
 import { flattenInvocation, guardRequest, MAX_PACKED_ARGV_BYTES } from "../../src/engine.js";
 import type {
   DaemonGuard,
+  TmuxCommand,
   TmuxCommandResult,
   TmuxEngine,
   TmuxInvocationRequest,
@@ -146,9 +147,18 @@ describe("a supplied engine", () => {
       expect(dispatch?.timeoutMs).toBeGreaterThan(0);
       expect(dispatch?.timeoutMs).toBeLessThanOrEqual(5000);
       expect(dispatch?.signal).toBeDefined();
-      expect(
-        requests.some(({ commands }) => commands.some(([name]) => name === "capture-pane")),
-      ).toBe(true);
+
+      const isGuardedCapture = ([name, ...args]: TmuxCommand): boolean =>
+        name === "if-shell" && args.some((arg) => arg.startsWith("'capture-pane' "));
+      const capture = requests.find(({ commands }) => commands.some(isGuardedCapture));
+      const captureCommand = capture?.commands.find(isGuardedCapture);
+      expect(captureCommand?.slice(0, 4)).toEqual(["if-shell", "-t", pane.id, "-F"]);
+      expect(captureCommand?.[4]).toContain("#{pane_width}");
+      expect(captureCommand?.[5]).toContain(`'capture-pane' '-p' '-t' '${pane.id}'`);
+      expect(capture?.daemonGuard).toEqual(dispatch?.daemonGuard);
+      expect(capture?.timeoutMs).toBeGreaterThan(0);
+      expect(capture?.timeoutMs).toBeLessThanOrEqual(5000);
+      expect(capture?.signal).toBeDefined();
     });
   }, 30_000);
 
