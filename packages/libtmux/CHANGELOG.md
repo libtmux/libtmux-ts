@@ -58,6 +58,11 @@ Entries of that kind from before it existed are listed below.
   outside writing and whether tmux may have accepted the input at timeout
   or cancellation. (#289)
 
+- `Pane.captureBounded` reads the newest rows that fit its limits. It checks
+  the pane dimensions in tmux before reading the grid and accepts reversed
+  ranges and history offsets. The method replaces the bounded capture
+  helpers from `libtmux/shell-command`. (#289)
+
 `Server.kill()` waits for the original daemon to leave the endpoint. An
 immediate new session can reuse the socket. A confirmation timeout after the
 native reply reports `delivery: "replied"`. (#333)
