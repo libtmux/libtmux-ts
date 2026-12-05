@@ -131,13 +131,6 @@ export async function unsetHook(
 ): Promise<void> {
   const daemon = await hookDaemon(runtime, scope, name, {});
   // `--` keeps a name starting with `-` from being read as a flag.
-  await runCommand(runtime, [
-    "set-hook",
-    "-u",
-    ...hookScopeArguments(scope, target),
-    "--",
-    literalFormat(name),
-  ]);
   await runCommand(
     runtime,
     ["set-hook", "-u", ...hookScopeArguments(scope, target), "--", literalFormat(name)],
