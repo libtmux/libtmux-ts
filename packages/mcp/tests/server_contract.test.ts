@@ -507,6 +507,42 @@ testControl(
 // server's own control-mode observers - a `wait_for_text` in flight opens
 // one. `humanAttachedClients` excludes them.
 testControl(
+  "capture_since shares one control client across panes in a session",
+  async () => {
+    await withServer(async (fixture) => {
+      await withClient(fixture, async (client) => {
+        const attached = structured<{ paneId: string; session: { id: string } }>(
+          await client.callTool({ arguments: { name: "shared-tail" }, name: "create_session" }),
+        );
+        const split = structured<{ pane: { id: string } }>(
+          await client.callTool({
+            arguments: { direction: "right", paneId: attached.paneId },
+            name: "split_window",
+          }),
+        );
+        const panes = [attached.paneId, split.pane.id];
+        const replies = await Promise.all(
+          panes.map((paneId) => client.callTool({ arguments: { paneId }, name: "capture_since" })),
+        );
+        expect(replies.map(({ isError }) => isError === true)).toEqual([false, false]);
+        const captures = replies.map(
+          structured<{ cursor: string; paneId: string; streaming: boolean }>,
+        );
+        expect(captures.map(({ paneId }) => paneId)).toEqual(panes);
+        expect(captures.every(({ streaming }) => streaming)).toBe(true);
+        expect(captures[0]?.cursor).not.toBe(captures[1]?.cursor);
+        const listed = structured<{
+          sessions: readonly { attachedClients: number; id: string }[];
+        }>(await client.callTool({ arguments: {}, name: "list_sessions" }));
+        const session = listed.sessions.find(({ id }) => id === attached.session.id);
+        expect(session?.attachedClients).toBe(1);
+      });
+    });
+  },
+  20_000,
+);
+
+testControl(
   "list_sessions separates a raw attached count from a human-only one",
   async () => {
     await withServer(async (fixture) => {
