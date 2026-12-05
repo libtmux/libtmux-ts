@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -19,7 +18,7 @@ import {
 } from "../../src/errors.js";
 import type { Pane } from "../../src/pane.js";
 import { Server } from "../../src/server.js";
-import type { PlannedOperation } from "../../src/types.js";
+import type { PlannedOperation, SnapshotOptions } from "../../src/types.js";
 
 function serverFor(fixture: TestServer): Server {
   return new Server({
@@ -776,7 +775,7 @@ describe("lifecycle mutations", () => {
         await server.newSession({ name: "before" });
         const stale = (await server.snapshot()).sessions.one();
         const plan = stale.plan.newWindow({ name: "via-plan" });
-        await server.cmd("kill-server").catch(() => undefined);
+        await server.kill();
 
         const replacement = new Server(options);
         await replacement.newSession({ name: "replacement" });
@@ -819,57 +818,32 @@ describe("lifecycle mutations", () => {
       const tmuxBin = process.env.LIBTMUX_TMUX_BIN ?? "tmux";
       const options = { configFile: "/dev/null", socketPath, tmuxBin };
       const first = new Server(options);
-      const native = (...args: string[]) =>
-        spawnSync(tmuxBin, ["-f", options.configFile, "-S", socketPath, ...args], {
-          encoding: "utf8",
-          env: process.env,
-          timeout: 5_000,
-        });
-      let stopped: ReturnType<typeof native> | undefined;
-      let started: ReturnType<typeof native> | undefined;
-      const batch = new Server({
-        ...options,
-        onInvocation: (report) => {
-          if (report.exitCode !== 0 || !report.commands.some((cmd) => cmd.includes("report"))) {
-            return;
-          }
-          // The observer runs before the batch can start its snapshot.
-          stopped = native("kill-server");
-          if (stopped.status !== 0) return;
-          started = native(
-            "new-session",
-            "-d",
-            "-s",
-            "replacement",
-            "-n",
-            "keeper",
-            "exec sleep 30",
-            ";",
-            "new-window",
-            "-d",
-            "-n",
-            "reused-first",
-            "exec sleep 30",
-            ";",
-            "new-window",
-            "-d",
-            "-n",
-            "impostor",
-            "exec sleep 30",
-          );
-        },
-      });
+      const shellCommand = "exec sleep 30";
       try {
-        const session = await first.newSession({ name: "initial", shellCommand: "exec sleep 30" });
+        const session = await first.newSession({ name: "initial", shellCommand });
         const before = await first.daemonIdentity();
-        const error = await batch
+
+        class ReplaceBeforeSnapshot extends Server {
+          override async snapshot(request?: SnapshotOptions) {
+            await first.kill();
+            const replacement = new Server(options);
+            const keeper = await replacement.newSession({
+              name: "replacement",
+              windowName: "keeper",
+              shellCommand,
+            });
+            await keeper.newWindow({ name: "reused-first", shellCommand });
+            await keeper.newWindow({ name: "impostor", shellCommand });
+            return super.snapshot(request);
+          }
+        }
+
+        const error = await new ReplaceBeforeSnapshot(options)
           .batch([
             session.plan.newWindow({ name: "another" }),
             session.plan.newWindow({ name: "report" }),
           ])
           .catch((thrown: unknown) => thrown);
-        expect(stopped?.status, stopped?.stderr).toBe(0);
-        expect(started?.status, started?.stderr).toBe(0);
         const after = await new Server(options).snapshot();
         expect(after.daemonIdentity).not.toEqual(before);
         expect(String(after.windows.one({ name: "impostor" }).id)).toBe("@2");
