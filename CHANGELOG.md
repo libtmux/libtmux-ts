@@ -60,6 +60,9 @@ When `applyWorkspace` fails, it reports startup input delivery by pane.
 
 ### Development
 
+Linux integration fixtures can start with all locale variables unset. The
+bootstrap client now preserves the UTF-8 launch frame. (#348)
+
 - Run the quickstart, capture, agent, and workspace examples on a tmux server
   lent by the docs arena. Each artifact reports the daemon PID, socket, and
   challenge for verification. (#10)
@@ -149,8 +152,10 @@ floors so each one runs on a daemon that supports its commands. (#271)
 client. It reads scores from the match panes and uses those readings to rank
 the teams. (#272)
 
-The README quickstart states each example's tmux floor. On tmux 3.7 and
-newer, the `Server.watch` recipe waits for its worker and reply on a
+The README quickstart states each example’s tmux floor and helps choose a
+screen read, output stream, or command result. The packaged control-mode
+guide covers subscriptions, busy panes, and waiting for a snapshot. On tmux
+3.7 and newer, the `Server.watch` recipe waits for its worker and reply on a
 private server. A refused shutdown leaves its address available. (#273)
 
 The pane-output example test waits for its control client to attach before the
@@ -161,8 +166,9 @@ source checkout on Node 22.18 or newer, build `libtmux` first. The example
 prints `editor build` and removes its private server and socket. (#336)
 
 - The pane observation example compares echoed input, erased output, reflow, redraw and command completion on a private tmux server.
-  The comparison requires tmux 3.8 or newer. Older supported releases report
-  the command-completion refusal. (#346)
+  Its guide distinguishes screen samples, matching lines, future output, MCP
+  cursor reads, and command exit status. The full comparison requires tmux 3.8
+  or newer. Older supported releases report the command-completion refusal. (#346)
 
 ### Release tooling
 
