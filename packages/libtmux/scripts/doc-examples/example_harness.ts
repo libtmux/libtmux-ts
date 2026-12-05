@@ -149,7 +149,7 @@ export interface Example {
 export function readGuideDocuments(): Promise<
   readonly { readonly path: string; readonly markdown: string }[]
 > {
-  const documents = ["README.md", "docs/lifecycle.md"];
+  const documents = ["README.md", "docs/lifecycle.md", "docs/watch.md"];
   return Promise.all(
     documents.map(async (path) => ({
       path,
@@ -164,19 +164,6 @@ export async function readGuideExamples(): Promise<readonly Example[]> {
     if (examples.length === 0) throw new Error(`No TypeScript examples in ${path}`);
     return examples;
   });
-}
-
-export async function readGuideExamples(): Promise<readonly Example[]> {
-  const documents = ["README.md", "docs/watch.md"];
-  const blocks = await Promise.all(
-    documents.map(async (path) => {
-      const markdown = await Bun.file(join(packageRoot, path)).text();
-      const examples = fencedBlocks(markdown, (line) => `${path}:${String(line)}`);
-      if (examples.length === 0) throw new Error(`No TypeScript examples in ${path}`);
-      return examples;
-    }),
-  );
-  return blocks.flat();
 }
 
 export function fencedBlocks(text: string, origin: (line: number) => string): readonly Example[] {

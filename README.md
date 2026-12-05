@@ -301,11 +301,19 @@ try {
     const deadline = setTimeout(() => void events.close(), 5_000);
     try {
       for await (const event of events) {
-        if (!opened && event.kind === "window-add" && event.windowId === worker.id) {
+        if (
+          !opened &&
+          event.kind === "window-add" &&
+          event.windowId === worker.id
+        ) {
           opened = true;
           console.log(event.kind);
           await pane.sendKeys("ready", { literal: true });
-        } else if (opened && event.kind === "output" && event.paneId === pane.id) {
+        } else if (
+          opened &&
+          event.kind === "output" &&
+          event.paneId === pane.id
+        ) {
           output += event.data;
           reply = /^READY(?=\r?\n)/mu.exec(output)?.[0];
           if (reply !== undefined) break;

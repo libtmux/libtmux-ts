@@ -83,7 +83,8 @@ await using live = await server.connect();
 
 for await (const event of live.subscribe()) {
   if (event.kind !== "window-add") continue;
-  const snapshot = await live.snapshot(); // one atomic identity-plus-four-listings invocation
+  // Take one atomic identity-plus-four-listings snapshot.
+  const snapshot = await live.snapshot();
   console.log(snapshot.windows.count());
 }
 ```
@@ -95,11 +96,16 @@ changes:
 
 ```ts
 await using events = server.watch({
-  subscriptions: [{ format: "#{pane_current_command}", name: "cmd", scope: "all-panes" }],
+  subscriptions: [
+    { format: "#{pane_current_command}", name: "cmd", scope: "all-panes" },
+  ],
 });
 
-const report = await events.find((event) => event.kind === "subscription-changed");
-if (report?.kind === "subscription-changed") console.log(report.name, report.value);
+const report = await events.find(
+  (event) => event.kind === "subscription-changed",
+);
+if (report?.kind === "subscription-changed")
+  console.log(report.name, report.value);
 ```
 
 - tmux expands each subscription at most once per second and reports only when
@@ -120,7 +126,9 @@ lands in between is still seen:
 await using live = await server.connect();
 
 await session.newWindow({ name: "build" });
-const settled = await live.waitFor((server) => server.windows.exists({ name: "build" }));
+const settled = await live.waitFor((server) =>
+  server.windows.exists({ name: "build" }),
+);
 ```
 
 To wait for a single event, [`find`][ref-tmuxeventstream] takes the first one
@@ -130,7 +138,9 @@ independent view with its own buffer:
 <!-- static: waits for a window the reader opens -->
 
 ```ts
-const opened = await live.subscribe().find((event) => event.kind === "window-add");
+const opened = await live
+  .subscribe()
+  .find((event) => event.kind === "window-add");
 ```
 
 The same wait, asserting what it returned, and `find` with a deadline that
@@ -140,15 +150,19 @@ answers `undefined` when the thing does not happen:
 await using connected = await server.connect();
 
 await session.newWindow({ name: "build" });
-const settled = await connected.waitFor((current) => current.windows.exists({ name: "build" }));
+const settled = await connected.waitFor((current) =>
+  current.windows.exists({ name: "build" }),
+);
 
 settled.windows.count({ name: "build" }); // 1
 ```
 
 ```ts
-const opened = await live.subscribe().find((event) => event.kind === "window-add", {
-  timeoutMs: 5_000,
-});
+const opened = await live
+  .subscribe()
+  .find((event) => event.kind === "window-add", {
+    timeoutMs: 5_000,
+  });
 ```
 
 [ref-connected-subscribe]: https://libtmux.org/en/ts/latest/reference/types-connectedserver-subscribe/

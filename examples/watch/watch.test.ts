@@ -1,22 +1,21 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { Server } from "../../packages/libtmux/src/server.js";
-import { tmuxAtLeast } from "../../packages/libtmux/tests/support/tmux_release.js";
-import { runsPrograms, withServer } from "../test-support/with-server.js";
 import {
   deadlineMs,
   makeTestDirectory,
   READINESS_DEADLINE_MS,
   READINESS_POLL_INTERVAL_MS,
 } from "../../packages/libtmux/src/_internal/test/testkit.js";
+import { Server } from "../../packages/libtmux/src/server.js";
 import * as proxy from "../../packages/libtmux/tests/support/fake_tmux.js";
 import * as release from "../../packages/libtmux/tests/support/tmux_release.js";
+import { runsPrograms, withServer } from "../test-support/with-server.js";
 import { rawOutputRecords } from "./record-bytes.js";
 import {
   announceBuildReady,
@@ -29,13 +28,16 @@ import {
 } from "./watch.js";
 
 release.describeControl("watch", () => {
-describe("watch", () => {
-  test.skipIf(!tmuxAtLeast("3.7"))(
+  test.skipIf(!release.tmuxAtLeast("3.7"))(
     "the README recipe sees the worker open and removes its private directory",
     async () => {
-      const directory = await mkdtemp(join(tmpdir(), "ltx-watch-example-test-"));
+      const directory = await mkdtemp(
+        join(tmpdir(), "ltx-watch-example-test-"),
+      );
       try {
-        const source = fileURLToPath(new URL("./watch-window.ts", import.meta.url));
+        const source = fileURLToPath(
+          new URL("./watch-window.ts", import.meta.url),
+        );
         const child = await Bun.$`${process.execPath} ${source}`
           .env({ ...process.env, TMPDIR: directory })
           .quiet()
@@ -51,42 +53,34 @@ describe("watch", () => {
     30_000,
   );
 
-  test.skipIf(!tmuxAtLeast("3.7"))(
+  test.skipIf(!release.tmuxAtLeast("3.7"))(
     "the README recipe preserves its socket when tmux refuses shutdown",
     async () => {
       const tmux = Bun.which("tmux");
       if (tmux === null) throw new Error("tmux is required to test shutdown");
-      const directory = await mkdtemp(join(tmpdir(), "ltx-watch-refusal-test-"));
+      const directory = await mkdtemp(
+        join(tmpdir(), "ltx-watch-refusal-test-"),
+      );
       const recovery = join(directory, "r");
-      const record = join(directory, "socket");
       try {
-        // A second link lets the test reap the daemon even when the recipe loses its address.
-        await writeFile(
-          join(directory, "tmux"),
-          `#!/bin/sh
-for argument; do
-  if [ "$previous" = "-S" ]; then socket="$argument"; fi
-  case "$argument" in -S?*) socket="\${argument#-S}" ;; esac
-  if [ "$argument" = "kill-server" ]; then
-    case "$socket" in "$TMPDIR"/ltx-watch-example-*/s) ;; *) exit 2 ;; esac
-    ln "$socket" "$LTX_WATCH_RECOVERY" || exit 2
-    printf '%s\n' "$socket" > "$LTX_WATCH_SOCKET"
-    printf '%s\n' 'test refused watch shutdown' >&2
-    exit 1
-  fi
-  previous="$argument"
-done
-exec "$LTX_WATCH_TMUX" "$@"
-`,
-          { mode: 0o700 },
+        // A daemon guard can put kill-server inside one serialized argument.
+        await proxy.writeTmuxProxy(join(directory, "tmux"), {
+          tmux,
+          rules: [
+            {
+              when: "\\bkill-server\\b",
+              exit: 1,
+              stderr: "test refused watch shutdown",
+              linkSocketTo: recovery,
+            },
+          ],
+        });
+        const source = fileURLToPath(
+          new URL("./watch-window.ts", import.meta.url),
         );
-        const source = fileURLToPath(new URL("./watch-window.ts", import.meta.url));
         const child = await Bun.$`${process.execPath} ${source}`
           .env({
             ...process.env,
-            LTX_WATCH_RECOVERY: recovery,
-            LTX_WATCH_SOCKET: record,
-            LTX_WATCH_TMUX: tmux,
             PATH: `${directory}:${process.env["PATH"] ?? ""}`,
             TMPDIR: directory,
           })
@@ -95,9 +89,16 @@ exec "$LTX_WATCH_TMUX" "$@"
 
         expect(child.exitCode).toBe(1);
         expect(child.text().trim()).toBe("window-add\nREADY");
-        expect(child.stderr.toString()).toContain("test refused watch shutdown");
-        const address = (await Bun.file(record).text()).trim();
-        const server = new Server({ socketPath: address, tmuxBin: tmux });
+        expect(child.stderr.toString()).toContain(
+          "test refused watch shutdown",
+        );
+        const retained = (await readdir(directory)).find((entry) =>
+          entry.startsWith("ltx-watch-example-"),
+        );
+        if (retained === undefined)
+          throw new Error("the example removed its socket");
+        const socketPath = join(directory, retained, "s");
+        const server = new Server({ socketPath, tmuxBin: tmux });
         expect((await server.snapshot()).sessions.one().name).toBe("work");
       } finally {
         if ((await readdir(directory)).includes("r")) {
