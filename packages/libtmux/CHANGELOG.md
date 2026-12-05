@@ -125,6 +125,11 @@ when the pane's application enables them. It also accepts `timeoutMs` and
   outside writing and whether tmux may have accepted the input at timeout
   or cancellation. (#289)
 
+- `Pane.captureBounded` replaces the bounded grid helpers in
+  `libtmux/shell-command`. It reads the newest rows that fit the row and
+  byte limits, including reversed ranges and scrollback. A resize retry
+  uses the original daemon and the remaining timeout. (#289, #348)
+
 - `TmuxEventStream.armTextMatch` registers a literal pane output match before
   input. The match can span several notifications. (#290)
 
