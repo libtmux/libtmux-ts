@@ -1152,10 +1152,11 @@ const lines = await created.capture();
   deadline the batch names. Every deadline is validated before the first command
   runs, so `2 ** 40`, `1.5` and `-1` refuse the whole batch. A signal that has
   already fired stops the batch before that command is sent.
-- `TmuxBatchError.applied` counts the commands that replied successfully before the
-  failure. Inspect `phase` for where it stopped and `cause` for the original
-  error. A command that timed out may still have taken effect. Validation
-  before the command loop throws its own error.
+- Validation throws its own error before any planned command runs. After
+  validation, `TmuxBatchError` reports the failing `phase` (`"command"`,
+  `"snapshot"` or `"resolve"`) and the original `cause`. `applied` counts
+  successful command replies. A timed-out command may still take effect.
+  [Batch failure handling](docs/contracts.md#batching)
 - If tmux restarts after the commands reply, a batch that returns handles
   rejects with the full `applied` count and a `TmuxServerRestartedError` cause
   with `delivery: "replied"`.
@@ -1745,8 +1746,8 @@ bounded.tmuxBin;
   [The benchmarks](docs/benchmarks.md) show twelve concurrent creations costing
   the same processes as twelve in order.
 - Waiting for a slot spends the request's own deadline. A request that never
-  gets one raises [`TmuxTransportError`][ref-tmuxtransporterror] with `delivery`
-  of `"not_started"`, the one status a mutation may retry blindly.
+  gets one has a [`TmuxTransportError`][ref-tmuxtransporterror] with `delivery`
+  of `"not_started"`. That command can be retried without duplicating it.
 - `signal` cancels the wait as it cancels the command.
 - An invocation that ends in a wait, such as `wait-for` or a running program's
   start, takes no slot: it holds a client for as long as the wait.
@@ -1941,24 +1942,25 @@ supplied at construction. A reconnect begins another epoch.
 ### Deadlines and cancellation: `timeoutMs` and `signal`
 
 Every command gets 30 seconds unless the server or the call says otherwise.
-Change it for the whole server, lift it with `null`, and override or cancel a
-single call:
+Set `timeoutMs` on the server or on the call. Use `null` to remove the deadline.
 
 ```ts
-const server = new Server({ timeoutMs: 10_000 });
-const patient = new Server({ timeoutMs: null }); // waits as long as tmux takes
+import { TmuxTransportError } from "libtmux";
 
-const controller = new AbortController();
-const lines = pane.capture({ signal: controller.signal, timeoutMs: 30_000 });
-controller.abort(new Error("the caller moved on"));
-// Rejects with a TmuxTransportError carrying kind: "cancelled", and your own
-// reason as its `cause`.
-await lines.catch(() => undefined);
+const reason = new Error("the caller moved on");
+try {
+  await pane.capture({ signal: AbortSignal.abort(reason), timeoutMs: 30_000 });
+} catch (error) {
+  if (!(error instanceof TmuxTransportError) || error.kind !== "cancelled") throw error;
+  console.log(error.delivery, error.cause === reason); // not_started true
+}
 ```
 
-- A cancelled or timed-out command rejects with a
-  [`TmuxTransportError`][ref-tmuxtransporterror], with what you passed to
-  `abort()` as its `cause`. `delivery` says how far the command got.
+- A direct command that is cancelled or times out rejects with
+  [`TmuxTransportError`][ref-tmuxtransporterror]. `delivery` says how far the
+  command got and `abort(reason)` preserves `reason` as the transport error's
+  `cause`. Batch cancellation keeps that error in `TmuxBatchError.cause`.
+  [Batch failure handling](docs/contracts.md#batching)
 - The default applies to every command, including the version probe and the
   reads behind `snapshot()`.
 - It does not apply to a popup, a menu, a prompt, a confirmation,
@@ -2114,8 +2116,8 @@ try {
 
 ### [`TmuxTransportError`][ref-tmuxtransporterror]: no answer
 
-A command that never got an answer raises it. It says what failed between this
-process and tmux, and how far the command got:
+In a direct call, this error describes a failure between the process and tmux
+and reports how far the command got.
 
 ```ts
 import { TmuxTransportError } from "libtmux";
@@ -2134,12 +2136,13 @@ try {
 }
 ```
 
-- `delivery` is the question a retry depends on. `not_started` is the only
-  value that is safe to retry blindly.
-- After a timeout the answer is `indeterminate`: tmux may have created that
-  window before the pipe went quiet.
-- Every path reports the same type, so a timeout during [`snapshot()`][ref-server-snapshot] has the
-  same shape as one during `kill()`.
+- For a mutation, `"not_started"` confirms that retrying can be done without
+  duplicating the command. A timeout after dispatch may be `"indeterminate"`
+  because tmux could have applied the change.
+- A timeout from a direct [`snapshot()`][ref-server-snapshot] or `kill()`
+  surfaces as `TmuxTransportError`. A batch exposes it through
+  `TmuxBatchError.cause` and reports the acknowledged replies.
+  [Batch failure handling](docs/contracts.md#batching)
 
 ### [`TmuxServerRestartedError`][ref-tmuxserverrestartederror]: the daemon is gone
 
