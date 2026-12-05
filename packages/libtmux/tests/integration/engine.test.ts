@@ -195,9 +195,16 @@ describe("a supplied engine", () => {
       expect(dispatch?.timeoutMs).toBeGreaterThan(0);
       expect(dispatch?.timeoutMs).toBeLessThanOrEqual(5000);
       expect(dispatch?.signal).toBeDefined();
-      expect(
-        requests.some(({ commands }) => commands.some(([name]) => name === "capture-pane")),
-      ).toBe(true);
+      const capture = requests.find(({ commands }) =>
+        commands.some(
+          ([name, ...args]) =>
+            name === "if-shell" &&
+            args.includes(pane.id) &&
+            args.some((arg) => arg.startsWith("'capture-pane' ")),
+        ),
+      );
+      expect(capture?.daemonGuard).toEqual(dispatch?.daemonGuard);
+      expect(capture?.signal).toBeDefined();
     });
   }, 30_000);
 
