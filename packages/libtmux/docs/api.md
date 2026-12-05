@@ -3437,13 +3437,14 @@ Capture each slot, retaining its text and original command result.
 ```ts
 import { PaneSet } from "libtmux";
 const captures = await new PaneSet([pane]).capture({ start: -100 });
-captures[0]?.value?.join("\n");
+const first = captures[0];
+if (first?.status === "complete") console.log(first.value.join("\n"));
 ```
 
 #### `PaneSet.sendKeys`
 
 ```ts
-sendKeys(keys: string, options: SendKeysOptions = {}): Promise<readonly PaneSetOutcome<void>[]>
+sendKeys( keys: string, options: SendKeysOptions = {}, ): Promise<readonly PaneSetOutcome<undefined>[]>
 ```
 
 Submit keys using the pane's ordinary enter/literal semantics.
@@ -3454,7 +3455,8 @@ interrupted submitted invocation is unknown and is never retried.
 ```ts
 import { PaneSet } from "libtmux";
 const submissions = await new PaneSet([pane]).sendKeys("go", { literal: true });
-submissions[0]?.status;
+const first = submissions[0];
+if (first?.status === "complete") console.log(first.result.exitCode);
 ```
 
 ## Program
