@@ -23,6 +23,9 @@ import {
 import { capturePaneCells } from "./_internal/operations/pane_cells.js";
 import { waitForPaneTextGroup } from "./_internal/operations/pane_group_wait.js";
 import {
+  captureGridBounded,
+  type BoundedCaptureOptions,
+  type BoundedGridCapture,
   capturePane,
   capturePaneRows,
   clearHistory,
@@ -117,6 +120,8 @@ import type {
   HookName,
 } from "./types.js";
 import type { Window } from "./window.js";
+
+export type { BoundedCaptureOptions, BoundedGridCapture } from "./_internal/operations/pane_io.js";
 
 /** What {@link Pane.plan} offers, one entry per mutation it can describe. */
 export interface PanePlans {
@@ -499,6 +504,23 @@ export class Pane {
    */
   capture(options?: CaptureOptions): Promise<readonly string[]> {
     return capturePane(runtimeForHandle(this), this.id, options);
+  }
+
+  /**
+   * Read the tail of a pane grid range within native row and UTF-8 byte limits.
+   *
+   * The byte budget reserves space for the widest possible contents of each
+   * row. If one row cannot fit, the result is empty. tmux checks the pane
+   * dimensions before it reads the grid and one intervening resize is retried.
+   *
+   * ```ts
+   * const { lines } = await pane.captureBounded({ byteLimit: 64_000, lineLimit: 12 });
+   * ```
+   *
+   * @throws RangeError for invalid row or byte limits or native row offsets.
+   */
+  captureBounded(options: BoundedCaptureOptions): Promise<BoundedGridCapture> {
+    return captureGridBounded(runtimeForHandle(this), this, options);
   }
 
   /**

@@ -837,10 +837,14 @@ await pane.sendKeys("ls -la");
 await pane.sendKeys("q", { enter: false, literal: true });
 await pane.sendPrefix();
 const lines = await pane.capture({ start: -100 });
+const newest = await pane.captureBounded({ byteLimit: 64_000, lineLimit: 20 });
 await pane.clearHistory();
 await pane.respawn("htop", { kill: true });
 await pane.displayMessage("#{pane_current_command}");
 ```
+
+`Pane.captureBounded` keeps the newest rows of the requested range within the
+row and byte limits.
 
 Use `PaneSet` when every requested slot needs its own result, including
 duplicate panes and panes that disappear:

@@ -1,5 +1,4 @@
 import { compileBoundedRegex, TmuxCommandError } from "libtmux";
-import { boundedCaptureRange, captureRowLimit } from "libtmux/shell-command";
 import { z } from "zod";
 import type { ToolContext } from "../context.js";
 import { effectiveResultLines, MAX_RESULT_BYTES } from "../policy.js";
@@ -190,23 +189,16 @@ export function registerSearch(mcp: ToolRegistrar, context: ToolContext): void {
             Number.MAX_SAFE_INTEGER,
             visibleRows + effectiveScrollback,
           );
-          const rowLimit = captureRowLimit(pane.width, requestedRows, MAX_RESULT_BYTES);
-          const range =
-            rowLimit === 0
-              ? { clamped: true, end: undefined, start: undefined }
-              : boundedCaptureRange(pane.height, start, undefined, rowLimit);
           try {
-            const lines =
-              rowLimit === 0
-                ? []
-                : await pane.capture({
-                    ...(range.end === undefined ? {} : { end: range.end }),
-                    ...(range.start === undefined ? {} : { start: range.start }),
-                  });
+            const capture = await pane.captureBounded({
+              byteLimit: MAX_RESULT_BYTES,
+              lineLimit: requestedRows,
+              ...(start === undefined ? {} : { start }),
+            });
             return {
-              byteClamped: rowLimit === 0 || range.clamped,
+              byteClamped: capture.byteClamped || capture.range.clamped,
               captured: true as const,
-              lines,
+              lines: capture.lines,
               pane,
               placements: panePlacements(snapshot, pane.id).map(panePlacementView),
             };

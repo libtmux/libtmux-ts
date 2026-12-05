@@ -35,6 +35,11 @@ describe("command framing", () => {
     clients: [],
     serverPid: authority.pid,
   };
+
+  function boundedLines(lines: readonly string[]): Awaited<ReturnType<Pane["captureBounded"]>> {
+    return { byteClamped: false, lines, range: { clamped: false, end: 7, start: 0 } };
+  }
+
   function dispatchedFrame(source: string): {
     readonly id: string;
     readonly source: string;
@@ -359,9 +364,9 @@ describe("command framing", () => {
       throw new Error("transient live-tail failure");
     };
     const pane = {
-      capture: async (options: { readonly timeoutMs?: number }) => {
+      captureBounded: async (options: { readonly timeoutMs?: number }) => {
         captureTimeoutMs = options.timeoutMs;
-        return id === "" ? [] : [`${id}_S`, "finished", `${id}_E 0 ${id}_D`];
+        return boundedLines(id === "" ? [] : [`${id}_S`, "finished", `${id}_E 0 ${id}_D`]);
       },
       format: { session_id: "$1" },
       height: 8,
@@ -391,12 +396,14 @@ describe("command framing", () => {
     const buffers = fakeBuffers();
     let id = "";
     const pane = {
-      capture: async (options: { readonly joinWrapped?: boolean }) => {
-        if (id === "") return [];
+      captureBounded: async (options: { readonly joinWrapped?: boolean }) => {
+        if (id === "") return boundedLines([]);
         const end = `${id}_E 127 ${id}_D`;
-        return options.joinWrapped === true
-          ? [`${id}_S`, "result", `${end}   `]
-          : [`${id}_S`, "result", end.slice(0, -2), `${end.slice(-2)}   `];
+        return boundedLines(
+          options.joinWrapped === true
+            ? [`${id}_S`, "result", `${end}   `]
+            : [`${id}_S`, "result", end.slice(0, -2), `${end.slice(-2)}   `],
+        );
       },
       format: { session_id: "$1" },
       height: 8,
@@ -424,7 +431,7 @@ describe("command framing", () => {
     controller.abort();
     const sent: string[] = [];
     const pane = {
-      capture: async () => [],
+      captureBounded: async () => boundedLines([]),
       cmd: async (_command: string, args: readonly string[]) => {
         sent.push(args.join(" "));
       },
@@ -744,9 +751,9 @@ describe("command framing", () => {
       throw new Error("transient live-tail failure");
     };
     const pane = {
-      capture: async (options: { readonly timeoutMs?: number }) => {
+      captureBounded: async (options: { readonly timeoutMs?: number }) => {
         captureTimeoutMs = options.timeoutMs;
-        return tailFailed ? [`${id}_S`, `${id}_E 0 ${id}_D`] : [];
+        return boundedLines(tailFailed ? [`${id}_S`, `${id}_E 0 ${id}_D`] : []);
       },
       format: { session_id: "$1" },
       height: 8,
@@ -905,7 +912,7 @@ describe("command framing", () => {
     const buffers = fakeBuffers();
     let id = "";
     const pane = {
-      capture: async () => [],
+      captureBounded: async () => boundedLines([]),
       cmd: async () => {
         id = dispatchedFrame(buffers.source()).id;
         if (started) controller.abort();

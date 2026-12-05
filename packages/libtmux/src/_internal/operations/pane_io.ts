@@ -1,4 +1,4 @@
-import type { CommandResult } from "../../common.js";
+import type { CommandOptions, CommandResult } from "../../common.js";
 import {
   LibTmuxError,
   TmuxCommandError,
@@ -13,6 +13,8 @@ import type {
 } from "../../types.js";
 import type { RuntimeContext } from "../runtime/context.js";
 import { capabilitySince, hasCapability } from "../support/capabilities.js";
+import { quoteCommand } from "../transport/lexer.js";
+import { uniqueUnknownCommand } from "../transport/refusal.js";
 import {
   runCommand,
   runCommandResult,
@@ -63,7 +65,7 @@ export async function sendKeysWithResult(
   return runCommandsResult(runtime, [text, ["send-keys", ...at, "Enter"]], options);
 }
 
-function captureArguments(paneId: string | null, options: CaptureRowsOptions = {}): string[] {
+function captureArguments(paneId: string | null, options: CaptureOptions = {}): string[] {
   return [
     "capture-pane",
     "-p",
@@ -72,6 +74,7 @@ function captureArguments(paneId: string | null, options: CaptureRowsOptions = {
     ...(options.escapeSequences === true ? ["-e"] : []),
     ...(options.start === undefined ? [] : ["-S", String(options.start)]),
     ...(options.end === undefined ? [] : ["-E", String(options.end)]),
+    ...(options.joinWrapped === true ? ["-J"] : []),
   ];
 }
 
@@ -90,11 +93,7 @@ export async function capturePaneWithResult(
   paneId: string | null,
   options: CaptureOptions & Pick<PinnedCommandOptions, "daemon"> = {},
 ): Promise<{ readonly result: CommandResult; readonly value: readonly string[] }> {
-  const result = await runCommandResult(
-    runtime,
-    [...captureArguments(paneId, options), ...(options.joinWrapped === true ? ["-J"] : [])],
-    options,
-  );
+  const result = await runCommandResult(runtime, captureArguments(paneId, options), options);
   return { result, value: trimCapture(result.stdout) };
 }
 
@@ -297,4 +296,166 @@ export async function pipePane(
     // of pipe-pane's own flags (`-I` or `-O` close the existing pipe).
     ...(command === undefined ? [] : ["--", command]),
   ]);
+}
+
+// tmux's plain capture emits at most UTF8_SIZE bytes per cell and one newline per row.
+const MAX_GRID_CELL_BYTES = 32;
+
+interface CaptureRange {
+  readonly clamped: boolean;
+  readonly end: number | undefined;
+  readonly start: number | undefined;
+}
+
+export interface BoundedGridCapture {
+  readonly byteClamped: boolean;
+  readonly lines: readonly string[];
+  readonly range: CaptureRange;
+}
+
+/** Limits for a plain-text read of the pane grid. */
+export interface BoundedCaptureOptions extends CommandOptions {
+  /** Maximum UTF-8 bytes in the native grid response. */
+  readonly byteLimit: number;
+  /** Last row. Zero is the top visible row and negative offsets reach into history. */
+  readonly end?: number;
+  /** Join wrapped lines, matching tmux's `-J`. */
+  readonly joinWrapped?: boolean;
+  /** Maximum physical rows to read, before joining wrapped lines. */
+  readonly lineLimit: number;
+  /** First row. Zero is the top visible row and negative offsets reach into history. */
+  readonly start?: number;
+}
+
+/** Preserve the tail of a requested range without asking tmux for an unbounded grid. */
+function boundedCaptureRange(
+  paneHeight: number | null,
+  start: number | undefined,
+  end: number | undefined,
+  limit: number,
+): CaptureRange & { readonly end: number; readonly start: number } {
+  for (const offset of [start, end]) {
+    if (
+      offset !== undefined &&
+      (!Number.isInteger(offset) || offset < -2_147_483_648 || offset > 32_767)
+    ) {
+      throw new RangeError("capture offset must fit tmux's native row range");
+    }
+  }
+  const bottom =
+    paneHeight !== null && Number.isSafeInteger(paneHeight) && paneHeight > 0
+      ? Math.min(paneHeight - 1, 32_767)
+      : undefined;
+  const from = Math.min(start ?? 0, bottom ?? 32_767);
+  const to = Math.min(end ?? bottom ?? Math.max(from, 0), bottom ?? 32_767);
+  // tmux clips each offset to the grid and swaps reversed endpoints.
+  const last = Math.max(from, to);
+  const first = Math.min(from, to);
+  const boundedStart = Math.max(first, last - limit + 1);
+  return {
+    clamped: boundedStart !== first || (end === undefined && bottom === undefined),
+    end: last,
+    start: boundedStart,
+  };
+}
+
+/** Bound rows before tmux serializes a grid into the command response. */
+function captureRowLimit(paneWidth: number | null, lineLimit: number, byteLimit: number): number {
+  if (paneWidth === null || !Number.isSafeInteger(paneWidth) || paneWidth <= 0) return 0;
+  const rowBytes = paneWidth * MAX_GRID_CELL_BYTES + 1;
+  if (!Number.isSafeInteger(rowBytes) || rowBytes > byteLimit) return 0;
+  return Math.min(lineLimit, Math.floor(byteLimit / rowBytes));
+}
+
+function resizedGeometry(
+  error: unknown,
+  prefix: string,
+): { readonly width: number; readonly height: number } | undefined {
+  if (!(error instanceof TmuxCommandError)) return undefined;
+  const line = error.stderr.find((item) => item.startsWith(prefix));
+  const match = /^(\d+)\/(\d+)$/u.exec(line?.slice(prefix.length) ?? "");
+  if (match === null) return undefined;
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
+    return undefined;
+  }
+  return { width, height };
+}
+
+interface CaptureTarget {
+  readonly height: number | null;
+  readonly id: string;
+  readonly width: number | null;
+}
+
+export async function captureGridBounded(
+  runtime: RuntimeContext,
+  pane: CaptureTarget,
+  options: BoundedCaptureOptions,
+): Promise<BoundedGridCapture> {
+  const { byteLimit, lineLimit, start, end, joinWrapped } = options;
+  if (!Number.isSafeInteger(lineLimit) || lineLimit < 1) {
+    throw new RangeError("capture row limit must be a positive integer");
+  }
+  if (!Number.isSafeInteger(byteLimit) || byteLimit < 0) {
+    throw new RangeError("capture byte limit must be a non-negative integer");
+  }
+  const signal = options.signal;
+  const timeoutMs = options.timeoutMs;
+  const request: CommandOptions = {
+    ...(signal === undefined ? {} : { signal }),
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+  };
+  let height: number | null = pane.height;
+  let width: number | null = pane.width;
+  let retry = true;
+  for (;;) {
+    const asked = boundedCaptureRange(height, start, end, lineLimit);
+    const rowLimit = captureRowLimit(width, lineLimit, byteLimit);
+    if (rowLimit === 0) {
+      return {
+        byteClamped: true,
+        lines: [],
+        range: { clamped: true, end: undefined, start: undefined },
+      };
+    }
+    const range =
+      rowLimit === lineLimit ? asked : boundedCaptureRange(height, start, end, rowLimit);
+    const byteClamped = range.start !== asked.start || range.end !== asked.end;
+    const argv = captureArguments(pane.id, {
+      ...(joinWrapped === undefined ? {} : { joinWrapped }),
+      end: range.end,
+      start: range.start,
+    });
+    const condition =
+      height === null
+        ? `#{==:#{pane_id}/#{pane_width},${pane.id}/${String(width)}}`
+        : `#{==:#{pane_id}/#{pane_width}/#{pane_height},${pane.id}/${String(width)}/${String(height)}}`;
+    const refusal = uniqueUnknownCommand("capture-resized");
+    const readSize = [
+      "run-shell",
+      "-t",
+      pane.id,
+      "-C",
+      `${refusal}/#{pane_id}/#{pane_width}/#{pane_height}`,
+    ];
+    try {
+      // if-shell -F checks the same pane in the command queue that runs capture-pane.
+      // eslint-disable-next-line no-await-in-loop -- Only a native size refusal can trigger one retry.
+      const lines = await runCommand(
+        runtime,
+        ["if-shell", "-t", pane.id, "-F", condition, quoteCommand(argv), quoteCommand(readSize)],
+        request,
+      );
+      return { byteClamped, lines: trimCapture(lines), range };
+    } catch (error) {
+      const current = retry
+        ? resizedGeometry(error, `unknown command: ${refusal}/${pane.id}/`)
+        : undefined;
+      if (current === undefined) throw error;
+      ({ height, width } = current);
+      retry = false;
+    }
+  }
 }
