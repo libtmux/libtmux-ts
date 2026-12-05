@@ -32,6 +32,9 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 
 ## Unreleased
 
+- `load` accepts implicit windows and unwrapped pane command mappings.
+  `search` finds command text in those mappings and in before commands. (#335)
+
 Fish path completions handle escaped spaces with fish 3.3.1 and newer. (#295)
 
 **Breaking.** Native `tmux-workspace load` uses the pane's Enter and delay
