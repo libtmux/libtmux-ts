@@ -8,6 +8,7 @@ import {
   TestServer,
   makeTestDirectory,
 } from "../../src/_internal/test/testkit.js";
+import { NodeSpawnTransport } from "../../src/_internal/transport/node_spawn_transport.js";
 import type { Pane } from "../../src/pane.js";
 import { Server } from "../../src/server.js";
 
@@ -61,6 +62,146 @@ async function captureUntil(
 }
 
 describe("pane input and capture", () => {
+  test("reads the requested tail of a reversed range before returning it", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = await server.newSession({
+        name: "capture-range",
+        height: 8,
+        shellCommand: "printf '%s\\n' alpha bravo charlie delta echo foxtrot; exec sleep 20",
+      });
+      const pane = session.panes.one();
+      await captureUntil(pane, (lines) => lines.at(-1) === "foxtrot");
+
+      const capture = await pane.captureBounded({
+        byteLimit: 100_000,
+        end: 0,
+        lineLimit: 2,
+        start: 5,
+      });
+      expect(capture).toEqual({
+        byteClamped: false,
+        lines: ["echo", "foxtrot"],
+        range: { clamped: true, end: 5, start: 4 },
+      });
+
+      const clipped = await pane.captureBounded({
+        byteLimit: 100_000,
+        end: 32_767,
+        lineLimit: 2,
+        start: 3,
+      });
+      expect(clipped).toEqual({
+        byteClamped: false,
+        lines: [],
+        range: { clamped: true, end: 7, start: 6 },
+      });
+      const omittedEnd = await pane.captureBounded({ byteLimit: 100_000, lineLimit: 4 });
+      expect(omittedEnd).toEqual({
+        byteClamped: false,
+        lines: ["echo", "foxtrot"],
+        range: { clamped: true, end: 7, start: 4 },
+      });
+    });
+  }, 40_000);
+
+  test("limits a capture whose end is in scrollback", async () => {
+    await withServer(async (fixture) => {
+      const session = await serverFor(fixture).newSession({
+        name: "capture-history",
+        height: 4,
+        shellCommand: "printf 'row-%s\\n' 1 2 3 4 5 6 7 8; exec sleep 20",
+      });
+      const pane = session.panes.one();
+      await captureUntil(pane, (lines) => lines.at(-1) === "row-8");
+
+      const history = await pane.captureBounded({
+        byteLimit: 100_000,
+        end: -1,
+        lineLimit: 2,
+        start: -100,
+      });
+      expect(history).toEqual({
+        byteClamped: false,
+        lines: ["row-4", "row-5"],
+        range: { clamped: true, end: -1, start: -2 },
+      });
+      const beforeHistory = await pane.captureBounded({
+        byteLimit: 100_000,
+        end: -99,
+        lineLimit: 2,
+        start: -100,
+      });
+      expect(beforeHistory.lines).toEqual(["row-1"]);
+    });
+  }, 40_000);
+
+  test("does not read an oversized grid when the pane widens before capture", async () => {
+    await withServer(async (fixture) => {
+      const ordinary = serverFor(fixture);
+      const session = await ordinary.newSession({
+        name: "capture-resize",
+        height: 8,
+        width: 4,
+        shellCommand: "exec cat",
+      });
+      const window = session.windows.one();
+      const pane = session.panes.one();
+      await pane.sendKeys("ok", { enter: false, literal: true });
+      await captureUntil(pane, (lines) => lines[0] === "ok");
+
+      const transport = new NodeSpawnTransport();
+      const received: number[] = [];
+      const wideText = "x".repeat(150);
+      let widen = false;
+      const measured = new Server({
+        engine: {
+          async execute(request) {
+            const capture = request.commands.some(
+              ([command, ...args]) =>
+                command === "capture-pane" ||
+                (command === "if-shell" && args.some((arg) => arg.includes("'capture-pane'"))),
+            );
+            if (capture) {
+              expect(request.daemonGuard?.pid).toMatch(/^\d+$/u);
+              expect(request.daemonGuard?.startTime).toMatch(/^\d+$/u);
+            }
+            if (capture && widen) {
+              widen = false;
+              await window.resize({ width: 200, height: 8 });
+              await pane.sendKeys(wideText, { enter: false, literal: true });
+              await captureUntil(pane, (lines) => lines[0] === `ok${wideText}`);
+            }
+            const result = await transport.execute(request);
+            if (capture) received.push(result.stdout.byteLength);
+            return result;
+          },
+        },
+        environment: fixture.controllerEnvironment,
+        socketPath: fixture.socketPath,
+        tmuxBin: fixture.tmuxExecutable,
+      });
+      const narrow = (await measured.panes()).one({ id: pane.id });
+      expect(Number(narrow.width)).toBe(4);
+      const options = { byteLimit: 129, start: 0, end: 0, lineLimit: 1 };
+
+      expect((await narrow.captureBounded({ ...options, byteLimit: 0 })).lines).toEqual([]);
+      expect(received).toEqual([]);
+      expect((await narrow.captureBounded(options)).lines).toEqual(["ok"]);
+      expect(received).toEqual([3]);
+      widen = true;
+      const resized = await narrow.captureBounded(options);
+
+      expect(widen).toBe(false);
+      expect(received).toEqual([3, 0]);
+      expect(resized).toMatchObject({ byteClamped: true, lines: [] });
+
+      const retried = await narrow.captureBounded({ ...options, byteLimit: 6_401 });
+      expect(received).toEqual([3, 0, 0, 153]);
+      expect(retried).toMatchObject({ byteClamped: false, lines: [`ok${wideText}`] });
+    });
+  }, 40_000);
+
   test("sends literal text and captures it back", async () => {
     await withServer(async (fixture) => {
       const pane = (await serverFor(fixture).snapshot()).panes.one();
