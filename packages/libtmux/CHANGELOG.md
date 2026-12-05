@@ -49,6 +49,11 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+- `Server.newSession`, `Session.newWindow`, `Session.rename`, `Window.rename`
+  and `Pane.breakOut` preserve `#` in names. `Pane.setTitle` preserves it in
+  titles. `startDirectory` preserves `#` when creating a session, window or
+  pane and when respawning a window or pane. (#288)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`

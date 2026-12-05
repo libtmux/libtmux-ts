@@ -2,16 +2,11 @@ import type { CommandOptions } from "../../common.js";
 import { OPTION_SCOPE_FLAG_MAP, type OptionScope } from "../../constants.js";
 import type { SetOptionOptions } from "../../types.js";
 import type { RuntimeContext } from "../runtime/context.js";
-import { runCommand } from "./command.js";
+import { literalFormat, runCommand } from "./command.js";
 
 function scopeArguments(scope: OptionScope): readonly string[] {
   const flag = OPTION_SCOPE_FLAG_MAP[scope];
   return flag === "" ? [] : [flag];
-}
-
-/** Keep caller-owned names literal in tmux arguments that always expand formats. */
-export function literalFormat(value: string): string {
-  return value.replaceAll("#", "##");
 }
 
 /** What `vis(3)` writes for a byte that cannot be printed, and its byte. */

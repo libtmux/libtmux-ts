@@ -475,7 +475,7 @@ export class Window {
   }
 
   /**
-   * Rename this window.
+   * Give this window a literal name. A `#` stays part of the name.
    *
    * ```ts
    * await window.rename("editor");

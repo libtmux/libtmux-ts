@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   prepareRunRoot,
@@ -187,6 +187,52 @@ describe("lifecycle mutations", () => {
       // still reports the instant it was created at.
       expect(window.panes.length).toBe(1);
       expect((await server.snapshot()).panes.count({ window: { is: { name: "editor" } } })).toBe(2);
+    });
+  }, 40_000);
+
+  test("preserves hashes in creation names and start directories", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const directory = await makeTestDirectory("ltx-create-");
+      const firstPath = join(directory, "first ## #S");
+      const windowPath = join(directory, "window ## #S");
+      const splitPath = join(directory, "split ## #S");
+      try {
+        await Promise.all([mkdir(firstPath), mkdir(windowPath), mkdir(splitPath)]);
+        const session = await server.newSession({
+          name: "work ## notes",
+          windowName: "first ## #S",
+          shellCommand: "cat",
+          startDirectory: firstPath,
+        });
+        const first = session.windows.one();
+        const window = await session.newWindow({
+          name: "C## notes",
+          shellCommand: "cat",
+          startDirectory: windowPath,
+        });
+        const [split] = await server.batch([
+          window.plan.split({ shellCommand: "cat", startDirectory: splitPath }),
+        ]);
+
+        expect({
+          sessionName: session.name,
+          firstName: first.name,
+          firstDirectory: first.panes.one().currentPath,
+          windowName: window.name,
+          windowDirectory: window.panes.one().currentPath,
+          splitDirectory: split.currentPath,
+        }).toEqual({
+          sessionName: "work ## notes",
+          firstName: "first ## #S",
+          firstDirectory: firstPath,
+          windowName: "C## notes",
+          windowDirectory: windowPath,
+          splitDirectory: splitPath,
+        });
+      } finally {
+        await rm(directory, { recursive: true });
+      }
     });
   }, 40_000);
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   prepareRunRoot,
@@ -112,6 +112,20 @@ describe("window and pane topology", () => {
       await window.rename("renamed");
 
       expect((await server.snapshot()).windows.count({ name: "renamed" })).toBe(1);
+    });
+  }, 40_000);
+
+  test("preserves hashes when renaming sessions and windows", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = (await server.snapshot()).sessions.one();
+      const window = session.windows.one();
+
+      await session.rename("-work ## #S");
+      await window.rename("-C## notes");
+
+      const renamed = await session.refreshed();
+      expect([renamed.name, renamed.windows.one().name]).toEqual(["-work ## #S", "-C## notes"]);
     });
   }, 40_000);
 
@@ -915,15 +929,15 @@ describe("window and pane topology", () => {
     });
   }, 60_000);
 
-  test("sets a pane title that tmux reports back", async () => {
+  test("sets a literal pane title that tmux reports back", async () => {
     await withServer(async (fixture) => {
       const pane = (await serverFor(fixture).snapshot()).panes.one();
 
-      await pane.setTitle("build output");
+      await pane.setTitle("C## notes #S");
 
       const reported = await pane.cmd("display-message", ["-p", "#{pane_title}"]);
-      expect(reported[0]).toBe("build output");
-      expect((await pane.refreshed()).title).toBe("build output");
+      expect(reported[0]).toBe("C## notes #S");
+      expect((await pane.refreshed()).title).toBe("C## notes #S");
     });
   }, 30_000);
 
@@ -1112,6 +1126,31 @@ describe("window and pane topology", () => {
       await window.respawn("sh", { kill: true });
 
       expect(await pidOf()).not.toBe(before);
+    });
+  }, 40_000);
+
+  test("preserves hashes in pane and window respawn directories", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const window = (await server.snapshot()).windows.one();
+      const pane = window.panes.one();
+      const directory = await makeTestDirectory("ltx-respawn-");
+      const panePath = join(directory, "pane ## #S");
+      const windowPath = join(directory, "window ## #S");
+      try {
+        await Promise.all([mkdir(panePath), mkdir(windowPath)]);
+        await pane.respawn("cat", { kill: true, startDirectory: panePath });
+        const paneDirectory = (await pane.refreshed()).currentPath;
+        await window.respawn("cat", { kill: true, startDirectory: windowPath });
+        const windowDirectory = (await window.refreshed()).panes.one().currentPath;
+
+        expect({ paneDirectory, windowDirectory }).toEqual({
+          paneDirectory: panePath,
+          windowDirectory: windowPath,
+        });
+      } finally {
+        await rm(directory, { recursive: true });
+      }
     });
   }, 40_000);
 
