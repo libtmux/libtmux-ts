@@ -455,9 +455,9 @@ export class Pane {
    * Read the tail of a pane grid range within native row and UTF-8 byte limits.
    *
    * The byte budget reserves space for the widest possible contents of each
-   * row. If one row cannot fit, the result is empty. tmux checks the pane
-   * dimensions before it reads the grid. One resize can be retried against
-   * the same daemon within the original deadline.
+   * row. If one row cannot fit at the current dimensions, the result is
+   * empty. tmux checks the pane dimensions before it reads the grid. One
+   * resize can be retried against the same daemon within the original deadline.
    *
    * ```ts
    * const { lines } = await pane.captureBounded({ byteLimit: 64_000, lineLimit: 12 });
