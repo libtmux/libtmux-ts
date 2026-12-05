@@ -456,7 +456,8 @@ export class Pane {
    *
    * The byte budget reserves space for the widest possible contents of each
    * row. If one row cannot fit, the result is empty. tmux checks the pane
-   * dimensions before it reads the grid and one intervening resize is retried.
+   * dimensions before it reads the grid. One resize can be retried against
+   * the same daemon within the original deadline.
    *
    * ```ts
    * const { lines } = await pane.captureBounded({ byteLimit: 64_000, lineLimit: 12 });
@@ -465,7 +466,12 @@ export class Pane {
    * @throws RangeError for invalid row or byte limits or native row offsets.
    */
   captureBounded(options: BoundedCaptureOptions): Promise<BoundedGridCapture> {
-    return captureGridBounded(runtimeForHandle(this), this, options);
+    return captureGridBounded(
+      runtimeForHandle(this),
+      this,
+      originGraphForHandle(this).capture,
+      options,
+    );
   }
 
   /**
