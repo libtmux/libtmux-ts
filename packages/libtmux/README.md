@@ -1784,7 +1784,8 @@ const reason = new Error("the caller moved on");
 try {
   await pane.capture({ signal: AbortSignal.abort(reason), timeoutMs: 30_000 });
 } catch (error) {
-  if (!(error instanceof TmuxTransportError) || error.kind !== "cancelled") throw error;
+  if (!(error instanceof TmuxTransportError)) throw error;
+  if (error.kind !== "cancelled") throw error;
   console.log(error.delivery, error.cause === reason); // not_started true
 }
 ```
