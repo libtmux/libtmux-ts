@@ -33,6 +33,7 @@ The release packages share one version and one tag.
   [.github/SCRIPTS.md](.github/SCRIPTS.md)
 - Building, testing, the gates, real tmux, releases, and pull requests:
   [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md)
+- Design, planning, and pull request review decisions: [REVIEW.md](REVIEW.md)
 - Anything under `packages/mcp`:
   [packages/mcp/AGENTS.md](packages/mcp/AGENTS.md)
 - Reporting a vulnerability:

@@ -8,8 +8,9 @@ How this project writes prose — README, changelog, release notes, commit
 messages, TSDoc, and source comments — is set out separately in
 [WRITING.md](WRITING.md). Read that before changing any of it. The constraints
 every change is held to, and the map of what is where, are in
-[AGENTS.md](../AGENTS.md). For anything under `packages/mcp`, read
-[packages/mcp/AGENTS.md](../packages/mcp/AGENTS.md) as well.
+[AGENTS.md](../AGENTS.md) and [REVIEW.md](../REVIEW.md). For anything under
+`packages/mcp`, read [packages/mcp/AGENTS.md](../packages/mcp/AGENTS.md) as
+well.
 
 ## Getting set up
 
@@ -263,6 +264,43 @@ A shell script is not written for it.
 
 Before claiming a test or a gate works, show it failing. A gate that has never
 been red is an assumption.
+
+For bug fixes and behavioral changes (against `origin/master`, or
+`<pre_fix_head>` when fixing a defect introduced earlier in the same pull
+request), temporarily restore modified non-test `.ts` files and remove newly
+added production `.ts` files while keeping `tests/` and `*.test.ts` files
+intact:
+
+```console
+$ : "${BITE_TEST:?set BITE_TEST to the regression test}" && \
+  wt=$(mktemp -d) && \
+  git worktree add --quiet --detach "$wt" HEAD && \
+  ( cd "$wt" && \
+    base=${BITE_BASE:-origin/master} && \
+    git diff --name-only --no-renames "$base" HEAD | \
+    grep -E '^packages/.*\.ts$' | \
+    grep -Ev '(^|/)(__tests__|tests?)/|\.(test|spec|test-d)\.ts$' \
+      > bite.files && \
+    git restore --source="$base" --worktree \
+      --pathspec-from-file=bite.files && \
+    { { bun install --frozen-lockfile && \
+        bun test -t "$BITE_TEST"; } 2>&1 | \
+      tee bite.log; \
+      grep -E '^\(fail\) ' bite.log | \
+        grep -F -- "$BITE_TEST"; } ); \
+  bite=$?; \
+  git worktree remove --force "$wt"; \
+  test "$bite" -eq 0
+```
+
+This runs in a disposable `git worktree` at `HEAD`, so the checkout and any
+uncommitted edit stay untouched; commit the change first. Set `BITE_TEST` to
+the test's name as `bun test` prints it. `BITE_BASE` defaults to
+`origin/master`; set it to the pre-fix commit when the defect was introduced
+earlier in the same pull request. The command succeeds only when the runner
+reports that test as failed, and it prints the failure line. A missing runner,
+a build error or an import error prints no such line, so it is not a bite.
+Check that the printed failure is the assertion that describes the defect.
 
 A parser that reads bytes this package did not write gets a randomized target.
 `tests/unit/control_fuzz.test.ts` covers the control-mode framer, the
@@ -582,7 +620,8 @@ clock but does not compare it to a pass threshold.
 One subject per pull request. Unrelated cleanup found along the way belongs in
 its own commit, and usually in its own pull request.
 
-Commit format is in [WRITING.md](WRITING.md#commits).
+Commit format is in [WRITING.md](WRITING.md#commits), and review boundaries are
+in [REVIEW.md](../REVIEW.md).
 
 ## Security
 
