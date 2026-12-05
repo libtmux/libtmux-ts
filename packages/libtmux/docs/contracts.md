@@ -616,6 +616,21 @@ To wait for a single event, `find` takes the first match and answers
 `undefined` on its deadline. It raises instead when the connection ends, so the
 `undefined` a caller reports on is only ever the thing not happening:
 
+### Match future pane output
+
+Await `armTextMatch(paneId, text)` before triggering input. One deadline
+covers attachment and matching. The promise on the returned handle resolves
+with the notification that completed the match, which can contain only its
+final part. The matcher reads decoded text, including `U+FFFD` when tmux
+output contains invalid UTF-8. It sees text as it arrives, including terminal
+echo and output the application later erases.
+
+Each stream accepts up to 32 pending matches and 4096 UTF-16 code units per
+pattern. A match consumes no events from the iterator. Pausing the target
+pane's output, changing the attached session or losing the connection ends
+the match. A caller can cancel a match through its signal while continuing
+to read the stream.
+
 ## Observing
 
 [`TmuxInvocationReport`](https://libtmux.org/en/ts/latest/reference/common-tmuxinvocationreport/) is exported for a typed collector. Every command

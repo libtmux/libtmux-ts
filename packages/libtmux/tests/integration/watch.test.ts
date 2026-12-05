@@ -203,6 +203,74 @@ describeControl("Server.watch", () => {
     });
   }, 60_000);
 
+  test("arms a text match before input and matches across tmux notifications", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = await server.newSession({
+        shellCommand:
+          'stty -echo; exec awk \'$0 == "count" { printf "words "; fflush() } $0 == "complete" { print 5; fflush() }\'',
+      });
+      const pane = session.windows.one().panes.one();
+      await using live = await server.connect({ target: session.id });
+      await using events = live.subscribe();
+
+      const { matched } = await events.armTextMatch(pane.id, "words 5", { timeoutMs: 5_000 });
+      let output = "";
+      const prefix = until(live.subscribe(), (event) => {
+        if (event.kind !== "output" || event.paneId !== pane.id) return false;
+        output += event.data;
+        return output.includes("words ");
+      });
+      await pane.sendKeys("count", { literal: true });
+      await prefix;
+      await pane.sendKeys("complete", { literal: true });
+
+      expect(await matched).toMatchObject({ kind: "output", paneId: pane.id });
+      const opened = until(events, (event) => event.kind === "window-add");
+      const window = await session.newWindow({ name: "after-match" });
+      expect(await opened).toMatchObject({ kind: "window-add", windowId: window.id });
+    });
+  }, 30_000);
+
+  test("keeps matched output bytes private to each subscriber", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = await server.newSession({
+        shellCommand: String.raw`stty -echo; read -r line; printf '\377\000ready\n'; exec cat`,
+      });
+      const pane = session.windows.one().panes.one();
+      await using live = await server.connect({ outputBytes: true, target: session.id });
+      await using first = live.subscribe();
+      await using second = live.subscribe();
+      const [left, right] = await Promise.all([
+        first.armTextMatch(pane.id, "ready", { timeoutMs: 5_000 }),
+        second.armTextMatch(pane.id, "ready", { timeoutMs: 5_000 }),
+      ]);
+      await pane.sendKeys("emit", { literal: true });
+
+      const [one, two] = await Promise.all([left.matched, right.matched]);
+      if (!one.bytes || !two.bytes) throw new Error("expected raw pane output");
+      expect(Array.from(one.bytes.subarray(0, 2))).toEqual([255, 0]);
+      one.bytes[0] = 65;
+      expect(Array.from(two.bytes.subarray(0, 2))).toEqual([255, 0]);
+    });
+  }, 30_000);
+
+  test("an armed text match can see terminal echo before Enter", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = await server.newSession({ shellCommand: "cat" });
+      const pane = session.windows.one().panes.one();
+      await using events = server.watch({ target: session.id });
+
+      const { matched } = await events.armTextMatch(pane.id, "typed without Enter", {
+        timeoutMs: 5_000,
+      });
+      await pane.sendKeys("typed without Enter", { enter: false, literal: true });
+      expect(await matched).toMatchObject({ kind: "output", paneId: pane.id });
+    });
+  }, 30_000);
+
   test("decodes multi-byte output without splitting a character", async () => {
     await withServer(async (fixture) => {
       const server = serverFor(fixture);

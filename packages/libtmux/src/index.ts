@@ -21,6 +21,7 @@ export {
 
 export type {
   AbortLike,
+  ArmedPaneTextMatch,
   CaptureOptions,
   ConnectOptions,
   ConnectionOptions,
@@ -39,6 +40,7 @@ export type {
   PlannedOperation,
   NewSessionOptions,
   NewWindowOptions,
+  PaneTextMatchOptions,
   PopupOptions,
   ProgramExit,
   ProgramPlacement,

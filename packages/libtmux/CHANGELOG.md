@@ -49,6 +49,9 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+- `TmuxEventStream.armTextMatch` registers a literal pane output match before
+  input. The match can span several notifications. (#290)
+
 Raw pane output carries the original bytes on an opt-in control stream. The
 connection numbers output notifications before buffering them. Subscribers can
 identify missing data after their buffers fill. `outputEpoch` changes on
