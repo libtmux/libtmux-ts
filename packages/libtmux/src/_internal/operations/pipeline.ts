@@ -1,5 +1,5 @@
 import type { CommandOptions } from "../../common.js";
-import { TmuxTransportError } from "../../errors.js";
+import { TmuxBatchError, TmuxTransportError } from "../../errors.js";
 import type { AbortLike, PlannedOperation } from "../../types.js";
 import type { DaemonIdentity, RuntimeContext } from "../runtime/context.js";
 import { timerDuration } from "../timing.js";
@@ -62,25 +62,7 @@ function eitherSignal(
 
 /** Refuse a deadline the direct call would refuse; `null` and `undefined` are choices, not numbers. */
 function validateDeadline(name: string, value: number | null | undefined): void {
-  if (typeof value === "number") timerDuration(name, value);
-}
-
-/**
- * Say how many of a batch's commands had finished when it failed.
- *
- * The count rides on the error as a read-only `applied` property, so every
- * error class keeps its type and message. It counts whole commands that
- * completed before the failing one; the failing command itself is not counted
- * and, when it timed out or was abandoned, may still have taken effect.
- */
-export function withApplied<E>(error: E, applied: number): E {
-  if (typeof error !== "object" || error === null || "applied" in error) return error;
-  try {
-    Object.defineProperty(error, "applied", { configurable: true, value: applied });
-  } catch {
-    // A frozen error keeps its shape and loses only the count.
-  }
-  return error;
+  if (value !== undefined && value !== null) timerDuration(name, value);
 }
 
 /**
@@ -125,32 +107,34 @@ export async function runPlans(
   for (const plan of plans) validateDeadline("timeoutMs", plan.options?.timeoutMs);
   for (const plan of plans) assertPlanRunnable(runtime, plan);
   const results: PlanReply[] = [];
-  for (const plan of plans) {
-    const { dispose, signal } = eitherSignal(options.signal, plan.options?.signal);
-    try {
-      if (signal?.aborted === true) {
-        throw new TmuxTransportError(`batch cancelled before ${plan.argv[0] ?? "a command"}`, {
-          ...(signal.reason === undefined ? {} : { cause: signal.reason }),
-          delivery: "not_started",
-          kind: "cancelled",
-          subcommand: plan.argv[0] ?? "",
+  try {
+    for (const plan of plans) {
+      const { dispose, signal } = eitherSignal(options.signal, plan.options?.signal);
+      try {
+        if (signal?.aborted === true) {
+          throw new TmuxTransportError(`batch cancelled before ${plan.argv[0] ?? "a command"}`, {
+            ...(signal.reason === undefined ? {} : { cause: signal.reason }),
+            delivery: "not_started",
+            kind: "cancelled",
+            subcommand: plan.argv[0] ?? "",
+          });
+        }
+        const timeoutMs = tighterDeadline(plan.options?.timeoutMs, options.timeoutMs);
+        const daemon = daemonOfPlan(plan);
+        // eslint-disable-next-line no-await-in-loop -- later commands must not run after a failure.
+        const lines = await runCommand(runtime, plan.argv, {
+          ...options,
+          ...(signal === undefined ? {} : { signal }),
+          ...(timeoutMs === undefined ? {} : { timeoutMs }),
+          ...(daemon === undefined ? {} : { daemon }),
         });
+        results.push({ daemon, lines });
+      } finally {
+        dispose();
       }
-      const timeoutMs = tighterDeadline(plan.options?.timeoutMs, options.timeoutMs);
-      const daemon = daemonOfPlan(plan);
-      // eslint-disable-next-line no-await-in-loop -- later commands must not run after a failure.
-      const lines = await runCommand(runtime, plan.argv, {
-        ...options,
-        ...(signal === undefined ? {} : { signal }),
-        ...(timeoutMs === undefined ? {} : { timeoutMs }),
-        ...(daemon === undefined ? {} : { daemon }),
-      });
-      results.push({ daemon, lines });
-    } catch (error) {
-      throw withApplied(placementRefusal(error), results.length);
-    } finally {
-      dispose();
     }
+  } catch (error) {
+    throw new TmuxBatchError("command", results.length, placementRefusal(error));
   }
   return results;
 }

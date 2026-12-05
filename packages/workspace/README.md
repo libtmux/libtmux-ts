@@ -301,8 +301,10 @@ A workspace that fails the schema throws `ZodError`, and a bad option throws
   [milestones][wsref-workspaceapplymilestone]: the high-level work that
   finished.
 - [`failed`][wsref-workspaceapplyerror-failed] names the
-  [stage][wsref-workspaceapplystage] that stopped. `cause` keeps the original
-  error.
+  [stage][wsref-workspaceapplystage] that stopped. When pruning stops after
+  validation, narrow `cause` to `TmuxBatchError` from `libtmux`. Its `applied`
+  field counts acknowledged commands, and its `cause` gives the underlying
+  failure.
 - [`requiresReplan`][wsref-workspaceapplyerror-requiresreplan] is always `true`:
   rediscover tmux structure before deciding what to do next.
 

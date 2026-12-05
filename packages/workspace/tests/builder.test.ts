@@ -5,7 +5,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { flattenInvocation } from "libtmux/engine";
 import type { TmuxCommandResult, TmuxEngine, TmuxInvocationRequest } from "libtmux/engine";
-import { TmuxTransportError } from "libtmux/errors";
+import { TmuxBatchError, TmuxTransportError } from "libtmux/errors";
 import { Server } from "libtmux/server";
 import {
   runWithCleanup,
@@ -465,6 +465,42 @@ windows:
 
   test("rejects a workspace missing its session name", () => {
     expect(() => parseWorkspaceYaml("windows: []")).toThrow();
+  });
+
+  test("reports acknowledged removals when pruning is cancelled", async () => {
+    await withServer(async (fixture) => {
+      const controller = new AbortController();
+      const server = new Server({
+        environment: fixture.controllerEnvironment,
+        socketPath: fixture.socketPath,
+        tmuxBin: fixture.tmuxExecutable,
+        onInvocation: ({ commands, exitCode }) => {
+          const removed = commands.some((command) =>
+            command.some((argument) => argument.includes("unlink-window")),
+          );
+          if (exitCode === 0 && removed) controller.abort();
+        },
+      });
+      const session = await server.newSession({ name: "prune-progress", windowName: "main" });
+      await session.newWindow({ name: "first" });
+      await session.newWindow({ name: "last" });
+
+      const error = await applyWorkspace(
+        server,
+        { session_name: "prune-progress", windows: [{ window_name: "main" }] },
+        { prune: "always", signal: controller.signal },
+      ).catch((failure: unknown) => failure);
+      if (!(error instanceof WorkspaceApplyError)) throw new Error("expected an apply error");
+      expect(error.failed.kind).toBe("windows-reconcile");
+      expect(error.cause).toBeInstanceOf(TmuxBatchError);
+      expect(error.cause).toMatchObject({
+        applied: 1,
+        phase: "command",
+        cause: { code: "TmuxTransportError", delivery: "not_started", kind: "cancelled" },
+      });
+      const current = (await server.snapshot()).sessions.one({ name: "prune-progress" });
+      expect(current.windows.toArray().map(({ name }) => name)).toEqual(["main", "last"]);
+    });
   });
 
   test("rejects a name tmux would not store unchanged, while parsing", () => {
