@@ -447,7 +447,12 @@ connects only the account that started the run.
 
 ### Native tmux in CI
 
-Every job that needs a tmux uses the shared
+The full-matrix floor lane installs the older daemon with
+[libtmux/setup-tmux](https://github.com/libtmux/setup-tmux). It passes the
+action's `binary` output to the tests and leaves the supported client on
+`PATH`.
+
+Each job installs its supported tmux client with the shared
 [build-tmux action](https://github.com/libtmux/.github/tree/main/actions/build-tmux)
 of `libtmux/.github`, pinned to a full commit SHA, and every `apt-get` call uses
 its [apt-get action](https://github.com/libtmux/.github/tree/main/actions/apt-get).
