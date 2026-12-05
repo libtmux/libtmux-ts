@@ -302,6 +302,62 @@ describe("pane input and capture", () => {
     });
   }, 40_000);
 
+  test("rechecks a wide snapshot when the pane has shrunk enough to fit the budget", async () => {
+    await withServer(async (fixture) => {
+      const ordinary = serverFor(fixture);
+      const session = await ordinary.newSession({
+        name: "capture-shrink",
+        height: 8,
+        width: 160,
+        shellCommand: "printf 'fits\\n'; exec sleep 20",
+      });
+      const pane = session.panes.one();
+      await captureUntil(pane, (lines) => lines[0] === "fits");
+
+      const transport = new NodeSpawnTransport();
+      const replies: { readonly readsGrid: boolean; readonly bytes: number }[] = [];
+      const measured = new Server({
+        engine: {
+          async execute(request) {
+            const result = await transport.execute(request);
+            if (
+              request.commands.some(
+                ([name, ...args]) =>
+                  name === "if-shell" &&
+                  args.some((arg) => arg.includes("libtmux-capture-resized-")),
+              )
+            ) {
+              replies.push({ readsGrid: readsGrid(request), bytes: result.stdout.byteLength });
+            }
+            return result;
+          },
+        },
+        environment: fixture.controllerEnvironment,
+        socketPath: fixture.socketPath,
+        tmuxBin: fixture.tmuxExecutable,
+      });
+      const wide = (await measured.panes()).one({ id: pane.id });
+      const options = { byteLimit: 1_000, end: 0, lineLimit: 1, start: 0 };
+      expect(Number(wide.width)).toBe(160);
+      expect((await wide.captureBounded({ ...options, byteLimit: 0 })).lines).toEqual([]);
+      expect(replies).toEqual([]);
+      expect(await wide.captureBounded(options)).toMatchObject({ byteClamped: true, lines: [] });
+
+      await session.windows.one().resize({ width: 20, height: 8 });
+      expect(Number((await pane.refreshed()).width)).toBe(20);
+      expect(await wide.captureBounded(options)).toEqual({
+        byteClamped: false,
+        lines: ["fits"],
+        range: { clamped: false, end: 0, start: 0 },
+      });
+      expect(replies).toEqual([
+        { readsGrid: false, bytes: 0 },
+        { readsGrid: false, bytes: 0 },
+        { readsGrid: true, bytes: 5 },
+      ]);
+    });
+  }, 40_000);
+
   test("reports duplicate input slots, a missing pane and borrowed-server survival", async () => {
     await withServer(async (fixture) => {
       const server = serverFor(fixture);

@@ -318,7 +318,7 @@ export interface BoundedGridCapture {
 }
 
 /** Limits for a plain-text read of the pane grid. */
-export interface BoundedCaptureOptions extends CommandOptions {
+export interface BoundedCaptureOptions extends Pick<CommandOptions, "signal" | "timeoutMs"> {
   /** Maximum UTF-8 bytes in the native grid response. */
   readonly byteLimit: number;
   /** Last row. Zero is the top visible row and negative offsets reach into history. */
@@ -421,25 +421,20 @@ export async function captureGridBounded(
     }
     const asked = boundedCaptureRange(height, start, end, lineLimit);
     const rowLimit = captureRowLimit(width, lineLimit, byteLimit);
-    if (rowLimit === 0) {
-      return {
-        byteClamped: true,
-        lines: [],
-        range: { clamped: true, end: undefined, start: undefined },
-      };
-    }
+    if (rowLimit === 0 && (!retry || byteLimit <= MAX_GRID_CELL_BYTES)) break;
+
     const range =
-      rowLimit === lineLimit ? asked : boundedCaptureRange(height, start, end, rowLimit);
-    const byteClamped = range.start !== asked.start || range.end !== asked.end;
-    const argv = captureArguments(pane.id, {
-      ...(joinWrapped === undefined ? {} : { joinWrapped }),
-      end: range.end,
-      start: range.start,
-    });
+      rowLimit === 0
+        ? undefined
+        : rowLimit === lineLimit
+          ? asked
+          : boundedCaptureRange(height, start, end, rowLimit);
+    // A wide snapshot can hide a narrower pane. Check for a size change before giving up.
+    const compare = range === undefined ? "!=" : "==";
     const condition =
       height === null
-        ? `#{==:#{pane_id}/#{pane_width},${pane.id}/${String(width)}}`
-        : `#{==:#{pane_id}/#{pane_width}/#{pane_height},${pane.id}/${String(width)}/${String(height)}}`;
+        ? `#{${compare}:#{pane_id}/#{pane_width},${pane.id}/${String(width)}}`
+        : `#{${compare}:#{pane_id}/#{pane_width}/#{pane_height},${pane.id}/${String(width)}/${String(height)}}`;
     const refusal = uniqueUnknownCommand("capture-resized");
     const readSize = [
       "run-shell",
@@ -448,6 +443,19 @@ export async function captureGridBounded(
       "-C",
       `${refusal}/#{pane_id}/#{pane_width}/#{pane_height}`,
     ];
+    const argv = ["if-shell", "-t", pane.id, "-F", condition];
+    if (range !== undefined) {
+      argv.push(
+        quoteCommand(
+          captureArguments(pane.id, {
+            ...(joinWrapped === undefined ? {} : { joinWrapped }),
+            end: range.end,
+            start: range.start,
+          }),
+        ),
+      );
+    }
+    argv.push(quoteCommand(readSize));
     const remaining =
       timeoutMs == null ? timeoutMs : Math.ceil(timeoutMs - (performance.now() - started));
     if (remaining != null && remaining < 1) {
@@ -460,15 +468,13 @@ export async function captureGridBounded(
     try {
       // if-shell -F checks the same pane in the command queue that runs capture-pane.
       // eslint-disable-next-line no-await-in-loop -- Only a native size refusal can trigger one retry.
-      const lines = await runCommand(
-        runtime,
-        ["if-shell", "-t", pane.id, "-F", condition, quoteCommand(argv), quoteCommand(readSize)],
-        {
-          daemon: origin.daemon,
-          ...(signal === undefined ? {} : { signal }),
-          ...(remaining === undefined ? {} : { timeoutMs: remaining }),
-        },
-      );
+      const lines = await runCommand(runtime, argv, {
+        daemon: origin.daemon,
+        ...(signal === undefined ? {} : { signal }),
+        ...(remaining === undefined ? {} : { timeoutMs: remaining }),
+      });
+      if (range === undefined) break;
+      const byteClamped = range.start !== asked.start || range.end !== asked.end;
       return { byteClamped, lines: trimCapture(lines), range };
     } catch (error) {
       const current = retry
@@ -479,4 +485,9 @@ export async function captureGridBounded(
       retry = false;
     }
   }
+  return {
+    byteClamped: true,
+    lines: [],
+    range: { clamped: true, end: undefined, start: undefined },
+  };
 }

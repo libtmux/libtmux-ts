@@ -489,6 +489,7 @@ declare const abort: AbortSignal;
 
 export const cancellable: readonly Promise<unknown>[] = [
   cancelPane.capture({ signal: abort }),
+  cancelPane.captureBounded({ byteLimit: 1_000, lineLimit: 1, signal: abort }),
   cancelPane.sendKeys("x", { signal: abort }),
   cancelPane.split({ signal: abort }),
   cancelPane.resize({ signal: abort, width: 10 }),
@@ -506,6 +507,7 @@ export const cancellable: readonly Promise<unknown>[] = [
 
 export const boundable: readonly Promise<unknown>[] = [
   cancelPane.capture({ timeoutMs: 1_000 }),
+  cancelPane.captureBounded({ byteLimit: 1_000, lineLimit: 1, timeoutMs: 1_000 }),
   cancelPane.sendKeys("x", { timeoutMs: 1_000 }),
   cancelServer.newSession({ timeoutMs: 1_000 }),
 ];
@@ -612,3 +614,6 @@ retainedTail.idleMs(0);
 retainedTail.close("expired");
 // @ts-expect-error Hub shutdown belongs to the hub.
 retainedTail.close("hub_closed");
+
+// @ts-expect-error Bounded capture accepts a deadline or signal for the read.
+cancelPane.captureBounded({ byteLimit: 1_000, lineLimit: 1, stdin: "text" });
