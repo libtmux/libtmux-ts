@@ -157,7 +157,9 @@ exists. Two details make a second apply safe:
   new window a pane, so the first of each is adopted, not created. Creating them
   anyway is the classic workspace-builder bug.
 - **Position, not index.** `base-index` shifts tmux window indexes and a killed
-  window leaves a gap, so a window is matched by ordinal.
+  window leaves a gap, so a window is matched by ordinal. New windows go after
+  the highest existing index and respect the session's `base-index`. An append
+  fails if the highest existing index is already tmux's maximum.
 
 ### [`commands`][wsref-applyworkspaceoptions-commands]: choose which panes run commands
 
