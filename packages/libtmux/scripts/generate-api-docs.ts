@@ -278,7 +278,7 @@ export async function renderApiReference(
       rootSignatures,
     ),
     renderDeclarations(
-      "Scalar types",
+      "Type aliases",
       root.filter(({ kind }) => kind === "type"),
       resolveLinks,
       rootSignatures,

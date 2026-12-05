@@ -518,7 +518,7 @@ import { MINIMUM_TMUX } from "libtmux";
 MINIMUM_TMUX; // "3.3a"
 ```
 
-## Scalar types
+## Type aliases
 
 [`SplitCellSize`](#splitcellsize-type) · [`SplitPercentage`](#splitpercentage-type) · [`SplitSize`](#splitsize-type) · [`BatchResults`](#batchresults-type) · [`SafeInteger`](#safeinteger-type) · [`ShellCommandResult`](#shellcommandresult-type)
 
