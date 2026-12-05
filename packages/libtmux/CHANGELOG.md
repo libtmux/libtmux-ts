@@ -57,6 +57,9 @@ native reply reports `delivery: "replied"`. (#333)
 acquisition. `Window.selectLayout`, `Window.select`, and `Pane.select` accept
 command options so callers can cancel layout and focus requests.
 
+`Window.rename` accepts command options to cancel a pending rename or set
+its deadline.
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`
