@@ -1,4 +1,4 @@
-import type { CommandOptions, CommandResult } from "../../common.js";
+import type { CommandResult } from "../../common.js";
 import {
   LibTmuxError,
   TmuxCommandError,
@@ -8,6 +8,8 @@ import {
   VersionTooLowError,
 } from "../../errors.js";
 import type {
+  BoundedCaptureOptions,
+  BoundedGridCapture,
   CapturedRow,
   CaptureOptions,
   CaptureRowsOptions,
@@ -305,39 +307,13 @@ export async function pipePane(
 // tmux's plain capture emits at most UTF8_SIZE bytes per cell and one newline per row.
 const MAX_GRID_CELL_BYTES = 32;
 
-interface CaptureRange {
-  readonly clamped: boolean;
-  readonly end: number | undefined;
-  readonly start: number | undefined;
-}
-
-export interface BoundedGridCapture {
-  readonly byteClamped: boolean;
-  readonly lines: readonly string[];
-  readonly range: CaptureRange;
-}
-
-/** Limits for a plain-text read of the pane grid. */
-export interface BoundedCaptureOptions extends Pick<CommandOptions, "signal" | "timeoutMs"> {
-  /** Maximum UTF-8 bytes in the native grid response. */
-  readonly byteLimit: number;
-  /** Last row. Zero is the top visible row and negative offsets reach into history. */
-  readonly end?: number;
-  /** Join wrapped lines, matching tmux's `-J`. */
-  readonly joinWrapped?: boolean;
-  /** Maximum physical rows to read, before joining wrapped lines. */
-  readonly lineLimit: number;
-  /** First row. Zero is the top visible row and negative offsets reach into history. */
-  readonly start?: number;
-}
-
 /** Preserve the tail of a requested range without asking tmux for an unbounded grid. */
 function boundedCaptureRange(
   paneHeight: number | null,
   start: number | undefined,
   end: number | undefined,
   limit: number,
-): CaptureRange & { readonly end: number; readonly start: number } {
+): BoundedGridCapture["range"] & { readonly end: number; readonly start: number } {
   for (const offset of [start, end]) {
     if (
       offset !== undefined &&

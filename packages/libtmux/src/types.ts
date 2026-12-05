@@ -539,6 +539,35 @@ export interface CaptureOptions extends CommandOptions {
   readonly start?: number;
 }
 
+interface CaptureRange {
+  readonly clamped: boolean;
+  readonly end: number | undefined;
+  readonly start: number | undefined;
+}
+
+/** Plain-text rows and the native range used to read them. */
+export interface BoundedGridCapture {
+  /** The byte limit reduced the requested row range. */
+  readonly byteClamped: boolean;
+  readonly lines: readonly string[];
+  /** Physical offsets requested from tmux. Both are undefined when no row fits. */
+  readonly range: CaptureRange;
+}
+
+/** Limits for a plain-text read of the pane grid. */
+export interface BoundedCaptureOptions extends Pick<CommandOptions, "signal" | "timeoutMs"> {
+  /** Maximum UTF-8 bytes in the native grid response. */
+  readonly byteLimit: number;
+  /** Last row. Zero is the top visible row and negative offsets reach into history. */
+  readonly end?: number;
+  /** Join wrapped lines, matching tmux's `-J`. */
+  readonly joinWrapped?: boolean;
+  /** Maximum physical rows to read, before joining wrapped lines. */
+  readonly lineLimit: number;
+  /** First row. Zero is the top visible row and negative offsets reach into history. */
+  readonly start?: number;
+}
+
 /** Match the presence or absence of literal text in the sampled screen. */
 export type PaneCapturePredicate =
   | { readonly present: string; readonly absent?: never }
