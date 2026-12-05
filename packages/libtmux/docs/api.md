@@ -2745,7 +2745,8 @@ resize can be retried against the same daemon within the original deadline.
 @throws RangeError for invalid row or byte limits or native row offsets.
 
 ```ts
-const { lines } = await pane.captureBounded({ byteLimit: 64_000, lineLimit: 12 });
+const limits = { byteLimit: 64_000, lineLimit: 12 };
+const { lines } = await pane.captureBounded(limits);
 ```
 
 #### `Pane.waitForExit`
