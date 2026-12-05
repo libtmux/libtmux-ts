@@ -390,7 +390,7 @@ export interface CaptureOptions extends CommandOptions {
    * screen" whenever there is nothing on it.
    */
   readonly alternateScreen?: boolean;
-  /** Last line to capture; negative counts back from the visible bottom. */
+  /** Last row to capture. Zero is the top visible row and negative offsets reach into history. */
   readonly end?: number;
   /**
    * Keep the escape sequences that colour and style the text, tmux's `-e`.

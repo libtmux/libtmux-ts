@@ -49,9 +49,13 @@ describe("command framing", () => {
     const clock = spyOn(performance, "now").mockReturnValue(0);
     let echoedLine = "";
     const pane = {
-      capture: async () => {
+      captureBounded: async () => {
         clock.mockReturnValue(1000);
-        return [`$ ${echoedLine}`];
+        return {
+          byteClamped: false,
+          lines: [`$ ${echoedLine}`],
+          range: { clamped: false, end: 0, start: 0 },
+        };
       },
       height: 24,
       width: 80,
