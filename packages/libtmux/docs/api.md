@@ -3834,7 +3834,7 @@ await journal.close();
 #### `ActivityJournal.onInvocation`
 
 ```ts
-readonly onInvocation: TmuxInvocationObserver = (report: TmuxInvocationReport) =>
+readonly onInvocation: TmuxInvocationObserver
 ```
 
 Pass this function directly as `ServerOptions.onInvocation`. Captured arguments
