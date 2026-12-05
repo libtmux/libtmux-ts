@@ -61,6 +61,10 @@ Entries of that kind from before it existed are listed below.
 - `libtmux/pane-tail` exports `TextFilter` to strip terminal escapes across
   output chunks. (#316)
 
+- Callers that close idle `PaneTail` buffers now track reads and pending waits.
+  `PaneTail.idleMs` and the `expired` and `hub_closed` end reasons were
+  removed from Core. MCP still reports both reasons. (#316)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`
