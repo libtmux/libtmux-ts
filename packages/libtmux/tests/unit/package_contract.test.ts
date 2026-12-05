@@ -205,6 +205,7 @@ describe("package contract", () => {
       "ServerNotLocalError",
       "Session",
       "StreamLimitError",
+      "TmuxBatchError",
       "TmuxCommandError",
       "TmuxServerRestarted",
       "TmuxServerRestartedError",
@@ -395,6 +396,13 @@ describe("package contract", () => {
     expect(serializedExports).not.toContain("require");
     expect(Object.keys(packageManifest.exports)).not.toContain("./*");
     expect(Object.keys(packageManifest.exports)).not.toContain("./dist/*");
+  });
+
+  test("publishes the batch error through the root and errors entrypoints", async () => {
+    const { TmuxBatchError } = await import("libtmux");
+    expect(TmuxBatchError.code).toBe("TmuxBatchError");
+    expect((await import("libtmux/errors")).TmuxBatchError).toBe(TmuxBatchError);
+    expect(await import("libtmux/exc")).not.toHaveProperty("TmuxBatchError");
   });
 
   test("pins the complete dependency boundary to the accepted runtime floors", async () => {

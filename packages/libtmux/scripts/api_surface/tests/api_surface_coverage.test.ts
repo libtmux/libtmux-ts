@@ -289,6 +289,22 @@ describe("api surface coverage", () => {
     expect(handles.filter((name) => !parsed.has(name))).toEqual([]);
   });
 
+  test("uses the exported result tuple in the batch signature", async () => {
+    const server = (await readApiSurface()).find((entry) => entry.name === "Server");
+    const batch = server?.members.find(({ name }) => name === "batch");
+    const tuple = (await readRootApiSurface()).find((entry) => entry.name === "BatchResults");
+
+    expect(batch?.signature).toEndWith(": Promise<BatchResults<T>>");
+    expect(tuple?.kind).toBe("type");
+    expect(tuple?.signatures).toEqual([
+      [
+        "type BatchResults<Plans extends readonly PlannedOperation<unknown>[]> = {",
+        "  -readonly [K in keyof Plans]: Plans[K] extends PlannedOperation<infer R> ? R : never;",
+        "};",
+      ].join("\n"),
+    ]);
+  });
+
   test("keeps every root overload and omits its implementation", async () => {
     const splitSize = (await readRootApiSurface()).find((entry) => entry.name === "splitSize");
 
