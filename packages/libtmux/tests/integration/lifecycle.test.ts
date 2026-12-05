@@ -10,6 +10,7 @@ import {
 import { NodeSpawnTransport } from "../../src/_internal/transport/node_spawn_transport.js";
 import type { TmuxInvocationRequest } from "../../src/engine.js";
 import * as libtmux from "../../src/index.js";
+import { testControl } from "../support/tmux_release.js";
 
 async function withFixture(body: (fixture: TestServer) => Promise<void>): Promise<void> {
   await withOwnedRunRoot("ltx-lifecycle-", async (runRoot) => {
@@ -31,6 +32,41 @@ function fixtureServer(
     socketPath: fixture.socketPath,
     tmuxBin: fixture.tmuxExecutable,
   });
+}
+
+async function checkGenerationGuard(
+  endpoint: libtmux.Server,
+  server: libtmux.Server,
+): Promise<void> {
+  const owner = await libtmux.ownSession(server, { name: "owned" });
+  const identity = await endpoint.daemonIdentity();
+  const option = "@libtmux_owner_generation";
+  const { generation } = owner.receipt.daemon;
+  const changed = (generation === "a".repeat(32) ? "b" : "a").repeat(32);
+  await endpoint.setOption(option, changed);
+  expect(await endpoint.daemonIdentity()).toEqual(identity);
+
+  // Check the receipt on a read before asking it to authorize destruction.
+  await expect(owner.value.server.snapshot()).rejects.toBeInstanceOf(
+    libtmux.TmuxServerRestartedError,
+  );
+  const bodyError = new Error("the body failed");
+  const failure = await libtmux
+    .withOwned(owner, () => Promise.reject(bodyError))
+    .catch((error: unknown) => error);
+  expect(failure).toBeInstanceOf(AggregateError);
+  if (!(failure instanceof AggregateError)) throw failure;
+  expect(failure.errors[0]).toBe(bodyError);
+  expect(failure.errors[1]).toBeInstanceOf(libtmux.TmuxServerRestartedError);
+  expect(failure.cause).toBe(failure.errors[1]);
+  expect(owner.state).toMatchObject({ attempts: 1, status: "failed" });
+  expect(await endpoint.hasSession("owned")).toBe(true);
+
+  await endpoint.setOption(option, generation);
+  await owner.dispose();
+  expect(owner.state).toEqual({ attempts: 2, status: "cleaned" });
+  expect(await endpoint.hasSession("owned")).toBe(false);
+  expect(await endpoint.hasSession("borrowed")).toBe(true);
 }
 
 describe("resource ownership", () => {
@@ -198,26 +234,20 @@ describe("resource ownership", () => {
   test("a changed generation refuses cleanup even while pid and start time match", async () => {
     await withFixture(async (fixture) => {
       const server = fixtureServer(fixture);
-      const owner = await libtmux.ownSession(server, { name: "owned" });
-      const identity = await server.daemonIdentity();
-      const changed = owner.receipt.daemon.generation === "a".repeat(32) ? "b" : "a";
-      const bodyError = new Error("the body failed");
-      const failure = await libtmux
-        .withOwned(owner, async () => {
-          await server.cmd("set-option", ["-s", "@libtmux_owner_generation", changed.repeat(32)]);
-          expect(await server.daemonIdentity()).toEqual(identity);
-          throw bodyError;
-        })
-        .catch((error: unknown) => error);
-      expect(failure).toBeInstanceOf(AggregateError);
-      if (!(failure instanceof AggregateError)) throw failure;
-      expect(failure.errors[0]).toBe(bodyError);
-      expect(failure.errors[1]).toBeInstanceOf(libtmux.TmuxServerRestartedError);
-      expect(failure.cause).toBe(failure.errors[1]);
-      expect(await server.hasSession("owned")).toBe(true);
-      expect(await server.hasSession("borrowed")).toBe(true);
+      await checkGenerationGuard(server, server);
     });
   }, 60_000);
+
+  testControl(
+    "a connected owner refuses cleanup after its generation changes",
+    async () => {
+      await withFixture(async (fixture) => {
+        const server = fixtureServer(fixture);
+        await server.withConnection((connected) => checkGenerationGuard(server, connected));
+      });
+    },
+    60_000,
+  );
 
   test("disposal refuses after the daemon is replaced and the id is reused", async () => {
     const dir = await makeTestDirectory("ltx-lifecycle-");
