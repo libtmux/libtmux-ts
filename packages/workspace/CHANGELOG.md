@@ -45,6 +45,10 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 
 ## Unreleased
 
+`applyWorkspace` forwards cancellation through session and window refreshes,
+layout changes, and focus selection. `WorkspaceApplyError.failed` identifies
+the stage that was active when the apply stopped.
+
 ## 0.1.4 (2026-11-22)
 
 ### `@libtmux/workspace`
