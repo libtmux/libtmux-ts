@@ -48,6 +48,12 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+### Development
+
+- Run the quickstart, capture, agent, and workspace examples on a tmux server
+  lent by the docs arena. Each artifact reports the daemon PID, socket, and
+  challenge for verification. (#10)
+
 ## 0.1.4 (2026-11-22)
 
 Versions: `libtmux` 0.1.4, `@libtmux/mcp` 0.1.4, `@libtmux/workspace` 0.1.4 and
