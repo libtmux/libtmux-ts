@@ -1883,13 +1883,13 @@ await session.kill();
 #### `Session.refreshed`
 
 ```ts
-refreshed(): Promise<Session>
+refreshed(options: SnapshotOptions = {}): Promise<Session>
 ```
 
 This session, read again at a new instant.
 
 The receiver keeps the instant it was read at; the answer is a new handle
-on a new snapshot, so neither reading contradicts itself.
+on a new snapshot. Pass `signal` to cancel the read.
 
 ```ts
 const later = await session.refreshed();
@@ -2375,7 +2375,7 @@ await window.swapWith(other);
 #### `Window.selectLayout`
 
 ```ts
-selectLayout(layout: string): Promise<void>
+selectLayout(layout: string, options?: CommandOptions): Promise<void>
 ```
 
 Apply a named or custom layout.
@@ -2385,6 +2385,8 @@ before dispatch; tmux remains responsible for geometry and pruning.
 This API limits custom layouts to 8192 characters and 256 nested groups.
 
 @throws TypeError when the layout name or serialized tree is invalid.
+
+A `signal` covers both the capability check and the command.
 
 Applying any layout while a pane is zoomed unzooms the window first —
 tmux's own behavior, not this method's.
@@ -2415,10 +2417,12 @@ await window.selectLayout("even-horizontal");
 #### `Window.select`
 
 ```ts
-select(): Promise<void>
+select(options?: CommandOptions): Promise<void>
 ```
 
 Make this window active in its session.
+
+An abort can stop waiting after tmux has selected the window.
 
 ```ts
 await window.select();
@@ -2427,7 +2431,7 @@ await window.select();
 #### `Window.refreshed`
 
 ```ts
-refreshed(): Promise<Window>
+refreshed(options: SnapshotOptions = {}): Promise<Window>
 ```
 
 This window placement, read again at a new instant.
@@ -2435,7 +2439,7 @@ This window placement, read again at a new instant.
 The placement is kept, not just the window: a window linked into a session
 at two indexes has two placements, and this one stays the one it was.
 Refusing rather than silently retargeting is why the index is part of what
-is matched.
+is matched. Pass `signal` to cancel the read.
 
 ```ts
 const later = await window.refreshed();
@@ -2893,10 +2897,12 @@ await pane.swapWith(otherPane);
 #### `Pane.select`
 
 ```ts
-select(): Promise<void>
+select(options?: CommandOptions): Promise<void>
 ```
 
 Make this pane active in its window.
+
+An abort can stop waiting after tmux has selected the pane.
 
 ```ts
 await pane.select();
