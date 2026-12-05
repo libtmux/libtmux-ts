@@ -141,9 +141,17 @@ measure both. The invocation counts hold anywhere; the snapshot's wall-clock
 grows with the server, at about 1.6 ms per pane on the machine that page
 reports.
 
-If a planned command fails, earlier commands may already have changed the
-server. A failure in the final snapshot can follow successful mutations.
-Read a fresh snapshot before deciding which plans to retry.
+Batch validation throws its own error before any of the planned commands run.
+An invalid deadline or a plan for a different server fails here.
+
+A failure after validation throws `TmuxBatchError`. Its `phase` is `"command"`,
+`"snapshot"` or `"resolve"`, and `cause` keeps the original failure. `applied`
+counts commands that replied successfully. A failed snapshot or resolver
+reports the full count.
+
+A command can take effect before its failure is reported. Check `delivery`
+on a `TmuxTransportError` cause and inspect what survived before retrying the
+batch.
 
 For a command this package does not model, or one whose output you want raw,
 [`pipeline`](https://libtmux.org/en/ts/latest/reference/server-server-pipeline/) takes arguments and returns a result per command, in order — so a
@@ -700,16 +708,16 @@ than restate them.
 
 ## Deadlines and cancellation
 
-A direct `Server.cmd` call that is cancelled or times out rejects with
+A direct command that is cancelled or times out rejects with
 [`TmuxTransportError`](https://libtmux.org/en/ts/latest/reference/errors-tmuxtransporterror/).
 Its `delivery` says how far the command got. Calling `abort(reason)` preserves
-`reason` as the transport error’s `cause`. For partial completion across
-commands, see [Batching](#batching).
+`reason` as the transport error's `cause`. A batch exposes the transport error
+as its cause when cancellation stops a command or the final snapshot.
+[Batch failure handling](#batching)
 
-Every operation that takes options accepts both, so the rule you learn on one
-method holds on the next. The default applies to every command the server runs,
-including the version probe it makes first and the identity read plus four
-listings behind `snapshot()` — except a popup, a menu, a prompt, a confirmation,
+Pass `timeoutMs` and `signal` through `CommandOptions`. The default applies to
+every command the server runs, including its version probe and the identity
+read plus four listings behind `snapshot()` — except a popup, a menu, a prompt, a confirmation,
 `display-panes` and `wait-for`. Those wait on a person or on another command,
 and a default would cut them off; a deadline passed on the call still binds
 them. `signal` is
@@ -779,11 +787,12 @@ and `hidden`, and [`EnvironmentScope`](https://libtmux.org/en/ts/latest/referenc
 
 ## Errors
 
-`delivery` is the question a retry depends on. `not_started` is the only value
-that is safe to retry blindly; after a timeout the answer is `indeterminate`,
-because tmux may well have created that window before the pipe went quiet. Every
-path reports the same type, so a timeout during `snapshot()` is not a different
-shape from a timeout during `kill()`.
+A `TmuxTransportError` from a direct `snapshot()` or `kill()` exposes
+`delivery`. For a mutation, `"not_started"` confirms that retrying can be done
+without duplicating the command. A timeout after dispatch may be
+`"indeterminate"` because tmux could have applied the change.
+For a batch, read the failure and the number of acknowledged replies.
+[Batch failure handling](#batching)
 
 The refusal comes from tmux: a command carrying a raw id goes as `if-shell -F` conditioned on the
 daemon's pid and start time, and tmux evaluates that inside the same command
