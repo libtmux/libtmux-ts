@@ -10,7 +10,7 @@ import {
 } from "../../src/_internal/test/testkit.js";
 import { TmuxCommandError, VersionTooLowError } from "../../src/errors.js";
 import { Server } from "../../src/server.js";
-import { waitForProcessExit } from "../support/converge.js";
+import { waitForPathPresent, waitForProcessExit } from "../support/converge.js";
 import { testControl, tmuxAtLeast } from "../support/tmux_release.js";
 
 function serverFor(fixture: TestServer): Server {
@@ -49,6 +49,38 @@ async function withServer(
 }
 
 describe("server utilities", () => {
+  test("can start a replacement immediately after Server.kill resolves", async () => {
+    await withServer(async (fixture, parent) => {
+      const ready = join(parent, "job-ready");
+      const options = {
+        configFile: "/dev/null",
+        environment: { ...fixture.controllerEnvironment, LTX_KILL_READY: ready },
+        socketPath: join(parent, "restart.sock"),
+        tmuxBin: fixture.tmuxExecutable,
+      };
+      const server = new Server(options);
+      const replacement = new Server(options);
+      await server.newSession({ name: "original" });
+
+      // A foreground tmux job keeps the daemon listening after kill-server replies.
+      const job = server
+        .ifShell(': > "$LTX_KILL_READY"; sleep 1', "display-message -p ready")
+        .catch(() => undefined);
+      await runWithCleanup(
+        async () => {
+          await waitForPathPresent(ready, 5000);
+          await server.kill();
+          const session = await replacement.newSession({ name: "replacement" });
+          expect(session.name).toBe("replacement");
+        },
+        async () => {
+          await job;
+          if (await replacement.isAlive()) await replacement.kill();
+        },
+      );
+    });
+  }, 40_000);
+
   test("answers has-session without treating absence as failure", async () => {
     await withServer(async (fixture) => {
       const server = serverFor(fixture);

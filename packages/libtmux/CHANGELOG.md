@@ -49,6 +49,10 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+`Server.kill()` waits for the original daemon to leave the endpoint. An
+immediate new session can reuse the socket. A confirmation timeout after the
+native reply reports `delivery: "replied"`. (#333)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`
