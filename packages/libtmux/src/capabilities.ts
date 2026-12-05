@@ -41,10 +41,12 @@ export interface TmuxCatalogueEntry {
   readonly since: string;
 }
 
+/** A native hook and the tables that accept it. */
 export interface TmuxHookEntry extends TmuxCatalogueEntry {
   readonly scopes: readonly OptionScope[];
 }
 
+/** A native option and the value forms its tables accept. */
 export interface TmuxOptionEntry extends TmuxCatalogueEntry {
   readonly scopes: readonly OptionScope[];
   readonly type: TmuxOptionKind;
