@@ -19,6 +19,8 @@ export interface CiMatrix {
   readonly laneBun: string;
   /** A branch that becomes a release, run with the whole table. */
   readonly preview: readonly string[];
+  /** The older daemon that must be refused in the full floor lane. */
+  readonly refused: string;
   /** Released tmux, oldest first. The first and last are the edges. */
   readonly supported: readonly string[];
 }
@@ -39,10 +41,11 @@ export function validToolchain(value: string): boolean {
 
 /** Parse the manifest, refusing anything the plan could not trust. */
 export function parseCiMatrix(text: string): CiMatrix {
-  const lists: Record<"bun" | "development" | "preview" | "supported", string[]> = {
+  const lists: Record<"bun" | "development" | "preview" | "refused" | "supported", string[]> = {
     bun: [],
     development: [],
     preview: [],
+    refused: [],
     supported: [],
   };
   const laneBun: string[] = [];
@@ -66,7 +69,12 @@ export function parseCiMatrix(text: string): CiMatrix {
       }
       continue;
     }
-    if (kind !== "supported" && kind !== "preview" && kind !== "development") {
+    if (
+      kind !== "supported" &&
+      kind !== "preview" &&
+      kind !== "development" &&
+      kind !== "refused"
+    ) {
       fail(`manifest has an unknown kind: ${kind}`);
     }
     if (!validRef(value)) fail(`manifest names an invalid tmux ref: ${value}`);
@@ -82,5 +90,8 @@ export function parseCiMatrix(text: string): CiMatrix {
   if (lane === undefined || !lists.bun.includes(lane)) {
     fail(`the tmux lanes run Bun ${lane ?? "none"}, which the gates matrix does not`);
   }
-  return { ...lists, laneBun: lane };
+  const [refused] = lists.refused;
+  if (refused === undefined || lists.refused.length !== 1)
+    fail("manifest must name one refused tmux release");
+  return { ...lists, laneBun: lane, refused };
 }

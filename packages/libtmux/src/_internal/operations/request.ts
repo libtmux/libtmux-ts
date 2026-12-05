@@ -1,4 +1,9 @@
-import type { CommandOptions, CommandResult, OperationStatus } from "../../common.js";
+import type {
+  CommandOptions,
+  CommandResult,
+  DeliveryStatus,
+  OperationStatus,
+} from "../../common.js";
 import type { TmuxCommand } from "../../engine.js";
 import { decodeBackslashReplace } from "../codec/backslash_replace.js";
 import type { TmuxConnection } from "../runtime/connection.js";
@@ -47,6 +52,7 @@ export function prepareInvocationRequest(
   connection: TmuxConnection,
   commands: readonly (readonly string[])[],
   options: RequestOptions = {},
+  startup?: "no-start",
 ): CommandRequest {
   const [first, ...rest] = commands;
   if (first === undefined) throw new TypeError("tmux invocation must contain a command");
@@ -63,12 +69,14 @@ export function prepareInvocationRequest(
   if (options.stdin !== undefined && options.daemonGuard !== undefined) {
     throw new TypeError("a daemon-guarded invocation cannot carry stdin");
   }
+  const globalArgs = connectionArguments(connection);
+  if (startup === "no-start") globalArgs.unshift("-N");
   return snapshotInvocationRequest({
     commands: prepared,
     ...(options.daemonGuard === undefined ? {} : { daemonGuard: options.daemonGuard }),
     environment: connection.environment,
     executable: connection.executable,
-    globalArgs: connectionArguments(connection),
+    globalArgs,
     ...(options.rawOutput === undefined ? {} : { rawOutput: options.rawOutput }),
     ...(options.signal === undefined ? {} : { signal: options.signal }),
     ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
@@ -102,6 +110,19 @@ export function adaptRawResult(raw: RawCommandResult): CommandResult {
   });
 }
 
+/** Classify the evidence of execution independently of when an observer receives it. */
+export function invocationStatus(
+  delivery: DeliveryStatus,
+  exitCode: number | undefined,
+  error?: unknown,
+): OperationStatus {
+  if (delivery === "not_started") {
+    return error instanceof TmuxTransportError && error.kind === "cancelled" ? "skipped" : "failed";
+  }
+  if (delivery !== "replied" || exitCode === undefined) return "unknown";
+  return exitCode === 0 ? "complete" : "failed";
+}
+
 export async function executeBatch(
   transport: CommandTransport,
   requests: readonly CommandRequest[],
@@ -113,7 +134,7 @@ export async function executeBatch(
       // eslint-disable-next-line no-await-in-loop -- independent batches execute sequentially by contract.
       const rawResult = await transport.execute(request);
       const result = adaptRawResult(rawResult);
-      const status: OperationStatus = rawResult.exitCode === 0 ? "complete" : "failed";
+      const status = invocationStatus("replied", rawResult.exitCode);
       outcomes.push(
         Object.freeze({
           delivery: "replied" as const,
@@ -132,7 +153,7 @@ export async function executeBatch(
           error,
           index,
           request,
-          status: error.delivery === "not_started" ? ("failed" as const) : ("unknown" as const),
+          status: invocationStatus(error.delivery, undefined, error),
         }),
       );
     }

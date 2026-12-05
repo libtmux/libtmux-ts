@@ -1,0 +1,243 @@
+import { describe, expect, test } from "bun:test";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
+import {
+  makeTestDirectory,
+  runWithCleanup,
+  TestServer,
+  withOwnedRunRoot,
+} from "../../src/_internal/test/testkit.js";
+import { NodeSpawnTransport } from "../../src/_internal/transport/node_spawn_transport.js";
+import type { TmuxInvocationRequest } from "../../src/engine.js";
+import * as libtmux from "../../src/index.js";
+
+async function withFixture(body: (fixture: TestServer) => Promise<void>): Promise<void> {
+  await withOwnedRunRoot("ltx-lifecycle-", async (runRoot) => {
+    const fixture = await TestServer.create({ runRoot, sessionName: "borrowed" });
+    await runWithCleanup(
+      () => body(fixture),
+      () => fixture.dispose(),
+    );
+  });
+}
+
+function fixtureServer(
+  fixture: TestServer,
+  options: Pick<libtmux.ServerOptions, "onInvocation"> = {},
+): libtmux.Server {
+  return new libtmux.Server({
+    ...options,
+    environment: fixture.controllerEnvironment,
+    socketPath: fixture.socketPath,
+    tmuxBin: fixture.tmuxExecutable,
+  });
+}
+
+describe("resource ownership", () => {
+  test("lets owned creation start tmux and caps no-start cleanup", async () => {
+    const dir = await makeTestDirectory("ltx-lifecycle-");
+    const transport = new NodeSpawnTransport();
+    const requests: TmuxInvocationRequest[] = [];
+    const server = new libtmux.Server({
+      configFile: "/dev/null",
+      socketPath: join(dir, "tmux.sock"),
+      timeoutMs: 5_000,
+      engine: {
+        execute(request) {
+          requests.push(request);
+          return transport.execute(request);
+        },
+      },
+    });
+    const options = { name: "owned", noStart: true };
+    await runWithCleanup(
+      async () => {
+        const acquired = await libtmux.ownSession(server, options).then(
+          (owner) => ({ owner }),
+          (cause: unknown) => ({ cause }),
+        );
+        const creation = requests.find((request) =>
+          request.commands.some(([command]) => command === "start-server"),
+        );
+        expect(creation?.globalArgs[0]).toBe("-u");
+        if ("cause" in acquired) throw acquired.cause;
+
+        // Keep the fixture alive while disposing its owned session.
+        await server.newSession({ name: "borrowed" });
+        await server.version();
+        requests.length = 0;
+        await acquired.owner.dispose();
+        expect(
+          requests
+            .filter((request) =>
+              request.commands.some(
+                ([command]) => command === "list-sessions" || command === "kill-session",
+              ),
+            )
+            .map(({ globalArgs, timeoutMs }) => [globalArgs[0], timeoutMs]),
+        ).toEqual([
+          ["-N", 30_000],
+          ["-N", 30_000],
+        ]);
+        expect(acquired.owner.state).toEqual({ attempts: 1, status: "cleaned" });
+      },
+      async () => {
+        if (await server.isAlive()) await server.kill();
+        await rm(dir, { recursive: true });
+      },
+    );
+  }, 60_000);
+
+  test("one concurrent caller owns creation and reuse leaves a borrowed session alive", async () => {
+    await withFixture(async (fixture) => {
+      const server = fixtureServer(fixture);
+      const [one, two, borrowed] = await Promise.all([
+        libtmux.findOrCreateSession(server, "owned"),
+        libtmux.findOrCreateSession(server, "owned"),
+        libtmux.findOrCreateSession(server, "borrowed"),
+      ]);
+      expect(one.created).toBe(true);
+      expect(two.created).toBe(false);
+      expect(borrowed.created).toBe(false);
+      expect(two.value.id).toBe(one.value.id);
+      expect("owner" in borrowed).toBe(false);
+      if (!one.created) throw new Error("the first call did not create a session");
+      const first = one.owner.dispose();
+      expect(one.owner.dispose()).toBe(first);
+      await first;
+      await one.owner.dispose();
+      expect(one.owner.state).toEqual({ attempts: 1, status: "cleaned" });
+      expect(await server.hasSession("borrowed")).toBe(true);
+      expect(await server.hasSession("owned")).toBe(false);
+    });
+  }, 60_000);
+
+  test("cancellation after a creation reply cleans up only that creation", async () => {
+    await withFixture(async (fixture) => {
+      const controller = new AbortController();
+      const server = fixtureServer(fixture, {
+        onInvocation: (report) => {
+          if (report.commands.some((command) => command.join(" ").includes("'new-session'"))) {
+            controller.abort();
+          }
+        },
+      });
+      await expect(
+        libtmux.ownSession(server, { name: "cancelled", signal: controller.signal }),
+      ).rejects.toMatchObject({ code: "TmuxAcquisitionError", outcome: "rolled_back" });
+      expect(controller.signal.aborted).toBe(true);
+      expect(await server.hasSession("cancelled")).toBe(false);
+      expect(await server.hasSession("borrowed")).toBe(true);
+    });
+  }, 60_000);
+
+  test("a lost reply leaves a creation for inspection without an owner", async () => {
+    await withFixture(async (fixture) => {
+      const transport = new NodeSpawnTransport();
+      const server = new libtmux.Server({
+        environment: fixture.controllerEnvironment,
+        socketPath: fixture.socketPath,
+        tmuxBin: fixture.tmuxExecutable,
+        engine: {
+          async execute(request) {
+            const result = await transport.execute(request);
+            if (
+              result.exitCode === 0 &&
+              request.commands.some((command) => command.join(" ").includes("'new-session'"))
+            ) {
+              throw new libtmux.TmuxTransportError("creation reply was lost", {
+                delivery: "written",
+                kind: "pipe",
+              });
+            }
+            return result;
+          },
+        },
+      });
+      const error = await libtmux
+        .ownSession(server, { name: "inspect" })
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(libtmux.TmuxAcquisitionError);
+      if (!(error instanceof libtmux.TmuxAcquisitionError)) throw error;
+      expect(error).toMatchObject({ outcome: "unknown", receipt: undefined });
+      await expect(error.retryCleanup()).rejects.toThrow("no known resource");
+      const borrowed = fixtureServer(fixture);
+      expect(await borrowed.hasSession("inspect")).toBe(true);
+      expect(await borrowed.hasSession("borrowed")).toBe(true);
+    });
+  }, 60_000);
+
+  test("child ownership targets its resource and adopted windows survive release", async () => {
+    await withFixture(async (fixture) => {
+      const server = fixtureServer(fixture);
+      const session = (await server.sessions()).one();
+      const original = session.windows.one();
+      await expect(
+        libtmux.adoptSession(server, session.id, { signal: AbortSignal.abort() }),
+      ).rejects.toMatchObject({ kind: "cancelled", delivery: "not_started" });
+      const window = await libtmux.ownWindow(session, { name: "build" });
+      await libtmux.withOwned(window, async (value) => {
+        const [created, reused] = await Promise.all([
+          libtmux.findOrCreatePane(value, { option: "@role", value: "worker" }),
+          libtmux.findOrCreatePane(value, { option: "@role", value: "worker" }),
+        ]);
+        expect(reused.created).toBe(false);
+        expect(reused.value.id).toBe(created.value.id);
+        if (!created.created) throw new Error("no pane was created");
+        await created.owner.dispose();
+        expect((await server.panes()).first({ id: reused.value.id })).toBeUndefined();
+      });
+      const adopted = await libtmux.adoptWindow(server, original.id);
+      adopted.release();
+      await adopted.dispose();
+      expect((await server.windows()).one().id).toBe(original.id);
+      expect(adopted.state.status).toBe("released");
+    });
+  }, 60_000);
+
+  test("a changed generation refuses cleanup even while pid and start time match", async () => {
+    await withFixture(async (fixture) => {
+      const server = fixtureServer(fixture);
+      const owner = await libtmux.ownSession(server, { name: "owned" });
+      const identity = await server.daemonIdentity();
+      const changed = owner.receipt.daemon.generation === "a".repeat(32) ? "b" : "a";
+      const bodyError = new Error("the body failed");
+      const failure = await libtmux
+        .withOwned(owner, async () => {
+          await server.cmd("set-option", ["-s", "@libtmux_owner_generation", changed.repeat(32)]);
+          expect(await server.daemonIdentity()).toEqual(identity);
+          throw bodyError;
+        })
+        .catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(AggregateError);
+      if (!(failure instanceof AggregateError)) throw failure;
+      expect(failure.errors[0]).toBe(bodyError);
+      expect(failure.errors[1]).toBeInstanceOf(libtmux.TmuxServerRestartedError);
+      expect(failure.cause).toBe(failure.errors[1]);
+      expect(await server.hasSession("owned")).toBe(true);
+      expect(await server.hasSession("borrowed")).toBe(true);
+    });
+  }, 60_000);
+
+  test("disposal refuses after the daemon is replaced and the id is reused", async () => {
+    const dir = await makeTestDirectory("ltx-lifecycle-");
+    const options = { socketPath: join(dir, "tmux.sock"), configFile: "/dev/null" };
+    const original = new libtmux.Server(options);
+    const replacement = new libtmux.Server(options);
+    await runWithCleanup(
+      async () => {
+        const owner = await libtmux.ownSession(original, { name: "original" });
+        await original.kill();
+        const newSession = await replacement.newSession({ name: "replacement" });
+        expect(newSession.id).toBe(owner.value.id);
+        await expect(owner.dispose()).rejects.toBeInstanceOf(libtmux.TmuxServerRestartedError);
+        expect(owner.state.status).toBe("failed");
+        expect(await replacement.hasSession("replacement")).toBe(true);
+      },
+      async () => {
+        if (await replacement.isAlive()) await replacement.kill();
+        await rm(dir, { force: true, recursive: true });
+      },
+    );
+  }, 60_000);
+});

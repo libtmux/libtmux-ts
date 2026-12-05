@@ -1,6 +1,7 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import manifest from "../../package.json" with { type: "json" };
 import { packageRoot } from "../package_root.js";
 
 /**
@@ -14,6 +15,24 @@ import { packageRoot } from "../package_root.js";
  */
 
 const typeScriptExecutable = fileURLToPath(new URL("../../node_modules/.bin/tsc", import.meta.url));
+
+// Examples can run before dist exists, so resolve the published names through
+// the source exports. The generated modules sit two levels below the package.
+const packageSourcePaths = Object.fromEntries(
+  Object.entries(manifest.exports).map(([subpath, target]) => {
+    const specifier = subpath === "." ? manifest.name : `${manifest.name}/${subpath.slice(2)}`;
+    const source = typeof target === "string" ? target : target.bun;
+    return [specifier, [`../../${source.slice(2)}`]] as const;
+  }),
+);
+
+function sourceImport(line: string): string {
+  return line.replace(/(["'])(libtmux(?:\/[^"']*)?)\1/u, (_match, _quote, specifier: string) => {
+    const source = packageSourcePaths[specifier]?.[0];
+    if (source === undefined) throw new Error(`Unknown libtmux entrypoint: ${specifier}`);
+    return JSON.stringify(source.replace(/\.ts$/u, ".js"));
+  });
+}
 
 /**
  * Names an example may use without introducing them.
@@ -200,30 +219,28 @@ export function fencedBlocks(text: string, origin: (line: number) => string): re
   return blocks;
 }
 
-/**
- * Separate an example's imports from its body, pointing them at this tree.
- *
- * Shared by every executor — README blocks and TSDoc symbol examples alike —
- * because both make the same bargain: a reader's `"libtmux"` is this working
- * tree, so a block runs against the source rather than against whatever
- * release happens to be installed. `taken` carries import specifiers seen
- * across earlier blocks in the same generated module, so two examples naming
- * the same import do not collide as a duplicate declaration.
- */
+/** Names the typecheck preamble supplies to each example. */
+const PROVIDED = new Set(["Server", "Session"]);
+
+/** Hoist imports into the generated module and leave each example with its own body. */
 export function splitForExecution(
   code: string,
   taken: Map<string, string>,
+  provided?: ReadonlySet<string>,
 ): { body: string; imports: string } {
   const imports: string[] = [];
   const body: string[] = [];
-  for (const line of code.split("\n")) {
+  const normalized = code.replace(
+    /^import( type)? \{([^}]*)\}\s+from(?= ["'])/gmu,
+    (_match, typeOnly: string | undefined, specifiers: string) =>
+      `import${typeOnly ?? ""} { ${specifiers.trim().replace(/\s+/gu, " ")} } from`,
+  );
+  for (const line of normalized.split("\n")) {
     if (!/^import\s/u.test(line)) {
       body.push(line);
       continue;
     }
-    const rewritten = line
-      .replace(/"libtmux"/u, '"../../src/index.js"')
-      .replace(/"libtmux\/([\w-]+)"/u, '"../../src/$1.js"');
+    const rewritten = sourceImport(line);
     const named = /^import \{([^}]*)\} from (.*)$/u.exec(rewritten);
     if (named === null) {
       imports.push(rewritten);
@@ -233,65 +250,12 @@ export function splitForExecution(
     const kept = (named[1] ?? "")
       .split(",")
       .map((specifier) => specifier.trim())
-      .filter((specifier) => specifier !== "" && taken.get(specifier) !== from);
+      .filter(
+        (specifier) =>
+          specifier !== "" && !provided?.has(specifier) && taken.get(specifier) !== from,
+      );
     for (const specifier of kept) taken.set(specifier, from);
     if (kept.length > 0) imports.push(`import { ${kept.join(", ")} } from ${from}`);
-  }
-  return { body: body.join("\n"), imports: imports.join("\n") };
-}
-
-/** Names the preamble already brings in, which a block may not import again. */
-const PROVIDED = new Set(["Server", "Session"]);
-
-/**
- * Separate a block's imports from its body, dropping the ones already in scope.
- *
- * `taken` carries the names emitted so far, across every block: the generated
- * module holds one copy of each import above bodies that are separate
- * functions, so two blocks showing a reader the same import would otherwise
- * collide as a duplicate identifier — a complaint about the harness rather
- * than about either example.
- */
-function split(
-  code: string,
-  taken: Map<string, string>,
-): { readonly body: string; readonly imports: string } {
-  const imports: string[] = [];
-  const body: string[] = [];
-  for (const line of code.split("\n")) {
-    if (/^import\s/u.test(line)) {
-      // Resolved to source, not to `dist`. A README block imports the package
-      // the way a reader does, and compiling that against the built output
-      // would make this gate depend on a build having run first — which is how
-      // `libtmux/engine` typechecked here and failed in CI, where the check
-      // runs before the build.
-      const rewritten = line
-        .replace(/"libtmux"/u, '"../../src/index.js"')
-        .replace(/"libtmux\/([\w-]+)"/u, '"../../src/$1.js"');
-      // One line per import. A wrapped one leaves its specifiers in the body,
-      // and the errors that produces name the prose around the block rather
-      // than the import that caused them.
-      if (rewritten.includes("{") && !rewritten.includes("}")) {
-        throw new Error(`an example import must fit on one line: ${line}`);
-      }
-      const named = /^import \{([^}]*)\} from (.*)$/u.exec(rewritten);
-      if (named === null) {
-        imports.push(rewritten);
-        continue;
-      }
-      const from = named[2] ?? "";
-      const kept = (named[1] ?? "")
-        .split(",")
-        .map((specifier) => specifier.trim())
-        .filter((specifier) => specifier !== "" && !PROVIDED.has(specifier))
-        // Kept when the same name arrives from somewhere else, so the
-        // collision is reported rather than resolved to whichever came first.
-        .filter((specifier) => taken.get(specifier) !== from);
-      for (const specifier of kept) taken.set(specifier, from);
-      if (kept.length > 0) imports.push(`import { ${kept.join(", ")} } from ${from}`);
-      continue;
-    }
-    body.push(line);
   }
   return { body: body.join("\n"), imports: imports.join("\n") };
 }
@@ -312,7 +276,7 @@ export async function typecheckExamples(
   const bodies: string[] = [];
   const taken = new Map<string, string>();
   for (const [index, example] of (standalone ? [] : examples).entries()) {
-    const { body, imports: exampleImports } = split(example.code, taken);
+    const { body, imports: exampleImports } = splitForExecution(example.code, taken, PROVIDED);
     if (exampleImports !== "") imports.push(exampleImports);
     bodies.push(
       `// ${example.origin}\nexport async function example${String(index)}(): Promise<void> {\n${body}\n}\n`,
@@ -351,11 +315,7 @@ export async function typecheckExamples(
           strict: true,
           target: "esnext",
           types: ["bun"],
-          ...(standalone
-            ? {
-                paths: { libtmux: ["../../src/index.ts"], "libtmux/*": ["../../src/*.ts"] },
-              }
-            : {}),
+          ...(standalone ? { paths: packageSourcePaths } : {}),
         },
         files,
       }),

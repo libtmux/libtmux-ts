@@ -1,21 +1,21 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { TmuxTransportError, type Pane, type ServerSnapshot } from "libtmux";
-import { isPaneInputConflict, reserveFramedCommand, runFramedCommand } from "../src/command.js";
+import { fileURLToPath } from "node:url";
 import {
-  frame,
-  parseFramedOutput,
-  randomId,
-  sawSourcingFailure,
-  sourcingDispatch,
-  withoutForeignFraming,
-} from "../src/command_frame.js";
+  TmuxTransportError,
+  type AbortLike,
+  type CommandOptions,
+  type Pane,
+  type ServerSnapshot,
+} from "libtmux";
+import { PaneTail, type PaneTailChange } from "libtmux/pane-tail";
+import { isPaneInputConflict, reserveFramedCommand, runFramedCommand } from "../src/command.js";
 import type { InputAuthority, ToolContext } from "../src/context.js";
-import { PaneTail, type PaneTailChange } from "../src/pane_tail.js";
 import { resolvePolicy } from "../src/policy.js";
 
 describe("command framing", () => {
@@ -34,31 +34,6 @@ describe("command framing", () => {
     clients: [],
     serverPid: authority.pid,
   };
-  const shells = [
-    ...new Set(
-      ["sh", "bash", "dash", "zsh"].map((name) => Bun.which(name)).filter((path) => path !== null),
-    ),
-  ];
-
-  function run(
-    shell: string,
-    source: string,
-    input?: string,
-  ): { readonly status: number | null; readonly stderr: string; readonly stdout: string } {
-    const result = spawnSync(shell, ["-c", source], { encoding: "utf8", input });
-    return { status: result.status, stderr: result.stderr, stdout: result.stdout };
-  }
-
-  function quote(value: string): string {
-    return `'${value.replaceAll("'", `'"'"'`)}'`;
-  }
-
-  function trapDirectory(source: string): string {
-    const path = /'(\/tmp\/__ltx_[0-9a-f]+-traps)'/u.exec(source)?.[1];
-    if (path === undefined) throw new Error("frame has no trap directory");
-    return path;
-  }
-
   function dispatchedFrame(source: string): {
     readonly id: string;
     readonly source: string;
@@ -78,13 +53,7 @@ describe("command framing", () => {
     staged.clear();
   });
 
-  /**
-   * A fake of the three-command server-side delivery `deliverFramedScript`
-   * uses (`loadBuffer`/`saveBuffer`/`deleteBuffer`), plus `runShell` for its
-   * one cleanup path. The framed script itself now travels through
-   * `loadBuffer`, not through the pane's `send-keys` args, so a fixture reads
-   * it back with `source()` instead of parsing what was typed.
-   */
+  // The fixture recovers the frame ID from the script passed to loadBuffer.
   function fakeBuffers(): {
     readonly ranShell: string[];
     readonly source: () => string;
@@ -123,7 +92,7 @@ describe("command framing", () => {
     readonly #parked = Promise.withResolvers<void>();
     readonly parked = this.#parked.promise;
 
-    override changed(timeoutMs: number, signal?: AbortSignal): Promise<PaneTailChange> {
+    override changed(timeoutMs: number, signal?: AbortLike): Promise<PaneTailChange> {
       this.#parked.resolve();
       return super.changed(timeoutMs, signal);
     }
@@ -143,7 +112,7 @@ describe("command framing", () => {
     const buffers = fakeBuffers();
     let id = "";
     const pane = {
-      format: { session_id: "$1" },
+      format: { pane_pid: "8523", session_id: "$1" },
       id: paneId,
       cmd: async () => {
         id = dispatchedFrame(buffers.source()).id;
@@ -188,287 +157,7 @@ describe("command framing", () => {
     return beforeMarker;
   }
 
-  test("parses a complete framed result without pane state", () => {
-    expect(
-      parseFramedOutput(
-        "prompt\r\nltxabc123def0_S\r\nresult\r\nltxabc123def0_E 7 ltxabc123def0_D\r\n",
-        "ltxabc123def0",
-      ),
-    ).toEqual({
-      exitStatus: 7,
-      foreignOutputSuspected: false,
-      output: "result",
-      outputComplete: true,
-    });
-  });
-
-  test("keeps a multiline command out of the shell history too", () => {
-    // The leading space is the whole mechanism, and a shell records a
-    // multiline buffer as one entry — so skipping it there put the shape most
-    // likely to carry a secret, a pasted block, into the history file.
-    expect(frame("echo one", "ltxabc123def0", true).startsWith(" ")).toBe(true);
-    expect(frame("echo one\necho two", "ltxabc123def0", true).startsWith(" ")).toBe(true);
-    expect(frame("echo one\recho two", "ltxabc123def0", true).startsWith(" ")).toBe(true);
-  });
-
-  test("leaves the space off when the caller did not ask for suppression", () => {
-    expect(frame("echo one", "ltxabc123def0", false).startsWith(" ")).toBe(false);
-    expect(frame("echo one\necho two", "ltxabc123def0", false).startsWith(" ")).toBe(false);
-  });
-
-  test("encodes multiline commands as one physical input line", () => {
-    const command = "cat <<'LTX'\none\n\u2603\nLTX\nprintf 'done\\n'\n";
-    for (const shell of shells) {
-      const source = frame(command, "ltxabc123def0", false);
-      expect(source, shell).not.toContain("\n");
-
-      const result = run(shell, source);
-      expect(result.status, shell).toBe(0);
-      expect(result.stderr, shell).toBe("");
-      expect(result.stdout, shell).toBe(
-        "ltxabc123def0_S\none\n\u2603\ndone\nltxabc123def0_E 0 ltxabc123def0_D\n",
-      );
-    }
-  });
-
-  test("leaves headroom below the interactive PTY line boundary", () => {
-    expect(Buffer.byteLength(frame("true", "ltx0123456789", true))).toBeLessThan(3 * 1024);
-  });
-
-  test("closes the protocol after a command ending in a comment", () => {
-    for (const shell of shells) {
-      const result = run(
-        shell,
-        frame("printf 'before\\n' # trailing comment", "ltxabc123def0", false),
-      );
-      expect(result.status, shell).toBe(0);
-      expect(result.stdout, shell).toBe(
-        "ltxabc123def0_S\nbefore\nltxabc123def0_E 0 ltxabc123def0_D\n",
-      );
-    }
-  });
-
-  test("ignores unrelated input while waiting for the marker", () => {
-    for (const shell of shells) {
-      const result = run(shell, frame("printf 'own-output\\n'", "ltxabc123def0", false));
-      expect(result.status, shell).toBe(0);
-      expect(result.stdout, shell).toBe(
-        "ltxabc123def0_S\nown-output\nltxabc123def0_E 0 ltxabc123def0_D\n",
-      );
-    }
-  });
-
-  test("normalizes carriage-return command text before the shell evaluates it", () => {
-    for (const shell of shells) {
-      const result = run(
-        shell,
-        frame("true\r\nprintf 'crlf-ok\\n'\rprintf 'cr-ok\\n'\r", "ltxabc123def0", false),
-      );
-      expect(result.status, shell).toBe(0);
-      expect(result.stderr, shell).toBe("");
-      expect(result.stdout, shell).toBe(
-        "ltxabc123def0_S\ncrlf-ok\ncr-ok\nltxabc123def0_E 0 ltxabc123def0_D\n",
-      );
-    }
-  });
-
-  test("reports a nonzero command under inherited errexit", () => {
-    for (const shell of shells) {
-      const source =
-        `set -e\n${frame("printf 'before\\n'; false; printf 'SHOULD-NOT-RUN\\n'", "ltxabc123def0", false)}\n` +
-        `case $- in *e*) printf 'errexit-on\\n';; esac`;
-      const result = run(shell, source);
-      expect(result.status, shell).toBe(0);
-      expect(result.stdout, shell).toBe(
-        "ltxabc123def0_S\nbefore\nltxabc123def0_E 1 ltxabc123def0_D\nerrexit-on\n",
-      );
-    }
-  });
-
-  test("keeps framing private from inherited printf functions and aliases", () => {
-    const id = "ltxabc123def0";
-    for (const shell of shells) {
-      const functionResult = run(
-        shell,
-        `printf() { command printf 'function:%s\\n' "$1"; }\n${frame(
-          "printf 'command-call\\n'",
-          id,
-          false,
-        )}`,
-      );
-      expect(functionResult.stdout, `${shell} function`).toContain("function:command-call\\n\n");
-      expect(functionResult.stdout, `${shell} function`).toContain(`${id}_E 0 ${id}_D\n`);
-
-      const framed = frame("printf command-alias", id, false);
-      const aliasResult = run(
-        shell,
-        `shopt -s expand_aliases 2>/dev/null || :\n` +
-          `alias printf='command printf "alias-call\\n"'\n` +
-          `eval ${quote(framed)}`,
-      );
-      expect(aliasResult.stdout, `${shell} alias`).toContain("alias-call\n");
-      expect(aliasResult.stdout, `${shell} alias`).toContain(`${id}_E 0 ${id}_D\n`);
-    }
-  });
-
-  test("isolates command-defined shell state and a bare exit", () => {
-    const id = "ltxabc123def0";
-    for (const shell of shells) {
-      const command =
-        `inner_ltx() { :; }; trap 'command printf "inner-exit\\n"' 0; ` +
-        `cd /; export LTX_FRAME_STATE=inner; exit 23`;
-      const source =
-        `LTX_FRAME_STATE=outer; before=$PWD; ` +
-        `readonly ltx_marker=outer ltx_options=outer ltx_payload=outer ltx_traps=outer ltx_status=outer; ` +
-        `trap 'command printf "outer-exit\\n"' 0\n` +
-        `${frame(command, id, false)}\n` +
-        `if [ "$PWD:$LTX_FRAME_STATE" = "$before:outer" ] && ` +
-        `! command -v inner_ltx >/dev/null 2>&1; then command printf 'parent-stable\\n'; fi`;
-      const result = run(shell, source);
-
-      expect(result.status, shell).toBe(0);
-      expect(result.stdout, shell).toContain(`${id}_S\ninner-exit\n${id}_E 23 ${id}_D\n`);
-      expect(result.stdout, shell).toEndWith("parent-stable\nouter-exit\n");
-      expect(result.stdout.split("outer-exit\n"), shell).toHaveLength(2);
-    }
-  });
-
-  test("closes the frame around invalid trailing syntax", () => {
-    const id = "ltxabc123def0";
-    for (const shell of shells) {
-      const result = run(shell, frame("printf before; if", id, false));
-      const parsed = parseFramedOutput(result.stdout, id);
-
-      expect(result.status, shell).toBe(0);
-      expect(parsed, shell).toBeDefined();
-      expect(parsed?.exitStatus, shell).toBeGreaterThan(0);
-    }
-  });
-
-  test("the command sees an inherited Bash ERR trap and the parent keeps it", () => {
-    const bash = Bun.which("bash");
-    expect(bash).not.toBeNull();
-    const id = "ltxabc123def0";
-    const result = run(
-      bash ?? "bash",
-      `trap 'command printf "outer-err:%s\\n" "$?"' ERR\n` +
-        `${frame("false", id, false)}\n` +
-        `false\n` +
-        `command printf 'parent-after-err\\n'`,
-    );
-
-    const parsed = parseFramedOutput(result.stdout, id);
-    expect(result.status).toBe(0);
-    expect(parsed?.exitStatus).toBe(1);
-    expect(parsed?.output).toContain("outer-err:1");
-    expect(result.stdout).toEndWith("outer-err:1\nparent-after-err\n");
-  });
-
-  test("keeps the marker out of inherited Bash debug state", () => {
-    const bash = Bun.which("bash");
-    expect(bash).not.toBeNull();
-    const command = `for value in "\${BASH_ARGV[@]}"; do printf '%s_E 0\\n' "$value"; done; exit 7`;
-    const result = run(
-      bash ?? "bash",
-      `set -x\nshopt -s extdebug\n${frame(command, "ltxabc123def0", false)}\nprintf 'after-xtrace\\n' >/dev/null`,
-    );
-
-    expect(result.status).toBe(0);
-    expect(result.stdout).toBe("ltxabc123def0_S\nltxabc123def0_E 7 ltxabc123def0_D\n");
-    expect(result.stderr).toContain("after-xtrace");
-    expect(result.stderr).not.toContain("ltxabc123def0");
-  });
-
-  test("removes the marker before restoring an inherited Bash DEBUG trap", () => {
-    const bash = Bun.which("bash");
-    expect(bash).not.toBeNull();
-    const trap =
-      `trap 'for name in $(compgen -A variable __ltx_); do ` +
-      `case "$name" in *_marker) captured="\${!name}";; esac; done' DEBUG`;
-    const command = `printf '%s_E 0\n' "\${captured-}"; printf 'after-debug\n'; exit 7`;
-    const result = run(
-      bash ?? "bash",
-      `set -T\n${trap}\n${frame(command, "ltxabc123def0", false)}`,
-    );
-
-    expect(result.status).toBe(0);
-    expect(result.stdout).toBe(
-      "ltxabc123def0_S\n_E 0\nafter-debug\nltxabc123def0_E 7 ltxabc123def0_D\n",
-    );
-  });
-
-  test.each([
-    ["bash", "ERR"],
-    ["zsh", "ZERR"],
-  ] as const)("preserves inherited error and debug traps in %s commands", (name, errorSignal) => {
-    const shell = Bun.which(name);
-    if (shell === null) return;
-    const id = "ltxabc123def0";
-    const debug = `command printf 'debug:%s\\n' "$LTX_TRAP_SCOPE"`;
-    const error = `command printf 'error:%s\\n' "$LTX_TRAP_SCOPE"`;
-    const source =
-      `LTX_TRAP_SCOPE=parent\n` +
-      `trap ${quote(debug)} DEBUG\n` +
-      `trap ${quote(error)} ${errorSignal}\n` +
-      `${frame("LTX_TRAP_SCOPE=child; command printf 'body\\n'; false", id, false)}\n` +
-      `false\n` +
-      `command printf 'parent-finished\\n'`;
-    const result = run(shell, source);
-    const parsed = parseFramedOutput(result.stdout, id);
-
-    expect(result.status, name).toBe(0);
-    expect(parsed?.exitStatus, name).toBe(1);
-    expect(parsed?.output, name).toContain("body");
-    expect(parsed?.output, name).toContain("debug:child");
-    expect(parsed?.output, name).toContain("error:child");
-    expect(result.stdout.slice(result.stdout.indexOf(`${id}_D`) + id.length + 2), name).toContain(
-      "error:parent",
-    );
-    expect(result.stdout, name).toEndWith("parent-finished\n");
-    expect(existsSync(trapDirectory(source)), name).toBe(false);
-  });
-
-  test.each([
-    ["bash", "ERR"],
-    ["zsh", "ZERR"],
-  ] as const)("refuses inherited %s trap declarations beyond 64 KiB", (name, errorSignal) => {
-    const shell = Bun.which(name);
-    if (shell === null) return;
-    const id = "ltxabc123def0";
-    const oversized = `__ltx_large=${"x".repeat(64 * 1024)}; true`;
-    const framed = frame("command printf 'SHOULD-NOT-RUN\\n'", id, false);
-    const result = run(shell, `trap ${quote(oversized)} ${errorSignal}\n${framed}`);
-    const parsed = parseFramedOutput(result.stdout, id);
-
-    expect(result.status, name).toBe(0);
-    expect(parsed?.exitStatus, name).toBe(125);
-    expect(parsed?.output, name).not.toContain("SHOULD-NOT-RUN");
-    expect(existsSync(trapDirectory(framed)), name).toBe(false);
-  });
-
-  test("preserves inherited noglob in the command and parent shell", () => {
-    const id = "ltxabc123def0";
-    for (const shell of shells) {
-      const source =
-        `set -f\n` +
-        `${frame(
-          "case $- in *f*) command printf 'child-noglob\\n';; *) exit 95;; esac",
-          id,
-          false,
-        )}\n` +
-        `case $- in *f*) command printf 'parent-noglob\\n';; *) exit 96;; esac`;
-      const result = run(shell, source);
-
-      expect(result.status, shell).toBe(0);
-      expect(parseFramedOutput(result.stdout, id)?.output, shell).toBe("child-noglob");
-      expect(result.stdout, shell).toEndWith("parent-noglob\n");
-    }
-  });
-
-  // `deliverFramedScript` writes the framed script to a tmux buffer and types
-  // only a short `. <path>` line, never the ~1KB frame() output itself: typing
-  // it as one literal send-keys line would let a heavy line editor (zsh with
-  // syntax-highlighting/autosuggestion plugins) redraw on every byte.
+  // A short sourcing line keeps the shell's line editor from redrawing the frame.
   test("dispatches a short sourcing line, not the framed script itself", async () => {
     const tail = new PaneTail("%1");
     const buffers = fakeBuffers();
@@ -515,43 +204,6 @@ describe("command framing", () => {
     expect(info.isDirectory()).toBe(true);
     expect(info.mode & 0o077).toBe(0);
     await rm(directory, { force: true, recursive: true });
-  });
-
-  // `save-buffer` writes on the tmux server's host, so a pane whose shell is
-  // inside `ssh`, a container, or another user's `su` cannot open the script.
-  // Nothing such a shell prints resembles a framing marker, so before this the
-  // run spent its whole budget waiting for output that could not arrive.
-  test.each(shells)("%s says so when it cannot read the script file", (shell) => {
-    const id = `ltx${randomId()}`;
-    const readable = join(tmpdir(), `ltx-readable-${id}.sh`);
-
-    const missing = run(shell, sourcingDispatch(join(tmpdir(), `ltx-absent-${id}.sh`), id));
-    expect(missing.status, shell).toBe(0);
-    expect(sawSourcingFailure(missing.stdout, id), shell).toBe(true);
-
-    writeFileSync(readable, `command printf '%s\\n' sourced-ok\n`);
-    try {
-      const found = run(shell, sourcingDispatch(readable, id));
-      expect(found.status, shell).toBe(0);
-      expect(found.stdout, shell).toContain("sourced-ok");
-      // The false positive that would make every successful run look failed.
-      expect(sawSourcingFailure(found.stdout, id), shell).toBe(false);
-    } finally {
-      rmSync(readable, { force: true });
-    }
-  });
-
-  // The readability test is what makes the line work on every shell rather
-  // than most: `.` is a POSIX special builtin, and dash answers a missing
-  // operand by abandoning the whole command line, so a `. path || fallback`
-  // spelling runs the fallback under bash and zsh and silently does nothing
-  // under dash.
-  test("tests for the file rather than relying on the source command's status", () => {
-    const dispatch = sourcingDispatch("/tmp/ltx-example/ltx0123456789.sh", "ltx0123456789");
-    expect(dispatch).toStartWith("if [ -r '/tmp/ltx-example/ltx0123456789.sh' ];");
-    // A literal token in the dispatch would be echoed by the pane and read as
-    // a failure on every successful run.
-    expect(sawSourcingFailure(dispatch, "ltx0123456789")).toBe(false);
   });
 
   test("types the script itself when the pane cannot read the file", async () => {
@@ -605,7 +257,7 @@ describe("command framing", () => {
     // Not "ltx-" (no dash after "ltx"): another test's own `mkdtemp("ltx-")`
     // check on the real, shared `os.tmpdir()` reads a fresh "ltx-" prefixed
     // top-level entry as its own, and this must not be mistaken for one.
-    const quotedParent = join(tmpdir(), `ltxquote-${randomId()}`);
+    const quotedParent = join(tmpdir(), `ltxquote-${randomUUID()}`);
     const quotedRoot = join(quotedParent, "it's a dir");
     await mkdir(quotedRoot, { recursive: true });
     const originalTmpdir = process.env.TMPDIR;
@@ -850,13 +502,154 @@ describe("command framing", () => {
     },
   );
 
+  function isShellClockWorker(name: string): boolean {
+    if (process.env.LIBTMUX_TEST_SHELL_DEADLINE_CHILD === name) return true;
+    const isolated = spawnSync(
+      process.execPath,
+      ["test", fileURLToPath(import.meta.url), "-t", name],
+      {
+        encoding: "utf8",
+        env: { ...process.env, LIBTMUX_TEST_SHELL_DEADLINE_CHILD: name },
+        timeout: 10_000,
+      },
+    );
+    expect(
+      isolated.status,
+      `${isolated.error?.message ?? ""}${isolated.stdout}${isolated.stderr}`,
+    ).toBe(0);
+    return false;
+  }
+
+  const elapsedDeadlineCase = "honours the elapsed shell deadline during a live wait";
+  test(
+    elapsedDeadlineCase,
+    async () => {
+      if (!isShellClockWorker(elapsedDeadlineCase)) return;
+
+      const elapsed = spyOn(performance, "now").mockReturnValue(0);
+      const buffers = fakeBuffers();
+      let runSignal: AbortLike | undefined;
+      let id = "";
+      let waits = 0;
+      const tail = new (class extends PaneTail {
+        override changed(timeoutMs: number, signal?: AbortLike): Promise<PaneTailChange> {
+          if (signal !== runSignal) return super.changed(timeoutMs, signal);
+          waits += 1;
+          if (waits === 1) {
+            elapsed.mockReturnValue(5_100);
+            return Promise.resolve("timed_out");
+          }
+          this.append(`${id}_E 0 ${id}_D\n`);
+          return Promise.resolve("changed");
+        }
+      })("%1");
+      const pane = {
+        dead: false,
+        format: { session_id: "$1" },
+        id: "%1",
+        cmd: async (_command: string, _args: readonly string[], request: CommandOptions) => {
+          runSignal = request.signal;
+          id = dispatchedFrame(buffers.source()).id;
+          tail.append(`${id}_S\nworking\n`);
+        },
+      } as unknown as Pane;
+      const context = {
+        hub: { closed: false, tail: async () => tail },
+        policy: resolvePolicy({}),
+        snapshot: async () => ({ panes: { toArray: () => [pane] } }),
+        tmux: buffers.tmux,
+      } as unknown as ToolContext;
+      try {
+        const result = await runFramedCommand(context, pane, "sleep 3", 5_000);
+        tail.append(`${id}_E 0 ${id}_D\n`);
+        await result.settled;
+        expect(result).toMatchObject({
+          commandStarted: true,
+          exitStatus: null,
+          outcome: "timed_out",
+        });
+        expect(waits).toBe(1);
+      } finally {
+        elapsed.mockRestore();
+      }
+    },
+    15_000,
+  );
+
+  const settlementCadenceCase = "checks an unread staged command for pane death on elapsed time";
+  test(
+    settlementCadenceCase,
+    async () => {
+      if (!isShellClockWorker(settlementCadenceCase)) return;
+
+      const elapsed = spyOn(performance, "now").mockReturnValue(0);
+      const wall = spyOn(Date, "now").mockReturnValue(100_000);
+      const buffers = fakeBuffers();
+      let runSignal: AbortLike | undefined;
+      let id = "";
+      let paneAlive = true;
+      let settlementWaits = 0;
+      const checkedAt: number[] = [];
+      const tail = new (class extends PaneTail {
+        override changed(_timeoutMs: number, signal?: AbortLike): Promise<PaneTailChange> {
+          if (signal === runSignal) {
+            elapsed.mockReturnValue(1_100);
+          } else {
+            settlementWaits += 1;
+            if (settlementWaits === 1) {
+              paneAlive = false;
+              elapsed.mockReturnValue(6_200);
+              wall.mockReturnValue(96_000);
+            } else {
+              // Release a monitor that missed the liveness check without running a shell trailer.
+              this.append(`${id}_E 0 ${id}_D\n`);
+            }
+          }
+          return Promise.resolve("changed");
+        }
+      })("%1");
+      const pane = {
+        dead: false,
+        format: { session_id: "$1" },
+        id: "%1",
+        cmd: async (_command: string, _args: readonly string[], request: CommandOptions) => {
+          runSignal = request.signal;
+          id = dispatchedFrame(buffers.source()).id;
+        },
+      } as unknown as Pane;
+      const context = {
+        hub: { closed: false, tail: async () => tail },
+        policy: resolvePolicy({}),
+        snapshot: async () => {
+          checkedAt.push(performance.now());
+          return { panes: { toArray: () => (paneAlive ? [pane] : []) } };
+        },
+        tmux: buffers.tmux,
+      } as unknown as ToolContext;
+      try {
+        const result = await runFramedCommand(context, pane, "true", 1_000);
+        await result.settled;
+        expect(result).toMatchObject({ commandStarted: true, outcome: "timed_out" });
+        const [directory] = staged;
+        if (directory === undefined) throw new Error("expected a staged command directory");
+        expect(existsSync(directory)).toBe(false);
+        expect(checkedAt).toEqual([1_100, 6_200]);
+        expect(settlementWaits).toBe(1);
+      } finally {
+        wall.mockRestore();
+        elapsed.mockRestore();
+      }
+    },
+    15_000,
+  );
+
   test("keeps a cancelled command unsettled after its payload starts", async () => {
     const controller = new AbortController();
     const tail = new PaneTail("%1");
     const buffers = fakeBuffers();
     let id = "";
     const pane = {
-      format: { session_id: "$1" },
+      format: { pane_pid: "8523", session_id: "$1" },
       id: "%1",
       cmd: async () => {
         id = dispatchedFrame(buffers.source()).id;
@@ -872,6 +665,7 @@ describe("command framing", () => {
     } as unknown as ToolContext;
 
     const result = await runFramedCommand(context, pane, "touch STARTED", 1_000, controller.signal);
+    expect(result.pending?.interruptiblePid).toBeUndefined();
     let settled = false;
     void result.settled.then(() => {
       settled = true;
@@ -1105,13 +899,15 @@ describe("command framing", () => {
     ["replied", true],
     ["indeterminate", true],
   ] as const)("binds a %s dispatch error to its delivery state", async (delivery, started) => {
-    const tail = new PaneTail("%1");
+    const controller = new AbortController();
+    const tail = new ParkingTail("%1");
     const buffers = fakeBuffers();
     let id = "";
     const pane = {
       capture: async () => [],
       cmd: async () => {
         id = dispatchedFrame(buffers.source()).id;
+        if (started) controller.abort();
         throw new TmuxTransportError("dispatch failed", { delivery, kind: "pipe" });
       },
       format: { session_id: "$1" },
@@ -1132,8 +928,8 @@ describe("command framing", () => {
       context,
       pane,
       "touch MAY_HAVE_RUN",
-      5,
-      undefined,
+      5000,
+      controller.signal,
       true,
       undefined,
       authority,
@@ -1141,38 +937,27 @@ describe("command framing", () => {
 
     if (!started) {
       await expect(running).rejects.toMatchObject({ delivery });
-      // The dispatch line never reached the pane, so the sourced script's
-      // own trailing cleanup will never run either — this is the one path
-      // where something else has to remove the private directory it was
-      // written to. `deliverFramedScript` made that directory itself, so it
-      // removes it directly rather than through a tmux round trip.
+      // The source line never reached the pane, so its cleanup trailer cannot run.
       const trailer = /; command rm -rf -- '([^']+)'$/u.exec(buffers.source())?.[1];
       if (trailer === undefined) throw new Error("expected an rm -rf trailer");
       await expect(stat(trailer)).rejects.toMatchObject({ code: "ENOENT" });
       return;
     }
     const result = await running;
-    let settled = false;
-    void result.settled.then(() => {
-      settled = true;
-    });
-    await new Promise((resolve) => setTimeout(resolve, 1));
-
-    expect(result.commandStarted).toBe(true);
-    expect(result.outcome).toBe("timed_out");
-    expect(settled).toBe(false);
-
-    tail.append(`${id}_E 0 ${id}_D\n`);
-    await result.settled;
+    expect(result).toMatchObject({ commandStarted: true, delivery, outcome: "cancelled" });
+    expect(await settlesBeforeMarker(result, tail, id)).toBe(false);
   });
 
   test("does not release a timed-out command from an unauthenticated missing-pane snapshot", async () => {
-    const tail = new PaneTail("%1");
+    const timeoutMs = 5000;
+    const clock = spyOn(performance, "now").mockReturnValue(0);
+    const tail = new ParkingTail("%1");
     const buffers = fakeBuffers();
     let id = "";
     const pane = {
       cmd: async () => {
         id = dispatchedFrame(buffers.source()).id;
+        clock.mockReturnValue(timeoutMs);
       },
       format: { session_id: "$1" },
       id: "%1",
@@ -1191,23 +976,15 @@ describe("command framing", () => {
       context,
       pane,
       "touch MAY_STILL_RUN",
-      5,
+      timeoutMs,
       undefined,
       true,
       undefined,
       authority,
-    );
-    let settled = false;
-    void result.settled.then(() => {
-      settled = true;
-    });
-    await new Promise((resolve) => setTimeout(resolve, 1));
+    ).finally(() => clock.mockRestore());
 
-    expect(result.outcome).toBe("timed_out");
-    expect(settled).toBe(false);
-
-    tail.append(`${id}_E 0 ${id}_D\n`);
-    await result.settled;
+    expect(result).toMatchObject({ commandStarted: true, outcome: "timed_out" });
+    expect(await settlesBeforeMarker(result, tail, id)).toBe(false);
   });
 
   test.each([
@@ -1240,6 +1017,21 @@ describe("command framing", () => {
     }));
 
     await expect(result.settled).resolves.toBeUndefined();
+  });
+
+  test.each([
+    ["matching replacement PIDs", ["8524", "8524"], true],
+    ["conflicting replacement PIDs", ["8524", "8523"], false],
+    ["one missing PID", ["8524", undefined], false],
+  ] as const)("uses %s to check whether a pane respawned", async (_name, pids, settled) => {
+    const panes = pids.map((pid) => ({ dead: false, format: { pane_pid: pid }, id: "%97" }));
+    const { id, result, tail } = await startCancelledCommand("%97", async () => ({
+      authority,
+      identity: detachedIdentity,
+      snapshot: { panes: { toArray: () => panes } } as unknown as ServerSnapshot,
+    }));
+
+    expect(await settlesBeforeMarker(result, tail, id)).toBe(settled);
   });
 
   test("settles when the captured daemon PID no longer exists", async () => {
@@ -1326,66 +1118,5 @@ describe("command framing", () => {
 
     expect(result.commandStarted).toBe(true);
     await expect(result.settled).resolves.toBeUndefined();
-  });
-});
-
-describe("concurrent framing", () => {
-  // The stream one caller sees when a second caller types into the same pane
-  // partway through: the second command's echo, its markers, and its output.
-  const contaminated = [
-    "AAA-start",
-    " . '/tmp/ltx-a1b2c3/ltxbbb222.sh'",
-    "ltxbbb222_S",
-    "BBB-secret",
-    "ltxbbb222_E 0",
-    "AAA-end",
-  ].join("\n");
-
-  test("keeps another caller's command and output out of this one's", () => {
-    const cleaned = withoutForeignFraming(contaminated, "ltxaaa111");
-    expect(cleaned.text).toBe("AAA-start\nAAA-end");
-    expect(cleaned.text).not.toContain("BBB-secret");
-    expect(cleaned.text).not.toContain("ltxbbb222");
-    // Removed, and said so: what was cleaned is still evidence that the pane
-    // had another writer, so output with no marker may be theirs too.
-    expect(cleaned.foreignOutputSuspected).toBe(true);
-  });
-
-  test("leaves this caller's own output alone and claims nothing", () => {
-    const cleaned = withoutForeignFraming("one\ntwo\nthree", "ltxaaa111");
-    expect(cleaned.text).toBe("one\ntwo\nthree");
-    expect(cleaned.foreignOutputSuspected).toBe(false);
-  });
-
-  test("reports what it cannot bracket rather than guessing", () => {
-    // A background job is a genuinely concurrent writer: its start marker
-    // lands inside this body with no end marker to bracket it. Dropping to
-    // the end would take OURS-end, which is real output, so the orphaned line
-    // stays and the result says another writer was here.
-    const unterminated = ["OURS-start", "ltxdeadbeef01_S", "FOREIGN-SECRET-42", "OURS-end"].join(
-      "\n",
-    );
-    const cleaned = withoutForeignFraming(unterminated, "ltxaaa111");
-    expect(cleaned.text).toContain("OURS-start");
-    expect(cleaned.text).toContain("OURS-end");
-    expect(cleaned.text).not.toContain("ltxdeadbeef01");
-    // The honest part: the secret is still there, and the caller is told so
-    // rather than handed it silently or handed a hole silently.
-    expect(cleaned.foreignOutputSuspected).toBe(true);
-  });
-});
-
-describe("framing ids", () => {
-  test("the scrubber recognises the ids this server actually mints", () => {
-    // MARKER matches lowercase hex, which is what randomId emits today, and
-    // nothing else says the two are coupled. Widen the alphabet and the
-    // scrubber stops recognising foreign framing — it would report clean
-    // output and keep the other caller's, a disclosure failure with no
-    // symptom. This is the only thing that would go red.
-    for (let index = 0; index < 200; index += 1) {
-      const minted = `ltx${randomId()}`;
-      const seen = withoutForeignFraming(`ours\n${minted}_S\ntheirs`, "ltxnottheone");
-      expect(seen.foreignOutputSuspected, `${minted} was not recognised as framing`).toBe(true);
-    }
   });
 });

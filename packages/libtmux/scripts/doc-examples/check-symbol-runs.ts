@@ -66,10 +66,6 @@ const EXCUSED = new Map<string, string>([
     "needs $TMUX and $TMUX_PANE pointed at this world's own socket, which the shared world does not expose",
   ],
   [
-    "Pane.pasteBuffer",
-    "depends on a buffer named greeting that a later example in server.ts deletes before this one runs",
-  ],
-  [
     "Pane.joinTo",
     "the shared world binds `window` to `pane`'s own window, so this joins a pane into the window it is already in",
   ],

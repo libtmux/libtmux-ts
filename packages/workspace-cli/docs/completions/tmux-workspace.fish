@@ -418,7 +418,7 @@ function _tmux_workspace
     end
   end
   if contains -- "$info[2]" file directory
-    set -l paths (__fish_complete_path (string escape -- "$cur"))
+    set -l paths (complete -C"'' "(string escape -- "$cur"))
     for path in $paths
       set -l value (string split -m 1 \t -- "$path")[1]
       if test "$info[2]" = file; or string match -q '*/' -- "$value"

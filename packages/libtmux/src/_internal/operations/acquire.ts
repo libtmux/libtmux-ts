@@ -1,16 +1,23 @@
 import { LibTmuxError } from "../../errors.js";
-import type { AbortLike } from "../../types.js";
+import type { AbortLike, ServerCapabilities } from "../../types.js";
 import { FormatProtocolError } from "../codec/guard_codec.js";
-import { executeGuardedListGroup, type GuardedListing } from "../codec/guarded_listing.js";
+import {
+  executeGuardedListGroup,
+  type GuardedListing,
+  type GuardedListGroupResult,
+} from "../codec/guarded_listing.js";
 import type { RawCompleteFormatRow } from "../codec/schemas.js";
 import { createGraphSourceId, type CapturedRowSet, type NormalizedGraph } from "../graph/model.js";
 import { normalizeGraph } from "../graph/normalize.js";
+import type { TmuxCapabilities } from "../runtime/capabilities.js";
 import {
   beginDaemonObservation,
   observeDaemonIdentity,
   type DaemonIdentity,
   type RuntimeContext,
 } from "../runtime/context.js";
+import type { TmuxVersion } from "../runtime/tmux_version.js";
+import { capabilityReport } from "../support/capabilities.js";
 
 const MAX_ACQUISITION_ATTEMPTS = 2;
 
@@ -61,6 +68,56 @@ export function daemonIdentityOf(
   return daemon;
 }
 
+/** Read identity and optional listings, retrying one daemon transition. */
+async function acquireServerObservation(
+  runtime: RuntimeContext,
+  listings: readonly GuardedListing[],
+  signal?: AbortLike,
+  attemptsRemaining = MAX_ACQUISITION_ATTEMPTS,
+): Promise<{
+  readonly capabilities: TmuxCapabilities;
+  readonly daemon: DaemonIdentity;
+  readonly listings: GuardedListGroupResult["listings"];
+}> {
+  const observation = beginDaemonObservation(runtime);
+  const capabilities = await runtime.capabilities.bind(signal);
+  const grouped = await executeGuardedListGroup({
+    capabilities: runtime.capabilities,
+    connection: runtime.connection,
+    listings,
+    ...(signal === undefined ? {} : { signal }),
+    ...(runtime.timeoutMs === undefined ? {} : { timeoutMs: runtime.timeoutMs }),
+    transport: runtime.transport,
+  });
+  const daemon = daemonIdentityOf(grouped.daemon, grouped.listings);
+  if (!observeDaemonIdentity(runtime, observation, capabilities, daemon)) {
+    if (attemptsRemaining > 1) {
+      return acquireServerObservation(runtime, listings, signal, attemptsRemaining - 1);
+    }
+    throw new LibTmuxError("daemon changed repeatedly during acquisition");
+  }
+
+  return { capabilities, daemon, listings: grouped.listings };
+}
+
+/** Read fresh daemon identity without enumerating sessions, windows or panes. */
+export async function acquireServerCapabilities(
+  runtime: RuntimeContext,
+  signal?: AbortLike,
+): Promise<ServerCapabilities> {
+  const { capabilities } = await acquireServerObservation(runtime, [], signal);
+  return capabilityReport(capabilities);
+}
+
+/** Read the live version using the same zero-listing observation as capability discovery. */
+export async function acquireServerVersion(
+  runtime: RuntimeContext,
+  signal?: AbortLike,
+): Promise<TmuxVersion> {
+  const { capabilities } = await acquireServerObservation(runtime, [], signal);
+  return capabilities.tmuxVersion;
+}
+
 /**
  * Acquire the server's complete object graph.
  *
@@ -77,30 +134,16 @@ export function daemonIdentityOf(
  * true across every session, and both placements of a window linked into two
  * sessions survive as two window records sharing one window entity.
  */
-async function acquireServerGraphAttempt(
+export async function acquireServerGraph(
   runtime: RuntimeContext,
-  attemptsRemaining: number,
   signal?: AbortLike,
 ): Promise<NormalizedGraph> {
-  const observation = beginDaemonObservation(runtime);
-  const capabilities = await runtime.capabilities.bind(signal);
-  const grouped = await executeGuardedListGroup({
-    capabilities: runtime.capabilities,
-    connection: runtime.connection,
-    listings: ACQUISITION_LISTINGS,
-    ...(signal === undefined ? {} : { signal }),
-    ...(runtime.timeoutMs === undefined ? {} : { timeoutMs: runtime.timeoutMs }),
-    transport: runtime.transport,
-  });
-  const [sessions = [], windows = [], panes = [], clients = []] = grouped.listings;
-
-  const daemon = daemonIdentityOf(grouped.daemon, [sessions, windows, panes, clients]);
-  if (!observeDaemonIdentity(runtime, observation, capabilities, daemon)) {
-    if (attemptsRemaining > 1) {
-      return acquireServerGraphAttempt(runtime, attemptsRemaining - 1, signal);
-    }
-    throw new LibTmuxError("daemon changed repeatedly during graph acquisition");
-  }
+  const { capabilities, daemon, listings } = await acquireServerObservation(
+    runtime,
+    ACQUISITION_LISTINGS,
+    signal,
+  );
+  const [sessions = [], windows = [], panes = [], clients = []] = listings;
 
   return normalizeGraph({
     capture: {
@@ -117,11 +160,4 @@ async function acquireServerGraphAttempt(
       { listCommand: "list-clients", rows: clients, source: createGraphSourceId("clients") },
     ] satisfies readonly CapturedRowSet[],
   });
-}
-
-export function acquireServerGraph(
-  runtime: RuntimeContext,
-  signal?: AbortLike,
-): Promise<NormalizedGraph> {
-  return acquireServerGraphAttempt(runtime, MAX_ACQUISITION_ATTEMPTS, signal);
 }

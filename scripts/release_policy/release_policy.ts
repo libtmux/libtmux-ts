@@ -69,6 +69,10 @@ export function assertSemanticVersion(value: string): void {
   parseSemanticVersion(value);
 }
 
+export function isPrerelease(version: string): boolean {
+  return parseSemanticVersion(version).prerelease !== undefined;
+}
+
 export function compareSemanticVersions(leftValue: string, rightValue: string): number {
   const left = parseSemanticVersion(leftValue);
   const right = parseSemanticVersion(rightValue);
@@ -115,21 +119,24 @@ export function assertMinimumNpm(value: string): void {
   }
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function internalVersion(document: Record<string, unknown>, field: string): unknown {
   const dependencies = document[field];
-  return typeof dependencies === "object" && dependencies !== null && !Array.isArray(dependencies)
-    ? (dependencies as Record<string, unknown>).libtmux
-    : undefined;
+  return isRecord(dependencies) ? dependencies.libtmux : undefined;
 }
 
 export function validateReleaseManifests(
   sources: readonly ReleaseManifestSource[],
+  lockfile: unknown,
 ): readonly ReleaseManifest[] {
   const documents = sources.map(({ document: value, path, releasePackage }) => {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    if (!isRecord(value)) {
       throw new Error(`${path} must contain a package manifest object`);
     }
-    const document = value as Record<string, unknown>;
+    const document = value;
     if (document.name !== releasePackage.name) {
       throw new Error(
         `${path} must name ${releasePackage.name}, not ${JSON.stringify(document.name)}`,
@@ -149,13 +156,33 @@ export function validateReleaseManifests(
   const version = documents[0]?.version;
   if (version === undefined) throw new Error("no release packages are configured");
 
+  if (!isRecord(lockfile) || !isRecord(lockfile.workspaces)) {
+    throw new Error("bun.lock must contain workspace entries for the release packages");
+  }
   for (const { document, path, releasePackage } of documents) {
-    for (const field of releasePackage.internalVersionFields) {
+    const key = `packages/${releasePackage.directory}`;
+    const locked = lockfile.workspaces[key];
+    const location = `bun.lock workspaces[${key}]`;
+    if (!isRecord(locked) || locked.name !== document.name || locked.version !== version) {
+      throw new Error(`${location} must name ${releasePackage.name}@${version}`);
+    }
+    for (const field of [
+      "dependencies",
+      "devDependencies",
+      "peerDependencies",
+      "optionalDependencies",
+    ]) {
       const found = internalVersion(document, field);
-      if (found !== version) {
+      if (
+        (found !== undefined || releasePackage.internalVersionFields.includes(field)) &&
+        found !== version
+      ) {
         throw new Error(
           `${path} ${field}.libtmux must be ${version}, not ${JSON.stringify(found)}`,
         );
+      }
+      if (internalVersion(locked, field) !== found) {
+        throw new Error(`${location} ${field}.libtmux must match ${path} (${version})`);
       }
     }
   }

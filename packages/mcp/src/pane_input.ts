@@ -1,5 +1,5 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { Pane } from "libtmux";
+import type { CommandOptions, Pane } from "libtmux";
 import type { PaneInputConflict } from "./command.js";
 import type { PaneInputObservation } from "./context.js";
 import {
@@ -35,6 +35,12 @@ interface PanePlacementPlan {
   readonly state: Readonly<Record<string, unknown>>;
 }
 
+/** The process tmux started for this pane, which changes when the pane respawns. */
+export function paneProcessId(pane: Pane): string | undefined {
+  const pid = pane.format?.pane_pid;
+  return typeof pid === "string" && /^[1-9][0-9]*$/u.test(pid) ? pid : undefined;
+}
+
 function canonicalIndex(value: unknown): number | undefined {
   if (typeof value === "number") {
     return Number.isSafeInteger(value) && value >= 0 ? value : undefined;
@@ -58,6 +64,7 @@ function stablePanePlacements(
     dead: first.dead,
     inputOff: first.inputOff,
     mode: first.inMode,
+    pid: paneProcessId(first),
     synchronized: first.synchronized,
   };
   const encodedState = JSON.stringify(state);
@@ -71,6 +78,7 @@ function stablePanePlacements(
         dead: placement.dead,
         inputOff: placement.inputOff,
         mode: placement.inMode,
+        pid: paneProcessId(placement),
         synchronized: placement.synchronized,
       }) !== encodedState
     ) {
@@ -220,14 +228,15 @@ export async function dispatchPaneKeys(
     readonly enter?: boolean;
     readonly identity?: PaneServerIdentity;
     readonly literal?: boolean;
-  } = {},
+  } & Pick<CommandOptions, "signal" | "timeoutMs"> = {},
 ): Promise<void> {
-  const enter = options.enter !== false;
-  if (options.identity !== undefined) {
-    if (options.literal === true) {
-      noteLiteralWrite(pane.id, options.identity, keys, enter);
+  const { enter: requestedEnter, identity, literal, ...request } = options;
+  const enter = requestedEnter !== false;
+  if (identity !== undefined) {
+    if (literal === true) {
+      noteLiteralWrite(pane.id, identity, keys, enter);
     } else {
-      noteKeyDispatch(pane.id, options.identity, keys, enter);
+      noteKeyDispatch(pane.id, identity, keys, enter);
     }
   }
   // `--` keeps a value starting with `-` (`-R` resets the terminal) from being
@@ -235,8 +244,9 @@ export async function dispatchPaneKeys(
   // `Pane.sendKeys`, so it carries the same guard on its own.
   await pane.cmd(
     "send-keys",
-    options.literal === true
+    literal === true
       ? ["-l", "--", enter ? `${keys}\n` : keys]
       : ["--", keys, ...(enter ? ["Enter"] : [])],
+    request,
   );
 }

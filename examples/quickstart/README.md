@@ -16,10 +16,23 @@ $ bun install
 ```
 
 ```console
-$ bun test examples/quickstart
+$ bun examples/quickstart/quickstart.ts
 ```
 
-Needs tmux 3.3a or newer.
+Needs tmux 3.3a or newer. The program prints `editor build` after reading the
+window rename, then stops its private server and removes its socket directory.
+[Copy the full program](quickstart.ts) into a project with `libtmux` installed
+to run it on its own.
+
+With Node.js 22.18 or newer, build the local package first.
+
+```console
+$ bun run --cwd packages/libtmux build
+```
+
+```console
+$ node examples/quickstart/quickstart.ts
+```
 
 ## What it shows
 

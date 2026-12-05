@@ -32,6 +32,18 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 
 ## Unreleased
 
+### Changes
+
+Fish path completions handle escaped spaces with fish 3.3.1 and newer. (#295)
+
+**Breaking.** Native `tmux-workspace load` uses the pane's Enter and delay
+defaults for every command. A command's `enter`, `sleep_before`, or
+`sleep_after` applies to that command alone. Set a value on the pane to use it
+throughout its command list. (#304)
+
+- `load` accepts implicit windows and unwrapped pane command mappings.
+  `search` finds command text in those mappings and in before commands. (#335)
+
 ## 0.1.4 (2026-11-22)
 
 ### `@libtmux/workspace-cli`

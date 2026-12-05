@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
+import { splitForExecution } from "../../scripts/doc-examples/example_harness.js";
 
 /**
  * The README is the package's documentation, so it is gated like the rest of
@@ -81,23 +82,68 @@ describe("README coverage", () => {
   });
 });
 
+describe("documentation example imports", () => {
+  test("hoists a wrapped import from a published entrypoint", () => {
+    const code = [
+      "import {",
+      "  capabilityManifest,",
+      "  tmuxCatalogue,",
+      "  type TmuxOptionName,",
+      '} from "libtmux/capabilities";',
+      'const release = tmuxCatalogue("3.8");',
+    ].join("\n");
+    const { body, imports } = splitForExecution(code, new Map());
+
+    expect(body).toBe('const release = tmuxCatalogue("3.8");');
+    expect(imports).toContain("capabilityManifest");
+    expect(imports).toContain("tmuxCatalogue");
+    expect(imports).toContain("type TmuxOptionName");
+    expect(imports).toContain('from "../../src/capabilities.js";');
+  });
+
+  test("rejects an unpublished specifier even if its source file exists", () => {
+    expect(() =>
+      splitForExecution('import { PaneTail } from "libtmux/pane_tail";', new Map()),
+    ).toThrow(/libtmux\/pane_tail/u);
+  });
+});
+
 describe("generated API reference", () => {
   test("covers root helpers and behavioral scalar types", async () => {
     const api = await readFile(new URL("../../docs/api.md", import.meta.url), "utf8");
     const rootEntries = [...api.matchAll(/^### (`[^`]+`(?: type)?)$/gmu)].map((match) => match[1]!);
 
     expect(rootEntries).toEqual([
+      "`waitForAnyPaneText`",
+      "`waitForAllPaneText`",
+      "`ownSession`",
+      "`ownWindow`",
+      "`ownPane`",
+      "`adoptSession`",
+      "`adoptWindow`",
+      "`adoptPane`",
+      "`withOwned`",
+      "`findOrCreateSession`",
+      "`findOrCreateWindow`",
+      "`findOrCreatePane`",
+      "`capabilityManifest`",
+      "`tmuxCatalogue`",
+      "`compileBoundedRegex`",
       "`encodeWhereDocument`",
       "`decodeWhereDocument`",
-      "`isSafeInteger`",
-      "`safeInteger`",
       "`isTmuxName`",
       "`isSplitSize`",
       "`splitSize`",
-      "`SafeInteger` type",
+      "`hookNames`",
+      "`isSafeInteger`",
+      "`safeInteger`",
+      "`assertSupportedTmux`",
+      "`MINIMUM_TMUX`",
       "`SplitCellSize` type",
       "`SplitPercentage` type",
       "`SplitSize` type",
+      "`SafeInteger` type",
+      "`ShellCommandResult` type",
     ]);
   });
 

@@ -1,110 +1,90 @@
-// Waiting on any pane through tmux's own events: its program's exit, a shell command's end, or text.
-import { randomUUID } from "node:crypto";
+// Waiting on pane events and sampled captures.
+import type { PaneId } from "../../common.js";
+import type { DaemonGuard } from "../../engine.js";
 import {
   LibTmuxError,
+  PaneCaptureWaitError,
+  TmuxCommandError,
   TmuxObjectNotFoundError,
-  VersionTooLowError,
+  TmuxServerRestartedError,
   WaitTimeoutError,
 } from "../../errors.js";
-import type { CommandWaitOptions, ProgramExit, ProgramWaitOptions } from "../../types.js";
+import type { Pane } from "../../pane.js";
+import type {
+  AbortLike,
+  CommandWaitOptions,
+  PaneCaptureObservation,
+  PaneCapturePredicate,
+  PaneCaptureWaitOptions,
+  PaneStability,
+  PaneStabilityMetric,
+  PaneStabilityOptions,
+  PaneStabilitySample,
+  ProgramExit,
+  ProgramWaitOptions,
+  TmuxEventStream,
+} from "../../types.js";
 import type { RuntimeContext } from "../runtime/context.js";
-import { capabilitySince, hasCapability } from "../support/capabilities.js";
-import { isServerGone, runCommand, runCommands } from "./command.js";
-import { sendKeys } from "./pane_io.js";
+import {
+  logicalRefForHandle,
+  originGraphForHandle,
+  runtimeForHandle,
+} from "../runtime/live_handle.js";
+import { parseTmuxVersion } from "../runtime/tmux_version.js";
+import { hasCapability } from "../support/capabilities.js";
+import { timerDuration } from "../timing.js";
+import { isServerGone, runCommands, type PinnedCommandOptions } from "./command.js";
+import { armNativeEvent, eventFields, requireEventCapability } from "./events.js";
+import { capturePane, samplePaneScreen, sendKeys } from "./pane_io.js";
 import {
   BACKSTOP_MS,
   cancelled,
-  drainChannel,
+  type DaemonCommandOption,
   isAborted,
-  paneGone,
   MAX_TIMER_MS,
+  paneGone,
   readPane,
   requireCount,
   signalName,
   sleep,
 } from "./program.js";
 
-/** How long arming waits for tmux to register the waiter. */
-const ARM_MS = 10_000;
 /** How long a pane found gone may take to deliver the event its closing fired. */
 const DELIVERY_MS = 1000;
 /** The least time between two reads of a busy pane's screen. */
 const TEXT_ROUND_MS = 50;
+/** How often to read the screen on tmux without pane activity events. */
+const TEXT_POLL_MS = 100;
 
 type Payload = ReadonlyMap<string, string>;
 
-/**
- * The last of the payloads a `wait-for -E -v` client printed, one per event it
- * checked, each with sorted keys: a key not after the one before starts the next.
- * tmux prints values raw, so only a session name holding a newline could split one.
- */
-export function lastPayload(lines: readonly string[]): Payload {
-  let block = new Map<string, string>();
-  let previous = "";
-  for (const line of lines) {
-    const at = line.indexOf("=");
-    if (at < 1) continue;
-    const key = line.slice(0, at);
-    if (key <= previous) block = new Map();
-    block.set(key, line.slice(at + 1));
-    previous = key;
-  }
-  return block;
+function requirePaneWait(runtime: RuntimeContext, signal?: AbortLike): Promise<DaemonGuard> {
+  return requireEventCapability(runtime, "pane-wait", "pane wait", signal);
 }
 
-async function requirePaneWait(runtime: RuntimeContext): Promise<void> {
-  const { tmuxVersion } = await runtime.capabilities.bind();
-  if (hasCapability("pane-wait", tmuxVersion)) return;
-  throw new VersionTooLowError({
-    criteriaName: "pane wait",
-    delivery: "not_started",
-    remedy: "Upgrade tmux to 3.8 or newer and restart the server",
-    serverVersion: tmuxVersion.raw,
-    since: capabilitySince("pane-wait").raw,
-  });
-}
-
-/**
- * Register a waiter for `event` and return once tmux has it: one list signals a
- * channel, then waits. `fired` is wrapped, since awaiting it would await the event.
- */
+/** Arm a native event filtered to this pane. Pane waits also check current state. */
 async function arm(
   runtime: RuntimeContext,
+  daemon: DaemonGuard,
   paneId: string,
   event: string,
-  stop: AbortSignal,
+  signal: AbortSignal,
 ): Promise<{ readonly fired: Promise<Payload | undefined> }> {
-  const armed = `libtmux-wait-${randomUUID()}`;
-  let failure: unknown;
-  const fired = runCommands(
-    runtime,
-    [
-      ["wait-for", "-S", armed],
-      ["wait-for", "-E", "-v", "-F", `#{==:#{pane},${paneId}}`, event],
-    ],
-    { signal: stop, timeoutMs: null },
-  ).then(lastPayload, (error: unknown) => {
-    failure = error;
-    return undefined;
-  });
-  // The arming wait stops only once the list can no longer signal, which a
-  // failed list cannot: a waiter stopped first would leave the channel woken.
-  const giveUp = new AbortController();
-  void fired.then(() => {
-    if (failure !== undefined) giveUp.abort();
-  });
   try {
-    await runCommand(runtime, ["wait-for", armed], { signal: giveUp.signal, timeoutMs: ARM_MS });
+    const { lines } = await armNativeEvent(runtime, daemon, event, {
+      filter: `#{==:#{pane},${paneId}}`,
+      signal,
+    });
+    return {
+      fired: lines.then(
+        (payload) => eventFields(event, payload),
+        () => undefined,
+      ),
+    };
   } catch (error) {
-    // A server that exited with the pane, its last, took the pane with it.
-    if (failure !== undefined && !stop.aborted) {
-      throw isServerGone(failure) ? paneGone(paneId) : failure;
-    }
-    if (!stop.aborted) throw isServerGone(error) ? paneGone(paneId) : error;
-    // Cancelled: a list that signalled left the channel woken, which one more wait consumes.
-    drainChannel(runtime, armed);
+    if (signal.aborted) return { fired: Promise.resolve(undefined) };
+    throw isServerGone(error) ? paneGone(paneId) : error;
   }
-  return { fired };
 }
 
 /** How a pane's program ended, from a `pane-exited` or `pane-died` payload. */
@@ -155,14 +135,14 @@ async function waitOnPane<T>(
   const { signal, timeoutMs } = options;
   requireCount("timeoutMs", timeoutMs, MAX_TIMER_MS);
   if (isAborted(signal)) throw cancelled(signal);
-  await requirePaneWait(runtime);
+  const daemon = await requirePaneWait(runtime, signal);
   const deadline = timeoutMs === undefined ? Infinity : performance.now() + timeoutMs;
   const stop = new AbortController();
   const onAbort = (): void => stop.abort();
   options.signal?.addEventListener("abort", onAbort, { once: true });
   try {
     const waiters = await Promise.all(
-      wait.events.map((event) => arm(runtime, paneId, event, stop.signal)),
+      wait.events.map((event) => arm(runtime, daemon, paneId, event, stop.signal)),
     );
     if (isAborted(signal)) throw cancelled(signal);
     let found: T | undefined;
@@ -260,21 +240,43 @@ export async function waitForPaneCommand(
   });
 }
 
+/** Read a pane's death flag and its joined screen in the same tmux queue. */
+export async function samplePaneText(
+  runtime: RuntimeContext,
+  paneId: string,
+  options: PinnedCommandOptions = {},
+): Promise<{ readonly dead: boolean; readonly screen: readonly string[] }> {
+  const [dead = "", ...screen] = await runCommands(
+    runtime,
+    [
+      ["display-message", "-p", "-t", paneId, "#{pane_dead}"],
+      ["capture-pane", "-p", "-J", "-t", paneId],
+    ],
+    options,
+  ).catch(async (error: unknown) => {
+    if (isServerGone(error)) throw paneGone(paneId);
+    // A gone target's capture fails. Verify its identity before replacing the native error.
+    if (error instanceof TmuxCommandError && !isAborted(options.signal)) {
+      await readPane(runtime, paneId, [], options);
+    }
+    throw error;
+  });
+  return { dead: dead === "1", screen };
+}
+
 /**
- * Resolve with the first line of the pane's screen that `pattern` matches. tmux
- * fires `pane-activity` on each server loop in which the pane printed, so a
- * waiter armed before each read wakes for any output after it.
+ * Resolve with the first line of the pane's screen that `pattern` matches.
+ * On tmux 3.8 and newer, a waiter armed before the read wakes on pane output.
  */
 export async function waitForPaneText(
   runtime: RuntimeContext,
   paneId: string,
   pattern: string | RegExp,
-  options: ProgramWaitOptions = {},
+  options: ProgramWaitOptions & DaemonCommandOption = {},
 ): Promise<string> {
   const { signal, timeoutMs } = options;
   requireCount("timeoutMs", timeoutMs, MAX_TIMER_MS);
-  if (isAborted(signal)) throw cancelled(signal);
-  await requirePaneWait(runtime);
+  if (signal?.aborted === true) throw cancelled(signal);
   const matches =
     typeof pattern === "string"
       ? (line: string): boolean => line.includes(pattern)
@@ -283,57 +285,358 @@ export async function waitForPaneText(
           return pattern.test(line);
         };
   const deadline = timeoutMs === undefined ? Infinity : performance.now() + timeoutMs;
-  // The waiter armed for this round, and what wakes the sleep after its read.
-  let round: AbortController | undefined;
-  let fired: Promise<Payload | undefined> | undefined;
-  let wake = new AbortController();
   const stop = new AbortController();
-  const onAbort = (): void => {
-    stop.abort();
-    wake.abort();
-  };
-  options.signal?.addEventListener("abort", onAbort, { once: true });
-  try {
-    for (;;) {
-      if (fired === undefined) {
-        round = new AbortController();
-        // eslint-disable-next-line no-await-in-loop -- armed before the read it follows.
-        ({ fired } = await arm(runtime, paneId, "pane-activity", round.signal));
-        const woken = new AbortController();
-        wake = woken;
-        void fired.then(() => woken.abort());
-      }
-      if (isAborted(signal)) throw cancelled(signal);
-      // eslint-disable-next-line no-await-in-loop -- each read follows the last wake.
-      const [dead = "", ...screen] = await runCommands(runtime, [
-        ["display-message", "-p", "-t", paneId, "#{pane_dead}"],
-        ["capture-pane", "-p", "-J", "-t", paneId],
-      ]).catch(async (error: unknown) => {
-        // A pane that is gone fails the list; say so as a missing pane.
-        await readPane(runtime, paneId, []);
-        throw error;
-      });
-      const found = screen.find(matches);
-      if (found !== undefined) return found;
-      if (dead === "1") throw new LibTmuxError(`${paneId} has exited; its screen will not change`);
-      if (performance.now() >= deadline) {
-        throw new WaitTimeoutError(
+  const epoch = runtime.daemonEpoch;
+  const expired =
+    timeoutMs === undefined
+      ? undefined
+      : new WaitTimeoutError(
           `${paneId}: after ${String(timeoutMs)}ms, no line matched ${String(pattern)}`,
         );
+  const timer =
+    timeoutMs === undefined ? undefined : setTimeout(() => stop.abort(expired), timeoutMs);
+  const onAbort = (): void => {
+    if (signal !== undefined) stop.abort(cancelled(signal));
+  };
+  const checkDeadline = (): void => {
+    if (performance.now() >= deadline) stop.abort(expired);
+    stop.signal.throwIfAborted();
+  };
+  const checkDaemon = (): void => {
+    if (runtime.daemonEpoch !== epoch) {
+      throw new TmuxServerRestartedError(`${paneId}: tmux restarted during the text wait`);
+    }
+  };
+  let fired: Promise<Payload | undefined> | undefined;
+  let wake = stop.signal;
+  signal?.addEventListener("abort", onAbort, { once: true });
+  if (isAborted(signal)) onAbort();
+  try {
+    const binding = await runtime.capabilities.bind(stop.signal);
+    const daemon = options.daemon ?? binding.daemon;
+    const invocation = { daemon, signal: stop.signal };
+    const wakeOnActivity = hasCapability("pane-wait", binding.tmuxVersion);
+    for (;;) {
+      checkDeadline();
+      checkDaemon();
+      if (wakeOnActivity && fired === undefined) {
+        // eslint-disable-next-line no-await-in-loop -- armed before the read it follows.
+        ({ fired } = await arm(runtime, daemon, paneId, "pane-activity", stop.signal));
+        const woken = new AbortController();
+        wake = AbortSignal.any([stop.signal, woken.signal]);
+        void fired.then(() => woken.abort());
       }
+      checkDeadline();
+      checkDaemon();
+      // eslint-disable-next-line no-await-in-loop -- each read follows the last wake.
+      const { dead, screen } = await samplePaneText(runtime, paneId, invocation);
+      checkDeadline();
+      checkDaemon();
+      const found = screen.find(matches);
+      if (found !== undefined) return found;
+      if (dead) throw new LibTmuxError(`${paneId} has exited; its screen will not change`);
       // eslint-disable-next-line no-await-in-loop -- sleep until output, an abort, or the next read.
-      await sleep(Math.min(BACKSTOP_MS, Math.max(1, deadline - performance.now())), wake.signal);
-      if (isAborted(signal)) throw cancelled(signal);
-      if (wake.signal.aborted) {
+      await sleep(
+        Math.min(
+          wakeOnActivity ? BACKSTOP_MS : TEXT_POLL_MS,
+          Math.max(1, deadline - performance.now()),
+        ),
+        wake,
+      );
+      checkDeadline();
+      if (wake.aborted) {
         // That waiter is spent; the next round arms another before reading.
         fired = undefined;
         // eslint-disable-next-line no-await-in-loop -- a busy pane is read at most this often.
         await sleep(TEXT_ROUND_MS, stop.signal);
       }
     }
+  } catch (error) {
+    checkDeadline();
+    throw error;
   } finally {
-    options.signal?.removeEventListener("abort", onAbort);
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
     stop.abort();
-    round?.abort();
+    await fired;
+  }
+}
+
+/** Poll the current screen with one deadline for every read and sleep. */
+export async function waitForPaneCapture(
+  runtime: RuntimeContext,
+  paneId: PaneId,
+  predicate: PaneCapturePredicate,
+  options: PaneCaptureWaitOptions & Pick<PinnedCommandOptions, "daemon"> = {},
+): Promise<PaneCaptureObservation> {
+  const { present, absent } = predicate;
+  const text = present ?? absent;
+  if (
+    (present === undefined) === (absent === undefined) ||
+    typeof text !== "string" ||
+    text.length === 0
+  ) {
+    throw new TypeError("specify one nonempty literal in present or absent");
+  }
+
+  const timeoutMs = timerDuration("timeoutMs", options.timeoutMs ?? 30_000);
+  const pollIntervalMs = timerDuration("pollIntervalMs", options.pollIntervalMs ?? 100);
+  const capture = Object.freeze({ ...options.capture });
+  const { daemon, signal } = options;
+  const epoch = runtime.daemonEpoch;
+  const checkDaemon = (): void => {
+    if (runtime.daemonEpoch !== epoch) {
+      throw new TmuxServerRestartedError(`${paneId}: tmux restarted during the capture wait`);
+    }
+  };
+  const stop = new AbortController();
+  const pinned = { daemon, signal: stop.signal };
+  const deadline = performance.now() + timeoutMs;
+  const expired = new WaitTimeoutError(`${paneId}: no capture matched within ${timeoutMs} ms`);
+  const timer = setTimeout(() => stop.abort(expired), timeoutMs);
+  const onAbort = (): void => stop.abort(cancelled(signal!, "pane capture wait cancelled"));
+  let lastObservation: PaneCaptureObservation | undefined;
+  if (signal?.aborted === true) onAbort();
+  else signal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    while (!stop.signal.aborted) {
+      checkDaemon();
+      const startedAt = Date.now();
+      // eslint-disable-next-line no-await-in-loop -- each read follows the previous sample.
+      const lines = await capturePane(runtime, paneId, { ...capture, ...pinned }).catch(
+        async (error: unknown) => {
+          if (error instanceof TmuxCommandError && !stop.signal.aborted) {
+            await readPane(runtime, paneId, [], pinned);
+          }
+          throw error;
+        },
+      );
+      lastObservation = Object.freeze<PaneCaptureObservation>({
+        capture,
+        lines: Object.freeze(lines),
+        observedAt: Date.now(),
+        paneId,
+        startedAt,
+      });
+      checkDaemon();
+      if (performance.now() >= deadline) stop.abort(expired);
+      if (stop.signal.aborted) break;
+      if (lines.some((line) => line.includes(text)) === (present !== undefined)) {
+        return lastObservation;
+      }
+      // eslint-disable-next-line no-await-in-loop -- delay after each sample.
+      await sleep(pollIntervalMs, stop.signal);
+    }
+    throw stop.signal.reason;
+  } catch (error) {
+    const cause: unknown = stop.signal.aborted ? stop.signal.reason : error;
+    throw new PaneCaptureWaitError(`${paneId}: pane capture wait failed`, cause, lastObservation);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
+  }
+}
+
+type StabilityRead = Omit<PaneStabilitySample, "target"> & { readonly process: string };
+
+/** Accumulate a span only while adjacent reads agree and remain on schedule. */
+export class SampledStability {
+  readonly #metric: PaneStabilityMetric;
+  readonly #pollIntervalMs: number;
+  #previous: StabilityRead | undefined;
+  #since = 0;
+
+  constructor(metric: PaneStabilityMetric, pollIntervalMs: number) {
+    this.#metric = metric;
+    this.#pollIntervalMs = pollIntervalMs;
+  }
+
+  reset(): void {
+    this.#previous = undefined;
+  }
+
+  observe(sample: StabilityRead): number {
+    const maxGapMs = this.#pollIntervalMs * 2;
+    if (sample.completedMonotonicMs - sample.startedMonotonicMs > maxGapMs) {
+      this.reset();
+      return 0;
+    }
+    const previous = this.#previous;
+    this.#previous = sample;
+    if (
+      previous === undefined ||
+      sample.startedMonotonicMs - previous.completedMonotonicMs > maxGapMs ||
+      previous.process !== sample.process ||
+      (this.#metric === "visible-text-and-geometry" &&
+        (previous.width !== sample.width || previous.height !== sample.height)) ||
+      previous.lines.length !== sample.lines.length ||
+      previous.lines.some((line, index) => line !== sample.lines[index])
+    ) {
+      this.#since = sample.completedMonotonicMs;
+      return 0;
+    }
+    return sample.startedMonotonicMs - this.#since;
+  }
+}
+
+/** Wait for agreeing samples with the pane's daemon pinned for the entire observation. */
+export async function waitForPaneStability(
+  pane: Pane,
+  options: PaneStabilityOptions,
+): Promise<PaneStability> {
+  const { metric, signal } = options;
+  if (metric !== "visible-text" && metric !== "visible-text-and-geometry") {
+    throw new TypeError("metric must be visible-text or visible-text-and-geometry");
+  }
+  const stableForMs = timerDuration("stableForMs", options.stableForMs);
+  const timeoutMs = timerDuration("timeoutMs", options.timeoutMs ?? 30_000);
+  const pollIntervalMs = timerDuration("pollIntervalMs", options.pollIntervalMs ?? 100);
+  if (signal?.aborted === true)
+    throw cancelled(signal, "pane stability wait cancelled", "not_started");
+  const runtime = runtimeForHandle(pane);
+  const { daemon, tmuxVersion } = originGraphForHandle(pane).capture;
+  const target = logicalRefForHandle(pane);
+  if (target.kind !== "pane") throw new TypeError("stability requires a pane handle");
+  const stop = new AbortController();
+  const deadline = performance.now() + timeoutMs;
+  const expired = new WaitTimeoutError(
+    `${target.id}: visible samples did not stabilize within ${String(timeoutMs)} ms`,
+  );
+  const timer = setTimeout(() => stop.abort(expired), timeoutMs);
+  const onAbort = (): void => {
+    if (signal !== undefined) stop.abort(cancelled(signal, "pane stability wait cancelled"));
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
+  let events: TmuxEventStream | undefined;
+  let observing: Promise<void> | undefined;
+  let wake: AbortController | undefined;
+  let dirty = false;
+  let lost = 0;
+  let reportedLoss = 0;
+  const stability = new SampledStability(metric, pollIntervalMs);
+  const wakeRead = (): void => {
+    dirty = true;
+    wake?.abort();
+  };
+  const canWatch =
+    runtime.engine === undefined &&
+    tmuxVersion !== undefined &&
+    hasCapability("control-mode", parseTmuxVersion(tmuxVersion));
+  let watchedSession: string | undefined;
+  let observationError: unknown;
+  const stopWatching = async (): Promise<void> => {
+    const source = events;
+    events = undefined;
+    await source?.close();
+    await observing;
+  };
+  const watchSession = (sessionId: string): void => {
+    watchedSession = sessionId;
+    observationError = undefined;
+    events = pane.server.watch({
+      bufferSize: 64,
+      reconnect: { attempts: 2 },
+      signal: stop.signal,
+      target: sessionId,
+    });
+    const source = events;
+    observing = (async () => {
+      for await (const event of source) {
+        const paneEvent = "paneId" in event && event.paneId === target.id;
+        if (
+          event.kind === "reconnecting" ||
+          event.kind === "reconnected" ||
+          (paneEvent && (event.kind === "pause" || event.kind === "continue"))
+        ) {
+          lost += 1;
+          wakeRead();
+        } else if (paneEvent && event.kind === "output") {
+          wakeRead();
+        }
+      }
+      if (events === source && !stop.signal.aborted) {
+        observationError = new LibTmuxError(`${target.id}: observation ended`);
+        wakeRead();
+      }
+    })().catch((error: unknown) => {
+      if (events === source) {
+        observationError = error;
+        wakeRead();
+      }
+    });
+  };
+  try {
+    while (!stop.signal.aborted) {
+      const continuity = lost + (events?.dropped ?? 0);
+      if (continuity !== reportedLoss) stability.reset();
+      reportedLoss = continuity;
+      dirty = false;
+      const startedMonotonicMs = performance.now();
+      // eslint-disable-next-line no-await-in-loop -- Keep at most one sample in flight.
+      const screen = await samplePaneScreen(runtime, target.id, { daemon, signal: stop.signal });
+      const completedMonotonicMs = performance.now();
+      if (completedMonotonicMs >= deadline) stop.abort(expired);
+      if (stop.signal.aborted) break;
+      const { process, sessionId, ...geometryAndLines } = screen;
+      if (canWatch && watchedSession !== sessionId) {
+        // A pane can outlive the session it was captured in. Its current placement
+        // is part of the same guarded read as its screen.
+        // eslint-disable-next-line no-await-in-loop -- Retire the previous session attachment.
+        await stopWatching();
+        stability.reset();
+        watchSession(sessionId);
+        try {
+          // eslint-disable-next-line no-await-in-loop -- The first counted sample must follow attach.
+          await events?.ready();
+        } catch (error) {
+          observationError = error;
+        }
+        continue;
+      }
+      if (observationError !== undefined) throw observationError;
+      if (events) {
+        try {
+          // eslint-disable-next-line no-await-in-loop -- A reconnect may span a sample.
+          await events.ready();
+        } catch (error) {
+          // Read placement once more before attributing a failed attach to this pane.
+          observationError = error;
+          continue;
+        }
+      }
+      const observation = Object.freeze<PaneStabilitySample>({
+        ...geometryAndLines,
+        target,
+        startedMonotonicMs,
+        completedMonotonicMs,
+      });
+      if (continuity === lost + (events?.dropped ?? 0)) {
+        const observedStableMs = stability.observe({ ...observation, process });
+        if (observedStableMs >= stableForMs) {
+          return Object.freeze<PaneStability>({ metric, observation, observedStableMs });
+        }
+      }
+      wake = new AbortController();
+      const cancelSleep = (): void => wake?.abort();
+      stop.signal.addEventListener("abort", cancelSleep, { once: true });
+      try {
+        // eslint-disable-next-line no-await-in-loop -- An output hint only wakes this read.
+        if (!dirty) await sleep(pollIntervalMs, wake.signal);
+      } finally {
+        stop.signal.removeEventListener("abort", cancelSleep);
+        wake = undefined;
+      }
+      const throttle = Math.min(25, pollIntervalMs) - (performance.now() - completedMonotonicMs);
+      // eslint-disable-next-line no-await-in-loop -- Bound the read rate on a busy pane.
+      if (throttle > 1) await sleep(throttle, stop.signal);
+    }
+    throw stop.signal.reason;
+  } catch (error) {
+    throw stop.signal.aborted ? stop.signal.reason : error;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
+    stop.abort();
+    await stopWatching();
   }
 }

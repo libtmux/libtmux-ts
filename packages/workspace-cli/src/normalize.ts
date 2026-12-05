@@ -212,16 +212,30 @@ function delays(data: Document): void {
       throw new Error(`${key} must be a nonnegative number or null`);
   }
 }
+/** Interpret the pane shorthands shared by native load and document search. */
+export function paneDocument(value: Json): Document {
+  if (value === null || typeof value === "string" || Array.isArray(value))
+    return { shell_command: value };
+  const pane = mapping(value, "pane");
+  return Object.hasOwn(pane, "cmd") ? { shell_command: pane } : pane;
+}
+
+export function commandEntries(value: Json | undefined): readonly Json[] {
+  if (value == null) return [];
+  const entries = Array.isArray(value) ? value : [value];
+  const first = entries[0];
+  return entries.length === 1 && (first === null || first === "blank" || first === "pane")
+    ? []
+    : entries;
+}
+
 function commands(
   value: Json | undefined,
   context: FileContext,
   path: string,
   allowExtensionFields: boolean,
 ): CommandSpec[] {
-  if (value === undefined || value === null || value === "blank" || value === "pane") return [];
-  const entries = Array.isArray(value) ? value : [value];
-  if (entries.length === 1 && [null, "blank", "pane"].includes(entries[0] as string | null))
-    return [];
+  const entries = commandEntries(value);
   return entries.map((value, index) => {
     const item = typeof value === "string" ? { cmd: value } : mapping(value, "command");
     validateFields(item, "command", `${path}[${index}]`, allowExtensionFields);
@@ -263,12 +277,12 @@ export function normalize(
     "shell_command_before",
     allowExtensionFields,
   );
-  const windows = sequence(data.windows, "windows");
+  const windows = sequence(data.windows ?? [null], "windows");
   if (!windows.length) throw new Error("Workspace must have at least one window");
   const indexes = new Set<number>();
   const normalized = windows.map((value, ordinal): WindowSpec => {
     const windowPath = `windows[${ordinal}]`;
-    const window = mapping(value, windowPath);
+    const window = mapping(value ?? {}, windowPath);
     validateFields(window, "window", windowPath, allowExtensionFields);
     behavior(window, base, context);
     const windowName = optionalString(window.window_name, "window_name");
@@ -311,10 +325,7 @@ export function normalize(
       directory: windowDirectory,
       panes: panes.map((value, paneIndex) => {
         const panePath = `${windowPath}.panes[${paneIndex}]`;
-        const pane =
-          typeof value === "string" || Array.isArray(value) || value === null
-            ? { shell_command: value }
-            : mapping(value, "pane");
+        const pane = paneDocument(value);
         validateFields(pane, "pane", panePath, allowExtensionFields);
         const own = commands(
           pane.shell_command,

@@ -20,16 +20,34 @@ import {
   showResolvedOptions,
   unsetOption,
 } from "./_internal/operations/options.js";
-import { capturePane, clearHistory, pipePane, sendKeys } from "./_internal/operations/pane_io.js";
+import { capturePaneCells } from "./_internal/operations/pane_cells.js";
+import { waitForPaneTextGroup } from "./_internal/operations/pane_group_wait.js";
 import {
+  capturePane,
+  capturePaneRows,
+  clearHistory,
+  pipePane,
+  sendKeys,
+} from "./_internal/operations/pane_io.js";
+import { runPaneShell } from "./_internal/operations/pane_shell.js";
+import {
+  waitForPaneCapture,
   waitForPaneCommand,
   waitForPaneExit,
+  waitForPaneStability,
   waitForPaneText,
 } from "./_internal/operations/pane_wait.js";
-import { planKill, planKillPaneIfUnshared, planSplitWindow } from "./_internal/operations/plans.js";
+import { bindPlan } from "./_internal/operations/plan_origin.js";
+import {
+  planKill,
+  planKillPaneIfUnshared,
+  planSplitWindow,
+  refuseStdin,
+} from "./_internal/operations/plans.js";
 import { runRawCommand } from "./_internal/operations/raw.js";
 import { refreshedHandle } from "./_internal/operations/refreshed.js";
 import { sessionOf, windowOfPlacement } from "./_internal/operations/relations.js";
+import { watchPaneScreen } from "./_internal/operations/screen_stream.js";
 import {
   breakPane,
   displayMessage,
@@ -55,17 +73,35 @@ import {
   runtimeForHandle,
   targetOf,
 } from "./_internal/runtime/live_handle.js";
+import type { TmuxOptionInput, TmuxOptionMap } from "./capabilities.js";
 import type { CommandOptions } from "./common.js";
+import { LibTmuxError } from "./errors.js";
 import type { AliasedFields, PaneAliasMap, RowWithIdentities } from "./field_types.js";
 import type { Server } from "./server.js";
 import type { Session } from "./session.js";
+import type { ShellCommandOptions, ShellCommandResult } from "./shell-command.js";
 import type {
+  AllPaneTextResult,
+  AnyPaneTextResult,
+  PaneTextGroupOptions,
+  CapturedRow,
+  CaptureCellsOptions,
   CaptureOptions,
+  CaptureRowsOptions,
+  PaneScreenStream,
+  WatchPaneScreenOptions,
   ChooseTreeOptions,
   CmdOptions,
   CommandWaitOptions,
   JoinOptions,
   MenuItem,
+  PasteBufferOptions,
+  PaneCaptureObservation,
+  PaneCapturePredicate,
+  PaneCaptureWaitOptions,
+  PaneStability,
+  PaneStabilityOptions,
+  PaneCellCapture,
   PopupOptions,
   ProgramExit,
   ProgramWaitOptions,
@@ -74,8 +110,11 @@ import type {
   SendKeysOptions,
   SetHookOptions,
   SetOptionOptions,
+  PlanOptions,
   PlannedOperation,
   SplitOptions,
+  HookBindingName,
+  HookName,
 } from "./types.js";
 import type { Window } from "./window.js";
 
@@ -83,8 +122,11 @@ import type { Window } from "./window.js";
 export interface PanePlans {
   readonly kill: () => PlannedOperation<void>;
   readonly killIfWindowUnshared: () => PlannedOperation<void>;
-  /** @throws TypeError when `options` combines `direction` with `vertical`. */
-  readonly split: (options?: SplitOptions) => PlannedOperation<Pane>;
+  /**
+   * @throws TypeError when `options` combines `direction` with `vertical`, or
+   * carries `stdin`, which a plan cannot feed.
+   */
+  readonly split: (options?: PlanOptions<SplitOptions>) => PlannedOperation<Pane>;
 }
 
 /**
@@ -130,12 +172,18 @@ export interface PanePlans {
  * - Clear: {@link Pane.clearHistory}
  *
  * **Reading output.** `capture` reads the pane's lines at one instant, and
- * `start` and `end` reach into scrollback. The waits resolve on what the pane
- * does next and need tmux 3.8 or newer: `waitForText` returns the first matching
- * line, `waitForCommand` the exit status of the next command a shell marks with
- * OSC 133, and `waitForExit` how the pane's program ended. A timeout throws
+ * `start` and `end` reach into scrollback. `waitForText` returns the first
+ * matching line. On tmux 3.8 or newer, `waitForCommand` returns the exit status
+ * of the next command a shell marks with OSC 133, and `waitForExit` reports how
+ * the pane's program ended. A timeout throws
  * {@link WaitTimeoutError} and leaves the pane as it was. `pipeTo` sends
  * everything the pane writes to a shell command as well.
+ *
+ * On tmux 3.8, `historyAdded`, `historyCollected` and `historyGeneration`
+ * describe the pane's history grid. `outputGeneration` is a `bigint` that
+ * advances on each processed chunk, and `lastOutputTime` holds epoch seconds
+ * as a `Date`. `modalFlag` records whether the pane is modal. Check support
+ * with {@link Server.formatSupport}.
  *
  * - Capture: {@link Pane.capture}
  * - Wait: {@link Pane.waitForText}, {@link Pane.waitForCommand},
@@ -233,7 +281,7 @@ export class Pane {
    * hooks.get("pane-title-changed")?.[0];
    * ```
    */
-  showHooks(): Promise<ReadonlyMap<string, readonly string[]>> {
+  showHooks(): Promise<ReadonlyMap<HookName<"pane">, readonly string[]>> {
     return showHooks(runtimeForHandle(this), "pane", this.id);
   }
 
@@ -241,10 +289,11 @@ export class Pane {
    * Bind a tmux command to a pane-scoped hook.
    *
    * ```ts
-   * await pane.setHook("pane-title-changed", "display-message 'title changed'");
+   * const command = "display-message 'title changed'";
+   * await pane.setHook("pane-title-changed", command);
    * ```
    */
-  setHook(name: string, command: string, options?: SetHookOptions): Promise<void> {
+  setHook(name: HookBindingName<"pane">, command: string, options?: SetHookOptions): Promise<void> {
     return setHook(runtimeForHandle(this), "pane", this.id, name, command, options);
   }
 
@@ -255,7 +304,7 @@ export class Pane {
    * await pane.unsetHook("pane-title-changed");
    * ```
    */
-  unsetHook(name: string): Promise<void> {
+  unsetHook(name: HookBindingName<"pane">): Promise<void> {
     return unsetHook(runtimeForHandle(this), "pane", this.id, name);
   }
 
@@ -271,7 +320,7 @@ export class Pane {
    * options.get("remain-on-exit");
    * ```
    */
-  showOptions(options?: CommandOptions): Promise<ReadonlyMap<string, string>> {
+  showOptions(options?: CommandOptions): Promise<TmuxOptionMap<"pane">> {
     return showOptions(runtimeForHandle(this), "pane", this.id, options);
   }
 
@@ -286,7 +335,7 @@ export class Pane {
    * (await pane.showResolvedOptions()).get("allow-rename");
    * ```
    */
-  showResolvedOptions(options?: CommandOptions): Promise<ReadonlyMap<string, string>> {
+  showResolvedOptions(options?: CommandOptions): Promise<TmuxOptionMap<"pane">> {
     return showResolvedOptions(runtimeForHandle(this), "pane", this.id, options);
   }
 
@@ -297,7 +346,11 @@ export class Pane {
    * await pane.setOption("remain-on-exit", "on");
    * ```
    */
-  setOption(name: string, value: string, options?: SetOptionOptions): Promise<void> {
+  setOption(
+    name: TmuxOptionInput<"pane">,
+    value: string,
+    options?: SetOptionOptions,
+  ): Promise<void> {
     return setOption(runtimeForHandle(this), "pane", this.id, name, value, options);
   }
 
@@ -308,7 +361,7 @@ export class Pane {
    * await pane.unsetOption("remain-on-exit");
    * ```
    */
-  unsetOption(name: string): Promise<void> {
+  unsetOption(name: TmuxOptionInput<"pane">): Promise<void> {
     return unsetOption(runtimeForHandle(this), "pane", this.id, name);
   }
 
@@ -362,9 +415,12 @@ export class Pane {
    */
   get plan(): PanePlans {
     return {
-      kill: () => planKill("kill-pane", this.id),
-      killIfWindowUnshared: () => planKillPaneIfUnshared(this.id),
-      split: (options?: SplitOptions) => planSplitWindow(this.id, options),
+      kill: () => bindPlan(this, planKill("kill-pane", this.id)),
+      killIfWindowUnshared: () => bindPlan(this, planKillPaneIfUnshared(this.id)),
+      split: (options?: PlanOptions<SplitOptions>) => {
+        refuseStdin(options, "pane.plan.split");
+        return bindPlan(this, planSplitWindow(this.id, options));
+      },
     };
   }
 
@@ -426,17 +482,159 @@ export class Pane {
    *   failures.push(error);
    * } finally {
    *   try {
-   *     if ((await readdir(directory)).includes("tmux.sock")) await server.kill();
+   *     if ((await readdir(directory)).includes("tmux.sock")) {
+   *       await server.kill();
+   *     }
    *     await rm(directory, { recursive: true });
    *   } catch (error) {
-   *     failures.push(new Error(`Cleanup failed; inspect ${directory}`, { cause: error }));
+   *     failures.push(
+   *       new Error(`Cleanup failed; inspect ${directory}`, { cause: error }),
+   *     );
    *   }
    * }
-   * if (failures.length > 0) throw new AggregateError(failures, "Capture failed");
+   * if (failures.length > 0) {
+   *   throw new AggregateError(failures, "Capture failed");
+   * }
    * ```
    */
   capture(options?: CaptureOptions): Promise<readonly string[]> {
     return capturePane(runtimeForHandle(this), this.id, options);
+  }
+
+  /**
+   * Resolve with a capture whose lines satisfy a literal presence or absence check.
+   *
+   * The first read starts immediately. Later reads use the same capture policy
+   * and wait at least `pollIntervalMs` between samples. Presence and absence
+   * describe the returned sample. A repaint between captures can go unseen.
+   *
+   * ```ts
+   * await pane.sendKeys("printf 'region %s\\n' east");
+   * const observed = await pane.waitForCapture(
+   *   { present: "region east" },
+   *   { timeoutMs: 5_000 },
+   * );
+   * observed.lines;
+   * ```
+   *
+   * @throws TypeError for an empty or ambiguous predicate or invalid timing.
+   * @throws PaneCaptureWaitError when sampling fails, is cancelled, or reaches
+   * the deadline. Its cause holds the original error and `lastObservation`
+   * holds the last successful capture, if one arrived.
+   */
+  waitForCapture(
+    predicate: PaneCapturePredicate,
+    options?: PaneCaptureWaitOptions,
+  ): Promise<PaneCaptureObservation> {
+    return waitForPaneCapture(runtimeForHandle(this), this.id, predicate, {
+      ...options,
+      daemon: originGraphForHandle(this).capture.daemon,
+    });
+  }
+
+  /**
+   * Read physical display rows with the times tmux moved them into scrollback.
+   *
+   * Rows without a recorded time have `historyEnteredAt` set to `null`.
+   * Wrapped segments and blank rows are retained as separate entries. A
+   * program may have printed the text before it entered scrollback.
+   *
+   * Requires tmux 3.8 or newer.
+   *
+   * @throws VersionTooLowError when the daemon predates tmux 3.8.
+   * @throws TmuxCommandError when tmux refuses the capture, including a
+   * missing saved screen.
+   *
+   * @example
+   * ```ts
+   * if (await server.versionAtLeast("3.8")) {
+   *   const rows = await pane.captureRows({ start: -100 });
+   *   const history = rows.filter((row) => row.historyEnteredAt !== null);
+   *   console.log(history.map((row) => row.text));
+   * }
+   * ```
+   */
+  captureRows(options?: CaptureRowsOptions): Promise<readonly CapturedRow[]> {
+    return capturePaneRows(runtimeForHandle(this), this.id, options);
+  }
+
+  /**
+   * Observe changes in this pane's visible screen.
+   *
+   * Every frame contains the full visible text. A stream reads while a
+   * consumer waits for its next frame. Resize, process replacement and
+   * recovery after a transport gap begin a new epoch. The daemon identity
+   * stays bound to the pane this handle represents.
+   *
+   * Close the stream or leave its iteration to cancel a pending read.
+   * Captures can omit changes that occurred between samples. Layout and
+   * process state can also change between the metadata reads that surround
+   * a capture.
+   *
+   * @throws ObjectNotFoundError if the pane is removed.
+   * @throws TmuxServerRestartedError if a different daemon takes the socket.
+   *
+   * ```ts
+   * await using screens = pane.watchScreen();
+   * const first = await screens.next();
+   * if (!first.done) console.log(first.value.lines.join("\n"));
+   * ```
+   */
+  watchScreen(options?: WatchPaneScreenOptions): PaneScreenStream {
+    const runtime = runtimeForHandle(this);
+    const daemon = originGraphForHandle(this).capture.daemon;
+    if (daemon === undefined)
+      throw new LibTmuxError("screen observation requires a daemon identity");
+    return watchPaneScreen(runtime, daemon, this.id, options);
+  }
+
+  /**
+   * Wait for sampled visible text to agree for a chosen interval.
+   *
+   * Select whether geometry must also agree. A change of pane process or a
+   * detected observation gap restarts the interval. A local control client
+   * wakes reads early on output when available. This samples the visible
+   * screen and leaves the pane running.
+   *
+   * @throws WaitTimeoutError when the samples did not agree for the required
+   * interval before the deadline.
+   * @throws TmuxTransportError of kind `cancelled` when the signal aborts.
+   *
+   * ```ts
+   * const stable = await pane.waitForStable({
+   *   metric: "visible-text",
+   *   stableForMs: 100,
+   *   timeoutMs: 2_000,
+   * });
+   * stable.observation.lines;
+   * ```
+   */
+  waitForStable(options: PaneStabilityOptions): Promise<PaneStability> {
+    return waitForPaneStability(this, options);
+  }
+
+  /**
+   * Read the cells of the active tmux grid in terminal columns.
+   *
+   * Available with the built-in command engine and the diagnostic export
+   * in tmux 3.8 and 3.8a. A full-screen program's visible alternate grid
+   * is sampled while it is active. History counts against `maxCells`.
+   *
+   * @throws UnsupportedCellCaptureError for another release, a custom engine,
+   * or an unrecognized export.
+   * @throws RangeError when tmux's export exceeds the cell or parser byte limit.
+   * @throws TmuxTransportError for an abort after fetch (`delivery: "replied"`).
+   *
+   * ```ts
+   * const release = (await server.version()).raw;
+   * if (release === "3.8" || release === "3.8a") {
+   *   const grid = await pane.captureCells();
+   *   grid.rows[0]?.[0]?.glyph;
+   * }
+   * ```
+   */
+  captureCells(options?: CaptureCellsOptions): Promise<PaneCellCapture> {
+    return capturePaneCells(this, options);
   }
 
   /**
@@ -467,6 +665,35 @@ export class Pane {
   }
 
   /**
+   * Run one framed command in this pane's existing POSIX shell.
+   *
+   * The command inherits the shell's directory, variables and functions.
+   * It runs in a subshell, so changes leave the interactive shell where it was.
+   * An exit status requires the command's own frame. A shell's OSC 133
+   * completion is additional evidence while the observation is open.
+   *
+   * Read `outcome` and `outputComplete` before using the bounded output.
+   * Another writer can change shell state or print between the markers.
+   * `foreignOutputSuspected` reports foreign framing when visible. A timeout
+   * or cancellation stops waiting. The shell can still execute input that
+   * tmux already accepted. Check `delivery` before sending another command.
+   *
+   * @throws TypeError for an invalid command or deadline.
+   * @throws LibTmuxError for an unsupported shell or synchronized pane.
+   * @throws TmuxServerRestartedError if the handle's daemon has changed.
+   * @throws TmuxCommandError if tmux refuses the dispatch.
+   *
+   * ```ts
+   * const session = await server.newSession({ shellCommand: "exec sh -i" });
+   * const result = await session.activePane?.runCommand("printf 'hello'");
+   * result?.output; // "hello"
+   * ```
+   */
+  runCommand(command: string, options?: ShellCommandOptions): Promise<ShellCommandResult> {
+    return runPaneShell(this, command, options);
+  }
+
+  /**
    * Resolve with the exit status of the next command this pane's shell
    * finishes.
    *
@@ -484,7 +711,10 @@ export class Pane {
    * Requires tmux 3.8 or newer.
    *
    * ```ts
-   * const status = await pane.waitForCommand({ send: "make test", timeoutMs: 600_000 });
+   * const status = await pane.waitForCommand({
+   *   send: "make test",
+   *   timeoutMs: 600_000,
+   * });
    * status; // 0 when the tests passed
    * ```
    */
@@ -498,24 +728,34 @@ export class Pane {
    * pane's width wrapped is one line here, matched and returned whole, so the
    * result can be wider than the pane.
    *
-   * The screen is read at once, then again each time tmux reports that the
-   * pane printed, at most every 50 ms, and once a second besides. Use it to
-   * wait for a prompt, or for a full-screen program's first screen before
-   * typing into it. Giving up leaves the pane as it was: a timeout throws
+   * The screen is read at once. From tmux 3.8, output wakes another read at
+   * most every 50 ms, with a read once a second on a quiet pane. Earlier
+   * supported releases poll every 100 ms. Use it to wait for a prompt or a
+   * full-screen program's first screen before typing into it. The deadline
+   * covers setup and each read. A timeout throws
    * {@link WaitTimeoutError} and an abort throws {@link TmuxTransportError}
    * of kind `cancelled`. A pane whose program has exited without the text
    * rejects with {@link LibTmuxError}, and a pane that is gone, or goes during
    * the wait, with {@link ObjectNotFoundError}.
    *
-   * Requires tmux 3.8 or newer.
-   *
    * ```ts
-   * await using top = await server.spawn(["sh", "-c", "echo ready; exec cat"]);
-   * await top.pane.waitForText("ready", { timeoutMs: 10_000 }); // "ready"
+   * const shellCommand = "echo ready; exec cat";
+   * const worker = await server.newSession({ shellCommand });
+   * try {
+   *   const pane = worker.activePane;
+   *   if (pane === undefined) throw new Error("The worker has no active pane");
+   *   const line = await pane.waitForText("ready", { timeoutMs: 10_000 });
+   *   console.log(line); // ready
+   * } finally {
+   *   await worker.kill();
+   * }
    * ```
    */
   waitForText(pattern: string | RegExp, options?: ProgramWaitOptions): Promise<string> {
-    return waitForPaneText(runtimeForHandle(this), this.id, pattern, options);
+    return waitForPaneText(runtimeForHandle(this), this.id, pattern, {
+      ...options,
+      daemon: originGraphForHandle(this).capture.daemon,
+    });
   }
 
   /**
@@ -597,7 +837,7 @@ export class Pane {
   }
 
   /**
-   * Set this pane's title.
+   * Set this pane's title as literal text. A `#` stays part of the title.
    *
    * The title is what `#{pane_title}` reports and what a `pane-border-format`
    * draws; a program running in the pane can also set it through the terminal,
@@ -612,17 +852,26 @@ export class Pane {
   }
 
   /**
-   * Paste a named buffer into this pane, as if it were typed.
+   * Paste a named buffer into this pane.
    *
-   * The program running in the pane sees ordinary input, so a shell runs what
-   * arrives. {@link Server.loadBuffer} fills the buffer beforehand.
+   * By default the program receives ordinary input. With `bracketed: true`,
+   * tmux surrounds the text with paste delimiters if the program has enabled
+   * bracketed paste. Otherwise, the program receives ordinary input. Both
+   * modes use tmux's default newline conversion to carriage returns.
+   * {@link Server.loadBuffer} fills the buffer beforehand.
+   *
+   * The promise resolves when tmux has queued the input for the pane.
+   *
+   * @throws {@link TmuxCommandError} if tmux cannot find the buffer or pane.
+   * @throws {@link TmuxTransportError} if the paste is cancelled or the transport fails.
    *
    * ```ts
-   * await pane.pasteBuffer("greeting");
+   * await server.setBuffer("greeting", "# first line\n# second line\n");
+   * await pane.pasteBuffer("greeting", { bracketed: true });
    * ```
    */
-  pasteBuffer(name: string): Promise<void> {
-    return pasteBuffer(runtimeForHandle(this), this.id, name);
+  pasteBuffer(name: string, options: PasteBufferOptions = {}): Promise<void> {
+    return pasteBuffer(runtimeForHandle(this), this.id, name, options);
   }
 
   /**
@@ -678,6 +927,8 @@ export class Pane {
 
   /**
    * Move this pane out into a window of its own, in the session it is in.
+   *
+   * The new window's name is literal.
    *
    * tmux places a break with no destination in whichever session is current,
    * which is the attached one rather than this pane's.
@@ -742,7 +993,9 @@ export class Pane {
    * Show a menu over the client showing this pane.
    *
    * ```ts
-   * await pane.displayMenu("Actions", [{ command: "kill-pane", key: "k", name: "Kill" }]);
+   * await pane.displayMenu("Actions", [
+   *   { command: "kill-pane", key: "k", name: "Kill" },
+   * ]);
    * ```
    */
   displayMenu(title: string, items: readonly MenuItem[]): Promise<void> {
@@ -904,3 +1157,54 @@ export interface Pane extends AliasedFields<PaneRow, PaneAliasMap> {
 }
 
 installLiveHandlePrototype(Pane.prototype, PANE_ALIASES);
+
+/**
+ * Return the first matching pane and an outcome for every input slot.
+ *
+ * The first successful observation ends the group's owned reads. A failed pane
+ * leaves the others eligible, and duplicate panes retain distinct positions.
+ * @throws TypeError if a timeout or concurrency value is outside the accepted range.
+ *
+ * ```ts
+ * import { waitForAnyPaneText } from "libtmux";
+ *
+ * const shellCommand = "printf 'ready\\n'; sleep 30";
+ * const ready = await server.newSession({ shellCommand });
+ * const result = await waitForAnyPaneText(ready.panes.toArray(), "ready");
+ * if (result.outcome === "matched") result.match.observation; // "ready"
+ * ```
+ */
+export function waitForAnyPaneText(
+  panes: readonly Pane[],
+  pattern: string | RegExp,
+  options: PaneTextGroupOptions = {},
+): Promise<AnyPaneTextResult> {
+  return waitForPaneTextGroup(panes, pattern, options, true).then(({ match, outcome, outcomes }) =>
+    match === undefined ? { outcome, outcomes } : { match, outcome: "matched", outcomes },
+  );
+}
+
+/**
+ * Observe matching text in each pane and return every slot in input order.
+ *
+ * A missing pane retains its typed error. Expiry can return earlier matches,
+ * failures, and unfinished reads together. Captures are independent samples of
+ * each rendered screen.
+ * @throws TypeError if a timeout or concurrency value is outside the accepted range.
+ *
+ * ```ts
+ * import { waitForAllPaneText } from "libtmux";
+ *
+ * const shellCommand = "printf 'ready\\n'; sleep 30";
+ * const work = await server.newSession({ shellCommand });
+ * const result = await waitForAllPaneText(work.panes.toArray(), "ready");
+ * result.outcomes[0]?.status; // "complete"
+ * ```
+ */
+export function waitForAllPaneText(
+  panes: readonly Pane[],
+  pattern: string | RegExp,
+  options: PaneTextGroupOptions = {},
+): Promise<AllPaneTextResult> {
+  return waitForPaneTextGroup(panes, pattern, options, false);
+}

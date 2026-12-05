@@ -7,10 +7,13 @@ import {
   showResolvedOptions,
   unsetOption,
 } from "./_internal/operations/options.js";
+import { bindPlan } from "./_internal/operations/plan_origin.js";
 import {
   planKill,
   planRemoveWindowPlacement,
   planSplitWindow,
+  refuseStdin,
+  type Placement,
 } from "./_internal/operations/plans.js";
 import { runRawCommand } from "./_internal/operations/raw.js";
 import { refreshedHandle } from "./_internal/operations/refreshed.js";
@@ -29,7 +32,7 @@ import {
   removeWindowPlacement,
   rotateWindow,
   selectLayout,
-  selectTarget,
+  selectPlacement,
   unzoomTarget,
   swapWindows,
   unlinkWindow,
@@ -38,11 +41,13 @@ import {
   installLiveHandlePrototype,
   liveHandlesEqual,
   liveHandlesShareTmuxId,
+  originForHandle,
   originGraphForHandle,
   requireSameServer,
   runtimeForHandle,
   targetOf,
 } from "./_internal/runtime/live_handle.js";
+import type { TmuxOptionInput, TmuxOptionMap } from "./capabilities.js";
 import type { CommandOptions } from "./common.js";
 import type { AliasedFields, RowWithIdentities, WindowAliasMap } from "./field_types.js";
 import type { Pane } from "./pane.js";
@@ -52,12 +57,15 @@ import type { Session } from "./session.js";
 import type {
   CmdOptions,
   MoveWindowOptions,
+  PlanOptions,
   PlannedOperation,
   ResizeWindowOptions,
   RespawnOptions,
   SetHookOptions,
   SetOptionOptions,
   SplitOptions,
+  HookBindingName,
+  HookName,
 } from "./types.js";
 
 /** Resolve a destination session to its id, refusing one on another server. */
@@ -74,8 +82,11 @@ function destinationFor(
 export interface WindowPlans {
   readonly kill: () => PlannedOperation<void>;
   readonly removePlacement: () => PlannedOperation<void>;
-  /** @throws TypeError when `options` combines `direction` with `vertical`. */
-  readonly split: (options?: SplitOptions) => PlannedOperation<Pane>;
+  /**
+   * @throws TypeError when `options` combines `direction` with `vertical`, or
+   * carries `stdin`, which a plan cannot feed.
+   */
+  readonly split: (options?: PlanOptions<SplitOptions>) => PlannedOperation<Pane>;
 }
 
 /**
@@ -104,8 +115,12 @@ function inThisSession(window: Window, options: MoveWindowOptions): MoveWindowOp
  * `selectLayout` and `resize` act on the window itself, wherever it is linked,
  * and naming a session there would suggest a choice that does not exist.
  */
-function placementTarget(window: Window): string {
-  return `${window.format.session_id}:${window.format.window_index}`;
+function placementOf(window: Window): Placement {
+  return {
+    daemon: originForHandle(window).daemon,
+    target: `${window.format.session_id}:${window.format.window_index}`,
+    windowId: window.id,
+  };
 }
 
 /**
@@ -140,6 +155,8 @@ function placementTarget(window: Window): string {
  * handle was materialized against, so reading them issues no tmux command and
  * reports the instant the handle came from. The active pane is read through the
  * window because `pane_active` is per window, so every window has one.
+ * On tmux 3.8, `modalPane` holds the modal pane's ID, or `null` while no
+ * modal pane is open. {@link Server.formatSupport} checks the running daemon.
  *
  * - Held by the handle: {@link Window.panes}, {@link Window.session},
  *   {@link Window.linkedSessions}
@@ -148,9 +165,9 @@ function placementTarget(window: Window): string {
  * **Splitting and arranging.** A split resolves the pane it created. A layout is
  * a preset name or a layout string checked before it is sent, because two ranges
  * of tmux exit on a layout they cannot read; any layout unzooms the window first.
- * Resizing under tmux's default `window-size` is overwritten the next time an
- * attached client changes, and `plan` describes the same mutations for
- * {@link Server.batch} to run together.
+ * Resizing sets this window's `window-size` to `manual`. Use
+ * {@link Window.unsetOption} to restore the inherited sizing policy.
+ * The `plan` methods describe mutations for {@link Server.batch}.
  *
  * - Add a pane: {@link Window.split}
  * - Layout: {@link Window.selectLayout}, {@link Window.nextLayout},
@@ -267,7 +284,7 @@ export class Window {
    * hooks.get("window-renamed")?.[0];
    * ```
    */
-  showHooks(): Promise<ReadonlyMap<string, readonly string[]>> {
+  showHooks(): Promise<ReadonlyMap<HookName<"window">, readonly string[]>> {
     return showHooks(runtimeForHandle(this), "window", this.id);
   }
 
@@ -278,7 +295,11 @@ export class Window {
    * await window.setHook("window-renamed", "display-message 'renamed'");
    * ```
    */
-  setHook(name: string, command: string, options?: SetHookOptions): Promise<void> {
+  setHook(
+    name: HookBindingName<"window">,
+    command: string,
+    options?: SetHookOptions,
+  ): Promise<void> {
     return setHook(runtimeForHandle(this), "window", this.id, name, command, options);
   }
 
@@ -289,7 +310,7 @@ export class Window {
    * await window.unsetHook("window-renamed");
    * ```
    */
-  unsetHook(name: string): Promise<void> {
+  unsetHook(name: HookBindingName<"window">): Promise<void> {
     return unsetHook(runtimeForHandle(this), "window", this.id, name);
   }
 
@@ -305,7 +326,7 @@ export class Window {
    * options.get("automatic-rename");
    * ```
    */
-  showOptions(options?: CommandOptions): Promise<ReadonlyMap<string, string>> {
+  showOptions(options?: CommandOptions): Promise<TmuxOptionMap<"window">> {
     return showOptions(runtimeForHandle(this), "window", this.id, options);
   }
 
@@ -320,7 +341,7 @@ export class Window {
    * (await window.showResolvedOptions()).get("main-pane-width");
    * ```
    */
-  showResolvedOptions(options?: CommandOptions): Promise<ReadonlyMap<string, string>> {
+  showResolvedOptions(options?: CommandOptions): Promise<TmuxOptionMap<"window">> {
     return showResolvedOptions(runtimeForHandle(this), "window", this.id, options);
   }
 
@@ -331,7 +352,11 @@ export class Window {
    * await window.setOption("automatic-rename", "off");
    * ```
    */
-  setOption(name: string, value: string, options?: SetOptionOptions): Promise<void> {
+  setOption(
+    name: TmuxOptionInput<"window">,
+    value: string,
+    options?: SetOptionOptions,
+  ): Promise<void> {
     return setOption(runtimeForHandle(this), "window", this.id, name, value, options);
   }
 
@@ -342,7 +367,7 @@ export class Window {
    * await window.unsetOption("automatic-rename");
    * ```
    */
-  unsetOption(name: string): Promise<void> {
+  unsetOption(name: TmuxOptionInput<"window">): Promise<void> {
     return unsetOption(runtimeForHandle(this), "window", this.id, name);
   }
 
@@ -374,9 +399,12 @@ export class Window {
    */
   get plan(): WindowPlans {
     return {
-      kill: () => planKill("kill-window", this.id),
-      removePlacement: () => planRemoveWindowPlacement(placementTarget(this)),
-      split: (options?: SplitOptions) => planSplitWindow(this.id, options),
+      kill: () => bindPlan(this, planKill("kill-window", this.id)),
+      removePlacement: () => bindPlan(this, planRemoveWindowPlacement(placementOf(this))),
+      split: (options?: PlanOptions<SplitOptions>) => {
+        refuseStdin(options, "window.plan.split");
+        return bindPlan(this, planSplitWindow(this.id, options));
+      },
     };
   }
 
@@ -422,9 +450,8 @@ export class Window {
   /**
    * Resize this window, by a direction, to a size, or to what its clients allow.
    *
-   * Under tmux's default `window-size` a window tracks its attached clients,
-   * which will overwrite this the next time they change; `window-size manual`
-   * is what makes a size of your own stick.
+   * tmux sets the window's local `window-size` to `manual`. Call
+   * `window.unsetOption("window-size")` to resume its inherited sizing policy.
    *
    * ```ts
    * await window.resize({ height: 30, width: 100 });
@@ -475,7 +502,7 @@ export class Window {
   }
 
   /**
-   * Rename this window.
+   * Give this window a literal name. A `#` stays part of the name.
    *
    * ```ts
    * await window.rename("editor");
@@ -500,7 +527,7 @@ export class Window {
    */
   move(options: MoveWindowOptions = {}): Promise<void> {
     options = destinationFor(this, options, "move");
-    return moveWindow(runtimeForHandle(this), placementTarget(this), inThisSession(this, options));
+    return moveWindow(runtimeForHandle(this), placementOf(this), inThisSession(this, options));
   }
 
   /**
@@ -534,7 +561,7 @@ export class Window {
    * ```
    */
   unlink(): Promise<void> {
-    return unlinkWindow(runtimeForHandle(this), placementTarget(this));
+    return unlinkWindow(runtimeForHandle(this), placementOf(this));
   }
 
   /**
@@ -545,7 +572,7 @@ export class Window {
    * ```
    */
   removePlacement(): Promise<void> {
-    return removeWindowPlacement(runtimeForHandle(this), placementTarget(this));
+    return removeWindowPlacement(runtimeForHandle(this), placementOf(this));
   }
 
   /**
@@ -557,7 +584,7 @@ export class Window {
    */
   swapWith(other: Window): Promise<void> {
     requireSameServer(this, other, "swapWith");
-    return swapWindows(runtimeForHandle(this), placementTarget(this), placementTarget(other));
+    return swapWindows(runtimeForHandle(this), placementOf(this), placementOf(other));
   }
 
   /**
@@ -607,7 +634,7 @@ export class Window {
    * ```
    */
   select(): Promise<void> {
-    return selectTarget(runtimeForHandle(this), "select-window", placementTarget(this));
+    return selectPlacement(runtimeForHandle(this), placementOf(this));
   }
 
   /**

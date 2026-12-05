@@ -1,15 +1,25 @@
 import type { CommandOptions, CommandResult } from "../../common.js";
 import type { DaemonGuard } from "../../engine.js";
-import { LibTmuxError, TmuxCommandError, TmuxServerRestartedError } from "../../errors.js";
+import {
+  LibTmuxError,
+  TmuxCommandError,
+  TmuxServerRestartedError,
+  TmuxTransportError,
+} from "../../errors.js";
 import type { TmuxVersion } from "../../types.js";
-import { invalidateRuntimeEpoch, lastObservedDaemon } from "../runtime/context.js";
+import { lastObservedDaemon, observeDaemonRefusal } from "../runtime/context.js";
 import type { RuntimeContext } from "../runtime/context.js";
 import { parseTmuxVersion } from "../runtime/tmux_version.js";
 import { executableProbe, executableVersion, requireCoreVersion } from "../support/versions.js";
 import { reachesUnboundedCommand } from "../transport/bounded_transport.js";
 import { carriesTmuxId } from "../transport/daemon_guard.js";
-import type { RawCommandResult } from "../transport/types.js";
+import type { CommandScheduling, RawCommandResult } from "../transport/types.js";
 import { adaptRawResult, prepareCommandRequest, prepareInvocationRequest } from "./request.js";
+
+/** Encode a literal for a tmux argument that expands formats. */
+export function literalFormat(value: string): string {
+  return value.replaceAll("#", "##");
+}
 
 /**
  * The deadline one invocation runs under.
@@ -30,11 +40,6 @@ function deadlineFor(
     ([name]) => name !== undefined && reachesUnboundedCommand(name),
   );
   return waitsOnPerson ? undefined : runtime.timeoutMs;
-}
-
-interface ExecutedCommand {
-  readonly raw: RawCommandResult;
-  readonly result: CommandResult;
 }
 
 /** Options for a command meant for one daemon, whichever this runtime last reached. */
@@ -61,7 +66,7 @@ async function executeCommand(
   args: readonly string[],
   options: PinnedCommandOptions,
   rawOutput = false,
-): Promise<ExecutedCommand> {
+): Promise<RawCommandResult> {
   const { timeoutMs, ...rest } = options;
   const deadline = deadlineFor(runtime, [args], timeoutMs);
   const daemon = guardFor(runtime, args, options.daemon);
@@ -76,14 +81,11 @@ async function executeCommand(
       }),
     );
   } catch (error) {
-    // The daemon this runtime believed in is gone. Moving the epoch on is what
-    // makes every other handle from it refuse locally, instead of each one
-    // learning the same thing from tmux one command at a time.
-    if (error instanceof TmuxServerRestartedError) invalidateRuntimeEpoch(runtime);
+    if (error instanceof TmuxServerRestartedError) observeDaemonRefusal(runtime, daemon);
     throw error;
   }
-  const result = adaptRawResult(raw);
-  if (result.exitCode !== 0) {
+  if (raw.exitCode !== 0) {
+    const result = adaptRawResult(raw);
     const target = args.indexOf("-t");
     throw new TmuxCommandError({
       args,
@@ -93,7 +95,7 @@ async function executeCommand(
       ...(target === -1 ? {} : { target: args[target + 1] }),
     });
   }
-  return { raw, result };
+  return raw;
 }
 
 /**
@@ -114,16 +116,25 @@ export async function runCommand(
   args: readonly string[],
   options: PinnedCommandOptions = {},
 ): Promise<readonly string[]> {
-  return (await executeCommand(runtime, args, options)).result.stdout;
+  return (await runCommandResult(runtime, args, options)).stdout;
+}
+
+/** Run one guarded command while retaining its native result for an operation report. */
+export async function runCommandResult(
+  runtime: RuntimeContext,
+  args: readonly string[],
+  options: PinnedCommandOptions = {},
+): Promise<CommandResult> {
+  return adaptRawResult(await executeCommand(runtime, args, options));
 }
 
 /** Run one tmux command and return its unmodified stdout bytes. */
 export async function runCommandBytes(
   runtime: RuntimeContext,
   args: readonly string[],
-  options: CommandOptions = {},
+  options: PinnedCommandOptions = {},
 ): Promise<Uint8Array> {
-  return new Uint8Array((await executeCommand(runtime, args, options, true)).raw.stdout);
+  return new Uint8Array((await executeCommand(runtime, args, options, true)).stdout);
 }
 
 /**
@@ -137,7 +148,21 @@ export async function runCommands(
   runtime: RuntimeContext,
   commands: readonly (readonly string[])[],
   options: PinnedCommandOptions = {},
+  startup?: "no-start",
 ): Promise<readonly string[]> {
+  return (await runCommandsResult(runtime, commands, options, { startup })).stdout;
+}
+
+/** Run one guarded invocation while retaining its native result. */
+export async function runCommandsResult(
+  runtime: RuntimeContext,
+  commands: readonly (readonly string[])[],
+  options: PinnedCommandOptions = {},
+  invocation: {
+    readonly startup?: "no-start" | undefined;
+    readonly scheduling?: CommandScheduling;
+  } = {},
+): Promise<CommandResult> {
   const { timeoutMs, ...rest } = options;
   const deadline = deadlineFor(runtime, commands, timeoutMs);
   const flat = commands.flat();
@@ -145,14 +170,20 @@ export async function runCommands(
   let raw: RawCommandResult;
   try {
     raw = await runtime.transport.execute(
-      prepareInvocationRequest(runtime.connection, commands, {
-        ...rest,
-        ...(daemon === undefined ? {} : { daemonGuard: daemon }),
-        ...(deadline === undefined ? {} : { timeoutMs: deadline }),
-      }),
+      prepareInvocationRequest(
+        runtime.connection,
+        commands,
+        {
+          ...rest,
+          ...(daemon === undefined ? {} : { daemonGuard: daemon }),
+          ...(deadline === undefined ? {} : { timeoutMs: deadline }),
+        },
+        invocation.startup,
+      ),
+      invocation.scheduling,
     );
   } catch (error) {
-    if (error instanceof TmuxServerRestartedError) invalidateRuntimeEpoch(runtime);
+    if (error instanceof TmuxServerRestartedError) observeDaemonRefusal(runtime, daemon);
     throw error;
   }
   const result = adaptRawResult(raw);
@@ -166,7 +197,7 @@ export async function runCommands(
       ...(target === -1 ? {} : { target: flat[target + 1] }),
     });
   }
-  return result.stdout;
+  return result;
 }
 
 /** The configured executable's own version: the tmux a command on a cold socket starts. */
@@ -192,29 +223,34 @@ export async function executableTmuxVersion(
   return parseTmuxVersion(own);
 }
 
-/**
- * Whether a command failed only because no daemon is listening on the socket,
- * as opposed to a daemon that answered and refused the command, or a socket a
- * caller has no permission to reach.
- */
-export function isColdEndpoint(error: unknown): boolean {
-  const reason =
-    error instanceof TmuxCommandError
-      ? error.stderr.join("\n").trim()
-      : error instanceof LibTmuxError
-        ? error.message.replace(/^cannot reach tmux: /u, "")
-        : "";
+function endpointFailureReason(error: unknown): string {
+  if (error instanceof TmuxCommandError) return error.stderr.join("\n").trim();
+  if (error instanceof LibTmuxError) return error.message.replace(/^cannot reach tmux: /u, "");
+  return "";
+}
+
+function absentEndpointReason(reason: string): boolean {
   return (
     reason.startsWith("no server running on ") ||
     (reason.startsWith("error connecting to ") && reason.endsWith(" (No such file or directory)"))
   );
 }
 
+/**
+ * Whether a command failed only because no daemon is listening on the socket,
+ * as opposed to a daemon that answered and refused the command, or a socket a
+ * caller has no permission to reach.
+ */
+export function isColdEndpoint(error: unknown): boolean {
+  return absentEndpointReason(endpointFailureReason(error));
+}
+
 /** Whether a command failed because its daemon was gone, before it connected or after. */
 export function isServerGone(error: unknown): boolean {
+  const reason = endpointFailureReason(error);
   return (
-    isColdEndpoint(error) ||
-    (error instanceof TmuxCommandError &&
-      error.stderr.join("\n").trim() === "server exited unexpectedly")
+    absentEndpointReason(reason) ||
+    (reason === "server exited unexpectedly" &&
+      (!(error instanceof TmuxTransportError) || error.kind === "protocol"))
   );
 }

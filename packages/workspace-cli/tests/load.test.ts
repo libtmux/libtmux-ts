@@ -86,6 +86,60 @@ async function fixture(
   );
 }
 
+test.each([
+  ["omitted", {}],
+  ["null", { windows: null }],
+  ["bare", { windows: [null] }],
+])(
+  "load creates the implicit window for %s windows and inherits the session directory",
+  async (name, config) => {
+    await fixture(async (server, directory, run) => {
+      await writeFile(
+        join(directory, "blank.json"),
+        JSON.stringify({
+          session_name: name,
+          start_directory: directory,
+          ...config,
+        }),
+      );
+      const result = await run(["load", "blank.json", "-d", "--json"]);
+      expect(result.code, result.stderr).toBe(0);
+      const session = (await server.snapshot()).sessions.one({ name });
+      expect(session.windows.count()).toBe(1);
+      expect(session.panes.one().currentPath).toBe(directory);
+    });
+  },
+);
+
+test("load accepts an unwrapped command mapping with its enter policy", async () => {
+  await fixture(async (server, directory, run) => {
+    const cmd = "printf held > a";
+    const resultPath = join(directory, "b");
+    await writeFile(
+      join(directory, "pane.json"),
+      JSON.stringify({
+        session_name: "mapped",
+        start_directory: directory,
+        windows: [{ panes: [{ cmd, enter: false }] }],
+      }),
+    );
+    const result = await run(["load", "pane.json", "-d", "--json"]);
+    expect(result.code, result.stderr).toBe(0);
+    const window = (await server.snapshot()).sessions.one({ name: "mapped" }).windows.one();
+    await window.resize({ width: 24 });
+    const pane = window.panes.one();
+    expect(await Bun.file(resultPath).exists()).toBe(false);
+    // The suffix can move the file only if it reaches the same command line.
+    await pane.sendKeys(" && mv a b", { literal: true });
+    const submitted = performance.now() + 5000;
+    /* eslint-disable no-await-in-loop -- Wait for the submitted command to rename its output. */
+    while (!(await Bun.file(resultPath).exists()) && performance.now() < submitted)
+      await Bun.sleep(25);
+    /* eslint-enable no-await-in-loop */
+    expect(await readFile(resultPath, "utf8")).toBe("held");
+  });
+});
+
 test("load starts the tmux server itself when the socket has no daemon", async () => {
   const directory = await makeTestDirectory("ltx-workspace-cli-cold-");
   const socketPath = join(directory, "sock");
@@ -318,7 +372,7 @@ test("native metadata and empty extensions preserve enter false command control"
     const before = (await server.snapshot()).sessions.one({ name: "fixture" });
     const source = join(root, "controls.json");
     const marker = join(root, "command-ran");
-    const cmd = "printf executed > command-ran";
+    const cmd = "printf executed > staged";
     await writeFile(
       source,
       JSON.stringify({
@@ -341,10 +395,11 @@ test("native metadata and empty extensions preserve enter false command control"
     });
     expect(child.code, child.stdout + child.stderr).toBe(0);
     const snapshot = await server.snapshot();
-    const pane = snapshot.sessions.one({ name: "controls" }).windows.at(0)!.panes.at(0)!;
-    expect((await pane.capture()).join("\n")).toContain(cmd);
+    const window = snapshot.sessions.one({ name: "controls" }).windows.one();
+    await window.resize({ width: 24 });
+    const pane = window.panes.one();
     expect(await Bun.file(marker).exists()).toBe(false);
-    await pane.sendKeys("Enter", { literal: false, enter: false });
+    await pane.sendKeys(" && mv staged command-ran", { literal: true });
     const deadline = Date.now() + 5000;
     // eslint-disable-next-line no-await-in-loop -- Observe the submitted command's side effect.
     while (Date.now() < deadline && !(await Bun.file(marker).exists())) await Bun.sleep(10);
@@ -352,6 +407,85 @@ test("native metadata and empty extensions preserve enter false command control"
     expect(snapshot.sessions.one({ name: "fixture" }).id).toBe(before.id);
   });
 });
+
+test("an unset command enter uses the pane default after enter false", async () => {
+  await fixture(async (_server, root, run) => {
+    const source = join(root, "enter-default.json");
+    const marker = join(root, "submitted");
+    await writeFile(
+      source,
+      JSON.stringify({
+        session_name: "enter-default",
+        start_directory: root,
+        windows: [
+          {
+            panes: [
+              {
+                enter: true,
+                shell_command: [{ cmd: ": ; ", enter: false }, "printf executed > submitted"],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    const loaded = await run(["load", source, "-d", "--json"]);
+    expect(loaded.code, loaded.stderr).toBe(0);
+    const deadline = Date.now() + 3000;
+    // eslint-disable-next-line no-await-in-loop -- The load returns before the shell writes the receipt.
+    while (Date.now() < deadline && !(await Bun.file(marker).exists())) await Bun.sleep(10);
+    expect(await readFile(marker, "utf8").catch(() => "")).toBe("executed");
+  });
+}, 15_000);
+
+test("command delay overrides leave later commands using the pane defaults", async () => {
+  await fixture(async (_server, root, run) => {
+    const source = join(root, "delay-defaults.json");
+    const marker = join(root, "timestamps");
+    const cmd = `'${process.execPath}' -e 'process.stdout.write(Date.now() + "\\n")' >> timestamps`;
+    await writeFile(
+      source,
+      JSON.stringify({
+        session_name: "delay-defaults",
+        start_directory: root,
+        windows: [
+          {
+            panes: [
+              {
+                sleep_before: 0.6,
+                sleep_after: 0.6,
+                shell_command: [
+                  { cmd, sleep_before: null, sleep_after: null },
+                  { cmd, sleep_before: 0, sleep_after: null },
+                  { cmd, sleep_after: 0 },
+                  { cmd, sleep_before: null },
+                  { cmd, sleep_before: 0, sleep_after: 0 },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    const loaded = await run(["load", source, "-d", "--json"]);
+    expect(loaded.code, loaded.stderr).toBe(0);
+    const deadline = Date.now() + 3000;
+    let stamps: number[] = [];
+    /* eslint-disable no-await-in-loop -- Wait for all five timestamps from the pane. */
+    while (Date.now() < deadline && stamps.length < 5) {
+      const text = await readFile(marker, "utf8").catch(() => "");
+      stamps = text.trim().split("\n").filter(Boolean).map(Number);
+      if (stamps.length < 5) await Bun.sleep(10);
+    }
+    /* eslint-enable no-await-in-loop */
+    expect(stamps).toHaveLength(5);
+    const gaps = stamps.slice(1).map((stamp, index) => stamp - stamps[index]!);
+    expect(gaps[0]).toBeLessThan(400);
+    expect(gaps[1]).toBeGreaterThan(400);
+    expect(gaps[2]).toBeLessThan(400);
+    expect(gaps[3]).toBeGreaterThan(400);
+  });
+}, 15_000);
 
 extensionTest("Python plugin output stays separate from native ownership records", async () => {
   await fixture(async (server, root, run) => {
@@ -937,6 +1071,16 @@ test("native load sets environment before commands and preserves existing sessio
   await fixture(async (server, root, run) => {
     const marker = join(root, "marker");
     const config = join(root, "workspace.json");
+    const release = join(root, "release-prompt");
+    const keeper = (await server.sessions()).one({ name: "fixture" });
+    // Keep the private pane's prompt quiet until the CLI has sent its startup command.
+    await server.setEnvironment("LIBTMUX_TEST_PROMPT_RELEASE", release);
+    await server.setGlobalOption("session", "default-shell", "/bin/bash");
+    await server.setGlobalOption(
+      "session",
+      "default-command",
+      'while [ ! -f "$LIBTMUX_TEST_PROMPT_RELEASE" ]; do sleep 0.02; done; exec /bin/bash --noprofile --norc -i',
+    );
     await writeFile(
       config,
       JSON.stringify({
@@ -955,27 +1099,46 @@ test("native load sets environment before commands and preserves existing sessio
     );
     const first = await run(["load", config, "-d", "--json"]);
     expect(first.code).toBe(0);
-    expect(first.stderr).toBe("");
     expect(JSON.parse(first.stdout)).toMatchObject({
       schema_version: 1,
       command: "load",
       status: "ok",
     });
     const created = (await server.snapshot()).sessions.one({ name: "local-cli" });
+    const editor = created.windows.one({ name: "editor" });
     expect(created.windows.length).toBe(2);
-    expect(created.windows.one({ name: "editor" }).panes.length).toBe(2);
-    expect(Number(created.windows.one({ name: "editor" }).index)).toBe(4);
+    expect(editor.panes.length).toBe(2);
+    expect(Number(editor.index)).toBe(4);
+    expect(
+      first.stderr
+        .trimEnd()
+        .split("\n")
+        .map((line) => JSON.parse(line)),
+    ).toEqual([
+      {
+        schema_version: 1,
+        event: "warning",
+        level: "warning",
+        input_index: 0,
+        pane_id: editor.panes.at(0)!.id,
+        message: "Pane readiness timed out; sending commands",
+        time: expect.any(String),
+      },
+    ]);
+    expect(await Bun.file(marker).exists()).toBe(false);
+    await writeFile(release, "");
     const deadline = Date.now() + 10_000;
     // eslint-disable-next-line no-await-in-loop -- Poll the command side effect until its deadline.
     while (Date.now() < deadline && !(await Bun.file(marker).exists())) await Bun.sleep(20);
     if (!(await Bun.file(marker).exists()))
       throw new Error(
-        `Command did not run: ${JSON.stringify(await created.windows.one({ name: "editor" }).panes.at(0)!.capture())}`,
+        `Command did not run: ${JSON.stringify(await editor.panes.at(0)!.capture())}`,
       );
     expect(await readFile(marker, "utf8")).toBe("ready");
     await created.newWindow({ name: "extra" });
     expect((await run(["load", config, "-d", "--json"])).code).toBe(0);
     expect((await server.snapshot()).sessions.one({ name: "local-cli" }).windows.length).toBe(3);
+    expect((await server.sessions()).one({ name: "fixture" }).id).toBe(keeper.id);
   });
 });
 

@@ -67,36 +67,31 @@ const runners = new Map<string, number>([
 
 const failures: string[] = [];
 
-const packageReadmes = [
-  "README.md",
-  "packages/libtmux/README.md",
-  "packages/mcp/README.md",
-  "packages/workspace/README.md",
-] as const;
-
 const platformClaims = [
   "Runs on Linux, including WSL.",
   "macOS is supported on a best-effort basis, and CI coverage for it is highly limited.",
 ] as const;
 
-/** Every package this workspace publishes, read from the manifests. */
-async function publishedPackages(): Promise<ReadonlyMap<string, string>> {
-  const packages = new Map<string, string>();
-  const listing = await Array.fromAsync(
+/** Published manifest paths and the release contracts that the docs name. */
+async function publishedManifests() {
+  const paths = await Array.fromAsync(
     new Bun.Glob("packages/*/package.json").scan({ cwd: repositoryRoot }),
   );
-  for (const manifest of listing) {
-    // eslint-disable-next-line no-await-in-loop -- a handful of manifests, read in order.
-    const parsed = (await Bun.file(join(repositoryRoot, manifest)).json()) as {
-      name?: string;
-      private?: boolean;
-      version?: string;
-    };
-    if (parsed.name === undefined || parsed.private === true) continue;
-    if (parsed.version === undefined) throw new Error(`${manifest} has no version`);
-    packages.set(parsed.name, parsed.version);
-  }
-  return packages;
+  const manifests = await Promise.all(
+    paths.toSorted().map(async (path) => {
+      const manifest = (await Bun.file(join(repositoryRoot, path)).json()) as {
+        name?: string;
+        private?: boolean;
+        version?: string;
+        engines?: { bun?: string };
+      };
+      if (manifest.private === true) return undefined;
+      if (!manifest.name || !manifest.version)
+        throw new Error(`${path} needs a package name and version`);
+      return { path, name: manifest.name, version: manifest.version, bun: manifest.engines?.bun };
+    }),
+  );
+  return manifests.filter((manifest) => manifest !== undefined);
 }
 
 interface FencedBlock {
@@ -180,7 +175,12 @@ function consoleCommands(markdown: string): readonly { command: string; line: nu
   return commands;
 }
 
-const packages = await publishedPackages();
+const published = await publishedManifests();
+const packages = new Map(published.map(({ name, version }) => [name, version]));
+const packageReadmes = [
+  "README.md",
+  ...published.map(({ path }) => path.replace(/package\.json$/u, "README.md")),
+];
 
 const listed = await new Bun.$.Shell()`git ls-files "*.md"`.cwd(repositoryRoot).text();
 const files = listed
@@ -265,7 +265,7 @@ for (const file of files) {
 }
 
 for (const file of packageReadmes) {
-  // eslint-disable-next-line no-await-in-loop -- four public contracts, reported in package order.
+  // eslint-disable-next-line no-await-in-loop -- report each published package in manifest order.
   const markdown = await Bun.file(join(repositoryRoot, file)).text();
   const prose = markdown.replace(/\s+/gu, " ");
   for (const claim of platformClaims) {
@@ -441,6 +441,7 @@ const bunMatrix = ciMatrix.bun;
 
 const rootManifest = (await Bun.file(join(repositoryRoot, "package.json")).json()) as {
   readonly packageManager?: unknown;
+  readonly engines?: { readonly bun?: string };
 };
 const packageManagerBun = bunFromPackageManager(
   typeof rootManifest.packageManager === "string" ? rootManifest.packageManager : "",
@@ -462,40 +463,24 @@ if (pinParagraph === undefined) {
   );
 }
 
-/**
- * Every benchmark script is named by the page that reports benchmarks.
- *
- * `bench-control.ts` existed, had a unit test, and appeared nowhere in
- * `docs/benchmarks.md` — so the workload that measures backpressure and
- * reconnection was invisible from the page a reader goes to for exactly that.
- * Nothing would have said so.
- */
+// Keep both flat benchmark commands and commands in a script directory reachable from the benchmark page.
 const benchmarksPath = "packages/libtmux/docs/benchmarks.md";
 const benchmarksPage = await Bun.file(join(repositoryRoot, benchmarksPath)).text();
 const benchScripts = Array.from(
-  new Bun.Glob("bench-*.ts").scanSync({ cwd: join(repositoryRoot, "packages/libtmux/scripts") }),
+  new Bun.Glob("**/bench-*.ts").scanSync({ cwd: join(repositoryRoot, "packages/libtmux/scripts") }),
 ).toSorted((left, right) => left.localeCompare(right));
+if (benchScripts.length === 0)
+  failures.push("No benchmark commands found in packages/libtmux/scripts");
 for (const script of benchScripts) {
   if (!benchmarksPage.includes(script)) {
     failures.push(`${benchmarksPath}: does not name packages/libtmux/scripts/${script}`);
   }
 }
 
-const engineManifests = [
-  "package.json",
-  "packages/libtmux/package.json",
-  "packages/mcp/package.json",
-  "packages/workspace/package.json",
-] as const;
-const engines = await Promise.all(
-  engineManifests.map(async (path) => {
-    const manifest = (await Bun.file(join(repositoryRoot, path)).json()) as {
-      readonly engines?: { readonly bun?: unknown };
-    };
-    const bun = manifest.engines?.bun;
-    return { path, spec: typeof bun === "string" ? bun : "" };
-  }),
-);
+const engines = [
+  { path: "package.json", spec: rootManifest.engines?.bun ?? "" },
+  ...published.map(({ path, bun }) => ({ path, spec: bun ?? "" })),
+];
 
 if (packageManagerBun !== undefined && pinParagraph !== undefined) {
   failures.push(

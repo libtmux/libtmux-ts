@@ -1,4 +1,4 @@
-import type { Server } from "libtmux";
+import type { Pane, PaneScreenFrame, Server } from "libtmux";
 
 /**
  * Move text through a tmux buffer, and read what a pane is showing.
@@ -38,4 +38,30 @@ export async function readPane(server: Server): Promise<readonly string[]> {
   const pane = session.activePane;
   if (pane === undefined) throw new Error("a new session always has one pane");
   return pane.capture({ start: -100 });
+}
+
+/** Read recorded history-entry times as UTC dates on tmux 3.8 or newer. */
+export async function readPaneHistory(
+  pane: Pane,
+): Promise<readonly { time: string; text: string }[]> {
+  const rows = await pane.captureRows({ start: -100 });
+  return rows.flatMap(({ historyEnteredAt, text }) =>
+    historyEnteredAt === null
+      ? []
+      : [{ time: new Date(historyEnteredAt * 1000).toISOString(), text }],
+  );
+}
+
+/** Read screen frames until one shows the build's completion line. */
+export async function waitForScreenMarker(
+  pane: Pane,
+  marker: string,
+): Promise<PaneScreenFrame> {
+  await using screens = pane.watchScreen({
+    signal: AbortSignal.timeout(5_000),
+  });
+  for await (const frame of screens) {
+    if (frame.lines.some((line) => line.includes(marker))) return frame;
+  }
+  throw new Error(`the pane screen never showed ${marker}`);
 }

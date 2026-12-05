@@ -26,3 +26,10 @@ coverage/
 # CLAUDE.md itself is tracked; only the local overrides are ignored.
 CLAUDE.local.md
 .claude/settings.local.json
+
+# Local development endpoints and credentials
+.env
+.env.*
+!.env.example
+.mise.local.toml
+mise.local.toml

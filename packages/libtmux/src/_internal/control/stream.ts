@@ -1,8 +1,25 @@
-import { LibTmuxError } from "../../errors.js";
-import type { TmuxEvent, TmuxEventStream as PublicEventStream } from "../../types.js";
+import type { PaneIdInput } from "../../common.js";
+import { LibTmuxError, OutputLostError } from "../../errors.js";
+import type {
+  ArmedPaneTextMatch,
+  PaneTextMatchOptions,
+  TmuxEvent,
+  TmuxEventStream as PublicEventStream,
+} from "../../types.js";
+import { parsePaneId } from "../runtime/ids.js";
 import { timerDuration } from "../timing.js";
+import { PaneTextMatch } from "./text_match.js";
 
 export const DEFAULT_BUFFER_SIZE = 1024;
+export const DEFAULT_OUTPUT_BYTES: number = 1024 * 1024;
+
+function outputSize(event: TmuxEvent): number {
+  return event.kind === "output" ? (event.bytes?.byteLength ?? 0) : 0;
+}
+
+const DEFAULT_WAIT_TIMEOUT_MS = 30_000;
+const MAX_TEXT_MATCH_LENGTH = 4_096;
+const MAX_PENDING_TEXT_MATCHES = 32;
 
 /**
  * A bounded FIFO that overwrites its oldest entry rather than growing.
@@ -19,9 +36,13 @@ class EventRing {
   #head = 0;
   #count = 0;
   #dropped = 0;
+  #bytes = 0;
+  #droppedOutputBytes = 0;
+  readonly #maxOutputBytes: number;
 
-  constructor(capacity: number) {
+  constructor(capacity: number, maxOutputBytes: number) {
     this.#capacity = capacity;
+    this.#maxOutputBytes = maxOutputBytes;
   }
 
   get dropped(): number {
@@ -32,18 +53,25 @@ class EventRing {
     return this.#count;
   }
 
+  get droppedOutputBytes(): number {
+    return this.#droppedOutputBytes;
+  }
+
   push(event: TmuxEvent): void {
+    const bytes = outputSize(event);
+    if (bytes > this.#maxOutputBytes) {
+      this.#dropped += 1;
+      this.#droppedOutputBytes += bytes;
+      return;
+    }
+    while (this.#count > 0 && this.#bytes + bytes > this.#maxOutputBytes) this.#discard();
     if (this.#count === this.#slots.length) {
       if (this.#slots.length < this.#capacity) this.#grow();
-      else {
-        this.#slots[this.#head] = undefined;
-        this.#head = (this.#head + 1) % this.#capacity;
-        this.#count -= 1;
-        this.#dropped += 1;
-      }
+      else this.#discard();
     }
     this.#slots[(this.#head + this.#count) % this.#slots.length] = event;
     this.#count += 1;
+    this.#bytes += bytes;
   }
 
   shift(): TmuxEvent | undefined {
@@ -54,7 +82,14 @@ class EventRing {
     this.#slots[this.#head] = undefined;
     this.#head = (this.#head + 1) % this.#slots.length;
     this.#count -= 1;
+    this.#bytes -= event === undefined ? 0 : outputSize(event);
     return event;
+  }
+
+  #discard(): void {
+    const event = this.shift();
+    this.#dropped += 1;
+    this.#droppedOutputBytes += event === undefined ? 0 : outputSize(event);
   }
 
   /** Relay into a larger contiguous run, oldest first, and reset the head. */
@@ -80,6 +115,8 @@ class BufferedEventStream implements PublicEventStream {
   readonly #buffer: EventRing;
   readonly #onClose: () => Promise<void>;
   readonly #onReady: () => Promise<void>;
+  readonly #textMatches = new Set<PaneTextMatch>();
+  #waitingForAttachment = false;
   #closeOperation: Promise<void> | undefined;
   #closed = false;
   /**
@@ -94,8 +131,13 @@ class BufferedEventStream implements PublicEventStream {
   #iterated = false;
   #pending: (() => void) | undefined;
 
-  constructor(bufferSize: number, onClose: () => Promise<void>, onReady: () => Promise<void>) {
-    this.#buffer = new EventRing(bufferSize);
+  constructor(
+    bufferSize: number,
+    onClose: () => Promise<void>,
+    onReady: () => Promise<void>,
+    maxOutputBytes: number,
+  ) {
+    this.#buffer = new EventRing(bufferSize, maxOutputBytes);
     this.#onClose = onClose;
     this.#onReady = onReady;
   }
@@ -109,9 +151,68 @@ class BufferedEventStream implements PublicEventStream {
     return this.#buffer.dropped;
   }
 
+  get droppedOutputBytes(): number {
+    return this.#buffer.droppedOutputBytes;
+  }
+
+  async armTextMatch(
+    paneId: PaneIdInput,
+    text: string,
+    options: PaneTextMatchOptions = {},
+  ): Promise<ArmedPaneTextMatch> {
+    if (this.#closed) throw this.#failure ?? new OutputLostError("the tmux event stream closed");
+    const id = parsePaneId(paneId);
+    if (
+      typeof text !== "string" ||
+      text.length === 0 ||
+      text.length > MAX_TEXT_MATCH_LENGTH ||
+      !text.isWellFormed()
+    ) {
+      throw new TypeError("match text must contain 1 to 4096 UTF-16 code units and be well formed");
+    }
+    const timeoutMs = timerDuration("timeoutMs", options.timeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS);
+    if (this.#textMatches.size >= MAX_PENDING_TEXT_MATCHES) {
+      throw new LibTmuxError("a tmux event stream supports at most 32 pending text matches");
+    }
+    const match = new PaneTextMatch(id, text, timeoutMs, options.signal, (settled) => {
+      this.#textMatches.delete(settled);
+    });
+    this.#textMatches.add(match);
+    const armed = match.arm();
+    if (this.#textMatches.has(match)) this.#activateAfterAttachment();
+    return armed;
+  }
+
+  #activateAfterAttachment(): void {
+    // Share one ready listener even if matches cancel while an attach is pending.
+    if (this.#waitingForAttachment) return;
+    this.#waitingForAttachment = true;
+    void Promise.resolve()
+      .then(() => this.ready())
+      .then(
+        () => {
+          this.#waitingForAttachment = false;
+          for (const match of this.#textMatches) match.activate();
+        },
+        (error: unknown) => {
+          this.#waitingForAttachment = false;
+          this.#rejectTextMatches(error);
+        },
+      );
+  }
+
+  #rejectTextMatches(reason: unknown): void {
+    for (const match of this.#textMatches) match.reject(reason);
+  }
+
   push(event: TmuxEvent): void {
     if (this.#closed) return;
-    this.#buffer.push(event);
+    const ownedEvent =
+      event.kind === "output" && event.bytes !== undefined
+        ? { ...event, bytes: new Uint8Array(event.bytes) }
+        : event;
+    for (const match of this.#textMatches) match.push(ownedEvent);
+    this.#buffer.push(ownedEvent);
     this.#wake();
   }
 
@@ -126,6 +227,7 @@ class BufferedEventStream implements PublicEventStream {
   cancel(): void {
     this.#ended ??= "closed";
     this.#closed = true;
+    this.#rejectTextMatches(new OutputLostError("the tmux event stream closed"));
     this.#wake();
   }
 
@@ -133,6 +235,7 @@ class BufferedEventStream implements PublicEventStream {
     this.#failure ??= failure;
     this.#ended ??= "finished";
     this.#closed = true;
+    this.#rejectTextMatches(this.#failure ?? new OutputLostError("the tmux event stream ended"));
     this.#wake();
   }
 
@@ -174,7 +277,7 @@ class BufferedEventStream implements PublicEventStream {
     matches: (event: TmuxEvent) => unknown,
     options: { readonly timeoutMs?: number } = {},
   ): Promise<TmuxEvent | undefined> {
-    const timeoutMs = timerDuration("timeoutMs", options.timeoutMs ?? 30_000);
+    const timeoutMs = timerDuration("timeoutMs", options.timeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS);
     const deadline = setTimeout(() => void this.close(), timeoutMs);
     try {
       for await (const event of this) {
@@ -194,9 +297,7 @@ class BufferedEventStream implements PublicEventStream {
 
   close(): Promise<void> {
     if (this.#closeOperation !== undefined) return this.#closeOperation;
-    this.#ended ??= "closed";
-    this.#closed = true;
-    this.#wake();
+    this.cancel();
     this.#closeOperation = Promise.resolve().then(this.#onClose);
     return this.#closeOperation;
   }
@@ -220,11 +321,12 @@ export function createEventStream(
   onClose: () => Promise<void>,
   bufferSize: number = DEFAULT_BUFFER_SIZE,
   onReady: () => Promise<void> = () => Promise.resolve(),
+  maxOutputBytes: number = Infinity,
 ): EventSink {
   if (!Number.isInteger(bufferSize) || bufferSize < 1) {
     throw new TypeError("bufferSize must be a positive integer");
   }
-  const stream = new BufferedEventStream(bufferSize, onClose, onReady);
+  const stream = new BufferedEventStream(bufferSize, onClose, onReady, maxOutputBytes);
   return {
     cancel: () => {
       stream.cancel();

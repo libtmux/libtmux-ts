@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { Buffer } from "node:buffer";
 import { constants } from "node:os";
 import { fileURLToPath } from "node:url";
-import { lastPayload } from "../../src/_internal/operations/pane_wait.js";
+import { eventFields } from "../../src/_internal/operations/events.js";
 import { signalName } from "../../src/_internal/operations/program.js";
 import { MarkFilter, markSequences } from "../../src/_internal/operations/program_stream.js";
 
@@ -60,7 +61,7 @@ describe("event payloads", () => {
       "exit_status=7",
       "pane=%2",
     ];
-    expect(Object.fromEntries(lastPayload(exits))).toEqual({
+    expect(Object.fromEntries(eventFields("pane-exited", exits) ?? [])).toEqual({
       event: "pane-exited",
       exit_status: "7",
       pane: "%2",
@@ -73,7 +74,17 @@ describe("event payloads", () => {
       "event=pane-command-finished",
       "pane=%1",
     ];
-    expect(lastPayload(commands).get("command_status")).toBe("4");
+    expect(eventFields("pane-command-finished", commands)?.get("command_status")).toBe("4");
+  });
+  test("retains new keys and empty values in a line-framed record", () => {
+    const rows = ["event=@probe", "last=", "unfamiliar=same=value", "value=next"];
+    expect(Object.fromEntries(eventFields("@probe", rows) ?? [])).toEqual({
+      event: "@probe",
+      last: "",
+      unfamiliar: "same=value",
+      value: "next",
+    });
+    expect(eventFields("@probe", ["event=@probe", "last=hello", "between lines"])).toBeUndefined();
   });
 });
 
@@ -82,11 +93,16 @@ describe("end marks", () => {
 
   test("drop each mark wherever the pieces split it", () => {
     for (const mark of marks) {
-      const whole = `done\r\n${mark}`;
+      const written = Buffer.from([0xef, 0xbb, 0xbf, 0xe9, 0x0d, 0x0a]);
+      const whole = Buffer.concat([written, mark]);
       for (let at = 0; at <= whole.length; at += 1) {
         const filter = new MarkFilter(marks);
-        const text = filter.push(whole.slice(0, at)) + filter.push(whole.slice(at)) + filter.end();
-        expect(text).toBe("done\r\n");
+        const bytes = Buffer.concat([
+          filter.push(whole.subarray(0, at)),
+          filter.push(whole.subarray(at)),
+          filter.end(),
+        ]);
+        expect(bytes).toEqual(written);
         expect(filter.seen).toBe(true);
       }
     }
@@ -94,9 +110,11 @@ describe("end marks", () => {
 
   test("hold back only what could start a mark", () => {
     const filter = new MarkFilter(marks);
-    expect(filter.push("Password: ")).toBe("Password: ");
-    expect(filter.push("\x1b")).toBe("");
-    expect(filter.push("[0m")).toBe("\x1b[0m");
+    expect(filter.push(Buffer.from("Password: ")).toString()).toBe("Password: ");
+    const readBuffer = Buffer.from("\x1b");
+    expect(filter.push(readBuffer)).toHaveLength(0);
+    readBuffer[0] = 0;
+    expect(filter.push(Buffer.from("[0m")).toString()).toBe("\x1b[0m");
     expect(filter.seen).toBe(false);
   });
 });

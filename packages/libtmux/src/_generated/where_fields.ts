@@ -391,6 +391,13 @@ const windowFields: readonly WhereField[] = Object.freeze([
     wireName: "window_marked_flag",
   }),
   Object.freeze({
+    criteriaName: "modalPane",
+    domain: "pane-id",
+    since: "3.8",
+    token: "window_modal_pane",
+    wireName: "window_modal_pane",
+  }),
+  Object.freeze({
     criteriaName: "offsetX",
     domain: "number",
     since: "3.3a",
@@ -548,6 +555,13 @@ const paneFields: readonly WhereField[] = Object.freeze([
     wireName: "cursor_y",
   }),
   Object.freeze({
+    criteriaName: "historyAdded",
+    domain: "number",
+    since: "3.8",
+    token: "history_added",
+    wireName: "history_added",
+  }),
+  Object.freeze({
     criteriaName: "historyAllBytes",
     domain: "string",
     since: "3.3a",
@@ -560,6 +574,20 @@ const paneFields: readonly WhereField[] = Object.freeze([
     since: "3.3a",
     token: "history_bytes",
     wireName: "history_bytes",
+  }),
+  Object.freeze({
+    criteriaName: "historyCollected",
+    domain: "number",
+    since: "3.8",
+    token: "history_collected",
+    wireName: "history_collected",
+  }),
+  Object.freeze({
+    criteriaName: "historyGeneration",
+    domain: "number",
+    since: "3.8",
+    token: "history_generation",
+    wireName: "history_generation",
   }),
   Object.freeze({
     criteriaName: "historyLimit",
@@ -807,6 +835,13 @@ const paneFields: readonly WhereField[] = Object.freeze([
     wireName: "pane_last",
   }),
   Object.freeze({
+    criteriaName: "lastOutputTime",
+    domain: "time",
+    since: "3.8",
+    token: "pane_last_output_time",
+    wireName: "pane_last_output_time",
+  }),
+  Object.freeze({
     criteriaName: "left",
     domain: "number",
     since: "3.3a",
@@ -828,11 +863,25 @@ const paneFields: readonly WhereField[] = Object.freeze([
     wireName: "pane_marked_set",
   }),
   Object.freeze({
+    criteriaName: "modalFlag",
+    domain: "boolean",
+    since: "3.8",
+    token: "pane_modal_flag",
+    wireName: "pane_modal_flag",
+  }),
+  Object.freeze({
     criteriaName: "mode",
     domain: "string",
     since: "3.3a",
     token: "pane_mode",
     wireName: "pane_mode",
+  }),
+  Object.freeze({
+    criteriaName: "outputGeneration",
+    domain: "uint64",
+    since: "3.8",
+    token: "pane_output_generation",
+    wireName: "pane_output_generation",
   }),
   Object.freeze({
     criteriaName: "path",

@@ -19,7 +19,7 @@ import { makeTestDirectory } from "../../../src/_internal/test/testkit.js";
 import { generateFormats } from "../generate-formats.js";
 
 interface FormatFixture {
-  fields: Array<{ scope: FormatScope; since: string; token: FormatFieldName }>;
+  fields: Array<{ ownScopeOnly?: true; scope: FormatScope; since: string; token: FormatFieldName }>;
 }
 
 const fieldUrl = new URL("../../../tests/fixtures/tmux-format-fields.json", import.meta.url);
@@ -73,7 +73,8 @@ describe("format registry", () => {
       ...field,
       since: releaseAtLeast(field.since, MINIMUM_TMUX) ? field.since : MINIMUM_TMUX,
     });
-    const registry = FORMAT_REGISTRY.map(({ scope, since, token }) => ({
+    const registry = FORMAT_REGISTRY.map(({ ownScopeOnly, scope, since, token }) => ({
+      ...(ownScopeOnly === true ? { ownScopeOnly } : {}),
       scope,
       since: since.raw,
       token,
@@ -88,6 +89,7 @@ describe("format registry", () => {
     for (const field of FORMAT_REGISTRY) {
       expect(Object.keys(field).sort(), field.token).toEqual([
         "criteriaWireNames",
+        ...(field.ownScopeOnly === true ? ["ownScopeOnly"] : []),
         "rawRepresentation",
         "scalarFilterDomain",
         "scope",
@@ -237,6 +239,8 @@ describe("format registry", () => {
       "3.7": { clients: 174, panes: 149, sessions: 149, windows: 149 },
       "3.7a": { clients: 174, panes: 149, sessions: 149, windows: 149 },
       "3.7b": { clients: 174, panes: 149, sessions: 149, windows: 149 },
+      "3.7c": { clients: 174, panes: 149, sessions: 149, windows: 149 },
+      "3.8": { clients: 174, panes: 155, sessions: 149, windows: 150 },
     };
 
     for (const [version, counts] of Object.entries(expectedCounts)) {
@@ -276,16 +280,16 @@ describe("format registry", () => {
     }
     expect(Object.keys(WHERE_FIELDS_V1)).toEqual(["session", "window", "pane", "client"]);
     expect(WHERE_FIELDS_V1.session).toHaveLength(28);
-    expect(WHERE_FIELDS_V1.window).toHaveLength(34);
-    expect(WHERE_FIELDS_V1.pane).toHaveLength(78);
+    expect(WHERE_FIELDS_V1.window).toHaveLength(35);
+    expect(WHERE_FIELDS_V1.pane).toHaveLength(84);
     expect(createHash("sha256").update(JSON.stringify(WHERE_FIELDS_V1.session)).digest("hex")).toBe(
       "c472f06a23d1c68f2982e144b9b575877a99ee4fd011254d9530f150d1c01e66",
     );
     expect(createHash("sha256").update(JSON.stringify(WHERE_FIELDS_V1.window)).digest("hex")).toBe(
-      "5eed55c1ae15fbba89155a160d48bfa34c1fd99294ad92f427bf57b2e9de753c",
+      "188d6569f9f0b9161cafa84cba8aa820130a1a683f0c359c341aef439e514b63",
     );
     expect(createHash("sha256").update(JSON.stringify(WHERE_FIELDS_V1.pane)).digest("hex")).toBe(
-      "302ebeff8004fb53e81003381092e2d568f2bfa15d704607d15a78723f19c4bf",
+      "1478e628dc1928d29e94fcef9315461eaecf093d741464836d7fb940fe929b88",
     );
     expect(createHash("sha256").update(JSON.stringify(WHERE_FIELDS_V1.client)).digest("hex")).toBe(
       "723af8f38c53e30652960f6c35ebc807ec0a84c333a592a4018f5589357c33c2",
@@ -470,6 +474,21 @@ describe("format registry", () => {
         stderr: "",
       });
       expect(await readGeneratedOutputs()).toEqual(repaired);
+
+      const valueTypesPath = join(cliRoot, "tests/fixtures/tmux-format-value-types.json");
+      const valueTypes = await readFile(valueTypesPath, "utf8");
+      await writeFile(
+        valueTypesPath,
+        valueTypes.replace('"pane_pid": "number"', '"pane_pid": "time"'),
+      );
+      await expect(runGeneratorCli(["--write"], cliRoot)).resolves.toMatchObject({
+        exitCode: 0,
+        stderr: "",
+      });
+      await expect(runGeneratorCli(["--check"], cliRoot)).resolves.toMatchObject({
+        exitCode: 0,
+        stderr: "",
+      });
     } finally {
       await rm(cliRoot, { force: true, recursive: true });
     }

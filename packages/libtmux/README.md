@@ -16,8 +16,8 @@ TypeScript.
 
 [![libtmux](https://img.shields.io/npm/v/libtmux?label=libtmux)](https://www.npmjs.com/package/libtmux)
 [![typescript](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml/badge.svg)](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml)
-[![tmux](https://img.shields.io/badge/tmux-3.3a%E2%80%933.8-1bb91f)](../../.github/workflows/typescript.yml)
-[![dependencies](https://img.shields.io/badge/dependencies-0-1bb91f)](tests/unit/package_contract.test.ts)
+[![tmux](https://img.shields.io/badge/tmux-3.3a%E2%80%933.8-1bb91f)](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml)
+[![dependencies](https://img.shields.io/badge/dependencies-0-1bb91f)](https://github.com/libtmux/libtmux-ts/blob/master/packages/libtmux/tests/unit/package_contract.test.ts)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/en/ts/latest/core/)
 
@@ -73,6 +73,7 @@ and CI coverage for it is highly limited.
 [Find sessions, windows, and panes](#find-sessions-windows-and-panes) ·
 [Change sessions, windows, and panes](#change-sessions-windows-and-panes) ·
 [Run several commands at once](#run-several-commands-at-once) ·
+[Own and reuse tmux resources](#own-and-reuse-tmux-resources) ·
 [Run a program and read its output](#run-a-program-and-read-its-output) ·
 [Type into a pane and wait](#type-into-a-pane-and-wait) ·
 [Watch tmux change](#watch-tmux-change) ·
@@ -116,7 +117,7 @@ try {
   the path wins. A `socketName` or `socketPath` in
   [`ServerOptions`][ref-serveroptions] is never overridden by them.
 
-More: [`examples/`](../../examples) are runnable programs.
+More: [`examples/`](https://github.com/libtmux/libtmux-ts/tree/master/examples) are runnable programs.
 
 ## Start here
 
@@ -137,7 +138,7 @@ each one uses the last:
 A snapshot answers _what is true now_; a watch answers _what changed_. Most
 programs need the first, and reach for the second when they have to react.
 
-More: [`examples/observe/`](../../examples/observe/README.md) counts the tmux
+More: [`examples/observe/`](https://github.com/libtmux/libtmux-ts/blob/master/examples/observe/README.md) counts the tmux
 invocations a snapshot and a hundred queries make.
 
 <details>
@@ -173,6 +174,8 @@ invocations a snapshot and a hundred queries make.
   - [Handles as targets](#handles-as-targets)
   - [`Window.unlink` and `Window.removePlacement`](#windowunlink-and-windowremoveplacement)
   - [`Pane.sendKeys` and `Pane.capture`: pane input and contents](#panesendkeys-and-panecapture-pane-input-and-contents)
+  - [`Pane.pasteBuffer`: paste multiline text](#panepastebuffer-paste-multiline-text)
+  - [`Pane.captureCells`: read the pane grid](#panecapturecells-read-the-pane-grid)
   - [`Pane.enterCopyMode`: copy mode needs no client](#paneentercopymode-copy-mode-needs-no-client)
   - [`Pane.displayPopup` and the choosers need a client](#panedisplaypopup-and-the-choosers-need-a-client)
   - [Server-wide commands and paste buffers](#server-wide-commands-and-paste-buffers)
@@ -184,12 +187,17 @@ invocations a snapshot and a hundred queries make.
   - [`Server.batch`: plan, then run](#serverbatch-plan-then-run)
   - [`Server.pipeline`: raw arguments, one result each](#serverpipeline-raw-arguments-one-result-each)
   - [`Server.newSession`: build a workspace](#servernewsession-build-a-workspace)
+- [Own and reuse tmux resources](#own-and-reuse-tmux-resources)
+  - [`ownSession` and `withOwned`: clean up a temporary workspace](#ownsession-and-withowned-clean-up-a-temporary-workspace)
+  - [`findOrCreatePane`: reuse a pane by role](#findorcreatepane-reuse-a-pane-by-role)
+  - [`adoptPane`: take over cleanup after a handoff](#adoptpane-take-over-cleanup-after-a-handoff)
 - [Run a program and read its output](#run-a-program-and-read-its-output)
   - [`Server.run`: one call, only the output](#serverrun-one-call-only-the-output)
   - [`Server.spawn`: drive it, then wait](#serverspawn-drive-it-then-wait)
   - [`Program.stream`: follow it as it writes](#programstream-follow-it-as-it-writes)
   - [`Program.output`: read it once it ends](#programoutput-read-it-once-it-ends)
   - [`Program.kill`: end it yourself](#programkill-end-it-yourself)
+  - [`Pane.runCommand`: use the pane's shell](#paneruncommand-use-the-panes-shell)
   - [`input`: give it a stdin](#input-give-it-a-stdin)
   - [`separateStderr`: keep stderr apart](#separatestderr-keep-stderr-apart)
   - [`signal`: cancel a run](#signal-cancel-a-run)
@@ -197,12 +205,18 @@ invocations a snapshot and a hundred queries make.
   - [`orphanAfterMs`: end it with this process](#orphanafterms-end-it-with-this-process)
 - [Type into a pane and wait](#type-into-a-pane-and-wait)
   - [`Pane.sendKeys`: type, then read what it said](#panesendkeys-type-then-read-what-it-said)
+  - [`Pane.waitForCapture`: wait for text on screen](#panewaitforcapture-wait-for-text-on-screen)
   - [`Server.watch`: wait for a pane to print something](#serverwatch-wait-for-a-pane-to-print-something)
+  - [`Pane.waitForStable`: wait for the visible screen to settle](#panewaitforstable-wait-for-the-visible-screen-to-settle)
   - [`Server.connect`: act, then wait, with an observer](#serverconnect-act-then-wait-with-an-observer)
   - [`Pane.waitForCommand`: a command's status from the shell's marks](#panewaitforcommand-a-commands-status-from-the-shells-marks)
   - [`Pane.waitForExit`: wait for a pane you did not start](#panewaitforexit-wait-for-a-pane-you-did-not-start)
+  - [`waitForAnyPaneText` and `waitForAllPaneText`: wait across panes](#waitforanypanetext-and-waitforallpanetext-wait-across-panes)
 - [Watch tmux change](#watch-tmux-change)
   - [`Server.watch`: hear changes as they happen](#serverwatch-hear-changes-as-they-happen)
+  - [`armTextMatch`: wait for output after sending input](#armtextmatch-wait-for-output-after-sending-input)
+  - [`PaneTail.open`: retain output with a cursor](#panetailopen-retain-output-with-a-cursor)
+  - [Wait for a native event or a change in a tmux format](#wait-for-a-native-event-or-a-change-in-a-tmux-format)
   - [`pauseAfterSeconds`: pace a busy pane](#pauseafterseconds-pace-a-busy-pane)
   - [`Server.connect`: pair commands with the observer](#serverconnect-pair-commands-with-the-observer)
   - [Subscribing to a format](#subscribing-to-a-format)
@@ -212,6 +226,7 @@ invocations a snapshot and a hundred queries make.
   - [`TmuxEngine`: put tmux behind SSH, a container, or a daemon](#tmuxengine-put-tmux-behind-ssh-a-container-or-a-daemon)
   - [`Server.withConnection`: a connection for one block](#serverwithconnection-a-connection-for-one-block)
   - [`onInvocation`: see what it runs](#oninvocation-see-what-it-runs)
+  - [Record a bounded activity journal](#record-a-bounded-activity-journal)
   - [Deadlines and cancellation: `timeoutMs` and `signal`](#deadlines-and-cancellation-timeoutms-and-signal)
 - [Options and hooks](#options-and-hooks)
   - [`Session.setOption`: read and write options and hooks](#sessionsetoption-read-and-write-options-and-hooks)
@@ -221,6 +236,7 @@ invocations a snapshot and a hundred queries make.
   - [`TmuxCommandError`: tmux said no](#tmuxcommanderror-tmux-said-no)
   - [`TmuxTransportError`: no answer](#tmuxtransporterror-no-answer)
   - [`TmuxServerRestartedError`: the daemon is gone](#tmuxserverrestartederror-the-daemon-is-gone)
+  - [`TmuxAcquisitionError`: retry a failed rollback](#tmuxacquisitionerror-retry-a-failed-rollback)
   - [`Server.isAlive`: ask without raising](#serverisalive-ask-without-raising)
   - [`LibTmuxError`: the base class](#libtmuxerror-the-base-class)
   - [Query errors: `NoMatchError` and its relatives](#query-errors-nomatcherror-and-its-relatives)
@@ -230,7 +246,8 @@ invocations a snapshot and a hundred queries make.
 - [Run inside tmux](#run-inside-tmux)
   - [`Session.fromEnv`: find the session you are in](#sessionfromenv-find-the-session-you-are-in)
 - [tmux versions](#tmux-versions)
-  - [`Server.version` and `versionAtLeast`: gate your own code](#serverversion-and-versionatleast-gate-your-own-code)
+  - [Named features with `Server.capabilities`](#named-features-with-servercapabilities)
+  - [Native capabilities with `tmuxCatalogue`](#native-capabilities-with-tmuxcatalogue)
   - [`VersionTooLowError`: tmux older than 3.3a is refused](#versiontoolowerror-tmux-older-than-33a-is-refused)
   - [Features above the floor](#features-above-the-floor)
 - [Consumers](#consumers)
@@ -348,7 +365,9 @@ try {
   const snapshot = await server.snapshot();
 
   snapshot.panes.where({ currentCommand: "vim" });
-  snapshot.panes.filter((pane) => pane.currentCommand?.startsWith("v") === true);
+  snapshot.panes.filter(
+    (pane) => pane.currentCommand?.startsWith("v") === true,
+  );
   snapshot.panes.map((pane) => pane.id); // an array, not a Selection
 } finally {
   await server.kill();
@@ -547,7 +566,7 @@ snapshot.windows.where({ index: { contains: fromConfig } });
 ```
 
 Together, on a server with two windows. This is a literal excerpt of
-[`examples/fields/fields.ts`](../../examples/fields/fields.ts), which the
+[`examples/fields/fields.ts`](https://github.com/libtmux/libtmux-ts/blob/master/examples/fields/fields.ts), which the
 integration suite runs against a real tmux server:
 
 <!-- runs: examples/fields/fields.ts -->
@@ -572,14 +591,23 @@ const pids = panes
 
 // Times arrive as Date.
 const created = snapshot.sessions.one({ name: "fields" }).created;
-if (created === null) throw new Error("expected tmux to report a creation time");
+if (created === null)
+  throw new Error("expected tmux to report a creation time");
 const sessionAgeMs = Date.now() - created.getTime();
 
 // The text tmux actually sent is still on the row. Each window has an active
 // pane, so this narrows to one window before asking for one pane.
-const raw = panes.one({ active: true, window: { is: { name: "second" } } }).format.pane_active;
-if (raw !== "1") throw new Error(`expected the raw row to hold "1", saw ${JSON.stringify(raw)}`);
+const raw = panes.one({ active: true, window: { is: { name: "second" } } })
+  .format.pane_active;
+if (raw !== "1")
+  throw new Error(
+    `expected the raw row to hold "1", saw ${JSON.stringify(raw)}`,
+  );
 ```
+
+On tmux 3.8, pane handles also expose history and output generations. Use
+`Server.formatSupport` to check the connected daemon. The output generation is
+a `bigint`, and it advances even for output without a newline.
 
 ### [`encodeWhereDocument`][ref-encodewheredocument]: store a query
 
@@ -630,7 +658,10 @@ import { Server } from "libtmux";
 
 const server = new Server({ socketName: "libtmux-change" });
 try {
-  const session = await server.newSession({ name: "work", windowName: "editor" });
+  const session = await server.newSession({
+    name: "work",
+    windowName: "editor",
+  });
   const window = session.windows.one({ name: "editor" });
 
   await window.rename("build");
@@ -659,7 +690,10 @@ if (!isTmuxName(requestedName)) throw new TypeError("invalid window name");
 const window = await session.newWindow({ name: requestedName });
 const requestedSize: unknown = "30%";
 if (!isSplitSize(requestedSize)) throw new TypeError("invalid split size");
-const pane = await window.split({ size: requestedSize, startDirectory: "/srv" });
+const pane = await window.split({
+  size: requestedSize,
+  startDirectory: "/srv",
+});
 await pane.split({ size: splitSize(20) });
 
 const active = session.activePane; // the active window's active pane
@@ -695,7 +729,8 @@ await pane.kill();
 set. A boolean cannot express "above" and "left", which tmux reaches with `-b`:
 
 ```ts
-import { PaneDirection, ResizeAdjustmentDirection, WindowDirection } from "libtmux";
+import { PaneDirection, WindowDirection } from "libtmux";
+import { ResizeAdjustmentDirection } from "libtmux";
 
 await pane.split({ direction: PaneDirection.Above });
 await pane.split({ direction: PaneDirection.Left });
@@ -721,13 +756,22 @@ await server.newSession({ name: "ci", shellCommand: "just watch" });
 Moving and linking windows between sessions:
 
 ```ts
-await window.swapWith(other);
-await other.move({ index: 2, session: "other" });
 await window.link({ session: "other" }); // one window, in two sessions
+await window.swapWith(other);
+// The swap changed both indexes, so read `other` again before addressing it.
+const moved = (await server.snapshot()).windows.one({ id: other.id });
+await moved.move({ index: 40, session: "other" });
 await pane.breakOut();
 await pane.joinTo("other:1");
 await pane.swapWith(otherPane);
 ```
+
+A handle names the placement it was read at, `session:index`, and tmux refuses
+a write when that index now holds another window, with a `LibTmuxError` and no
+change. `refreshed()` refuses the same handle, so read it again from a snapshot.
+`Session.selectWindow` given a window handle is guarded the same way; given an
+index string such as `"3"` it names whatever holds that index and cannot be
+guarded.
 
 ### Handles as targets
 
@@ -794,6 +838,141 @@ await pane.respawn("htop", { kill: true });
 await pane.displayMessage("#{pane_current_command}");
 ```
 
+Use `PaneSet` when every requested slot needs its own result, including
+duplicate panes and panes that disappear:
+
+```ts
+import { PaneSet } from "libtmux";
+
+const group = new PaneSet([pane, pane], { concurrency: 2 });
+const captures = await group.capture({ start: -100 });
+const text = captures.map((slot) => slot.value?.join("\n"));
+const submissions = await group.sendKeys("go", { literal: true });
+```
+
+Captures are separate samples. A successful input result proves submission,
+not application completion. Each immutable slot retains its index, native
+pane reference, delivery status, result or original error, and separate reason.
+An interrupted submitted command can be `unknown`; the group never retries it.
+See [group limits and cancellation](docs/contracts.md#pane-groups).
+
+### [`Pane.pasteBuffer`][ref-pane-pastebuffer]: paste multiline text
+
+Fill a named buffer with [`Server.setBuffer`][ref-server-setbuffer]. The
+terminal reader below enables bracketed paste and prints `one paste: 2 lines`
+after receiving both delimiters.
+
+```ts
+import { Server } from "libtmux";
+
+const reader = String.raw`
+  process.stdin.setRawMode(true);
+  process.stdin.setEncoding("utf8");
+  let received = "";
+  process.stdin.on("data", (chunk) => {
+    received += chunk;
+    const paste = /^\x1b\[200~(.*)\x1b\[201~$/s.exec(received);
+    if (paste) console.log("one paste:", paste[1].split("\r").length, "lines");
+  });
+  process.stdout.write("\x1b[?2004hready\r\n");
+`;
+
+const server = new Server({
+  socketName: "libtmux-paste",
+  configFile: "/dev/null",
+});
+try {
+  await server.newSession({ name: "work" });
+  await using app = await server.spawn([process.execPath, "-e", reader]);
+  const pane = app.pane;
+  await pane.waitForText(/^ready$/u, { timeoutMs: 5_000 });
+  await server.setBuffer("message", "first line\nsecond line");
+  await pane.pasteBuffer("message", { bracketed: true });
+  console.log(
+    await pane.waitForText(/^one paste: 2 lines$/u, { timeoutMs: 5_000 }),
+  );
+} finally {
+  await server.kill();
+}
+```
+
+This example uses tmux 3.8 or newer for
+[`Pane.waitForText`][ref-pane-waitfortext].
+
+More: [`Pane.pasteBuffer`][ref-pane-pastebuffer].
+
+On tmux 3.8 or newer, `Pane.captureRows` returns physical rows and each
+recorded history-entry time in Unix seconds. Blank rows and wrapped
+segments remain separate. The timestamp records when tmux moved the row
+into scrollback. The program may have printed it earlier.
+
+```ts
+if (await server.versionAtLeast("3.8")) {
+  const rows = await pane.captureRows({ start: -100 });
+  const first = rows.find((row) => row.historyEnteredAt !== null);
+  console.log(first?.text);
+}
+```
+
+Use `Pane.watchScreen` when a consumer needs full snapshots of the pane's
+visible text. The initial frame and later geometry, process and reconnect
+resets start a new local epoch. Captures can omit intermediate output.
+Iterator return, scope exit or an abort ends a pending read.
+
+```ts
+await using screens = pane.watchScreen();
+const first = await screens.next();
+if (!first.done) console.log(first.value.lines.join("\n"));
+```
+
+### [`Pane.captureCells`](docs/api.md#panecapturecells): read the pane grid
+
+With the built-in engine on tmux 3.8 or 3.8a, this reads the application's
+active grid, including its alternate screen when open. Fall back to
+[`Pane.capture`][ref-pane-capture] on `UnsupportedCellCaptureError`.
+
+```ts
+import { setTimeout as delay } from "node:timers/promises";
+import { Server, UnsupportedCellCaptureError } from "libtmux";
+
+const server = new Server({
+  socketName: `ltx-cells-${process.pid}`,
+  configFile: "/dev/null",
+});
+try {
+  const session = await server.newSession({
+    name: "cells",
+    shellCommand: "printf '界\\n'; cat",
+  });
+  const pane = session.panes.one();
+  const signal = AbortSignal.timeout(5_000);
+  let lines = await pane.capture({ signal });
+  while (!lines.includes("界")) {
+    await delay(25, undefined, { signal });
+    lines = await pane.capture({ signal });
+  }
+
+  try {
+    const { rows } = await pane.captureCells({ signal });
+    const lead = rows[0]?.[0];
+    const continuation = rows[0]?.[1];
+    // 界 2 true
+    console.log(lead?.glyph, lead?.width, continuation?.continuation);
+  } catch (error) {
+    if (!(error instanceof UnsupportedCellCaptureError)) throw error;
+    console.log(lines.join("\n")); // 界
+  }
+} finally {
+  await server.kill();
+}
+```
+
+Index `rows[row][column]` from zero in terminal cells. A wide glyph's
+continuation occupies its own column with width zero and an empty glyph.
+Scrollback counts toward `maxCells`, and `rows` contains the visible grid.
+
+More: [Pane cells](docs/contracts.md#pane-cells).
+
 ### [`Pane.enterCopyMode`][ref-pane-entercopymode]: copy mode needs no client
 
 A detached pane enters and leaves copy mode like any other:
@@ -812,7 +991,9 @@ only then, so the promise reports that it is over:
 
 ```ts
 await pane.displayPopup("less README.md");
-await pane.displayMenu("Pane", [{ command: "kill-pane", key: "k", name: "Kill" }]);
+await pane.displayMenu("Pane", [
+  { command: "kill-pane", key: "k", name: "Kill" },
+]);
 ```
 
 The choosers, such as [`chooseTree`][ref-pane-choosetree], resolve as soon as
@@ -832,7 +1013,8 @@ await pane.customizeMode();
 
 ```ts
 await server.hasSession("work");
-await server.sourceFile(`${process.env["HOME"] ?? "."}/.tmux.conf`); // tmux does not expand `~`
+// tmux does not expand `~`.
+await server.sourceFile(`${process.env["HOME"] ?? "."}/.tmux.conf`);
 await server.listCommands();
 await server.runShell("echo hi");
 await server.ifShell("[ -d /srv ]", "display-message ok");
@@ -941,6 +1123,37 @@ const lines = await created.capture();
 - Reach for [`cmd`][ref-server-cmd] where you want the id and not the handle:
   `server.cmd("new-window", ["-d", "-P", "-F", "#{window_id}"])` is one
   invocation, and its printed line is a target every other method accepts.
+- A plan belongs to the tmux daemon and socket its handle came from. A
+  `Server` for a different socket rejects it with `TypeError`. A command
+  refused after a daemon restart raises `TmuxServerRestartedError`. Another
+  `Server` for the original socket and daemon can run the plan. Copying a plan
+  preserves its origin.
+- A plan builder takes the direct call's options except `stdin`. An object
+  literal that names it is a compile error; a value held in a variable is not
+  checked by the compiler, so the builder also refuses it at run time with
+  `TypeError`.
+- A plan's `signal` and `timeoutMs` bound its own command, and combine with the
+  batch's: either signal abandons the command, and the shorter deadline wins. A
+  plan's `timeoutMs: null` means no deadline of its own and does not relax a
+  deadline the batch names. Every deadline is validated before the first command
+  runs, so `2 ** 40`, `1.5` and `-1` refuse the whole batch. A signal that has
+  already fired stops the batch before that command is sent.
+- A batch that fails after some commands ran carries `applied` on its error,
+  the number of commands that completed before the failure. A command that
+  timed out may still have taken effect. A refusal before the first dispatch
+  has no `applied` count.
+- If tmux restarts after the commands reply, a batch that returns handles
+  rejects with `TmuxServerRestartedError`, `delivery: "replied"` and the full
+  `applied` count.
+- "The same socket" is compared by absolute path with `.`, `..` and doubled or
+  trailing slashes removed. A symbolic link, a relative path, or a `socketName`
+  against the `socketPath` it resolves to compare as different, so a plan
+  crossing between them is refused rather than guessed.
+- A plan assembled from the `argv` of one plan and the `resolve` of another is
+  refused with `TypeError`.
+- A batch whose plans resolve to nothing, such as kills, takes no final
+  snapshot, so killing the last session resolves instead of failing to read a
+  server that is gone.
 
 ### [`Server.pipeline`][ref-server-pipeline]: raw arguments, one result each
 
@@ -984,12 +1197,118 @@ await logs.selectLayout("even-horizontal");
 shell.name; // "shell"
 ```
 
+## Own and reuse tmux resources
+
+An owner couples a handle with responsibility for destroying its tmux
+resource. Dispose it with `await using` or a callback. Call `owner.release()`
+to retrieve the handle and leave the resource alive.
+
+### [`ownSession`](docs/api.md#ownsession) and [`withOwned`](docs/api.md#withowned): clean up a temporary workspace
+
+[`ownWindow`](docs/api.md#ownwindow) and [`ownPane`](docs/api.md#ownpane) let
+you give each part of the workspace a narrower lifetime.
+
+```ts
+import { Server, ownPane, ownSession, ownWindow, withOwned } from "libtmux";
+
+const server = new Server({ socketName: `ltx-${crypto.randomUUID()}` });
+try {
+  const preview = await ownSession(server, { name: "preview" });
+  await withOwned(preview, async (session) => {
+    await using window = await ownWindow(session, { name: "checks" });
+    await using pane = await ownPane(window.value);
+    console.log(pane.value.id); // e.g. "%2"
+  });
+  console.log(preview.state.status); // "cleaned"
+} finally {
+  if (await server.isAlive()) await server.kill();
+}
+```
+
+`withOwned` awaits disposal even if the callback throws. If both fail, its
+`AggregateError` holds the callback error first.
+[Disposal and release](docs/lifecycle.md)
+
+### [`findOrCreatePane`](docs/api.md#findorcreatepane): reuse a pane by role
+
+[`findOrCreateSession`](docs/api.md#findorcreatesession) and
+[`findOrCreateWindow`](docs/api.md#findorcreatewindow) match exact names.
+A pane matches an application value in a pane user option.
+
+```ts
+import { Server, findOrCreatePane } from "libtmux";
+import { findOrCreateSession, findOrCreateWindow } from "libtmux/lifecycle";
+
+const server = new Server({ socketName: `ltx-${crypto.randomUUID()}` });
+try {
+  await server.newSession({ name: "work", windowName: "shell" });
+  const work = await findOrCreateSession(server, "work");
+  await using sessionOwner = work.created ? work.owner : undefined;
+
+  const build = await findOrCreateWindow(work.value, "build");
+  await using windowOwner = build.created ? build.owner : undefined;
+
+  const role = { option: "@build_role", value: "diagnostics" };
+  const diagnostics = await findOrCreatePane(build.value, role);
+  await using paneOwner = diagnostics.created ? diagnostics.owner : undefined;
+  const again = await findOrCreatePane(build.value, role);
+  await using otherOwner = again.created ? again.owner : undefined;
+
+  console.log(work.created, build.created, diagnostics.created, again.created);
+  // false true true false
+  console.log(diagnostics.value.id === again.value.id); // true
+} finally {
+  await server.kill();
+}
+```
+
+A reused handle is borrowed. The `created` branch carries the owner.
+Calls on the same parent object serialize in this library instance. Other
+clients can race, and multiple window or pane matches raise
+[`MultipleMatchesError`][ref-multiplematcheserror].
+[Matching and reuse](docs/lifecycle.md#adopt-or-reuse-an-existing-resource)
+
+### [`adoptPane`](docs/api.md#adoptpane): take over cleanup after a handoff
+
+Adoption accepts responsibility for the current object with an exact ID on
+the selected server. [`adoptSession`](docs/api.md#adoptsession) and
+[`adoptWindow`](docs/api.md#adoptwindow) take over larger resources.
+Disposing an adopted window destroys all its links and panes.
+
+```ts
+import { Server, withOwned } from "libtmux";
+import { adoptPane } from "libtmux/lifecycle";
+
+const server = new Server({ socketName: `ltx-${crypto.randomUUID()}` });
+try {
+  const work = await server.newSession({ name: "work" });
+  const window = work.windows.one();
+  const shell = window.panes.one();
+  const handedOff = await window.split();
+
+  await withOwned(await adoptPane(server, handedOff.id), async (pane) => {
+    console.log(pane.id); // e.g. "%1"
+  });
+  const { panes } = await server.snapshot();
+  const shellRemains = panes.exists({ id: shell.id });
+  const handoffRemains = panes.exists({ id: handedOff.id });
+  console.log(shellRemains, handoffRemains); // true false
+} finally {
+  await server.kill();
+}
+```
+
+An ID from an earlier snapshot can identify a different resource after a
+server restart. The receipt returned by adoption binds later cleanup to
+the accepted daemon generation.
+[Adoption and receipts](docs/lifecycle.md#adopt-or-reuse-an-existing-resource)
+
 ## Run a program and read its output
 
 Use `run` when the result is all you need, and `spawn` when the program needs
 keys, a live stream of its output, or a lifetime of your choosing. The later
 recipes are excerpts of
-[`examples/program/program.ts`](../../examples/program/program.ts).
+[`examples/program/program.ts`](https://github.com/libtmux/libtmux-ts/blob/master/examples/program/program.ts).
 
 ### [`Server.run`][ref-server-run]: one call, only the output
 
@@ -1035,7 +1354,15 @@ try {
 <!-- runs: examples/program/program.ts -->
 
 ```ts
-await using vim = await server.spawn(["vim", "-Nu", "NONE", "-i", "NONE", "-n", file]);
+await using vim = await server.spawn([
+  "vim",
+  "-Nu",
+  "NONE",
+  "-i",
+  "NONE",
+  "-n",
+  file,
+]);
 await vim.pane.waitForText(/\S/u, { timeoutMs: 10_000 });
 await vim.pane.sendKeys(`ggO${line}`, { enter: false });
 await vim.pane.sendKeys("Escape", { enter: false });
@@ -1062,7 +1389,10 @@ const { exitCode } = await vim.wait({ timeoutMs: 10_000 });
 <!-- runs: examples/program/program.ts -->
 
 ```ts
-await using program = await server.spawn(argv, { maxStreamBytes: 1_048_576, stream: true });
+await using program = await server.spawn(argv, {
+  maxStreamBytes: 1_048_576,
+  stream: true,
+});
 for await (const chunk of program.stream()) onChunk(chunk);
 ```
 
@@ -1070,6 +1400,8 @@ for await (const chunk of program.stream()) onChunk(chunk);
   left in. The stream ends once the program has exited and its last write has
   arrived.
 - `stream({ signal })` ends the stream, and the program runs on.
+- [`Program.streamBytes`][ref-program-streambytes] reads the same terminal copy
+  as bytes. Its chunks own their buffers and preserve NUL and invalid UTF-8.
 
 ### [`Program.output`][ref-program-output]: read it once it ends
 
@@ -1105,6 +1437,32 @@ await service.kill();
 - Every call waits for the same end, so a second `kill()`, or `await using`
   after one, is safe.
 
+### [`Pane.runCommand`](docs/api.md#paneruncommand): use the pane's shell
+
+Run inside a POSIX shell when the command needs that shell's directory,
+variables, or functions. Use [`Server.run`][ref-server-run] for an owned pane.
+`Pane.runCommand` requires tmux 3.3a or newer.
+
+```ts
+import { Server } from "libtmux";
+
+const server = new Server({ socketName: "libtmux-frames" });
+try {
+  const session = await server.newSession({ shellCommand: "sh -i" });
+  const pane = session.panes.one();
+  await pane.sendKeys("project=docs", { literal: true });
+  const result = await pane.runCommand("printf '%s\\n' \"$project\"");
+
+  result.outcome; // "completed"
+  result.output; // "docs"
+} finally {
+  await server.kill();
+}
+```
+
+See the [shell command contract](docs/contracts.md#shell-commands) before
+using output from a shared pane.
+
 ### [`input`][ref-spawnoptions]: give it a stdin
 
 <!-- runs: examples/program/program.ts -->
@@ -1138,7 +1496,8 @@ const result = await server.run(argv, { separateStderr: true });
 
 ```ts
 const outcome = await server.run(argv, { signal }).catch((error: unknown) => {
-  if (!(error instanceof TmuxTransportError) || error.kind !== "cancelled") throw error;
+  if (!(error instanceof TmuxTransportError) || error.kind !== "cancelled")
+    throw error;
   return { cancelled: error.delivery };
 });
 ```
@@ -1157,7 +1516,11 @@ const outcome = await server.run(argv, { signal }).catch((error: unknown) => {
 <!-- runs: examples/program/program.ts -->
 
 ```ts
-const result = await server.run(argv, { from: pane, keep: true, placement: "split" });
+const result = await server.run(argv, {
+  from: pane,
+  keep: true,
+  placement: "split",
+});
 ```
 
 - `placement: "split"` splits `pane` without moving focus, so a person sees
@@ -1195,7 +1558,7 @@ const service = await server.spawn(argv, {
 ## Type into a pane and wait
 
 The last three recipes are literal excerpts of
-[`examples/agent/agent.ts`](../../examples/agent/agent.ts), which the
+[`examples/agent/agent.ts`](https://github.com/libtmux/libtmux-ts/blob/master/examples/agent/agent.ts), which the
 integration suite runs against a real tmux server.
 
 ### [`Pane.sendKeys`][ref-pane-sendkeys]: type, then read what it said
@@ -1224,6 +1587,48 @@ try {
 - The keys and the Enter travel as two commands in one invocation, so nothing
   interleaves between them. [Details](docs/contracts.md#waiting-and-recipes).
 
+### [`Pane.waitForCapture`](docs/api.md#panewaitforcapture): wait for text on screen
+
+[`Pane.capture`][ref-pane-capture] reads the screen once. After
+[`Pane.sendKeys`][ref-pane-sendkeys], wait for the capture that contains the
+text you expect.
+
+```ts
+import { randomUUID } from "node:crypto";
+import { Server } from "libtmux";
+
+const server = new Server({
+  socketName: `ltx-${randomUUID()}`,
+  configFile: "/dev/null",
+});
+try {
+  const session = await server.newSession({
+    name: "build",
+    shellCommand: "sh",
+    environment: { ENV: "/dev/null", PS1: "$ " },
+  });
+  const pane = session.panes.one();
+  const marker = "build complete";
+
+  const before = await pane.capture();
+  console.log(before.some((line) => line.includes(marker))); // false
+
+  // printf assembles the marker after the shell echoes the command.
+  await pane.sendKeys("printf '\\nbuild %s\\n' complete", { literal: true });
+  const wait = { timeoutMs: 5_000 };
+  const { lines: after } = await pane.waitForCapture({ present: marker }, wait);
+  console.log(after.find((line) => line.includes(marker))); // build complete
+} finally {
+  await server.kill();
+}
+```
+
+Use `{ absent: "building" }` to wait for a capture without that text.
+Changes between reads can go unseen. `PaneCaptureWaitError` carries the cause
+and the latest successful capture in `lastObservation`, when available.
+
+More: [Capture predicates](docs/contracts.md#captured-screen-predicates).
+
 ### [`Server.watch`][ref-server-watch]: wait for a pane to print something
 
 Polling a pane either misses output between reads or spends a command on each
@@ -1251,6 +1656,44 @@ for await (const event of events) {
 - A pane echoes what is typed, so waiting for text that also appears in the
   keys you sent matches the echo. Wait for something the command prints.
 
+### [`Pane.waitForStable`](docs/api.md#panewaitforstable): wait for the visible screen to settle
+
+Wait for the report's first line with [`Pane.waitForText`][ref-pane-waitfortext].
+Use `visible-text` to compare sampled lines, or `visible-text-and-geometry` to
+compare pane width and height too.
+
+```ts
+import { Server } from "libtmux";
+
+const server = new Server({
+  socketName: `ltx-stable-${process.pid}`,
+  configFile: "/dev/null",
+});
+try {
+  const session = await server.newSession({
+    name: "report",
+    shellCommand: "printf 'Report ready\\n'; cat",
+  });
+  const pane = session.panes.one();
+  await pane.waitForText("Report ready", { timeoutMs: 5_000 });
+
+  const { observation } = await pane.waitForStable({
+    metric: "visible-text-and-geometry",
+    stableForMs: 200,
+    timeoutMs: 5_000,
+  });
+  console.log(observation.lines.join("\n")); // Report ready
+} finally {
+  await server.kill();
+}
+```
+
+`stableForMs` runs from the end of the first agreeing read to the start of the
+last. Changes between reads can go unseen, and the wait leaves the program
+running.
+
+[More about pane waits](docs/contracts.md#pane-waits).
+
 ### [`Server.connect`][ref-server-connect]: act, then wait, with an observer
 
 The loop an agent runs. `connect()` pairs commands through the server engine
@@ -1264,12 +1707,17 @@ const session = await server.newSession({ name: "agent" });
 
 await using live = await server.connect({ target: session.id });
 
-const pane = (await live.snapshot()).sessions.one({ id: session.id }).panes.one();
+const pane = (await live.snapshot()).sessions
+  .one({ id: session.id })
+  .panes.one();
 
 const printed = live
   .subscribe()
   .find(
-    (event) => event.kind === "output" && event.paneId === pane.id && event.data.includes(marker),
+    (event) =>
+      event.kind === "output" &&
+      event.paneId === pane.id &&
+      event.data.includes(marker),
     { timeoutMs: 30_000 },
   );
 
@@ -1286,7 +1734,8 @@ when a command ends and how, with no marker printed for the wait to read back.
 <!-- runs: examples/agent/agent.ts -->
 
 ```ts
-const status = await pane.waitForCommand({ send: command, timeoutMs: 30_000 });
+const timeoutMs = 30_000;
+const status = await pane.waitForCommand({ send: command, timeoutMs });
 ```
 
 - `send` types the command once the wait is listening, so one that ends at
@@ -1314,6 +1763,29 @@ const { exitCode } = await pane.waitForExit({ timeoutMs: 30_000 });
   notices the pane gone, and the event a closing pane fires gets up to a second
   to arrive.
 - Requires tmux 3.8 or newer.
+
+### [`waitForAnyPaneText` and `waitForAllPaneText`](docs/contracts.md#waiting-across-panes): wait across panes
+
+Use one deadline and keep each pane's matching line or typed failure. The
+helpers preserve input order, including duplicate panes.
+
+```ts
+import { Server, waitForAllPaneText, waitForAnyPaneText } from "libtmux";
+
+const server = new Server({ socketName: "libtmux-group-wait" });
+try {
+  const work = await server.newSession({
+    shellCommand: "printf 'ready\\n'; sleep 30",
+  });
+  const panes = work.panes.toArray();
+  const first = await waitForAnyPaneText(panes, "ready", { timeoutMs: 2000 });
+  const all = await waitForAllPaneText(panes, "ready", { timeoutMs: 2000 });
+  if (first.outcome === "matched") first.match.observation; // "ready"
+  all.outcomes[0]?.status; // "complete"
+} finally {
+  await server.kill();
+}
+```
 
 ## Watch tmux change
 
@@ -1359,6 +1831,113 @@ try {
 - A consumer that falls behind loses its oldest events; `events.dropped` counts
   them and `bufferSize` sets the bound. [More](docs/contracts.md#watching).
 
+Set `outputBytes: true` on `watch` or `connect` to receive each output event's
+owned `Uint8Array` in `event.bytes`, including invalid UTF-8 and NUL. `data`
+remains decoded text. `maxBufferedOutputBytes` defaults to 1 MiB per subscriber;
+`droppedOutputBytes` counts discarded raw bytes. A gap cannot be replayed.
+
+### [`armTextMatch`][ref-tmuxeventstream]: wait for output after sending input
+
+Await registration before typing into the pane. The match can span several
+notifications from that pane.
+
+```ts
+await using events = server.watch({ target: session.id });
+const { matched } = await events.armTextMatch(pane.id, "words 5", {
+  timeoutMs: 5_000,
+});
+await pane.sendKeys("printf 'words %s\\n' 5");
+await matched;
+```
+
+A match confirms receipt of decoded text, including terminal echo.
+
+### [`PaneTail.open`](src/pane_tail.ts): retain output with a cursor
+
+`libtmux/pane-tail` follows a pane's filtered text from the time the tail opens.
+Pass a fresh [`Server.watch`][ref-server-watch] stream for its session. The watch
+requires tmux 3.7 or newer. [`Pane.capture`][ref-pane-capture] reads the screen.
+
+```ts
+import { Server } from "libtmux";
+import { PaneTail } from "libtmux/pane-tail";
+
+const server = new Server({
+  socketName: `libtmux-tail-${process.pid}`,
+  configFile: "/dev/null",
+});
+try {
+  const session = await server.newSession({
+    name: "tail",
+    shellCommand: "cat",
+  });
+  const pane = session.panes.one();
+  await using tail = await PaneTail.open(
+    server.watch({ target: session.id }),
+    pane.id,
+  );
+
+  const cursor = tail.cursor;
+  const arriving = tail.changed(5_000);
+  await pane.sendKeys("x", { enter: false, literal: true });
+  const change = await arriving;
+  if (change !== "changed")
+    throw new Error(`Waiting for output ended with ${change}`);
+
+  const next = tail.read(cursor);
+  console.log(next.text, next.missedBytes); // x 0
+  console.log(tail.read(next.cursor).text === ""); // true
+} finally {
+  await server.kill();
+}
+```
+
+Save the returned cursor for the next read of the same tail. `maxBytes` bounds
+retention to 256 KiB by default. `missedBytes` counts the filtered UTF-8 bytes
+evicted between the saved cursor and the retained text.
+
+`await using` closes the watch. The tail ends on a reconnect or dropped events
+and records the cause in `endReason`.
+[More about pane-tail cursors](docs/contracts.md#retain-pane-output-with-cursors).
+
+### Wait for a native event or a change in a tmux format
+
+On tmux 3.8 or newer, `Server.armEvent` registers a one-shot wait before
+another controller calls `Server.fireEvent`. tmux supplies the target
+fields. The default payload is the native transcript. Request line fields
+when values fit on one line and every event has the same field layout.
+With a native filter, the transcript also includes rejected events.
+An external `wait-for -E -w` can end that wait with only rejected payloads.
+
+```ts
+if (await server.versionAtLeast("3.8")) {
+  await using wait = await server.armEvent("@build-ready", {
+    payload: "fields",
+    timeoutMs: 5_000,
+  });
+  await server.fireEvent("@build-ready", { target: pane.id });
+  console.log((await wait.result).fields?.get("pane"));
+}
+```
+
+Use `Server.createFormatMonitor` when tmux should sample a value once a
+second. The first sample establishes its baseline. Arm the monitor before
+the change you want to observe, and dispose it when finished.
+`Server.showFormatMonitors` lists monitors stored directly in one hook
+table.
+
+```ts
+if (await server.versionAtLeast("3.8")) {
+  const at = { scope: "pane", target: pane.id } as const;
+  await using monitor = await server.createFormatMonitor({
+    at,
+    format: "#{pane_title}",
+    target: { pane: pane.id },
+  });
+  console.log((await server.showFormatMonitors(at)).map(({ name }) => name));
+}
+```
+
 ### [`pauseAfterSeconds`][ref-watchoptions]: pace a busy pane
 
 tmux kills a client that lets a pane's output back up, so five minutes behind
@@ -1400,7 +1979,8 @@ await using live = await server.connect();
 
 for await (const event of live.subscribe()) {
   if (event.kind !== "window-add") continue;
-  const snapshot = await live.snapshot(); // one atomic identity-plus-four-listings invocation
+  // One atomic invocation: identity plus four listings.
+  const snapshot = await live.snapshot();
   console.log(snapshot.windows.count());
 }
 ```
@@ -1412,11 +1992,16 @@ changes:
 
 ```ts
 await using events = server.watch({
-  subscriptions: [{ format: "#{pane_current_command}", name: "cmd", scope: "all-panes" }],
+  subscriptions: [
+    { format: "#{pane_current_command}", name: "cmd", scope: "all-panes" },
+  ],
 });
 
-const report = await events.find((event) => event.kind === "subscription-changed");
-if (report?.kind === "subscription-changed") console.log(report.name, report.value);
+const report = await events.find(
+  (event) => event.kind === "subscription-changed",
+);
+if (report?.kind === "subscription-changed")
+  console.log(report.name, report.value);
 ```
 
 - tmux expands each subscription at most once per second and reports only when
@@ -1437,7 +2022,9 @@ lands in between is still seen:
 await using live = await server.connect();
 
 await session.newWindow({ name: "build" });
-const settled = await live.waitFor((server) => server.windows.exists({ name: "build" }));
+const settled = await live.waitFor((server) =>
+  server.windows.exists({ name: "build" }),
+);
 ```
 
 To wait for a single event, [`find`][ref-tmuxeventstream] takes the first one
@@ -1447,7 +2034,9 @@ independent view with its own buffer:
 <!-- static: waits for a window the reader opens -->
 
 ```ts
-const opened = await live.subscribe().find((event) => event.kind === "window-add");
+const opened = await live
+  .subscribe()
+  .find((event) => event.kind === "window-add");
 ```
 
 The same wait, asserting what it returned, and `find` with a deadline that
@@ -1457,15 +2046,19 @@ answers `undefined` when the thing does not happen:
 await using connected = await server.connect();
 
 await session.newWindow({ name: "build" });
-const settled = await connected.waitFor((current) => current.windows.exists({ name: "build" }));
+const settled = await connected.waitFor((current) =>
+  current.windows.exists({ name: "build" }),
+);
 
 settled.windows.count({ name: "build" }); // 1
 ```
 
 ```ts
-const opened = await live.subscribe().find((event) => event.kind === "window-add", {
-  timeoutMs: 5_000,
-});
+const opened = await live
+  .subscribe()
+  .find((event) => event.kind === "window-add", {
+    timeoutMs: 5_000,
+  });
 ```
 
 ## Choosing how work is arranged
@@ -1516,7 +2109,8 @@ current server's socket; a remote runner has the same obligations:
 ```ts
 import { Server, TmuxServerRestartedError } from "libtmux";
 import { flattenInvocation, guardRequest } from "libtmux/engine";
-import type { TmuxCommandResult, TmuxEngine, TmuxInvocationRequest } from "libtmux/engine";
+import type { TmuxCommandResult, TmuxEngine } from "libtmux/engine";
+import type { TmuxInvocationRequest } from "libtmux/engine";
 
 /** `run` is yours: execute one complete request and return what tmux wrote. */
 function engineOver(
@@ -1534,7 +2128,9 @@ function engineOver(
       const guarded = guardRequest(request);
       const result = await run(guarded.request);
       if (guarded.refusedBy(result.exitCode, result.stderr)) {
-        throw new TmuxServerRestartedError("the daemon this handle was read from is gone");
+        throw new TmuxServerRestartedError(
+          "the daemon this handle was read from is gone",
+        );
       }
       return result;
     },
@@ -1542,7 +2138,8 @@ function engineOver(
 }
 
 const socketPath = server.socketPath;
-if (socketPath === undefined) throw new Error("this example needs a socket path");
+if (socketPath === undefined)
+  throw new Error("this example needs a socket path");
 const tmuxBin = server.tmuxBin;
 
 const throughEngine = new Server({
@@ -1555,12 +2152,16 @@ const throughEngine = new Server({
 
     try {
       const child = Bun.spawn([tmuxBin, "-S", socketPath, ...argv.slice(1)], {
-        ...(request.environment === undefined ? {} : { env: request.environment }),
+        ...(request.environment === undefined
+          ? {}
+          : { env: request.environment }),
         signal: controller.signal,
         stderr: "pipe",
         stdout: "pipe",
         stdin: request.stdin === undefined ? "ignore" : "pipe",
-        ...(request.timeoutMs === undefined ? {} : { timeout: request.timeoutMs }),
+        ...(request.timeoutMs === undefined
+          ? {}
+          : { timeout: request.timeoutMs }),
       });
       if (request.stdin !== undefined && child.stdin !== undefined) {
         await child.stdin.write(request.stdin);
@@ -1604,7 +2205,9 @@ or throws. Use it where `await using` is not available, since that needs
 ```ts
 const built = await server.withConnection(async (connected) => {
   await session.newWindow({ name: "build" });
-  return connected.waitFor((current) => current.windows.exists({ name: "build" }));
+  return connected.waitFor((current) =>
+    current.windows.exists({ name: "build" }),
+  );
 });
 ```
 
@@ -1645,8 +2248,43 @@ reports[0]?.durationMs;
 - An observer cannot change what a command does. Anything it throws is
   swallowed, and an `async` observer is never awaited.
 
-[`examples/observe/`](../../examples/observe/README.md) runs this against a
+[`examples/observe/`](https://github.com/libtmux/libtmux-ts/blob/master/examples/observe/README.md) runs this against a
 real server, and counts its own reports to check the two costs above.
+
+### Record a bounded activity journal
+
+`ActivityJournal` keeps command metadata and received pane events in memory.
+Its default limits are 256 entries and 65,536 UTF-8 bytes of serialized
+entries. Supply a `capture` callback to retain selected argument text, output
+or error messages. An oversized entry consumes a sequence number and increments
+`discarded.oversized`. Queue overflow, disconnects and a pane’s pause and resume are recorded as gaps. The pane ID identifies which pane lost output during a pause.
+
+<!-- runs: examples/observe/observe.test.ts -->
+
+```ts
+import { ActivityJournal, Server } from "libtmux";
+
+const { socketPath } = server;
+if (socketPath === undefined) {
+  throw new Error("this example needs a socket-path server");
+}
+const journal = new ActivityJournal({ source: "worker" });
+try {
+  const tracked = new Server({
+    socketPath,
+    onInvocation: journal.onInvocation,
+  });
+  await tracked.snapshot();
+  const page = journal.read({ after: 0, limit: 10 });
+} finally {
+  await journal.close();
+}
+```
+
+Pass `live.subscribe()` to `journal.consume()` to record an existing control
+connection. Closing the journal releases that subscription. Sequence numbers
+and epochs are local to the recorder. `startingDaemon` records the identity
+supplied at construction. A reconnect begins another epoch.
 
 ### Deadlines and cancellation: `timeoutMs` and `signal`
 
@@ -1681,11 +2319,15 @@ await lines.catch(() => undefined);
 
 ### [`Session.setOption`][ref-session-setoption]: read and write options and hooks
 
-[`Server.setHook`][ref-server-sethook] takes tmux's hook names, and the
-[options and hooks topic][topic-options-and-hooks] has the rest:
+[`Server.setHook`][ref-server-sethook] accepts built-in names and user hooks
+beginning with `@`. `hookNames("session", await server.version())` lists the
+native hooks available on that daemon for a session handle. Use `"pane"` or
+`"window"` for those handles and `"server"` for global hooks.
+See the [options and hooks topic][topic-options-and-hooks] for scope and
+inheritance.
 
 ```ts
-import { Server } from "libtmux";
+import { hookNames, Server } from "libtmux";
 
 const server = new Server({ socketName: "libtmux-options" });
 try {
@@ -1694,7 +2336,7 @@ try {
   const pane = session.panes.one();
   await server.setBuffer("captured", "captured text");
 
-  // A pane keeps history-limit lines and a stream reader keeps a bounded buffer,
+  // Pane history and stream buffering use separate limits,
   // so output larger than either is gone before anything asks. tmux can send it
   // somewhere durable instead, and write a buffer out without reading it back.
   await pane.pipeTo("cat >> /tmp/build.log");
@@ -1717,9 +2359,14 @@ try {
   (await pane.showResolvedOptions()).get("allow-rename");
   (await server.showResolvedOptions()).get("message-limit");
 
+  const knownPaneHooks = hookNames("pane", await server.version());
+  knownPaneHooks.includes("pane-title-changed");
+
   // A hook holds a list of commands; a write replaces it unless it appends.
   await server.setHook("after-new-window", "display-message created");
-  await server.setHook("after-new-window", "display-message again", { append: true });
+  await server.setHook("after-new-window", "display-message again", {
+    append: true,
+  });
   await server.showHooks();
   await server.unsetHook("after-new-window");
 } finally {
@@ -1823,9 +2470,12 @@ try {
   await session.newWindow({ name: "build" });
 } catch (error) {
   if (error instanceof TmuxTransportError) {
-    error.kind; // "cancelled" | "contract" | "pipe" | "protocol" | "spawn" | "timeout"
-    error.delivery; // "not_started" | "written" | "replied" | "indeterminate"
-    error.stdout; // whatever arrived before the failure
+    // "cancelled" | "contract" | "pipe" | "protocol" | "spawn" | "timeout"
+    error.kind;
+    // "not_started" | "written" | "replied" | "indeterminate"
+    error.delivery;
+    // Whatever arrived before the failure.
+    error.stdout;
   }
 }
 ```
@@ -1861,6 +2511,41 @@ try {
   conditioned on the daemon's pid and start time.
   [More](docs/contracts.md#errors).
 
+### [`TmuxAcquisitionError`](docs/lifecycle.md#dispose-and-recover-from-a-failed-acquisition): retry a failed rollback
+
+If acquisition fails after accepting a resource receipt, libtmux tries to
+roll back that resource on its daemon. The error keeps the original
+failure in `cause` and reports that attempt in `outcome`.
+
+```ts
+import { Server, TmuxAcquisitionError, ownPane } from "libtmux";
+
+const server = new Server({ socketName: `ltx-${crypto.randomUUID()}` });
+try {
+  const work = await server.newSession({ name: "work" });
+  await using pane = await ownPane(work.windows.one());
+  console.log(pane.value.id); // e.g. "%1"
+} catch (error) {
+  if (!(error instanceof TmuxAcquisitionError)) throw error;
+  if (error.outcome === "rollback_failed") {
+    try {
+      await error.retryCleanup();
+    } catch (cleanupError) {
+      const errors = [error, cleanupError];
+      throw new AggregateError(errors, "Acquisition and cleanup retry failed");
+    }
+  }
+  throw error;
+} finally {
+  if (await server.isAlive()) await server.kill();
+}
+```
+
+`rolled_back` means the resource was cleaned up. With `unknown`, inspect
+a fresh snapshot before trying acquisition again. A cleanup retry requires
+the receipt from a failed rollback.
+[Acquisition errors](docs/lifecycle.md#dispose-and-recover-from-a-failed-acquisition)
+
 ### [`Server.isAlive`][ref-server-isalive]: ask without raising
 
 An unreachable server raises rather than reading as empty, so an empty result
@@ -1882,7 +2567,11 @@ renaming identifiers:
 try {
   await server.snapshot();
 } catch (error) {
-  if (error instanceof Error && "code" in error && error.code === "TmuxTransportError") {
+  if (
+    error instanceof Error &&
+    "code" in error &&
+    error.code === "TmuxTransportError"
+  ) {
     // the command never got an answer
   }
 }
@@ -1973,11 +2662,16 @@ const server = new Server();
 
 // Once, against real tmux: wrap the engine and keep what it answered.
 const recorder = recordInvocations();
-const recording = new Server({ engine: recorder.engine, socketPath: server.socketPath });
+const recording = new Server({
+  engine: recorder.engine,
+  socketPath: server.socketPath,
+});
 await recording.snapshot();
 
 // Ever after, with no server, no binary and no daemon.
-const replayed = new Server({ engine: replayInvocations(recorder.recording()) });
+const replayed = new Server({
+  engine: replayInvocations(recorder.recording()),
+});
 (await replayed.snapshot()).sessions.count();
 ```
 
@@ -2003,31 +2697,73 @@ pane moves, so the session is resolved through `$TMUX_PANE`.
 ## tmux versions
 
 - tmux 3.3a and newer. The format registry withholds newer fields from an older
-  server, so each version is asked only for the fields it has.
+  server, so each version is asked only for the fields it has. On builds before
+  3.6 linked with `libutempter`, a retained pane can report an empty exit
+  status until tmux processes another child exit.
 - Release candidates are not supported:
   [why](https://libtmux.org/en/tmux/guides/tmux-support/#release-candidates).
 
-### [`Server.version`][ref-server-version] and [`versionAtLeast`][ref-server-versionatleast]: gate your own code
+### Named features with `Server.capabilities`
 
-Ask the server rather than parsing `#{version}` yourself. The version is probed
-once per connection and cached, so asking repeatedly costs nothing:
+Read the same feature decisions the library uses before sending commands.
+Each call verifies the connected daemon's identity and refreshes its cached
+version after a restart. The immutable report names the minimum release,
+availability and reason for each feature:
 
 ```ts
+import { randomUUID } from "node:crypto";
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-version" });
+const server = new Server({ socketName: `ltx-version-${randomUUID()}` });
 try {
   await server.newSession({ name: "work" });
-  const version = await server.version(); // { major, minor, suffix, raw }
+  const report = await server.capabilities();
 
   await server.setBuffer("scratch", "text");
-  if (await server.versionAtLeast("3.4")) {
-    await server.deleteBuffer("scratch"); // needs tmux 3.4
+  if (report.features["buffer-delete-named"].supported) {
+    await server.deleteBuffer("scratch");
+  } else {
+    console.log(report.features["buffer-delete-named"].reason);
   }
 } finally {
   await server.kill();
 }
 ```
+
+`report.workarounds` lists version-specific defects and whether each workaround
+applies. A report describes one observation; later operations check their own
+requirements. `snapshot.capabilities` gives the same report for the daemon that
+answered that snapshot, without another query.
+
+Use `report.catalogue` for native command, option and hook names. Each option
+lists its scopes, value type and applicable choices. The catalogue names the
+supported release it describes.
+
+The live call uses ordinary observation commands. Configured command aliases
+and hooks retain their native effects; use a trusted daemon configuration.
+
+### Native capabilities with `tmuxCatalogue`
+
+```ts
+import {
+  capabilityManifest,
+  tmuxCatalogue,
+  type TmuxOptionName,
+} from "libtmux/capabilities";
+
+const option: TmuxOptionName<"window"> = "tiled-layout-max-columns";
+const release = tmuxCatalogue("3.8");
+release.options[option]?.since; // "3.6"
+capabilityManifest().floor.minimum; // "3.3a"
+```
+
+Names present at the support floor use `3.3a` as their earliest recorded
+release. The option methods suggest names by scope and accept dynamic and
+caller-defined `@` names. Option maps carry the text tmux returned.
+
+[`Server.version`][ref-server-version] returns parsed `{ major, minor, suffix, raw }`
+fields; [`versionAtLeast`][ref-server-versionatleast] compares that version with a
+release you supply. Both reuse the version cached for the observed daemon epoch.
 
 - `raw` is tmux's own string, so a development form such as `next-3.8` survives
   the parsed fields.
@@ -2067,25 +2803,28 @@ version report you already hold, such as the output of `tmux -V`:
 import { assertSupportedTmux, MINIMUM_TMUX } from "libtmux";
 
 MINIMUM_TMUX; // "3.3a"
-assertSupportedTmux("3.4"); // returns; throws VersionTooLowError below the floor
+// Throws VersionTooLowError below the supported floor.
+assertSupportedTmux("3.4");
 ```
 
 ### Features above the floor
 
-Ordinary operations need tmux 3.3a on the running daemon. A feature that
-needs more refuses on an older daemon with `VersionTooLowError` before it
-sends anything, and the rest of the package keeps working there.
+Ordinary operations need tmux 3.3a on the running daemon. When a feature needs
+a newer daemon, catch `VersionTooLowError` to read the required and running
+versions. When a particular release mishandles the supplied arguments, the
+guard throws `TmuxTransportError` with `kind: "protocol"`. Both refusals carry
+`delivery: "not_started"` because the guard stops the requested command before dispatch.
 
-| Feature                                                                          | Needs           | Below that                             |
-| -------------------------------------------------------------------------------- | --------------- | -------------------------------------- |
-| [`run`][ref-server-run], [`spawn`][ref-server-spawn]; MCP `run_program`          | 3.8             | refused before any session is made     |
-| `watch`, `connect`, `withConnection`; the MCP server's live streams              | 3.7             | refused before any client attaches     |
-| `deleteBuffer`, a buffer rename, MCP `paste_text`                                | 3.4             | refused, no buffer touched             |
-| [`runShell`][ref-server-runshell] returning the command's output                 | 3.5             | refused; `cmd("run-shell", …)` runs it |
-| a layout string for `select-layout` that is not a preset or checksummed          | 3.4             | refused before it can crash tmux       |
-| `break-pane` without `-n`, or `-n` without `-P`, and names containing `:` or `.` | not exactly 3.7 | refused on 3.7 only                    |
-| `split-window -p`, as literal argv                                               | not exactly 3.4 | refused on 3.4 only                    |
-| `refresh-client -l`, as literal argv ([why 3.6a][tmux-3-6a-changes])             | 3.6a            | refused before it can stop tmux        |
+| Feature                                                                                                 | Available on                       | Refusal                                                      |
+| ------------------------------------------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------ |
+| [`run`][ref-server-run], [`spawn`][ref-server-spawn], MCP `run_program`                                 | 3.8 and newer                      | `VersionTooLowError` before creating a session               |
+| `watch`, `connect`, `withConnection`, the MCP server's live streams                                     | 3.7 and newer                      | `VersionTooLowError` before attaching a client               |
+| `deleteBuffer`, buffer rename, MCP `paste_text`                                                         | 3.4 and newer                      | `VersionTooLowError` before changing a buffer                |
+| [`runShell`][ref-server-runshell] returning output                                                      | 3.5 and newer                      | `VersionTooLowError`; `cmd("run-shell", …)` can still run it |
+| `refresh-client -l` as literal argv ([tmux change][tmux-3-6a-changes])                                  | 3.6a and newer                     | `VersionTooLowError` before querying the terminal            |
+| `select-layout` with a layout other than a preset or checksummed layout                                 | 3.4 and newer                      | `TmuxTransportError`                                         |
+| `break-pane` without `-n`, or with `-n` and no `-P`; names containing `:` or `.` passed as literal argv | Every supported release except 3.7 | `TmuxTransportError`                                         |
+| `split-window -p` as literal argv                                                                       | Every supported release except 3.4 | `TmuxTransportError`; use `-l N%` on 3.4                     |
 
 The guard reads each command's own argv. A command carried inside a string tmux
 parses itself, such as an `if-shell` body, a hook or a key binding, is sent as
@@ -2095,10 +2834,10 @@ written. More: [which commands are refused, and where](docs/contracts.md#refused
 
 Built on this library, in this repository:
 
-- [`packages/mcp`](../mcp): an MCP server exposing tmux to agents.
-- [`packages/workspace`](../workspace): a tmuxp-shaped workspace builder.
+- [`packages/mcp`](https://github.com/libtmux/libtmux-ts/tree/master/packages/mcp): an MCP server exposing tmux to agents.
+- [`packages/workspace`](https://github.com/libtmux/libtmux-ts/tree/master/packages/workspace): a tmuxp-shaped workspace builder.
   Applying a workspace twice converges the session instead of duplicating it.
-- [`packages/workspace-cli`](../workspace-cli): the
+- [`packages/workspace-cli`](https://github.com/libtmux/libtmux-ts/tree/master/packages/workspace-cli): the
   [`tmux-workspace`](https://libtmux.org/en/ts/latest/workspace/cli/) command.
 
 ## Packages
@@ -2192,7 +2931,7 @@ $ npx -y @libtmux/workspace-cli@0.1.4 load ./workspace.yaml \
 The root export carries the everyday handle, query, operation, error, and
 constant surface. Each model is also its own subpath:
 
-- `libtmux/server`, `libtmux/session`, `libtmux/window`, `libtmux/pane`,
+- `libtmux/server`, `libtmux/session`, `libtmux/window`, `libtmux/pane`, `libtmux/pane-set`,
   `libtmux/program`, `libtmux/client` and `libtmux/selection`.
 - `libtmux/constants`, `libtmux/common` and `libtmux/errors`, as supporting
   subpaths.
@@ -2201,6 +2940,14 @@ constant surface. Each model is also its own subpath:
 - `libtmux/engine` for custom execution engines, `libtmux/types` for the full
   operation and event type inventory, and `libtmux/field-types` for generated
   format-field, decoded-value, and handle-alias types.
+- `libtmux/lifecycle` to [own, reuse, and adopt](#own-and-reuse-tmux-resources)
+  sessions, windows, and panes.
+- `libtmux/capabilities` for [offline feature and catalogue queries](#native-capabilities-with-tmuxcatalogue).
+- `libtmux/shell-command` for adapters that supply their own observation
+  and pane input policy.
+- Import `ActivityJournal` from `libtmux/activity-journal` to retain command reports and pane events.
+- `libtmux/pane-tail` to
+  [follow pane output with a cursor](#panetailopen-retain-output-with-a-cursor).
 
 ## What it leaves out
 
@@ -2231,16 +2978,19 @@ constant surface. Each model is also its own subpath:
 
 ## Documentation
 
-|                                                             |                                                                    |
-| ----------------------------------------------------------- | ------------------------------------------------------------------ |
-| [API reference][ref-reference]                              | Every public symbol, one page each, on libtmux.org                 |
-| [Guides][guides], [topics][topics] and [concepts][concepts] | Walkthroughs, behaviour by subject, and how the pieces relate      |
-| [`docs/api.md`](docs/api.md)                                | The same reference, generated from the doc comments                |
-| [`docs/contracts.md`](docs/contracts.md)                    | The contract detail this page links to                             |
-| [`docs/criteria.md`](docs/criteria.md)                      | Every field and operator [`.where()`][ref-selection-where] accepts |
-| [`docs/benchmarks.md`](docs/benchmarks.md)                  | What each way of running commands costs                            |
-| [`examples/`](../../examples)                               | Runnable programs, each run by the integration suite               |
-| [`CHANGELOG.md`](CHANGELOG.md)                              | What each release changed                                          |
+- [Scoped resource ownership](docs/lifecycle.md) covers cleanup of sessions,
+  windows, and panes on a shared daemon.
+
+|                                                                           |                                                                    |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| [API reference][ref-reference]                                            | Every public symbol, one page each, on libtmux.org                 |
+| [Guides][guides], [topics][topics] and [concepts][concepts]               | Walkthroughs, behaviour by subject, and how the pieces relate      |
+| [`docs/api.md`](docs/api.md)                                              | The same reference, generated from the doc comments                |
+| [`docs/contracts.md`](docs/contracts.md)                                  | The contract detail this page links to                             |
+| [`docs/criteria.md`](docs/criteria.md)                                    | Every field and operator [`.where()`][ref-selection-where] accepts |
+| [`docs/benchmarks.md`](docs/benchmarks.md)                                | What each way of running commands costs                            |
+| [`examples/`](https://github.com/libtmux/libtmux-ts/tree/master/examples) | Runnable programs, each run by the integration suite               |
+| [`CHANGELOG.md`](CHANGELOG.md)                                            | What each release changed                                          |
 
 ## License
 
@@ -2284,6 +3034,7 @@ MIT
 [ref-pane-killifwindowunshared]: https://libtmux.org/en/ts/latest/reference/pane-pane-killifwindowunshared/
 [ref-pane-pipeto]: https://libtmux.org/en/ts/latest/reference/pane-pane-pipeto/
 [ref-pane-resize]: https://libtmux.org/en/ts/latest/reference/pane-pane-resize/
+[ref-pane-pastebuffer]: https://libtmux.org/en/ts/latest/reference/pane-pane-pastebuffer/
 [ref-pane-sendkeys]: https://libtmux.org/en/ts/latest/reference/pane-pane-sendkeys/
 [ref-pane-waitforcommand]: https://libtmux.org/en/ts/latest/reference/pane-pane-waitforcommand/
 [ref-pane-waitforexit]: https://libtmux.org/en/ts/latest/reference/pane-pane-waitforexit/
@@ -2323,11 +3074,13 @@ MIT
 [ref-program-kill]: https://libtmux.org/en/ts/latest/reference/program-program-kill/
 [ref-program-output]: https://libtmux.org/en/ts/latest/reference/program-program-output/
 [ref-program-stream]: https://libtmux.org/en/ts/latest/reference/program-program-stream/
+[ref-program-streambytes]: https://libtmux.org/en/ts/latest/reference/program-program-streambytes/
 [ref-runoptions]: https://libtmux.org/en/ts/latest/reference/types-runoptions/
 [ref-spawnoptions]: https://libtmux.org/en/ts/latest/reference/types-spawnoptions/
 [ref-server-runshell]: https://libtmux.org/en/ts/latest/reference/server-server-runshell/
 [ref-server-savebuffer]: https://libtmux.org/en/ts/latest/reference/server-server-savebuffer/
 [ref-server-sessions]: https://libtmux.org/en/ts/latest/reference/server-server-sessions/
+[ref-server-setbuffer]: https://libtmux.org/en/ts/latest/reference/server-server-setbuffer/
 [ref-server-sethook]: https://libtmux.org/en/ts/latest/reference/server-server-sethook/
 [ref-server-showglobaloptions]: https://libtmux.org/en/ts/latest/reference/server-server-showglobaloptions/
 [ref-server-snapshot]: https://libtmux.org/en/ts/latest/reference/server-server-snapshot/

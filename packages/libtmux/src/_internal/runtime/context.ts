@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import type { ConnectionAlias, DaemonEpoch, LogicalRef } from "../../common.js";
 import { LibTmuxError } from "../../errors.js";
 import type { DaemonIdentity, Server } from "../../server.js";
@@ -14,7 +15,7 @@ interface RuntimeEpochState {
   daemonEpoch: DaemonEpoch;
   daemonRevision: number;
   /** The daemon the last acquisition reached, so the next one can tell it apart. */
-  daemon: DaemonIdentity | undefined;
+  daemon: { readonly identity: DaemonIdentity; readonly epoch: DaemonEpoch } | undefined;
 }
 
 export interface DaemonObservation {
@@ -23,7 +24,7 @@ export interface DaemonObservation {
 }
 
 /** Whether two readings describe the same running daemon. */
-function sameDaemon(left: DaemonIdentity, right: DaemonIdentity): boolean {
+export function sameDaemon(left: DaemonIdentity, right: DaemonIdentity): boolean {
   return left.pid === right.pid && left.startTime === right.startTime;
 }
 
@@ -35,6 +36,50 @@ function nextDaemonRevision(state: RuntimeEpochState): number {
   return revision;
 }
 
+/**
+ * An absolute socket path with `.`, `..`, doubled and trailing slashes removed.
+ *
+ * Lexical only: it reads no file system, because an engine's paths are on a
+ * machine this process cannot see. A symbolic link, a relative path (whose
+ * meaning is the working directory's) and a `socketName` that resolves to the
+ * same file are not recognized as one socket; comparing them reports "different",
+ * which refuses a plan rather than running it on the wrong daemon.
+ */
+function canonicalSocketPath(path: string): string {
+  return path.startsWith("/") ? posix.normalize(path).replace(/(?<=.)\/+$/u, "") : path;
+}
+
+/**
+ * How a connection addresses its daemon, as one comparable string.
+ *
+ * An absolute socket path names the daemon outright. A name does not: it is
+ * resolved against `TMUX_TMPDIR` (then the default tmpdir) and a per-user
+ * directory, so the tmpdir in force is part of the address. tmux's own default
+ * name is `default`, which is why an unnamed connection is not a third case.
+ */
+function socketAddress(connection: TmuxConnection): string {
+  if (connection.socketPath !== undefined)
+    return `path ${canonicalSocketPath(connection.socketPath)}`;
+  const tmpdir = connection.environment.TMUX_TMPDIR ?? "";
+  return `name ${tmpdir} ${connection.socketName ?? "default"}`;
+}
+
+/**
+ * Which tmux this runtime addresses, or `undefined` when that is unknowable.
+ *
+ * An engine's socket is a path on a machine this process cannot see, so the
+ * socket alone does not name the daemon. Unknowable rather than guessed: an
+ * engine that declares no endpoint is the one case where answering would mean
+ * inventing the fact the comparison turns on.
+ */
+export function serverAddress(runtime: RuntimeContext): string | undefined {
+  const socket = socketAddress(runtime.connection);
+  if (runtime.engine === undefined) return `local ${socket}`;
+  const endpoint = runtime.engine.endpoint;
+  if (endpoint === undefined || endpoint === "") return undefined;
+  return `engine ${endpoint} ${socket}`;
+}
+
 const runtimeEpochStates = new WeakMap<RuntimeContext, RuntimeEpochState>();
 const serverRuntimes = new WeakMap<object, RuntimeContext>();
 
@@ -44,6 +89,7 @@ export interface RuntimeContextOptions {
   readonly daemonEpoch: DaemonEpoch;
   /** The caller's engine, when they supplied one. See {@link RuntimeContext.engine}. */
   readonly engine?: CommandTransport;
+  readonly endpointTransport?: CommandTransport;
   readonly timeoutMs?: number;
   readonly transport: CommandTransport;
 }
@@ -64,6 +110,8 @@ export interface RuntimeContext {
    * that spawn have to know, and what tells two servers apart.
    */
   readonly engine: CommandTransport | undefined;
+  /** Probe the socket itself, independently of an attached control client. */
+  readonly endpointTransport: CommandTransport;
   readonly transport: CommandTransport;
 }
 
@@ -98,7 +146,7 @@ export function createRuntimeContext(options: RuntimeContextOptions): RuntimeCon
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
     transport: options.transport,
   });
-  const runtime: RuntimeContext = Object.freeze({
+  const runtime = Object.freeze<RuntimeContext>({
     capabilities,
     connection: options.connection,
     connectionAlias: options.connectionAlias,
@@ -106,6 +154,7 @@ export function createRuntimeContext(options: RuntimeContextOptions): RuntimeCon
       return state.daemonEpoch;
     },
     engine: options.engine,
+    endpointTransport: options.endpointTransport ?? options.transport,
     timeoutMs,
     transport: options.transport,
   });
@@ -153,6 +202,21 @@ export function invalidateRuntimeEpoch(runtime: RuntimeContext): DaemonEpoch {
   return state.daemonEpoch;
 }
 
+/** A refused guard invalidates only the epoch still bound to that daemon. */
+export function observeDaemonRefusal(
+  runtime: RuntimeContext,
+  refused: DaemonIdentity | undefined,
+): void {
+  const state = epochStateFor(runtime);
+  if (
+    refused !== undefined &&
+    state.daemon?.epoch === state.daemonEpoch &&
+    sameDaemon(state.daemon.identity, refused)
+  ) {
+    invalidateRuntimeEpoch(runtime);
+  }
+}
+
 /** Commit an answer unless another daemon transition overtook its observation. */
 export function observeDaemonIdentity(
   runtime: RuntimeContext,
@@ -161,7 +225,7 @@ export function observeDaemonIdentity(
   captured: DaemonIdentity,
 ): boolean {
   const state = epochStateFor(runtime);
-  const previous = state.daemon;
+  const previous = state.daemon?.epoch === state.daemonEpoch ? state.daemon.identity : undefined;
   const observationIsCurrent =
     state.daemonRevision === observation.revision && state.daemonEpoch === observation.daemonEpoch;
   if (!sameDaemon(capabilities.daemon, captured)) {
@@ -187,7 +251,7 @@ export function observeDaemonIdentity(
   }
   const daemonRevision = nextDaemonRevision(state);
   if (previous !== undefined) invalidateRuntimeEpoch(runtime);
-  state.daemon = captured;
+  state.daemon = { identity: captured, epoch: state.daemonEpoch };
   state.daemonRevision = daemonRevision;
   return previous === undefined;
 }
@@ -199,7 +263,7 @@ export function beginDaemonObservation(runtime: RuntimeContext): DaemonObservati
 
 /** The daemon the last acquisition reached, if there has been one. */
 export function lastObservedDaemon(runtime: RuntimeContext): DaemonIdentity | undefined {
-  return epochStateFor(runtime).daemon;
+  return epochStateFor(runtime).daemon?.identity;
 }
 
 export function runtimeForServer(server: Server): RuntimeContext {
