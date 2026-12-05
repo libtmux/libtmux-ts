@@ -1,9 +1,9 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
-import { setTimeout as sleep } from "node:timers/promises";
-import { Server } from "libtmux";
+import * as timers from "node:timers/promises";
+import { Pane, Server } from "libtmux";
 import {
   assertOwnedSocketPath,
   makeTestDirectory,
@@ -384,27 +384,24 @@ test("an unset command enter uses the pane default after enter false", async () 
 }, 15_000);
 
 test("command delay overrides leave later commands using the pane defaults", async () => {
-  await fixture(async (_server, root, run) => {
+  await fixture(async (server, root) => {
     const source = join(root, "delay-defaults.json");
-    const marker = join(root, "timestamps");
-    const cmd = `'${process.execPath}' -e 'process.stdout.write(Date.now() + "\\n")' >> timestamps`;
     await writeFile(
       source,
       JSON.stringify({
         session_name: "delay-defaults",
-        start_directory: root,
         windows: [
           {
             panes: [
               {
-                sleep_before: 0.6,
-                sleep_after: 0.6,
+                sleep_before: 0.037,
+                sleep_after: 0.073,
                 shell_command: [
-                  { cmd, sleep_before: null, sleep_after: null },
-                  { cmd, sleep_before: 0, sleep_after: null },
-                  { cmd, sleep_after: 0 },
-                  { cmd, sleep_before: null },
-                  { cmd, sleep_before: 0, sleep_after: 0 },
+                  { cmd: ": first", sleep_before: null, sleep_after: null },
+                  { cmd: ": second", sleep_before: 0, sleep_after: null },
+                  { cmd: ": third", sleep_after: 0 },
+                  { cmd: ": fourth", sleep_before: null },
+                  { cmd: ": fifth", sleep_before: 0, sleep_after: 0 },
                 ],
               },
             ],
@@ -412,23 +409,32 @@ test("command delay overrides leave later commands using the pane defaults", asy
         ],
       }),
     );
-    const loaded = await run(["load", source, "-d", "--json"]);
-    expect(loaded.code, loaded.stderr).toBe(0);
-    const deadline = Date.now() + 3000;
-    let stamps: number[] = [];
-    /* eslint-disable no-await-in-loop -- Wait for all five timestamps from the pane. */
-    while (Date.now() < deadline && stamps.length < 5) {
-      const text = await readFile(marker, "utf8").catch(() => "");
-      stamps = text.trim().split("\n").filter(Boolean).map(Number);
-      if (stamps.length < 5) await Bun.sleep(10);
-    }
-    /* eslint-enable no-await-in-loop */
-    expect(stamps).toHaveLength(5);
-    const gaps = stamps.slice(1).map((stamp, index) => stamp - stamps[index]!);
-    expect(gaps[0]).toBeLessThan(400);
-    expect(gaps[1]).toBeGreaterThan(400);
-    expect(gaps[2]).toBeLessThan(400);
-    expect(gaps[3]).toBeGreaterThan(400);
+
+    using sends = spyOn(Pane.prototype, "sendKeys");
+    const schedule = timers.setTimeout;
+    const waits: [milliseconds: number, sent: number][] = [];
+    using _timer = spyOn(timers, "setTimeout").mockImplementation((delay, value, options) => {
+      if (delay === 37 || delay === 73) waits.push([delay, sends.mock.calls.length]);
+      return schedule(delay, value, options);
+    });
+    const output = new Writable({
+      write(_chunk, _encoding, done) {
+        done();
+      },
+    });
+    const code = await runCli(["load", source, "-d", "--json", "-S", server.socketPath!], {
+      cwd: root,
+      env: { ...process.env, HOME: root, TMUX: "", TMUX_PANE: "", TMUX_BIN: server.tmuxBin },
+      stdin: Readable.from([]),
+      stdout: output,
+      stderr: output,
+    });
+    expect(code).toBe(0);
+    expect(sends).toHaveBeenCalledTimes(5);
+    expect(waits).toEqual([
+      [37, 2],
+      [73, 4],
+    ]);
   });
 }, 15_000);
 
@@ -1405,7 +1411,7 @@ test("freeze puts window options under options_after and omits the default pane 
     while (performance.now() < deadline) {
       command = (await server.snapshot()).panes.one({ id: busyPaneId }).currentCommand;
       if (command === "sleep") break;
-      await sleep(25);
+      await timers.setTimeout(25);
     }
     /* eslint-enable no-await-in-loop */
     expect(command).toBe("sleep");
@@ -1436,7 +1442,7 @@ test("freeze does not name an ordinary shell that is not the literal default-she
     while (performance.now() < deadline) {
       command = (await server.snapshot()).panes.one({ id: paneId }).currentCommand;
       if (command === "bash") break;
-      await sleep(25);
+      await timers.setTimeout(25);
     }
     /* eslint-enable no-await-in-loop */
     expect(command).toBe("bash");
