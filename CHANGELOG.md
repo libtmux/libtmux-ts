@@ -151,8 +151,10 @@ floors so each one runs on a daemon that supports its commands. (#271)
 client. It reads scores from the match panes and uses those readings to rank
 the teams. (#272)
 
-The README quickstart states each example's tmux floor. On tmux 3.7 and
-newer, the `Server.watch` recipe waits for its worker and reply on a
+The README quickstart states each example’s tmux floor and helps choose a
+screen read, output stream, or command result. The packaged control-mode
+guide covers subscriptions, busy panes, and waiting for a snapshot. On tmux
+3.7 and newer, the `Server.watch` recipe waits for its worker and reply on a
 private server. A refused shutdown leaves its address available. (#273)
 
 ### Development
