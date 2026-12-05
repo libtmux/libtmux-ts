@@ -458,6 +458,10 @@ its integrity and intended tag match. A different artifact, a missing
 established package, or any registry error other than a target-version 404
 stops the release.
 
+After npm verification, the release job publishes the tag's section of
+`packages/libtmux/CHANGELOG.md` to GitHub Releases. Prerelease versions are
+marked accordingly. Rerunning the job updates the notes under the same tag.
+
 A package the registry does not hold yet carries `firstPublication` in
 `RELEASE_PACKAGES`, so a tag release does not stop on that package's absence.
 Only a structured package-level 404 for a declared package is admitted; registry

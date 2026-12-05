@@ -7,7 +7,11 @@ import {
   type BoundedCommandTermination,
 } from "../bounded_process/bounded_process.js";
 import { npmPack } from "../npm_pack/npm_pack.js";
-import { readRootChangelog, releaseHeadingFailure } from "../release_policy/changelog_policy.js";
+import {
+  readRootChangelog,
+  releaseHeadingFailure,
+  requireReleaseNotes,
+} from "../release_policy/changelog_policy.js";
 import {
   assertMinimumNpm,
   assertSemanticVersion,
@@ -348,6 +352,10 @@ export async function coordinateRelease(
     version,
   );
   if (headingFailure !== undefined) throw new Error(headingFailure);
+  requireReleaseNotes(
+    await Bun.file(join(options.repositoryRoot, "packages/libtmux/CHANGELOG.md")).text(),
+    version,
+  );
   const artifacts = await Promise.all(
     manifests.map(
       async ({ directory }) =>
