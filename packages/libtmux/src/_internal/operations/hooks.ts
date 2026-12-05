@@ -13,18 +13,14 @@ function scopeArguments(scope: HookScope, target: string | null | undefined): re
 }
 
 /** `after-new-window[1]`, which is how tmux names one element of a hook. */
-const INDEXED_HOOK = /^(?<name>.+)\[(?<index>\d+)\]$/u;
+const INDEXED_HOOK = /^(?<name>[^[]+)\[.+\]$/u;
 
 /**
  * Every hook tmux reports at one scope, keyed by the name a caller sets.
  *
- * tmux stores each hook as an array and prints one line per element, naming it
- * `after-new-window[0]`. Keyed by that, nothing composes: `setHook` and
- * `unsetHook` both take the bare name, so a hook that was just set could not be
- * read back under the name it was set with.
- *
- * The commands come back in tmux's index order, and a hook carrying none is
- * absent rather than present and empty.
+ * tmux lists built-in array entries in native key order. On 3.8, string
+ * keys such as `-1` follow numeric indices. A listed user hook contributes
+ * one scalar value.
  */
 export async function showHooks<Scope extends HookScope>(
   runtime: RuntimeContext,
@@ -41,7 +37,7 @@ export async function showHooks<Scope extends HookScope>(
     scope === "server" ? runCommand(runtime, ["show-hooks", "-g", "-w"], { daemon }) : [];
   const [local, globalWindow] = await Promise.all([ordinary, windowHooks]);
   const lines = [...local, ...globalWindow.filter((line) => !line.startsWith("@"))];
-  const indexed = new Map<HookName<Scope>, Array<readonly [number, string]>>();
+  const hooks = new Map<HookName<Scope>, string[]>();
   for (const line of lines) {
     const parsed = parseNameValueLine(line);
     if (parsed === undefined) continue;
@@ -51,20 +47,11 @@ export async function showHooks<Scope extends HookScope>(
       if (!isNativeHook(bareName) || (match === null && parsed[1] === "")) continue;
     }
     const name = bareName as HookName<Scope>;
-    const index = Number(match?.groups?.["index"] ?? 0);
-    const bucket = indexed.get(name);
-    if (bucket === undefined) indexed.set(name, [[index, parsed[1]]]);
-    else bucket.push([index, parsed[1]]);
+    const bucket = hooks.get(name);
+    if (bucket === undefined) hooks.set(name, [parsed[1]]);
+    else bucket.push(parsed[1]);
   }
-  const hooks = new Map<HookName<Scope>, readonly string[]>();
-  for (const [name, elements] of indexed) {
-    hooks.set(
-      name,
-      Object.freeze(
-        [...elements].sort(([left], [right]) => left - right).map(([, command]) => command),
-      ),
-    );
-  }
+  for (const commands of hooks.values()) Object.freeze(commands);
   return hooks;
 }
 
@@ -89,10 +76,7 @@ async function hookDaemon(
 
 /**
  * Bind a tmux command to a hook name at one scope.
- *
- * `append` adds to the commands the hook already holds rather than replacing
- * them, which is the only way to build the several a hook can run — and so the
- * only way to produce what {@link showHooks} reports.
+ * Built-in hooks append a command. User hooks append to the stored string.
  */
 export async function setHook(
   runtime: RuntimeContext,
