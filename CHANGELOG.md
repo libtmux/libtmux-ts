@@ -89,6 +89,10 @@ live process and verifies its cleanup. (#328)
 newer. It creates a private server, prints the window rename and cleans up its
 socket. (#336)
 
+CI installs tmux with `libtmux/setup-tmux`, using prebuilt release binaries
+where available. The contributor guide shows how to install local tmux
+versions with `libtmux/mise-tmux`. (#278)
+
 ### Development
 
 - Run the quickstart, capture, agent, and workspace examples on a tmux server
