@@ -885,9 +885,8 @@ console.log(`${pane} stopped responding`);
 
 ### [`Server.cmd`][ref-server-cmd]: a command this package does not model
 
-tmux has far more commands than any wrapper types. `cmd` runs one through the
-same path as everything else — same socket, environment, deadline, and errors —
-so reaching an unmodelled command never means building your own subprocess:
+`cmd` runs an unmodelled tmux command on the server’s socket with its
+configured environment and deadline.
 
 ```ts
 await server.cmd("list-keys", ["-T", "copy-mode"]);
@@ -897,7 +896,7 @@ await server.cmd("display-message", ["-p", "#{version}"], { target: null });
 ```
 
 A handle sends its own id as the target. Pass `target` to address something
-else, or `null` for a command that takes none. Failure raises
+else, or `null` for a command that takes none. A native refusal can raise
 [`TmuxCommandError`][ref-tmuxcommanderror] with tmux's own stderr.
 
 ## Run several commands at once
@@ -1651,24 +1650,26 @@ real server, and counts its own reports to check the two costs above.
 ### Deadlines and cancellation: `timeoutMs` and `signal`
 
 Every command gets 30 seconds unless the server or the call says otherwise.
-Change it for the whole server, lift it with `null`, and override or cancel a
-single call:
+Set `timeoutMs` on the server or on the call. Use `null` to remove the deadline.
 
 ```ts
-const server = new Server({ timeoutMs: 10_000 });
-const patient = new Server({ timeoutMs: null }); // waits as long as tmux takes
+import { TmuxTransportError } from "libtmux";
 
-const controller = new AbortController();
-const lines = pane.capture({ signal: controller.signal, timeoutMs: 30_000 });
-controller.abort(new Error("the caller moved on"));
-// Rejects with a TmuxTransportError carrying kind: "cancelled", and your own
-// reason as its `cause`.
-await lines.catch(() => undefined);
+const reason = new Error("the caller moved on");
+try {
+  await pane.capture({ signal: AbortSignal.abort(reason), timeoutMs: 30_000 });
+} catch (error) {
+  if (!(error instanceof TmuxTransportError)) throw error;
+  if (error.kind !== "cancelled") throw error;
+  console.log(error.delivery, error.cause === reason); // not_started true
+}
 ```
 
-- A cancelled or timed-out command rejects with a
-  [`TmuxTransportError`][ref-tmuxtransporterror], with what you passed to
-  `abort()` as its `cause`. `delivery` says how far the command got.
+- A direct command that is cancelled or times out rejects with
+  [`TmuxTransportError`][ref-tmuxtransporterror]. `delivery` says how far the
+  command got and `abort(reason)` preserves `reason` as the transport error's
+  `cause`. See the
+  [batch contract](docs/contracts.md#batching) before retrying a group of plans.
 - The default applies to every command, including the version probe and the
   reads behind `snapshot()`.
 - It does not apply to a popup, a menu, a prompt, a confirmation,
@@ -1786,25 +1787,25 @@ message. The [errors topic][topic-errors] describes the whole family.
 
 ### [`TmuxCommandError`][ref-tmuxcommanderror]: tmux said no
 
-A failing tmux command raises it with its parts:
+A [`Server.cmd`][ref-server-cmd] call can reject with `TmuxCommandError`
+when tmux refuses the command. Inspect the arguments and tmux's stderr on
+that error.
 
 ```ts
 import { Server, TmuxCommandError } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-errors" });
+const server = new Server({ socketName: `ltx-errors-${crypto.randomUUID()}` });
 try {
-  const session = await server.newSession({ name: "work" });
-  const pane = session.panes.one();
-
+  await server.newSession({ name: "work" });
   try {
-    await pane.capture();
+    await server.cmd("libtmux-example-unknown-command", [], { target: null });
+    throw new Error("expected tmux to refuse the command");
   } catch (error) {
-    if (error instanceof TmuxCommandError) {
-      error.args; // the argument vector
-      error.exitCode;
-      error.stderr; // tmux's own lines
-      error.target; // the -t target, when there was one
-    }
+    if (!(error instanceof TmuxCommandError)) throw error;
+    error.args; // the argument vector
+    error.exitCode;
+    error.stderr; // tmux's own lines
+    error.target; // the -t target, when there was one
   }
 } finally {
   await server.kill();
@@ -1813,8 +1814,8 @@ try {
 
 ### [`TmuxTransportError`][ref-tmuxtransporterror]: no answer
 
-A command that never got an answer raises it. It says what failed between this
-process and tmux, and how far the command got:
+In a direct call, this error describes a failure between the process and tmux
+and reports how far the command got.
 
 ```ts
 import { TmuxTransportError } from "libtmux";
@@ -1823,19 +1824,22 @@ try {
   await session.newWindow({ name: "build" });
 } catch (error) {
   if (error instanceof TmuxTransportError) {
-    error.kind; // "cancelled" | "contract" | "pipe" | "protocol" | "spawn" | "timeout"
-    error.delivery; // "not_started" | "written" | "replied" | "indeterminate"
-    error.stdout; // whatever arrived before the failure
+    // "cancelled" | "contract" | "pipe" | "protocol" | "spawn" | "timeout"
+    error.kind;
+    // "not_started" | "written" | "replied" | "indeterminate"
+    error.delivery;
+    // Whatever arrived before the failure.
+    error.stdout;
   }
 }
 ```
 
-- `delivery` is the question a retry depends on. `not_started` is the only
-  value that is safe to retry blindly.
-- After a timeout the answer is `indeterminate`: tmux may have created that
-  window before the pipe went quiet.
-- Every path reports the same type, so a timeout during [`snapshot()`][ref-server-snapshot] has the
-  same shape as one during `kill()`.
+- For a mutation, `"not_started"` confirms that retrying can be done without
+  duplicating the command. A timeout after dispatch may be `"indeterminate"`
+  because tmux could have applied the change.
+- A timeout from a direct [`snapshot()`][ref-server-snapshot] or `kill()`
+  surfaces as `TmuxTransportError`. For a failed batch, check which changes tmux
+  applied before retrying. [Batch recovery](docs/contracts.md#batching)
 
 ### [`TmuxServerRestartedError`][ref-tmuxserverrestartederror]: the daemon is gone
 

@@ -141,6 +141,10 @@ measure both. The invocation counts hold anywhere; the snapshot's wall-clock
 grows with the server, at about 1.6 ms per pane on the machine that page
 reports.
 
+If a planned command fails, earlier commands may already have changed the
+server. A failure in the final snapshot can follow successful mutations.
+Read a fresh snapshot before deciding which plans to retry.
+
 For a command this package does not model, or one whose output you want raw,
 [`pipeline`](https://libtmux.org/en/ts/latest/reference/server-server-pipeline/) takes arguments and returns a result per command, in order — so a
 creating command's `-P -F` lands where you asked for it and a silent command
@@ -616,10 +620,11 @@ than restate them.
 
 ## Deadlines and cancellation
 
-A cancelled or timed-out command always rejects with a [`TmuxTransportError`](https://libtmux.org/en/ts/latest/reference/errors-tmuxtransporterror/)
-rather than with the reason itself, because the error also says how far the
-command got — `delivery` distinguishes one tmux never started from one it may
-have run. What you passed to `abort()` is preserved as `cause`.
+A direct `Server.cmd` call that is cancelled or times out rejects with
+[`TmuxTransportError`](https://libtmux.org/en/ts/latest/reference/errors-tmuxtransporterror/).
+Its `delivery` says how far the command got. Calling `abort(reason)` preserves
+`reason` as the transport error’s `cause`. For partial completion across
+commands, see [Batching](#batching).
 
 Every operation that takes options accepts both, so the rule you learn on one
 method holds on the next. The default applies to every command the server runs,
