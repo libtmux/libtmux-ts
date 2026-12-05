@@ -26,7 +26,7 @@ import {
   showResolvedOptions,
   unsetOption,
 } from "./_internal/operations/options.js";
-import { runPipeline, runPlans, withApplied } from "./_internal/operations/pipeline.js";
+import { runPipeline, runPlans } from "./_internal/operations/pipeline.js";
 import { resolvePlan } from "./_internal/operations/plans.js";
 import { runProgram, spawnProgram } from "./_internal/operations/program_start.js";
 import { runRawCommand } from "./_internal/operations/raw.js";
@@ -84,7 +84,12 @@ import type {
   TmuxInvocationObserver,
 } from "./common.js";
 import type { DaemonGuard, TmuxEngine } from "./engine.js";
-import { LibTmuxError, TmuxServerRestartedError, VersionTooLowError } from "./errors.js";
+import {
+  LibTmuxError,
+  TmuxBatchError,
+  TmuxServerRestartedError,
+  VersionTooLowError,
+} from "./errors.js";
 import type { FormatFieldName } from "./field_types.js";
 import { Pane } from "./pane.js";
 import type { Program } from "./program.js";
@@ -92,6 +97,7 @@ import type { Selection } from "./selection.js";
 import { Session } from "./session.js";
 import type {
   ArmedEventWait,
+  BatchResults,
   CreateFormatMonitorOptions,
   EventFireOptions,
   EventWaitOptions,
@@ -1869,9 +1875,8 @@ export class Server {
    * Run planned mutations in order, resolving each to what it made.
    *
    * The batched form of calling them one at a time: the same options go in and
-   * the same handles come out, positionally and individually typed. Calling
-   * `newWindow` repeatedly takes one snapshot after each mutation; a batch runs
-   * the mutations in order and resolves all of them from one final snapshot.
+   * the same handles come out as a {@link BatchResults} tuple. A batch runs
+   * the mutations in order and resolves them from one final snapshot.
    *
    * ```ts
    * const [editor, logs] = await server.batch([
@@ -1886,10 +1891,10 @@ export class Server {
    *
    * A plan belongs to the tmux server its handle came from and to the daemon
    * that handle was read from. A `Server` for another tmux server refuses it
-   * with `TypeError`, and a daemon that has since been replaced refuses it with
-   * {@link TmuxServerRestartedError}, before any command is sent; another
-   * `Server` over the same socket and daemon runs it. Each command is also
-   * guarded inside tmux so a restart mid-batch cannot apply it to a stranger.
+   * with `TypeError`. Validation refuses a known restart with
+   * {@link TmuxServerRestartedError}. Another `Server` over the same socket and
+   * daemon runs the plan. Each command is guarded inside tmux, so a restart
+   * mid-batch stops the commands meant for the previous daemon.
    * A copy of a plan, by spread or `.map`, is checked like the original. A plan
    * written by hand has no origin and runs here.
    *
@@ -1901,25 +1906,23 @@ export class Server {
    * deadline is validated before the first command runs. A signal that has
    * already fired stops the batch before its command is sent.
    *
-   * When the batch fails after some commands ran, the error keeps its class
-   * and carries `applied`, the number of commands that had completed. The
-   * failing command is not counted, and one that timed out or was abandoned may
-   * still have taken effect. A failure during the final snapshot or result
-   * resolution carries the full command count. If the snapshot comes from a
-   * replacement daemon, the batch rejects with {@link TmuxServerRestartedError}
-   * and `delivery: "replied"`. An invalid origin or deadline has no `applied`
-   * count. A signal already aborted at the first command gives `applied: 0`.
+   * {@link TmuxBatchError} carries the cause, the phase, and `applied`, the
+   * number of commands that replied successfully. A command that timed out
+   * or was abandoned may still have taken effect. A snapshot or resolver
+   * failure carries the full count. A snapshot from a replacement daemon
+   * gives a {@link TmuxServerRestartedError} cause with `delivery: "replied"`.
+   * Validation before the command loop throws its own error. A signal
+   * already aborted at the first command gives `applied: 0`.
    * Only plans that read the snapshot need it, so a batch of kills
    * resolves even when it removed the last session.
    */
   async batch<const T extends readonly PlannedOperation<unknown>[]>(
     operations: T,
     options?: CommandOptions,
-  ): Promise<{
-    -readonly [K in keyof T]: T[K] extends PlannedOperation<infer R> ? R : never;
-  }> {
+  ): Promise<BatchResults<T>> {
     const plans = [...operations];
     const replies = await runPlans(runtimeForServer(this), plans, options);
+    let phase: "snapshot" | "resolve" = "snapshot";
     try {
       const snapshot = plans.some((plan) => plan.needsSnapshot !== false)
         ? await this.snapshot(options?.signal === undefined ? {} : { signal: options.signal })
@@ -1938,11 +1941,12 @@ export class Server {
           { delivery: "replied", subcommand: "batch" },
         );
       }
+      phase = "resolve";
       return plans.map((plan, index) =>
         resolvePlan(plan, snapshot, replies[index]?.lines ?? []),
-      ) as { -readonly [K in keyof T]: T[K] extends PlannedOperation<infer R> ? R : never };
+      ) as BatchResults<T>;
     } catch (error) {
-      throw withApplied(error, replies.length);
+      throw new TmuxBatchError(phase, replies.length, error);
     }
   }
 
