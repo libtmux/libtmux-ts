@@ -316,7 +316,8 @@ describe("TestServer bootstrap", () => {
         protocol: string;
       };
       expect(record.protocol).toBe("libtmux-test-fixture-v3");
-      expect(record.bootstrapArgv.slice(1, 8)).toEqual([
+      expect(record.bootstrapArgv.slice(1, 9)).toEqual([
+        "-u",
         "-f",
         "/dev/null",
         "-S",
@@ -555,9 +556,28 @@ describe("TestServer bootstrap", () => {
       const original = await readFile(server.recordPath, "utf8");
       try {
         const changed = JSON.parse(original) as { bootstrapArgv: string[] };
-        changed.bootstrapArgv[10] = `${changed.bootstrapArgv[10] ?? ""} ; kill-server`;
+        const branch = changed.bootstrapArgv.length - 2;
+        changed.bootstrapArgv[branch] = `${changed.bootstrapArgv[branch] ?? ""} ; kill-server`;
         await writeFile(server.recordPath, `${JSON.stringify(changed)}\n`, { mode: 0o600 });
         await expect(readFixtureRecord(server.reservationPath)).rejects.toThrow("bootstrap argv");
+      } finally {
+        await writeFile(server.recordPath, original, { mode: 0o600 });
+        await server.dispose();
+      }
+    });
+  });
+  test("reads the recorded command of a fixture launched before UTF-8 bootstrap", async () => {
+    await withTemporaryRunRoot("legacy-bootstrap", async (runRoot) => {
+      const server = await TestServer.create({ runRoot });
+      const original = await readFile(server.recordPath, "utf8");
+      try {
+        const legacy = JSON.parse(original) as { bootstrapArgv: string[] };
+        expect(legacy.bootstrapArgv.splice(1, 1)).toEqual(["-u"]);
+        await writeFile(server.recordPath, JSON.stringify(legacy), { mode: 0o600 });
+        expect(await readFixtureRecord(server.reservationPath)).toMatchObject({
+          bootstrapArgv: legacy.bootstrapArgv,
+          phase: "running",
+        });
       } finally {
         await writeFile(server.recordPath, original, { mode: 0o600 });
         await server.dispose();

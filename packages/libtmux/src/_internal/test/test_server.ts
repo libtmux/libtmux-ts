@@ -223,7 +223,7 @@ async function launchFixtureGeneration(options: {
     shellQuote(entry.sessionName),
     shellQuote(paneCommand),
   ].join(" ");
-  const bootstrapGlobalArgs = Object.freeze(["-f", "/dev/null", "-S", record.socketPath]);
+  const bootstrapGlobalArgs = Object.freeze(["-u", "-f", "/dev/null", "-S", record.socketPath]);
   const bootstrapCommands = Object.freeze({
     launch: tmuxCommand([
       "if-shell",
