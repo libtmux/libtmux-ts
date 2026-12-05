@@ -1,10 +1,10 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { Server, TmuxCommandError, type ServerSnapshot } from "libtmux";
 
-/**
- * A runnable tour of the API, driven by the tests so it cannot rot.
- *
- * Every step here appears in README.md.
- */
+/** Create a session, add a window, split it and query the result. */
 export async function quickstart(server: Server): Promise<ServerSnapshot> {
   // Acquire the snapshot after the mutations so it includes the editor window.
   // Its fields and queries then resolve locally.
@@ -19,7 +19,9 @@ export async function quickstart(server: Server): Promise<ServerSnapshot> {
 
   // Relations are plain properties: no await, no tmux command.
   const paneCount = found.panes.length;
-  if (paneCount !== 2) throw new Error(`expected two panes, saw ${String(paneCount)}`);
+  if (paneCount !== 2) {
+    throw new Error(`expected two panes, saw ${String(paneCount)}`);
+  }
 
   // A criterion is spelled like the handle accessor it filters.
   if (snapshot.panes.count({ currentCommand: { contains: "" } }) === 0) {
@@ -29,7 +31,7 @@ export async function quickstart(server: Server): Promise<ServerSnapshot> {
   if (first === undefined) throw new Error("expected a pane");
   await first.sendKeys("echo hello-from-libtmux", { literal: true });
 
-  // A held window is what tmux said when it was read: renaming it changes tmux, not the handle.
+  // The snapshot keeps the old name after tmux renames the live window.
   const window = snapshot.windows.one({ name: "editor" });
   await window.rename("build");
   const stale = window.name;
@@ -48,4 +50,24 @@ export async function quickstart(server: Server): Promise<ServerSnapshot> {
   }
 
   return snapshot;
+}
+
+const entry = process.argv[1];
+if (entry !== undefined && import.meta.url === pathToFileURL(entry).href) {
+  const directory = await mkdtemp(join(tmpdir(), "ltx-qs-"));
+  const server = new Server({
+    socketPath: join(directory, "s"),
+    configFile: "/dev/null",
+    environment: { ...process.env, SHELL: "/bin/sh" },
+  });
+
+  try {
+    await quickstart(server);
+  } finally {
+    try {
+      if (await server.isAlive()) await server.kill();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
 }

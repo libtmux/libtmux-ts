@@ -47,6 +47,7 @@ async function makeReleaseFixture(version: string): Promise<{
   readonly root: string;
 }> {
   const root = await mkdtemp(join(tmpdir(), "ltx-release-"));
+  const workspaces: Record<string, unknown> = {};
   await Promise.all(
     packages.map(async ([directory, name]) => {
       const packageRoot = join(root, "packages", directory);
@@ -60,15 +61,19 @@ async function makeReleaseFixture(version: string): Promise<{
                 peerDependencies: { libtmux: version },
               }
             : {};
-      await writeFile(
-        join(packageRoot, "package.json"),
-        `${JSON.stringify({ name, version, ...internalVersions })}\n`,
-      );
+      const manifest = { name, version, ...internalVersions };
+      workspaces[`packages/${directory}`] = manifest;
+      await writeFile(join(packageRoot, "package.json"), `${JSON.stringify(manifest)}\n`);
     }),
   );
+  await writeFile(join(root, "bun.lock"), JSON.stringify({ lockfileVersion: 1, workspaces }));
   await writeFile(
     join(root, "CHANGELOG.md"),
     `# Changelog\n\n## Unreleased\n\n## ${version} (2026-01-01)\n`,
+  );
+  await writeFile(
+    join(root, "packages/libtmux/CHANGELOG.md"),
+    `## ${version} (2026-01-01)\n\nPublished changes.\n`,
   );
   const artifacts = join(root, "artifacts");
   await mkdir(artifacts);
@@ -563,6 +568,42 @@ describe("coordinated release", () => {
   });
 
   test.each([
+    ["libtmux", "version"],
+    ["mcp", "dependencies"],
+    ["workspace", "peerDependencies"],
+    ["workspace", "devDependencies"],
+    ["workspace-cli", "dependencies"],
+    ["workspace-cli", "peerDependencies"],
+    ["libtmux", "optionalDependencies"],
+  ] as const)("refuses a stale bun.lock %s %s before packing", async (directory, field) => {
+    const fixture = await makeReleaseFixture("1.0.0");
+    try {
+      const path = join(fixture.root, "bun.lock");
+      const lock = (await Bun.file(path).json()) as {
+        workspaces: Record<string, Record<string, unknown>>;
+      };
+      const key = `packages/${directory}`;
+      lock.workspaces[key]![field] = field === "version" ? "0.9.0" : { libtmux: "0.9.0" };
+      await writeFile(path, JSON.stringify(lock));
+      const { io, packed } = makeReleaseIO(makeRegistry());
+      await expect(
+        coordinateRelease(
+          {
+            artifactDirectory: fixture.artifacts,
+            dryRun: true,
+            eventName: "workflow_dispatch",
+            repositoryRoot: fixture.root,
+          },
+          io,
+        ),
+      ).rejects.toThrow(`bun.lock workspaces[${key}]`);
+      expect(packed).toEqual([]);
+    } finally {
+      await rm(fixture.root, { force: true, recursive: true });
+    }
+  });
+
+  test.each([
     ["mcp", "dependencies"],
     ["workspace", "peerDependencies"],
     ["workspace", "devDependencies"],
@@ -611,6 +652,33 @@ describe("coordinated release", () => {
             io,
           ),
         ).rejects.toThrow(`${name}@1.0.0 tarball has no CHANGELOG.md`);
+        expect(publishes).toEqual([]);
+      } finally {
+        await rm(fixture.root, { force: true, recursive: true });
+      }
+    },
+  );
+
+  test.each(["## Unreleased", "## 1.0.0 (2026-01-01)\n\n## 0.9.0 (2025-12-01)\nOlder changes."])(
+    "requires the tagged package notes before packing",
+    async (contents) => {
+      const fixture = await makeReleaseFixture("1.0.0");
+      await writeFile(join(fixture.root, "packages/libtmux/CHANGELOG.md"), contents);
+      const { io, packed, publishes } = makeReleaseIO(makeRegistry());
+      try {
+        await expect(
+          coordinateRelease(
+            {
+              artifactDirectory: fixture.artifacts,
+              dryRun: false,
+              eventName: "push",
+              refName: "v1.0.0",
+              repositoryRoot: fixture.root,
+            },
+            io,
+          ),
+        ).rejects.toThrow("no release notes for 1.0.0");
+        expect(packed).toEqual([]);
         expect(publishes).toEqual([]);
       } finally {
         await rm(fixture.root, { force: true, recursive: true });

@@ -1,5 +1,6 @@
 import type { CommandResult, DeliveryStatus, OperationStatus } from "../../common.js";
 import type {
+  DaemonGuard,
   TmuxCommand,
   TmuxCommandResult,
   TmuxEngine,
@@ -16,7 +17,13 @@ export { TmuxTransportError } from "../../errors.js";
 
 export type CommandRequest = TmuxInvocationRequest;
 export type RawCommandResult = TmuxCommandResult;
-export type CommandTransport = TmuxEngine;
+
+/** An owned wait whose trailing commands only finish the wait protocol. */
+export type CommandScheduling = "external-wait";
+
+export interface CommandTransport extends TmuxEngine {
+  execute(request: CommandRequest, scheduling?: CommandScheduling): Promise<RawCommandResult>;
+}
 
 function snapshotCommand(command: TmuxCommand): TmuxCommand {
   const [name, ...args] = command;
@@ -41,9 +48,12 @@ export function snapshotInvocationRequest(request: CommandRequest): CommandReque
     ...(request.daemonGuard === undefined
       ? {}
       : {
-          daemonGuard: Object.freeze({
+          daemonGuard: Object.freeze<DaemonGuard>({
             pid: request.daemonGuard.pid,
             startTime: request.daemonGuard.startTime,
+            ...(request.daemonGuard.generation === undefined
+              ? {}
+              : { generation: request.daemonGuard.generation }),
           }),
         }),
     ...(request.environment === undefined

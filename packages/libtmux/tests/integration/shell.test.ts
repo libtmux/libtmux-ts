@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { rm } from "node:fs/promises";
-import { join } from "node:path";
+import { readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import {
   prepareRunRoot,
   reapOwnedRunRoot,
@@ -13,6 +13,11 @@ import { safeInteger } from "../../src/common.js";
 import { TmuxCommandError, TmuxTransportError, VersionTooLowError } from "../../src/errors.js";
 import { Server } from "../../src/server.js";
 import { Session } from "../../src/session.js";
+import {
+  type FramedCommandDriver,
+  type FramedResult,
+  runFramedShellCommand,
+} from "../../src/shell-command.js";
 import { testControl, tmuxAtLeast } from "../support/tmux_release.js";
 
 function serverFor(fixture: TestServer): Server {
@@ -50,8 +55,332 @@ async function withServer(body: (fixture: TestServer) => Promise<void>): Promise
 
 /** `runShell` returns output from tmux 3.5; earlier releases refuse it, which the first test below checks. */
 const testCaptured = tmuxAtLeast("3.5") ? test : test.skip;
+const testNativeWait = tmuxAtLeast("3.8") ? test : test.skip;
+const testStaging = tmuxAtLeast("3.4") ? test : test.skip;
+
+function recordStaging(
+  server: Server,
+  paths: string[],
+): NonNullable<FramedCommandDriver["buffers"]> {
+  return {
+    deleteBuffer: server.deleteBuffer.bind(server),
+    loadBuffer: server.loadBuffer.bind(server),
+    async saveBuffer(name, path, options) {
+      await server.saveBuffer(name, path, options);
+      paths.push(path);
+    },
+    versionAtLeast: server.versionAtLeast.bind(server),
+  };
+}
 
 describe("shell execution and pane movement", () => {
+  test("runs a framed command in the pane's existing shell", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = await server.newSession({
+        name: "framed",
+        shellCommand: "exec /bin/sh -i",
+      });
+      const pane = session.activePane;
+      if (pane === undefined) throw new Error("the session has no pane");
+      await pane.sendKeys("LTX_FRAME_VALUE=kept_in_the_shell", { literal: true });
+      const result = await pane.runCommand("printf '%s' \"$LTX_FRAME_VALUE\"; exit 7", {
+        timeoutMs: 5000,
+      });
+      expect(result).toMatchObject({
+        exitStatus: 7,
+        foreignOutputSuspected: false,
+        outcome: "completed",
+        output: "kept_in_the_shell",
+      });
+    });
+  }, 30_000);
+
+  testStaging(
+    "keeps a queued frame available through caller cancellation",
+    async () => {
+      await withServer(async (fixture) => {
+        const server = serverFor(fixture);
+        const directory = await makeTestDirectory("ltx-queued-frame-");
+        const release = join(directory, "release");
+        const ran = join(directory, "ran");
+        const paths: string[] = [];
+        const waiting = Promise.withResolvers<void>();
+        const controller = new AbortController();
+        let session: Session | undefined;
+        let result: FramedResult | undefined;
+        try {
+          session = await server.newSession({
+            environment: { LTX_FRAME_RAN: ran, LTX_FRAME_RELEASE: release },
+            shellCommand: "exec /bin/sh -i",
+          });
+          const pane = session.panes.one();
+          await pane.sendKeys('while [ ! -e "$LTX_FRAME_RELEASE" ]; do sleep 0.02; done');
+
+          result = await runFramedShellCommand(
+            pane,
+            `printf 'once\\n' >> "$LTX_FRAME_RAN"`,
+            { signal: controller.signal, timeoutMs: 5_000 },
+            {
+              buffers: recordStaging(server, paths),
+              async checkPane(signal) {
+                const alive = (await server.snapshot({ signal })).panes.exists({ id: pane.id });
+                waiting.resolve();
+                return alive ? "alive" : "gone";
+              },
+              async dispatch(target, line, options) {
+                await target.sendKeys(line, { ...options, literal: true });
+                controller.abort();
+              },
+              openTranscript: async () => undefined,
+              settlementProbeTimeoutMs: 2_000,
+            },
+          );
+
+          expect(result).toMatchObject({
+            commandStarted: true,
+            delivery: "replied",
+            outcome: "cancelled",
+          });
+          expect(
+            await Promise.race([
+              result.settled.then(() => "settled"),
+              waiting.promise.then(() => "waiting"),
+            ]),
+          ).toBe("waiting");
+          const [path] = paths;
+          if (path === undefined) throw new Error("shell frame was not staged");
+          expect(existsSync(path)).toBe(true);
+          expect(existsSync(ran)).toBe(false);
+
+          await writeFile(release, "");
+          await result.settled;
+          expect(await readFile(ran, "utf8")).toBe("once\n");
+          expect(existsSync(dirname(path))).toBe(false);
+        } finally {
+          await runWithCleanup(
+            async () => {
+              await session?.kill();
+              await result?.settled;
+            },
+            () => rm(directory, { force: true, recursive: true }),
+          );
+        }
+      });
+    },
+    30_000,
+  );
+
+  testStaging(
+    "runs an inline frame once when the staged file is unavailable",
+    async () => {
+      await withServer(async (fixture) => {
+        const server = serverFor(fixture);
+        const session = await server.newSession({ shellCommand: "exec /bin/sh -i" });
+        const pane = session.panes.one();
+        const paths: string[] = [];
+        let dispatches = 0;
+        const result = await runFramedShellCommand(
+          pane,
+          "printf 'inline frame'; exit 27",
+          { timeoutMs: 5_000 },
+          {
+            buffers: recordStaging(server, paths),
+            checkPane: async (signal) =>
+              (await server.snapshot({ signal })).panes.exists({ id: pane.id }) ? "alive" : "gone",
+            async dispatch(target, line, options) {
+              dispatches += 1;
+              if (dispatches === 1) {
+                const [path] = paths;
+                if (path === undefined) throw new Error("shell frame was not staged");
+                await rm(path);
+              }
+              await target.sendKeys(line, { ...options, literal: true });
+            },
+            openTranscript: async () => undefined,
+            settlementProbeTimeoutMs: 2_000,
+          },
+        );
+        try {
+          expect(result).toMatchObject({
+            exitStatus: 27,
+            outcome: "completed",
+            output: "inline frame",
+          });
+          expect(dispatches).toBe(2);
+          const [path] = paths;
+          if (path === undefined) throw new Error("shell frame was not staged");
+          expect(existsSync(dirname(path))).toBe(false);
+        } finally {
+          await session.kill();
+          await result.settled;
+        }
+      });
+    },
+    30_000,
+  );
+
+  testNativeWait(
+    "leaves no dispatch files after a shell builtin reads its frame",
+    async () => {
+      await withServer(async (fixture) => {
+        const server = serverFor(fixture);
+        const { activePane: pane } = await server.newSession({
+          shellCommand: "bash --norc --noprofile -i",
+        });
+        if (pane === undefined) throw new Error("the session has no pane");
+        const directory = await makeTestDirectory("ltx-shell-staged-");
+        const previous = process.env.TMPDIR;
+        try {
+          process.env.TMPDIR = directory;
+          await pane.sendKeys("printf 'LTX_READ_READY\\n'; IFS= read -r captured");
+          await pane.waitForText(/^LTX_READ_READY$/u, { timeoutMs: 5000 });
+          const result = await pane.runCommand("printf 'LTX_UNEXPECTED_OUTPUT\\n'", {
+            timeoutMs: 1000,
+          });
+          expect(result).toMatchObject({
+            commandStarted: true,
+            delivery: "replied",
+            outcome: "timed_out",
+            outputComplete: false,
+          });
+          expect(await readdir(directory)).toEqual([]);
+          expect((await server.clients()).count()).toBe(0);
+        } finally {
+          if (previous === undefined) delete process.env.TMPDIR;
+          else process.env.TMPDIR = previous;
+          await rm(directory, { force: true, recursive: true });
+        }
+      });
+    },
+    30_000,
+  );
+
+  testNativeWait(
+    "lets the pane shell read accepted input after the deadline",
+    async () => {
+      await withServer(async (fixture) => {
+        const server = serverFor(fixture);
+        const { activePane: pane } = await server.newSession({
+          shellCommand: "bash --norc --noprofile -i",
+        });
+        if (pane === undefined) throw new Error("the session has no pane");
+        await pane.sendKeys("sleep 1.5 & printf 'LTX_WAIT_READY\\n'; wait");
+        await pane.waitForText(/^LTX_WAIT_READY$/u, { timeoutMs: 5000 });
+        const result = await pane.runCommand("printf 'LTX_QUEUED_OUTPUT\\n'", { timeoutMs: 450 });
+        expect(result).toMatchObject({
+          commandStarted: true,
+          delivery: "replied",
+          outcome: "timed_out",
+        });
+        await pane.waitForText(/^LTX_QUEUED_OUTPUT$/u, { timeoutMs: 5000 });
+        const lines = await pane.capture({ start: -100 });
+        expect(lines.filter((line) => line === "LTX_QUEUED_OUTPUT")).toEqual(["LTX_QUEUED_OUTPUT"]);
+      });
+    },
+    30_000,
+  );
+
+  testNativeWait(
+    "reports a peer inline frame consumed by the running command",
+    async () => {
+      await withServer(async (fixture) => {
+        const owner = serverFor(fixture);
+        const peer = serverFor(fixture);
+        const { activePane: pane } = await owner.newSession({
+          shellCommand: "bash --norc --noprofile -i",
+        });
+        if (pane === undefined) throw new Error("the session has no pane");
+        const otherPane = (await peer.panes()).one({ id: pane.id });
+        const running = pane.runCommand(
+          "printf 'LTX_PEER_READY\\n'; IFS= read -r input; printf 'LTX_READ_ENDED\\n'",
+          { timeoutMs: 5000 },
+        );
+        await pane.waitForText(/^LTX_PEER_READY$/u, { timeoutMs: 3000 });
+        const [result, consumed] = await Promise.all([
+          running,
+          otherPane.runCommand("printf 'LTX_PEER_BODY\\n'", { timeoutMs: 1000 }),
+        ]);
+        expect(consumed.outcome).toBe("timed_out");
+        expect(result).toMatchObject({
+          foreignOutputSuspected: true,
+          outcome: "completed",
+          output: "LTX_PEER_READY\nLTX_READ_ENDED",
+        });
+      });
+    },
+    30_000,
+  );
+
+  testControl(
+    "keeps the owner's output and reports a foreign frame",
+    async () => {
+      await withServer(async (fixture) => {
+        const directory = await makeTestDirectory("ltx-shell-writer-");
+        const ready = join(directory, "ready");
+        const written = join(directory, "written");
+        const server = serverFor(fixture);
+        const session = await server.newSession({ shellCommand: "exec /bin/sh -i" });
+        const pane = session.activePane;
+        if (pane === undefined) throw new Error("the session has no pane");
+        try {
+          await pane.sendKeys(
+            `(while [ ! -e '${ready}' ]; do sleep 0.02; done; ` +
+              "printf 'ltxdeadbeef01_S\\nforeign\\nltxdeadbeef01_E 0 ltxdeadbeef01_D\\n'; " +
+              `touch '${written}') &`,
+            { literal: true },
+          );
+          const result = await pane.runCommand(
+            `printf 'owner-first\\n'; touch '${ready}'; ` +
+              `while [ ! -e '${written}' ]; do sleep 0.02; done; printf 'owner-last'`,
+            { timeoutMs: 3000 },
+          );
+          expect(result).toMatchObject({
+            exitStatus: 0,
+            foreignOutputSuspected: true,
+            outcome: "completed",
+            outputComplete: true,
+          });
+          expect(result.output).toContain("owner-first");
+          expect(result.output).toContain("owner-last");
+          expect(result.output).not.toContain("foreign");
+        } finally {
+          await session.kill();
+          await rm(directory, { force: true, recursive: true });
+        }
+      });
+    },
+    30_000,
+  );
+
+  testControl(
+    "a cooperative OSC 133 does not complete the command's own frame",
+    async () => {
+      await withServer(async (fixture) => {
+        const server = serverFor(fixture);
+        const session = await server.newSession({ shellCommand: "exec /bin/sh -i" });
+        const pane = session.activePane;
+        if (pane === undefined) throw new Error("the session has no pane");
+        const started = performance.now();
+        const result = await pane.runCommand(
+          "printf 'still-running\\n\\033]133;D;7\\007'; sleep 4",
+          { timeoutMs: 800 },
+        );
+        expect(result).toMatchObject({
+          commandStarted: true,
+          exitStatus: null,
+          osc133CompletionSeen: true,
+          outcome: "timed_out",
+          outputComplete: false,
+        });
+        expect(result.output).toContain("still-running");
+        expect(performance.now() - started).toBeLessThan(2500);
+        expect((await server.clients()).count()).toBe(0);
+      });
+    },
+    30_000,
+  );
+
   test("runs a shell command, returning its output where tmux reports it", async () => {
     await withServer(async (fixture) => {
       const server = serverFor(fixture);
@@ -221,17 +550,18 @@ describe("shell execution and pane movement", () => {
     15_000,
   );
 
-  test("breaks a pane out into its own window", async () => {
+  test("breaks a pane out into its own window with a literal name", async () => {
     await withServer(async (fixture) => {
       const server = serverFor(fixture);
       const window = (await server.snapshot()).windows.one();
       const created = await window.split();
 
-      await created.breakOut("broken-out");
+      const name = "C## notes #S";
+      await created.breakOut(name);
 
       const after = await server.snapshot();
-      expect(after.windows.count({ name: "broken-out" })).toBe(1);
-      expect(after.panes.count({ window: { is: { name: "broken-out" } } })).toBe(1);
+      expect(after.windows.count({ name })).toBe(1);
+      expect(after.panes.count({ window: { is: { name } } })).toBe(1);
     });
   }, 40_000);
 

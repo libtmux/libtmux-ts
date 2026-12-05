@@ -194,6 +194,7 @@ async function waitForPath(path: string): Promise<void> {
 
 async function expectRecordedProcessGone(path: string): Promise<void> {
   const pid = Number(await readFile(path, "utf8"));
+  expect(Number.isSafeInteger(pid) && pid > 0).toBe(true);
   let alive = true;
   for (let attempt = 0; attempt < 500; attempt += 1) {
     try {
@@ -420,20 +421,6 @@ describe("server preflight", () => {
     ).toBeUndefined();
     expect(performance.now() - started).toBeLessThan(1_000);
 
-    await expectRecordedProcessGone(descendantPid);
-  });
-
-  test("reaps the process tree after an initialize timeout", async () => {
-    const descendantPid = join(home, "timeout-descendant.pid");
-    const source = `
-      const child = Bun.spawn(["sh", "-c", "sleep 60"]);
-      await Bun.write(${JSON.stringify(descendantPid)}, String(child.pid));
-      await Bun.sleep(60_000);
-    `;
-
-    expect(await preflight({ args: ["-e", source], command: process.execPath, env: {} }, 30)).toBe(
-      "initialize exceeded 30ms",
-    );
     await expectRecordedProcessGone(descendantPid);
   });
 

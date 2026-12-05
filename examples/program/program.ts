@@ -1,5 +1,11 @@
 import { TmuxTransportError } from "libtmux";
-import type { DeliveryStatus, Pane, Program, ProgramResult, Server } from "libtmux";
+import type {
+  DeliveryStatus,
+  Pane,
+  Program,
+  ProgramResult,
+  Server,
+} from "libtmux";
 
 /**
  * Run a program and keep only what it printed.
@@ -7,10 +13,16 @@ import type { DeliveryStatus, Pane, Program, ProgramResult, Server } from "libtm
  * `argv` reaches the program unexpanded. A run that times out returns with
  * `timedOut` set: the program is ended and what it printed so far comes back.
  */
-export async function listFiles(server: Server, directory: string): Promise<readonly string[]> {
-  const result = await server.run(["ls", "-1A", directory], { timeoutMs: 10_000 });
+export async function listFiles(
+  server: Server,
+  directory: string,
+): Promise<readonly string[]> {
+  const result = await server.run(["ls", "-1A", directory], {
+    timeoutMs: 10_000,
+  });
   if (result.timedOut) throw new Error(`ls ${directory} did not finish`);
-  if (!result.success) throw new Error(`ls exited ${String(result.exitCode)}: ${result.output}`);
+  if (!result.success)
+    throw new Error(`ls exited ${String(result.exitCode)}: ${result.output}`);
   return result.output === "" ? [] : result.output.split("\n");
 }
 
@@ -27,7 +39,15 @@ export async function prependLine(
   file: string,
   line: string,
 ): Promise<number | null> {
-  await using vim = await server.spawn(["vim", "-Nu", "NONE", "-i", "NONE", "-n", file]);
+  await using vim = await server.spawn([
+    "vim",
+    "-Nu",
+    "NONE",
+    "-i",
+    "NONE",
+    "-n",
+    file,
+  ]);
   await vim.pane.waitForText(/\S/u, { timeoutMs: 10_000 });
   await vim.pane.sendKeys(`ggO${line}`, { enter: false });
   await vim.pane.sendKeys("Escape", { enter: false });
@@ -48,7 +68,10 @@ export async function followOutput(
   argv: readonly string[],
   onChunk: (chunk: string) => void,
 ): Promise<number | null> {
-  await using program = await server.spawn(argv, { maxStreamBytes: 1_048_576, stream: true });
+  await using program = await server.spawn(argv, {
+    maxStreamBytes: 1_048_576,
+    stream: true,
+  });
   for await (const chunk of program.stream()) onChunk(chunk);
   return (await program.wait()).exitCode;
 }
@@ -59,7 +82,10 @@ export async function followOutput(
  * `output()` reads the pane as `run` does, scrollback included, and the ended
  * pane stays for it until `await using` removes it.
  */
-export async function readAfterExit(server: Server, argv: readonly string[]): Promise<string> {
+export async function readAfterExit(
+  server: Server,
+  argv: readonly string[],
+): Promise<string> {
   await using program = await server.spawn(argv);
   await program.wait({ timeoutMs: 10_000 });
   const screen = await program.output();
@@ -72,9 +98,13 @@ export async function readAfterExit(server: Server, argv: readonly string[]): Pr
  * The input is written to a private file the program reads, so it passes
  * through no shell quoting, and the terminal stays the program's output.
  */
-export async function sortLines(server: Server, input: string): Promise<readonly string[]> {
+export async function sortLines(
+  server: Server,
+  input: string,
+): Promise<readonly string[]> {
   const result = await server.run(["sort"], { input });
-  if (!result.success) throw new Error(`sort exited ${String(result.exitCode)}: ${result.output}`);
+  if (!result.success)
+    throw new Error(`sort exited ${String(result.exitCode)}: ${result.output}`);
   return result.output === "" ? [] : result.output.split("\n");
 }
 
@@ -85,14 +115,18 @@ export async function sortLines(server: Server, input: string): Promise<readonly
  * stdout alone, ready to parse. `output` is the terminal's rendering, with
  * wrapped lines joined, so JSON that fits the scrollback reads back whole.
  */
-export async function readJson(server: Server, argv: readonly string[]): Promise<unknown> {
+export async function readJson(
+  server: Server,
+  argv: readonly string[],
+): Promise<unknown> {
   const result = await server.run(argv, { separateStderr: true });
-  if (!result.success) throw new Error(`exit ${String(result.exitCode)}: ${result.stderr ?? ""}`);
+  if (!result.success)
+    throw new Error(`exit ${String(result.exitCode)}: ${result.stderr ?? ""}`);
   return JSON.parse(result.output);
 }
 
 /**
- * Run a program unless `signal` fires first, and say how far a cancelled one got.
+ * Run a program and report how far it got if `signal` aborts.
  *
  * The abort ends the program and removes its pane. `delivery` is `not_started`
  * when nothing ran and `written` when the program had started, so its work may
@@ -104,7 +138,8 @@ export async function runUnlessCancelled(
   signal: AbortSignal,
 ): Promise<ProgramResult | { readonly cancelled: DeliveryStatus }> {
   const outcome = await server.run(argv, { signal }).catch((error: unknown) => {
-    if (!(error instanceof TmuxTransportError) || error.kind !== "cancelled") throw error;
+    if (!(error instanceof TmuxTransportError) || error.kind !== "cancelled")
+      throw error;
     return { cancelled: error.delivery };
   });
   return outcome;
@@ -121,12 +156,16 @@ export async function runBeside(
   pane: Pane,
   argv: readonly string[],
 ): Promise<boolean> {
-  const result = await server.run(argv, { from: pane, keep: true, placement: "split" });
+  const result = await server.run(argv, {
+    from: pane,
+    keep: true,
+    placement: "split",
+  });
   return result.success;
 }
 
 /**
- * Start a service that ends with this process, and return once it says it is ready.
+ * Start a leased service and wait for its ready line.
  *
  * This process renews a lease on it. Should it exit or die without killing
  * the service, tmux ends it and removes its pane within ten seconds. The copy
@@ -150,7 +189,7 @@ export async function startService(
       if (tail.includes(ready)) return service;
     }
   } catch (error) {
-    // A failed kill must not hide why the stream ended; the lease ends the service either way.
+    // Keep the stream error if stopping fails. The lease ends the service.
     await service.kill().catch(() => undefined);
     throw error;
   }

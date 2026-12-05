@@ -2,11 +2,11 @@ import { constants } from "node:fs";
 import { open, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
+import type { CommandOptions } from "../../common.js";
 import { TmuxCommandError, TmuxTransportError } from "../../errors.js";
 import type { SaveBufferOptions } from "../../types.js";
 import type { RuntimeContext } from "../runtime/context.js";
-import { isColdEndpoint, runCommand, runCommandBytes } from "./command.js";
-import { literalFormat } from "./options.js";
+import { isColdEndpoint, literalFormat, runCommand, runCommandBytes } from "./command.js";
 import { adaptRawResult, prepareCommandRequest } from "./request.js";
 
 /**
@@ -70,8 +70,9 @@ export async function loadBuffer(
   runtime: RuntimeContext,
   name: string,
   data: string | Uint8Array,
+  options: CommandOptions = {},
 ): Promise<void> {
-  await runCommand(runtime, ["load-buffer", "-b", name, "-"], { stdin: data });
+  await runCommand(runtime, ["load-buffer", "-b", name, "-"], { ...options, stdin: data });
 }
 
 /** Read a named paste buffer's contents. */
@@ -168,8 +169,12 @@ export async function saveBuffer(
 }
 
 /** Discard a named paste buffer. */
-export async function deleteBuffer(runtime: RuntimeContext, name: string): Promise<void> {
-  await runCommand(runtime, ["delete-buffer", "-b", name]);
+export async function deleteBuffer(
+  runtime: RuntimeContext,
+  name: string,
+  options?: CommandOptions,
+): Promise<void> {
+  await runCommand(runtime, ["delete-buffer", "-b", name], options);
 }
 
 /**

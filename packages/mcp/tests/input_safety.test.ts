@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { TmuxTransportError, type ServerSnapshot } from "libtmux";
+import { z } from "zod";
 import type { CallerIdentity } from "../src/caller.js";
 import { isPaneInputConflict, reserveFramedCommand } from "../src/command.js";
 import type { InputAuthority, ToolContext } from "../src/context.js";
@@ -56,8 +57,8 @@ function collectInputHandlers(context: ToolContext): ReadonlyMap<string, InputHa
 function collectTargetHandlers(context: ToolContext): ReadonlyMap<string, InputHandler> {
   const handlers = new Map<string, InputHandler>();
   const registry = {
-    nativeInputShape(): object {
-      return {};
+    nativeInputSchema(): z.ZodObject {
+      return z.strictObject({});
     },
     registerTool(name: string, _config: unknown, handler: InputHandler): object {
       handlers.set(name, handler);
@@ -153,6 +154,7 @@ function lifecycleSnapshot(events: string[]): ServerSnapshot {
   const pane = {
     format: { session_id: "$1", window_id: "@1", window_index: "0" },
     id: "%1",
+    inMode: 0,
     kill: async () => {
       events.push("kill-pane");
     },
@@ -192,7 +194,7 @@ test.each([
   ["kill_pane", { paneId: "%1" }, "kill-pane"],
   ["kill_window", { windowId: "@1" }, "kill-window"],
   ["kill_session", { session: "$1" }, "kill-session"],
-] as const)("%s authenticates one observation before mutation", async (name, args, mutation) => {
+] as const)("%s authenticates pane ownership before mutation", async (name, args, mutation) => {
   const events: string[] = [];
   const observed = lifecycleSnapshot(events);
   const context = {
@@ -215,7 +217,7 @@ test.each([
 
   if (name === "respawn_pane") {
     await expect(handler(args, {})).rejects.toThrow("post-mutation snapshot");
-    expect(events).toEqual(["observe", mutation, "snapshot"]);
+    expect(events).toEqual(["observe", "observe", mutation, "snapshot"]);
   } else {
     await handler(args, {});
     expect(events).toEqual(["observe", mutation]);
@@ -372,7 +374,7 @@ test("send_keys applies attention policy to every configured member", async () =
   expect(sent).toEqual([]);
 });
 
-test.each(["send_keys", "paste_text"] as const)(
+test.each(["send_keys", "paste_text", "respawn_pane"] as const)(
   "%s never lets force override an active run lease",
   async (name) => {
     const events: string[] = [];
@@ -380,12 +382,16 @@ test.each(["send_keys", "paste_text"] as const)(
     const pane = observed.panes.toArray()[0] as unknown as {
       cmd(command: string, args: readonly string[]): Promise<void>;
       pasteBuffer(name: string): Promise<void>;
+      respawn(): Promise<void>;
     };
     pane.cmd = async () => {
       events.push("send");
     };
     pane.pasteBuffer = async () => {
       events.push("paste");
+    };
+    pane.respawn = async () => {
+      events.push("respawn");
     };
     const context = {
       hub: {},
@@ -405,22 +411,29 @@ test.each(["send_keys", "paste_text"] as const)(
     } as unknown as ToolContext;
     const reservation = reserveFramedCommand(authority, "%1", "sleep 30");
     if (isPaneInputConflict(reservation)) throw new Error("run reservation conflicted");
-    const handler = collectInputHandlers(context).get(name);
+    const handler =
+      name === "respawn_pane"
+        ? collectLifecycleHandlers(context).get(name)
+        : collectInputHandlers(context).get(name);
     if (handler === undefined) throw new Error(`${name} was not registered`);
 
-    const result = (await handler(
-      name === "send_keys"
-        ? { force: true, keys: "x", paneId: "%1" }
-        : { force: true, paneId: "%1", text: "x" },
-      {},
-    )) as { readonly isError?: boolean };
-    reservation.release();
+    const request = {
+      paste_text: { force: true, paneId: "%1", text: "x" },
+      respawn_pane: { force: true, killFirst: true, paneId: "%1" },
+      send_keys: { enter: false, force: true, keys: "C-c", paneId: "%1" },
+    }[name];
 
-    expect(result.isError).toBe(true);
-    expect(
-      (result as { readonly content?: readonly { readonly text?: string }[] }).content?.[0]?.text,
-    ).not.toContain("C-c");
-    expect(events).toEqual([]);
+    try {
+      const result = (await handler(request, {})) as {
+        readonly content: readonly { readonly text?: string }[];
+        readonly isError?: boolean;
+      };
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain("still active");
+      expect(events).toEqual([]);
+    } finally {
+      reservation.release();
+    }
   },
 );
 
@@ -462,6 +475,97 @@ test("send_keys_batch never lets force override an active run lease", async () =
   expect(sent).toEqual([]);
 });
 
+test.each(["send_keys", "respawn_pane"] as const)(
+  "%s refuses recovery if a person attaches during setup",
+  async (name) => {
+    const observed = snapshot({
+      cmd: async () => {
+        throw new Error("key reached an attended pane");
+      },
+      format: { pane_pid: "8523", session_id: "$1", window_id: "@1", window_index: "0" },
+      respawn: async () => {
+        throw new Error("an attended pane was respawned");
+      },
+    });
+    let observations = 0;
+    const context = {
+      observeInput: async () =>
+        observation(observed, {
+          ...identity,
+          attendedPaneIds: ++observations === 1 ? [] : ["%1"],
+        }),
+      snapshot: async () => observed,
+    } as unknown as ToolContext;
+    const run = reserveFramedCommand(authority, "%1", "cat");
+    if (isPaneInputConflict(run)) throw new Error("run reservation conflicted");
+    const completion = Promise.withResolvers<void>();
+    run.settleWith(completion.promise, { interruptiblePid: "8523", stop: completion.resolve });
+    const recovery = {
+      respawn_pane: {
+        args: { force: true, killFirst: true, paneId: "%1" },
+        handler: collectLifecycleHandlers(context).get(name),
+      },
+      send_keys: {
+        args: { enter: false, force: true, keys: "C-d", paneId: "%1" },
+        handler: collectInputHandlers(context).get(name),
+      },
+    }[name];
+    if (recovery.handler === undefined) throw new Error(`${name} was not registered`);
+
+    try {
+      const result = (await recovery.handler(recovery.args, {})) as {
+        readonly isError?: boolean;
+      };
+      expect(result.isError).toBe(true);
+      expect(observations).toBe(2);
+    } finally {
+      run.release();
+      completion.resolve();
+    }
+  },
+);
+
+test("completion during recovery keeps the pane reserved and refuses the pending EOF", async () => {
+  const observed = snapshot({
+    cmd: async () => {
+      throw new Error("EOF reached the shell after the command ended");
+    },
+    format: { pane_pid: "8523", session_id: "$1", window_id: "@1", window_index: "0" },
+  });
+  const completion = Promise.withResolvers<void>();
+  let observations = 0;
+  let blocked: boolean | undefined;
+  const context = {
+    observeInput: async () => {
+      observations += 1;
+      if (observations === 2) {
+        completion.resolve();
+        await completion.promise;
+        const next = reserveFramedCommand(authority, "%1", "successor");
+        blocked = isPaneInputConflict(next);
+        if (!isPaneInputConflict(next)) next.release();
+      }
+      return observation(observed);
+    },
+  } as unknown as ToolContext;
+  const run = reserveFramedCommand(authority, "%1", "cat");
+  if (isPaneInputConflict(run)) throw new Error("run reservation conflicted");
+  run.settleWith(completion.promise, { interruptiblePid: "8523", stop: completion.resolve });
+  const send = collectInputHandlers(context).get("send_keys");
+  if (send === undefined) throw new Error("send_keys was not registered");
+
+  try {
+    const result = (await send({ enter: false, keys: "C-d", paneId: "%1" }, {})) as {
+      readonly isError?: boolean;
+    };
+    expect(result.isError).toBe(true);
+    expect(blocked).toBe(true);
+  } finally {
+    run.release();
+    completion.resolve();
+  }
+});
+
 test.each(["paste_text", "send_keys_batch"] as const)(
   "%s holds a transient reservation through its final preflight",
   async (name) => {
@@ -471,9 +575,13 @@ test.each(["paste_text", "send_keys_batch"] as const)(
     const pane = observed.panes.toArray()[0] as unknown as {
       cmd(command: string, args: readonly string[]): Promise<void>;
       pasteBuffer(name: string): Promise<void>;
+      respawn(): Promise<void>;
     };
     pane.cmd = async () => {};
     pane.pasteBuffer = async () => {};
+    pane.respawn = async () => {
+      throw new Error("another input still owns the pane");
+    };
     let observations = 0;
     const context = {
       hub: {},
@@ -501,12 +609,21 @@ test.each(["paste_text", "send_keys_batch"] as const)(
       {},
     );
     await checked.promise;
-    const competing = reserveFramedCommand(authority, "%1", "should not start");
-    const conflicted = isPaneInputConflict(competing);
-    if (!conflicted) competing.release();
-    proceed.resolve();
-    await operation;
-    expect(conflicted).toBe(true);
+    try {
+      const competing = reserveFramedCommand(authority, "%1", "should not start");
+      const conflicted = isPaneInputConflict(competing);
+      if (!conflicted) competing.release();
+      expect(conflicted).toBe(true);
+      const respawn = collectLifecycleHandlers(context).get("respawn_pane");
+      if (respawn === undefined) throw new Error("respawn_pane was not registered");
+      const result = (await respawn({ killFirst: true, paneId: "%1" }, {})) as {
+        readonly isError?: boolean;
+      };
+      expect(result.isError).toBe(true);
+    } finally {
+      proceed.resolve();
+      await operation;
+    }
   },
 );
 

@@ -20,7 +20,7 @@ than duplicating.**
 
 [![@libtmux/workspace](https://img.shields.io/npm/v/@libtmux/workspace?label=%40libtmux%2Fworkspace)](https://www.npmjs.com/package/@libtmux/workspace)
 [![typescript](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml/badge.svg)](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml)
-[![tmux](https://img.shields.io/badge/tmux-3.3a%E2%80%933.8-1bb91f)](../../.github/workflows/typescript.yml)
+[![tmux](https://img.shields.io/badge/tmux-3.3a%E2%80%933.8-1bb91f)](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/en/ts/latest/workspace/)
 
@@ -157,12 +157,15 @@ exists. Two details make a second apply safe:
   new window a pane, so the first of each is adopted, not created. Creating them
   anyway is the classic workspace-builder bug.
 - **Position, not index.** `base-index` shifts tmux window indexes and a killed
-  window leaves a gap, so a window is matched by ordinal.
+  window leaves a gap, so a window is matched by ordinal. New windows go after
+  the highest existing index and respect the session's `base-index`. An append
+  fails if the highest existing index is already tmux's maximum.
 
 ### [`commands`][wsref-applyworkspaceoptions-commands]: choose which panes run commands
 
 The [`CommandPolicy`][wsref-commandpolicy] decides when `shell_command` and
-`shell_command_before` are sent.
+`shell_command_before` are sent. Each command goes to its declared pane, even
+when `synchronize-panes` is enabled.
 
 - `"create-only"`, the default, sends them only to panes this apply created.
 - [`{ commands: "always" }`][wsref-applyworkspaceoptions-commands] sends them
@@ -298,35 +301,87 @@ A workspace that fails the schema throws `ZodError`, and a bad option throws
   [milestones][wsref-workspaceapplymilestone]: the high-level work that
   finished.
 - [`failed`][wsref-workspaceapplyerror-failed] names the
-  [stage][wsref-workspaceapplystage] that stopped. `cause` keeps the original
-  error.
+  [stage][wsref-workspaceapplystage] that stopped. When pruning stops after
+  validation, narrow `cause` to `TmuxBatchError` from `libtmux`. Its `applied`
+  field counts acknowledged commands, and its `cause` gives the underlying
+  failure.
 - [`requiresReplan`][wsref-workspaceapplyerror-requiresreplan] is always `true`:
   rediscover tmux structure before deciding what to do next.
 
+Use `paneInputDelivery` to inspect startup inputs for each pane ID the apply
+resolved. Each entry follows the declaration order for that placement, with
+`shell_command_before` first.
+
+This example fixes a window option, reapplies the topology, and explicitly
+replays its startup input after confirming it was unsent. It prints
+`recovered` after observing the shell's marker.
+
 ```ts
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { WorkspaceApplyError, applyWorkspace } from "@libtmux/workspace";
+import { Server } from "libtmux";
+
+const directory = await mkdtemp(join(tmpdir(), "workspace-input-"));
+const server = new Server({
+  configFile: "/dev/null",
+  socketPath: join(directory, "tmux"),
+});
+const marker = join(directory, "ready");
+const quotedMarker = "'" + marker.replaceAll("'", "'\\''") + "'";
+const input = `echo recovered > ${quotedMarker}`;
+const window = { window_name: "main", panes: [input] };
+const workspace = { session_name: "recover", windows: [window] };
 
 try {
-  await applyWorkspace(server, { session_name: "api", windows: [{ panes: ["vim"] }] });
-} catch (error) {
-  if (!(error instanceof WorkspaceApplyError)) throw error;
-  error.completed; // frozen milestones for the work that finished
-  error.failed; // the stage that stopped
-  error.cause; // the original error
-  error.requiresReplan; // always true: plan again before retrying
+  try {
+    await applyWorkspace(server, {
+      ...workspace,
+      windows: [{ ...window, options: { "not-a-real-option": "bad" } }],
+    });
+    throw new Error("expected the window option to fail");
+  } catch (error) {
+    if (!(error instanceof WorkspaceApplyError)) throw error;
+
+    const session = await applyWorkspace(server, workspace);
+    const pane = session.windows.one().panes.one();
+    const delivery = error.paneInputDelivery[pane.id]?.[0]?.inputs[0];
+    if (delivery !== "unsent") throw error;
+    await applyWorkspace(server, workspace, { commands: "always" });
+
+    for (let i = 0; i < 100; i += 1) {
+      const output = await readFile(marker, "utf8").catch(() => "");
+      if (output.trim() === "recovered") {
+        console.log(output.trim());
+        break;
+      }
+      if (i === 99) throw new Error("startup input produced no marker");
+      await sleep(20);
+    }
+  }
+} finally {
+  try {
+    await server.kill();
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 }
 ```
 
-- It does not report whether pane commands ran. Mutations are not
-  transactions, and transport failure may leave delivery indeterminate.
+Inspect `indeterminate` inputs before considering a resend. An
+`acknowledged` input only confirms the tmux invocation succeeded. Observe
+the application separately to learn whether it ran.
+
 - Full contract: [failed applies](docs/contracts.md#failed-applies) and the
   [builder topic][topic-workspace-plans].
 
 ### [`signal`][wsref-applyworkspaceoptions-signal]: abandon an apply
 
-Pass `signal` in the options to abandon an apply when it fires. A build already
-begun is not rolled back. Planning changes nothing, so there is nothing to
-unwind.
+Pass `signal` in the options to cancel an apply, including during a window
+rename, refresh, layout change, or focus selection. A cancelled apply may have
+changed the session. Run `planWorkspace` again before retrying.
 
 ## Load a file from the shell
 
@@ -375,7 +430,7 @@ $ npx -y @libtmux/workspace-cli@0.1.4 load ./workspace.yaml \
 
 ## Run the worked example
 
-[`examples/workspace/workspace.ts`](../../examples/workspace/workspace.ts)
+[`examples/workspace/workspace.ts`](https://github.com/libtmux/libtmux-ts/blob/master/examples/workspace/workspace.ts)
 builds a declared workspace with [`applyWorkspace`][wsref-applyworkspace] and
 tears it down, treating "already gone" as an answer.
 

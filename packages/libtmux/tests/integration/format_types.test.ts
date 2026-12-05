@@ -13,6 +13,8 @@ import {
   assertOwnedSocketPath,
   makeTestDirectory,
 } from "../../src/_internal/test/testkit.js";
+import { safeInteger } from "../../src/common.js";
+import type { Pane } from "../../src/pane.js";
 import { Server } from "../../src/server.js";
 import valueTypeFixture from "../fixtures/tmux-format-value-types.json" with { type: "json" };
 
@@ -38,6 +40,7 @@ const shapes: Readonly<Record<string, RegExp>> = {
   // Epoch seconds. Bounded below so a plain `0` or a small counter cannot pass
   // as a timestamp, and above so a field that is really a byte count cannot.
   time: /^\d{9,11}$/u,
+  uint64: /^(?:0|[1-9]\d{0,19})$/u,
   "window-id": /^@\d+$/u,
 };
 
@@ -170,6 +173,154 @@ async function stage(fixture: TestServer, server: Server): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
 }
+
+const paneObservationTokens = [
+  "history_added",
+  "history_collected",
+  "history_generation",
+  "pane_output_generation",
+  "pane_last_output_time",
+  "pane_modal_flag",
+] as const;
+
+async function expectNativePaneObservation(pane: Pane): Promise<void> {
+  const expression = paneObservationTokens.map((token) => `#{${token}}`).join(FORMAT_SEPARATOR);
+  expect(await pane.displayMessage(expression)).toEqual([
+    paneObservationTokens.map((token) => pane.format[token]).join(FORMAT_SEPARATOR),
+  ]);
+}
+
+test("reads native output and history changes from panes on tmux 3.8", async () => {
+  await withServer("fmt-observe", async (fixture, server) => {
+    if (!(await server.versionAtLeast("3.8"))) return;
+    const session = (await server.snapshot()).sessions.one({ name: fixture.sessionName });
+    await session.setOption("history-limit", "8");
+    await using live = await server.connect({ target: session.id });
+    const windowAdded = live.subscribe().find((event) => event.kind === "window-add", {
+      timeoutMs: 10_000,
+    });
+    const window = await session.newWindow({
+      name: "observation",
+      environment: { LTX_TMUX: fixture.tmuxExecutable },
+      shellCommand: [
+        "stty -echo",
+        '"$LTX_TMUX" wait-for -S formats-ready',
+        "IFS= read -r action",
+        "printf no-newline",
+        "IFS= read -r action",
+        "seq 1 80",
+        "printf history-done",
+        "IFS= read -r action",
+      ].join("; "),
+    });
+    expect(await windowAdded).toMatchObject({ kind: "window-add", windowId: window.id });
+    await server.cmd("wait-for", ["formats-ready"], { target: null, timeoutMs: 10_000 });
+
+    const before = (await window.refreshed()).panes.one();
+    expect(before.outputGeneration).toBe(0n);
+    expect(before.lastOutputTime).toBeNull();
+    expect(before.format.pane_last_output_time).toBe("");
+    expect(before.historyAdded).toBe(safeInteger(0));
+    expect(before.historyCollected).toBe(safeInteger(0));
+
+    const partialArrived = live
+      .subscribe()
+      .find(
+        (event) =>
+          event.kind === "output" && event.paneId === before.id && event.data === "no-newline",
+        { timeoutMs: 10_000 },
+      );
+    await before.sendKeys("print");
+    expect((await partialArrived)?.kind).toBe("output");
+
+    const partial = await before.refreshed();
+    await expectNativePaneObservation(partial);
+    expect(partial.outputGeneration).toBeGreaterThan(0n);
+    expect(partial.historyAdded).toBe(before.historyAdded);
+    expect(partial.lastOutputTime).toEqual(
+      new Date(Number(partial.format.pane_last_output_time) * 1_000),
+    );
+    expect((await partial.capture()).join("\n")).toContain("no-newline");
+    expect(before.outputGeneration).toBe(0n);
+
+    const historyArrived = live
+      .subscribe()
+      .find(
+        (event) =>
+          event.kind === "output" &&
+          event.paneId === before.id &&
+          event.data.includes("history-done"),
+        { timeoutMs: 10_000 },
+      );
+    await partial.sendKeys("scroll");
+    expect((await historyArrived)?.kind).toBe("output");
+    const trimmed = await partial.refreshed();
+    await expectNativePaneObservation(trimmed);
+    expect(trimmed.historyAdded).toBeGreaterThan(0);
+    expect(trimmed.historyCollected).toBeGreaterThan(0);
+    expect(trimmed.historyGeneration).toBe(partial.historyGeneration);
+
+    await trimmed.clearHistory();
+    const cleared = await trimmed.refreshed();
+    await expectNativePaneObservation(cleared);
+    expect(cleared.historySize).toBe(safeInteger(0));
+    expect(cleared.historyAdded).toBe(trimmed.historyAdded);
+    expect(cleared.historyCollected).toBe(trimmed.historyCollected);
+    expect(cleared.historyGeneration).toBeGreaterThan(trimmed.historyGeneration!);
+
+    await window.resize({ width: 37, height: 12 });
+    const reflowed = await cleared.refreshed();
+    await expectNativePaneObservation(reflowed);
+    expect(reflowed.historyGeneration).toBeGreaterThan(cleared.historyGeneration!);
+
+    const snapshot = await server.snapshot();
+    expect(
+      snapshot.panes.one({ id: before.id, outputGeneration: reflowed.outputGeneration }).id,
+    ).toBe(before.id);
+    expect(snapshot.panes.one({ id: before.id, lastOutputTime: reflowed.lastOutputTime }).id).toBe(
+      before.id,
+    );
+  });
+}, 40_000);
+
+test("reads the native modal pane through its lifetime on tmux 3.8", async () => {
+  await withServer("fmt-modal", async (_fixture, server) => {
+    if (!(await server.versionAtLeast("3.8"))) return;
+    const before = (await server.snapshot()).windows.one();
+    const underlying = before.panes.one();
+    expect(underlying.modalFlag).toBe(false);
+    expect(before.modalPane).toBeNull();
+    expect(before.format.window_modal_pane).toBe("");
+
+    // The handle API does not create a modal pane. Use the native creation flag.
+    const [modalId] = await server.cmd(
+      "new-pane",
+      ["-O", "-P", "-F", "#{pane_id}", "-t", underlying.id, "sleep 30"],
+      { target: null },
+    );
+    const opened = await server.snapshot();
+    const modal = opened.panes.one({ modalFlag: true });
+    const window = opened.windows.one({ modalPane: modal.id });
+    expect(modalId).toBe(modal.id);
+    expect(window.id).toBe(before.id);
+    expect(window.modalPane).toBe(modal.id);
+    expect(window.format.window_modal_pane).toBe(modal.id);
+    expect(await modal.displayMessage("#{pane_modal_flag}|#{window_modal_pane}")).toEqual([
+      `1|${modal.id}`,
+    ]);
+
+    await modal.kill();
+    const after = await server.snapshot();
+    const closed = after.windows.one({ modalPane: null });
+    expect(closed.id).toBe(window.id);
+    expect(closed.modalPane).toBeNull();
+    expect(closed.format.window_modal_pane).toBe("");
+    expect(after.panes.count({ modalFlag: true })).toBe(0);
+    expect(await underlying.displayMessage("#{pane_modal_flag}|#{window_modal_pane}")).toEqual([
+      "0|",
+    ]);
+  });
+}, 40_000);
 
 describe("declared format value types", () => {
   test("every declared field carries the shape it claims, over a populated server", async () => {

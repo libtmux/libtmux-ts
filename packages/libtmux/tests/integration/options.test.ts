@@ -9,7 +9,8 @@ import {
   makeTestDirectory,
 } from "../../src/_internal/test/testkit.js";
 import { TmuxCommandError } from "../../src/errors.js";
-import { Server } from "../../src/server.js";
+import { hookNames, Server } from "../../src/index.js";
+import { tmuxAtLeast } from "../support/tmux_release.js";
 
 function serverFor(fixture: TestServer): Server {
   return new Server({
@@ -45,6 +46,40 @@ async function withServer(body: (fixture: TestServer) => Promise<void>): Promise
 }
 
 describe("option reads", () => {
+  test("reports the native catalogue for the connected tmux release", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const snapshot = await server.snapshot();
+      const { catalogue } = snapshot.capabilities;
+      expect((await server.listCommands()).toSorted()).toEqual(
+        Object.keys(catalogue.commands).sort(),
+      );
+
+      const expected = Object.entries(catalogue.options)
+        .filter(([, entry]) => entry?.scopes.includes("window"))
+        .map(([name]) => name)
+        .sort();
+      const defaults = await server.showGlobalOptions("window");
+      expect([...new Set([...defaults.keys()].map((name) => name.split("[")[0]!))].sort()).toEqual(
+        expected,
+      );
+      const sessionHooks = Object.entries(catalogue.hooks)
+        .filter(([, entry]) => entry?.scopes.includes("session"))
+        .map(([name]) => name)
+        .sort();
+      expect(sessionHooks).toEqual(hookNames("session", snapshot.capabilities.version).toSorted());
+
+      const window = snapshot.windows.one();
+      if (catalogue.options["tiled-layout-max-columns"] !== undefined) {
+        await window.setOption("tiled-layout-max-columns", "2");
+        expect((await window.showOptions()).get("tiled-layout-max-columns")).toBe("2");
+      }
+      const local = snapshot.sessions.one();
+      await local.setOption("@caller", "value");
+      expect((await local.showOptions()).get("@caller")).toBe("value");
+    });
+  });
+
   test("cancels own, inherited and global reads before dispatch", async () => {
     await withServer(async (fixture) => {
       const server = serverFor(fixture);
@@ -208,6 +243,31 @@ describe("option reads", () => {
     });
   }, 30_000);
 
+  test("reads global window hooks from the scope where tmux stores them", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const version = await server.version();
+      expect(hookNames("server", version)).toContain("window-renamed");
+      expect(hookNames("window", version)).toContain("window-renamed");
+      expect(hookNames("pane", version).some((name) => String(name) === "window-renamed")).toBe(
+        false,
+      );
+      await server.setHook("window-renamed", "display-message global-window");
+      expect((await server.showHooks()).get("window-renamed")).toEqual([
+        "display-message global-window",
+      ]);
+      const { activeWindow: window } = (await server.snapshot()).sessions.one();
+      if (window === undefined) throw new Error("a new session has one window");
+      await expect(
+        // @ts-expect-error This otherwise changes the session's hook table.
+        window.setHook("after-new-window", "display-message misdirected"),
+      ).rejects.toThrow(/cannot be set at window scope/u);
+      expect((await window.session?.showHooks())?.has("after-new-window")).toBe(false);
+      await server.unsetHook("window-renamed");
+      expect((await server.showHooks()).has("window-renamed")).toBe(false);
+    });
+  }, 30_000);
+
   test("guards a hook name starting with a dash", async () => {
     await withServer(async (fixture) => {
       const session = (await serverFor(fixture).snapshot()).sessions.one();
@@ -216,6 +276,7 @@ describe("option reads", () => {
       // so this fails either way, and which error tmux gives is what shows
       // the name reached hook lookup rather than being read as a flag.
       const setFailure = await session
+        // @ts-expect-error Exercise a malformed hook name from JavaScript.
         .setHook("-e", "display-message hi")
         .then(() => undefined)
         .catch((thrown: unknown) => thrown);
@@ -223,6 +284,7 @@ describe("option reads", () => {
       expect((setFailure as TmuxCommandError).stderrIncludes("unknown")).toBe(false);
 
       const unsetFailure = await session
+        // @ts-expect-error Exercise a malformed hook name from JavaScript.
         .unsetHook("-e")
         .then(() => undefined)
         .catch((thrown: unknown) => thrown);
@@ -236,12 +298,14 @@ describe("option reads", () => {
       const session = (await serverFor(fixture).snapshot()).sessions.one();
       const name = "#{?1,after-new-window,after-kill-pane}";
 
+      // @ts-expect-error Exercise a malformed hook name from JavaScript.
       await expect(session.setHook(name, "display-message redirected")).rejects.toThrow(
         /invalid option/u,
       );
       expect((await session.showHooks()).has("after-new-window")).toBe(false);
 
       await session.setHook("after-new-window", "display-message retained");
+      // @ts-expect-error Exercise a malformed hook name from JavaScript.
       await expect(session.unsetHook(name)).rejects.toThrow(/invalid option/u);
       expect((await session.showHooks()).get("after-new-window")).toEqual([
         "display-message retained",
@@ -260,6 +324,34 @@ describe("option reads", () => {
       expect((await session.showHooks()).get("after-new-window")).toEqual([
         "display-message first",
         "display-message second",
+      ]);
+    });
+  }, 30_000);
+
+  test("reads signed hook indices in native order and appends scalar user hooks", async () => {
+    await withServer(async (fixture) => {
+      const session = (await serverFor(fixture).snapshot()).sessions.one();
+      await session.setHook("after-new-window[1]", "display-message first");
+      await session.setHook("@report", "display-message");
+      await session.setHook("@report", " ready", { append: true });
+
+      if (tmuxAtLeast("3.8")) {
+        await session.setHook("after-new-window[-1]", "display-message signed");
+        const hooks = await session.showHooks();
+        expect(hooks.get("after-new-window")).toEqual([
+          "display-message first",
+          "display-message signed",
+        ]);
+        expect(hooks.get("@report")).toEqual(["display-message ready"]);
+        await session.unsetHook("after-new-window[-1]");
+      } else {
+        expect((await session.showOptions()).get("@report")).toBe("display-message ready");
+        await expect(
+          session.setHook("after-new-window[-1]", "display-message signed"),
+        ).rejects.toThrow(TmuxCommandError);
+      }
+      expect((await session.showHooks()).get("after-new-window")).toEqual([
+        "display-message first",
       ]);
     });
   }, 30_000);
@@ -365,6 +457,66 @@ describe("option reads", () => {
       await expect(serverFor(fixture).setOption("definitely-not-an-option", "1")).rejects.toThrow(
         /set-option failed/,
       );
+    });
+  }, 30_000);
+
+  test("resolves user options through their own scope's parent tables", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const snapshot = await server.snapshot();
+      const session = snapshot.sessions.one();
+      const window = snapshot.windows.one();
+      const pane = snapshot.panes.one();
+      await server.setOption("@server-only", "server");
+      await server.setGlobalOption("session", "@graph-view", "session-default");
+      await server.setGlobalOption("window", "@layout role*", "window-default");
+      await window.setOption("@task-group", "from-window");
+
+      expect((await session.showOptions()).has("@graph-view")).toBe(false);
+      expect((await window.showOptions()).has("@layout role*")).toBe(false);
+      expect((await pane.showOptions()).has("@task-group")).toBe(false);
+      const resolvedSession = await session.showResolvedOptions();
+      const resolvedWindow = await window.showResolvedOptions();
+      const resolvedPane = await pane.showResolvedOptions();
+      expect(resolvedSession.get("@graph-view")).toBe("session-default");
+      expect(resolvedWindow.get("@layout role*")).toBe("window-default");
+      expect(resolvedPane.get("@layout role*")).toBe("window-default");
+      expect(resolvedPane.get("@task-group")).toBe("from-window");
+      expect(resolvedPane.has("@graph-view")).toBe(false);
+      expect(resolvedPane.has("@server-only")).toBe(false);
+
+      await session.setOption("@graph-view", "session-own");
+      await window.setOption("@layout role*", "window-own");
+      await pane.setOption("@task-group", "");
+      expect((await session.showResolvedOptions()).get("@graph-view")).toBe("session-own");
+      expect((await pane.showResolvedOptions()).get("@layout role*")).toBe("window-own");
+      expect((await pane.showResolvedOptions()).get("@task-group")).toBe("");
+      await pane.unsetOption("@task-group");
+      expect((await pane.showResolvedOptions()).get("@task-group")).toBe("from-window");
+    });
+  }, 30_000);
+
+  test("keeps literal spaces and asterisks in user option names", async () => {
+    await withServer(async (fixture) => {
+      const session = (await serverFor(fixture).snapshot()).sessions.one();
+      const options = [
+        ["@stage", "source"],
+        ["@stage*", "publish"],
+        ["@stage cost", "publish"],
+        ["@stage price", 'quoted "value" and a space'],
+        ["@stage \\ ", "ending in space "],
+        ["@stage 'name", ""],
+      ] as const;
+      for (const [name, value] of options) {
+        // eslint-disable-next-line no-await-in-loop -- write each literal name to the same scope.
+        await session.setOption(name, value);
+      }
+      const own = await session.showOptions();
+      const resolved = await session.showResolvedOptions();
+      for (const [name, value] of options) {
+        expect(own.get(name)).toBe(value);
+        expect(resolved.get(name)).toBe(value);
+      }
     });
   }, 30_000);
 });

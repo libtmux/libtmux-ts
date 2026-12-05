@@ -271,7 +271,7 @@ if (
   Object.keys(rootPermissions).length !== 1 ||
   rootPermissions.contents !== "read" ||
   Object.entries(publishJobs).some(
-    ([name, job]) => name !== "publish" && job.permissions !== undefined,
+    ([name, job]) => name !== "publish" && name !== "release" && job.permissions !== undefined,
   ) ||
   !isRecord(publishPermissions) ||
   Object.keys(publishPermissions).length !== 2 ||
@@ -280,6 +280,20 @@ if (
 ) {
   failures.push(
     ".github/workflows/publish.yml: only the publication job may mint an npm OIDC token",
+  );
+}
+
+const releaseJob = publishJobs.release;
+if (
+  releaseJob?.needs !== "publish" ||
+  releaseJob.if !== undefined ||
+  releaseJob["continue-on-error"] !== undefined ||
+  !isRecord(releaseJob.permissions) ||
+  Object.keys(releaseJob.permissions).length !== 1 ||
+  releaseJob.permissions.contents !== "write"
+) {
+  failures.push(
+    ".github/workflows/publish.yml: release notes need verified npm publication and only contents: write",
   );
 }
 

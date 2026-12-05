@@ -77,6 +77,10 @@ export function validateInvocation(request: TmuxInvocationRequest): void {
   if (request.stdin !== undefined && request.daemonGuard !== undefined) {
     throw protocolError("a daemon-guarded invocation cannot carry stdin");
   }
+  const generation = request.daemonGuard?.generation;
+  if (generation !== undefined && !/^[0-9a-fA-F]{32}$/u.test(generation)) {
+    throw protocolError("a daemon ownership generation must be 32 hexadecimal characters");
+  }
 
   const environment = Object.entries(request.environment ?? {}).flatMap(([name, value]) =>
     value === undefined ? [name] : [name, value],

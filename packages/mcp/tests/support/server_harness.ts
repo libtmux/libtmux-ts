@@ -25,7 +25,12 @@ export async function withServer(body: (fixture: TestServer) => Promise<void>): 
     const fixture = await TestServer.create({ runRoot, sessionName: "mcp" });
     assertOwnedSocketPath(fixture.socketPath);
     await runWithCleanup(
-      () => body(fixture),
+      async () => {
+        // Host login startup can change the foreground process during input preflight.
+        await fixture.executeText(["set-option", "-g", "default-shell", "/bin/sh"]);
+        await fixture.executeText(["set-option", "-g", "default-command", "exec /bin/sh"]);
+        await body(fixture);
+      },
       () => fixture.dispose(),
     );
   });
@@ -44,7 +49,7 @@ export async function withClient(
     ...callerEnvironment,
     HOME: clientHome,
     LIBTMUX_SOCKET_PATH: fixture.socketPath,
-    LIBTMUX_TMUX_BIN: fixture.tmuxExecutable,
+    LIBTMUX_TMUX_BIN: callerEnvironment.LIBTMUX_TMUX_BIN ?? fixture.tmuxExecutable,
     LIBTMUX_TOOLSETS: "inspect,manage,execute,teardown",
     XDG_CACHE_HOME: join(clientHome, "cache"),
     XDG_CONFIG_HOME: join(clientHome, "config"),

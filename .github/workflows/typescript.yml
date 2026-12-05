@@ -145,16 +145,13 @@ jobs:
       # is the version job's question. 3.8, because the documented examples
       # drive control mode and `runShell` output, which need 3.7 and 3.5; the
       # floor and each release between are the version job's.
-      - name: Build tmux 3.8
+      - name: Setup tmux 3.8
         id: tmux
-        uses: libtmux/.github/actions/build-tmux@30f81842b1e639ea4e25f93f1f2543504178e228
+        uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
         with:
-          add-to-path: "true"
-          ref: "3.8"
+          add-to-path: true
+          version: "3.8"
 
-      - run: echo "$TMUX_PREFIX/bin" >> "$GITHUB_PATH"
-        env:
-          TMUX_PREFIX: ${{ steps.tmux.outputs.prefix }}
       - run: tmux -V
 
       # fish proves non-POSIX-shell refusal; zsh exercises trap preservation.
@@ -183,6 +180,8 @@ jobs:
       # not any one package's.
       - name: Check formatting (oxfmt)
         run: bun run format:check
+      - name: Check example width
+        uses: libtmux/.github/actions/check-example-width@f6d377157793398319778a7de925226dab165f2f
       - name: Lint (oxlint)
         run: bun run lint
       # The gates below are themselves TypeScript, and until this ran nothing
@@ -192,7 +191,7 @@ jobs:
         run: bun run typecheck:tooling
       # Each script's tests sit beside it under scripts/<name>/tests.
       - name: Test the scripts
-        run: bun run test:scripts
+        run: bun scripts/tmux_isolation/check-tmux-isolation.ts bun run test:scripts
       - name: Type-check the README examples (tsc)
         run: bun run typecheck:readme
       - run: bun run --cwd packages/workspace-cli build
@@ -210,11 +209,11 @@ jobs:
       # Compiling a snippet proves it typechecks; only running it proves the
       # target exists and the recipe terminates. This starts real tmux servers,
       # so it also has to leave none behind, and it says so if it does.
-      - run: bun run --cwd packages/libtmux test:readme
+      - run: bun scripts/tmux_isolation/check-tmux-isolation.ts bun run --cwd packages/libtmux test:readme
       # Compiling the example on every public symbol proved it typechecks and
       # never once ran it; a one-liner that reads a property is still a claim
       # about what that property answers.
-      - run: bun run --cwd packages/libtmux test:symbols
+      - run: bun scripts/tmux_isolation/check-tmux-isolation.ts bun run --cwd packages/libtmux test:symbols
       # Every temporary directory the suites create is named for this
       # package, so a sweep can never reap another libtmux port's servers.
       - name: Check the test namespace
@@ -285,7 +284,7 @@ jobs:
       # whose install command 404'd — both packed clean.
       - name: Install the packed library
         working-directory: packages/libtmux
-        run: bun run test:install
+        run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test:install
 
       - name: Test the library's types
         working-directory: packages/libtmux
@@ -293,7 +292,7 @@ jobs:
 
       - name: Test the library on Node 22
         working-directory: packages/libtmux
-        run: bun run test:node
+        run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test:node
 
       # Both suites in one run, because they cover different things: a
       # pane's methods are proven against a real server, so a floor
@@ -301,7 +300,7 @@ jobs:
       # one. This runs them, so `test:unit` is not run separately here.
       - name: Test the library with coverage
         working-directory: packages/libtmux
-        run: bun run test:coverage
+        run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test:coverage
 
       # In-repo consumers prove the published surface is enough to build on.
       # `test:package` runs here and not only at publish: the packaging
@@ -313,7 +312,7 @@ jobs:
 
       - name: Test the MCP server
         working-directory: packages/mcp
-        run: bun run test
+        run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test
 
       - name: Check the packed MCP server
         working-directory: packages/mcp
@@ -321,7 +320,7 @@ jobs:
 
       - name: Install the packed MCP server
         working-directory: packages/mcp
-        run: bun run test:install
+        run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test:install
 
       - name: Type-check the workspace builder (tsc)
         working-directory: packages/workspace
@@ -329,7 +328,7 @@ jobs:
 
       - name: Test the workspace builder
         working-directory: packages/workspace
-        run: bun run test
+        run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test
 
       - name: Check the packed workspace builder
         working-directory: packages/workspace
@@ -337,7 +336,7 @@ jobs:
 
       - name: Install the packed workspace builder
         working-directory: packages/workspace
-        run: bun run test:install
+        run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test:install
 
       - name: Type-check the workspace CLI (tsc)
         working-directory: packages/workspace-cli
@@ -345,17 +344,17 @@ jobs:
 
       - name: Test the workspace CLI
         working-directory: packages/workspace-cli
-        run: bun run test
+        run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test
 
       - name: Install the packed workspace CLI
         working-directory: packages/workspace-cli
-        run: bun run test:install
+        run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test:install
 
       # The recipes above the library package, reaching across it to the
       # workspace builder and the MCP server. After those gates because each
       # runs from inside the package that owns its document, so an import means
       # what a reader's would — including what those steps just emitted.
-      - run: bun run test:docs
+      - run: bun scripts/tmux_isolation/check-tmux-isolation.ts bun run test:docs
 
       # One step for all of them. Each example is a package of its own now, and
       # the umbrella typechecks and runs every sibling — so adding an example
@@ -366,7 +365,7 @@ jobs:
 
       - name: Test the examples
         working-directory: examples
-        run: bun run test
+        run: bun ../scripts/tmux_isolation/check-tmux-isolation.ts bun run test
 
   # Every tmux release the package claims to support is proven before it ships:
   # "3.3a or newer" is a claim about 3.5 and 3.6 as much as about the ends, and
@@ -434,23 +433,26 @@ jobs:
       # action keys its cache on the commit rather than the ref. Keyed on the
       # ref alone, `master` would be built once and then served from the cache
       # for good, which is the one thing a master lane exists to avoid.
-      - name: Build tmux ${{ matrix.tmux-version }}
+      - name: Setup tmux ${{ matrix.tmux-version }}
         id: tmux
-        uses: libtmux/.github/actions/build-tmux@30f81842b1e639ea4e25f93f1f2543504178e228
+        uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
         with:
-          add-to-path: "true"
-          ref: ${{ matrix.tmux-version }}
+          add-to-path: true
+          version: ${{ matrix.tmux-version }}
+
+      - name: Build the daemon the supported client must refuse
+        if: ${{ matrix.refused-tmux != '' }}
+        id: refused
+        uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
+        with:
+          version: ${{ matrix.refused-tmux }}
+          add-to-path: "false"
 
       - name: Open a tmate session before the tests
         if: ${{ matrix.tmate == 'before-tests' }}
         uses: mxschmitt/action-tmate@35b54afac29c97fb54faba5b513f8fbd1882f113 # v3.24
         with:
           limit-access-to-actor: true
-
-      - name: Put tmux ${{ matrix.tmux-version }} on the path
-        env:
-          TMUX_PREFIX: ${{ steps.tmux.outputs.prefix }}
-        run: echo "$TMUX_PREFIX/bin" >> "$GITHUB_PATH"
 
       # The expected version is a glob: master reports next-X.Y.
       - name: Check that tmux is ${{ matrix.tmux-version }}
@@ -468,7 +470,10 @@ jobs:
       # What a tmux release can actually change: the commands and the formats.
       - name: Exercise this tmux
         working-directory: packages/libtmux
-        run: bun run test:integration
+        env:
+          LIBTMUX_REJECTED_TMUX: ${{ steps.refused.outputs.binary }}
+          LIBTMUX_REQUIRE_REJECTED: ${{ matrix.refused-tmux != '' && '1' || '' }}
+        run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test:integration
 
       - name: Install test shells
         uses: libtmux/.github/actions/apt-get@30f81842b1e639ea4e25f93f1f2543504178e228
@@ -477,7 +482,7 @@ jobs:
 
       - name: Exercise the workspace CLI on this tmux
         working-directory: packages/workspace-cli
-        run: bun run test
+        run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test
 
       - name: Open a tmate session after a failure
         if: ${{ failure() && matrix.tmate == 'on-failure' }}

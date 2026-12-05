@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+import { rename, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   prepareRunRoot,
   reapOwnedRunRoot,
@@ -8,11 +9,24 @@ import {
   TestServer,
   makeTestDirectory,
 } from "../../src/_internal/test/testkit.js";
+import { NodeSpawnTransport } from "../../src/_internal/transport/node_spawn_transport.js";
+import type { TmuxInvocationObserver, TmuxInvocationReport } from "../../src/common.js";
+import type { TmuxInvocationRequest } from "../../src/engine.js";
+import {
+  TmuxServerRestartedError,
+  UnsupportedCellCaptureError,
+  VersionTooLowError,
+} from "../../src/errors.js";
+import { PaneSet, TmuxCommandError } from "../../src/index.js";
 import type { Pane } from "../../src/pane.js";
 import { Server } from "../../src/server.js";
+import { tmuxRelease } from "../support/tmux_release.js";
 
-function serverFor(fixture: TestServer): Server {
+const testCellCapture = tmuxRelease === "3.8" || tmuxRelease === "3.8a" ? test : test.skip;
+
+function serverFor(fixture: TestServer, onInvocation?: TmuxInvocationObserver): Server {
   return new Server({
+    ...(onInvocation === undefined ? {} : { onInvocation }),
     environment: fixture.controllerEnvironment,
     socketPath: fixture.socketPath,
     tmuxBin: fixture.tmuxExecutable,
@@ -60,7 +74,394 @@ async function captureUntil(
   throw new Error("pane never reached the expected contents");
 }
 
+function isCellCapture(report: TmuxInvocationReport): boolean {
+  return report.commands.some((args) => args.some((arg) => arg.includes("capture-pane -p -R")));
+}
+
+async function withLargeCellPane(
+  onInvocation: TmuxInvocationObserver,
+  body: (pane: Pane) => Promise<void>,
+): Promise<void> {
+  await withServer(async (fixture) => {
+    const server = serverFor(fixture, onInvocation);
+    const session = await server.newSession({
+      name: "large-cells",
+      width: 80,
+      height: 24,
+      shellCommand: "printf ready; read -r hold",
+    });
+    const pane = session.panes.one();
+    await captureUntil(pane, (lines) => lines.includes("ready"));
+    await body(pane);
+  });
+}
+
+function readsGrid(request: TmuxInvocationRequest): boolean {
+  return request.commands.some(
+    ([command, ...args]) =>
+      command === "capture-pane" ||
+      (command === "if-shell" && args.some((arg) => arg.includes("'capture-pane'"))),
+  );
+}
+
 describe("pane input and capture", () => {
+  test("reads the requested tail of a reversed range before returning it", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = await server.newSession({
+        name: "capture-range",
+        height: 8,
+        shellCommand: "printf '%s\\n' alpha bravo charlie delta echo foxtrot; exec sleep 20",
+      });
+      const pane = session.panes.one();
+      await captureUntil(pane, (lines) => lines.at(-1) === "foxtrot");
+
+      const capture = await pane.captureBounded({
+        byteLimit: 100_000,
+        end: 0,
+        lineLimit: 2,
+        start: 5,
+      });
+      expect(capture).toEqual({
+        byteClamped: false,
+        lines: ["echo", "foxtrot"],
+        range: { clamped: true, end: 5, start: 4 },
+      });
+
+      const clipped = await pane.captureBounded({
+        byteLimit: 100_000,
+        end: 32_767,
+        lineLimit: 2,
+        start: 3,
+      });
+      expect(clipped).toEqual({
+        byteClamped: false,
+        lines: [],
+        range: { clamped: true, end: 7, start: 6 },
+      });
+      const omittedEnd = await pane.captureBounded({ byteLimit: 100_000, lineLimit: 4 });
+      expect(omittedEnd).toEqual({
+        byteClamped: false,
+        lines: ["echo", "foxtrot"],
+        range: { clamped: true, end: 7, start: 4 },
+      });
+    });
+  }, 40_000);
+
+  test("limits a capture whose end is in scrollback", async () => {
+    await withServer(async (fixture) => {
+      const session = await serverFor(fixture).newSession({
+        name: "capture-history",
+        height: 4,
+        shellCommand: "printf 'row-%s\\n' 1 2 3 4 5 6 7 8; exec sleep 20",
+      });
+      const pane = session.panes.one();
+      await captureUntil(pane, (lines) => lines.at(-1) === "row-8");
+
+      const history = await pane.captureBounded({
+        byteLimit: 100_000,
+        end: -1,
+        lineLimit: 2,
+        start: -100,
+      });
+      expect(history).toEqual({
+        byteClamped: false,
+        lines: ["row-4", "row-5"],
+        range: { clamped: true, end: -1, start: -2 },
+      });
+      const beforeHistory = await pane.captureBounded({
+        byteLimit: 100_000,
+        end: -99,
+        lineLimit: 2,
+        start: -100,
+      });
+      expect(beforeHistory.lines).toEqual(["row-1"]);
+    });
+  }, 40_000);
+
+  test("does not read an oversized grid when the pane widens before capture", async () => {
+    await withServer(async (fixture) => {
+      const ordinary = serverFor(fixture);
+      const session = await ordinary.newSession({
+        name: "capture-resize",
+        height: 8,
+        width: 4,
+        shellCommand: "exec cat",
+      });
+      const window = session.windows.one();
+      const pane = session.panes.one();
+      await pane.sendKeys("ok", { enter: false, literal: true });
+      await captureUntil(pane, (lines) => lines[0] === "ok");
+      const daemon = await ordinary.daemonIdentity();
+
+      const transport = new NodeSpawnTransport();
+      const received: number[] = [];
+      const retryTimeouts: (number | undefined)[] = [];
+      const wideText = "x".repeat(150);
+      let widen = false;
+      let measureRetry = false;
+      const measured = new Server({
+        engine: {
+          async execute(request) {
+            const capture = readsGrid(request);
+            if (capture) {
+              expect(request.daemonGuard?.pid).toBe(daemon.pid);
+              expect(request.daemonGuard?.startTime).toBe(daemon.startTime);
+            }
+            if (capture && widen) {
+              widen = false;
+              await window.resize({ width: 200, height: 8 });
+              await pane.sendKeys(wideText, { enter: false, literal: true });
+              await captureUntil(pane, (lines) => lines[0] === `ok${wideText}`);
+            }
+            const result = await transport.execute(request);
+            if (capture) received.push(result.stdout.byteLength);
+            if (capture && measureRetry) {
+              retryTimeouts.push(request.timeoutMs);
+              if (retryTimeouts.length === 1) await delay(60);
+            }
+            return result;
+          },
+        },
+        environment: fixture.controllerEnvironment,
+        socketPath: fixture.socketPath,
+        tmuxBin: fixture.tmuxExecutable,
+      });
+      const narrow = (await measured.panes()).one({ id: pane.id });
+      expect(Number(narrow.width)).toBe(4);
+      const options = { byteLimit: 129, start: 0, end: 0, lineLimit: 1 };
+
+      expect((await narrow.captureBounded({ ...options, byteLimit: 0 })).lines).toEqual([]);
+      expect(received).toEqual([]);
+      expect((await narrow.captureBounded(options)).lines).toEqual(["ok"]);
+      expect(received).toEqual([3]);
+      widen = true;
+      const resized = await narrow.captureBounded(options);
+
+      expect(widen).toBe(false);
+      expect(received).toEqual([3, 0]);
+      expect(resized).toMatchObject({ byteClamped: true, lines: [] });
+
+      measureRetry = true;
+      const retried = await narrow.captureBounded({
+        ...options,
+        byteLimit: 6_401,
+        timeoutMs: 2_000,
+      });
+      expect(received).toEqual([3, 0, 0, 153]);
+      expect(retried).toMatchObject({ byteClamped: false, lines: [`ok${wideText}`] });
+      expect(retryTimeouts).toHaveLength(2);
+      expect(retryTimeouts[1]).toBeLessThanOrEqual((retryTimeouts[0] ?? 0) - 50);
+    });
+  }, 40_000);
+
+  test("refuses a bounded retry after a snapshot observes a replacement daemon", async () => {
+    await withServer(async (fixture) => {
+      const ordinary = serverFor(fixture);
+      const window = (await ordinary.windows()).one();
+      const originalPid = String(fixture.daemonIdentity.pid);
+      await window.resize({ width: 4, height: 8 });
+
+      const transport = new NodeSpawnTransport();
+      const capturePids: (string | undefined)[] = [];
+      let replacementPid: string | undefined;
+      const measured = new Server({
+        engine: {
+          async execute(request) {
+            if (!readsGrid(request)) return transport.execute(request);
+
+            capturePids.push(request.daemonGuard?.pid);
+            if (capturePids.length > 1)
+              throw new Error("capture retry reached the recording engine");
+            await window.resize({ width: 8, height: 8 });
+            const refused = await transport.execute(request);
+            expect(refused.stdout.byteLength).toBe(0);
+            expect(refused.exitCode).not.toBe(0);
+
+            await fixture.replace("capture-replacement");
+            const replacement = await measured.snapshot();
+            replacementPid = replacement.daemonIdentity.pid;
+            expect(replacement.panes.one().id).toBe(pane.id);
+            return refused;
+          },
+        },
+        environment: fixture.controllerEnvironment,
+        socketPath: fixture.socketPath,
+        tmuxBin: fixture.tmuxExecutable,
+      });
+      const pane = (await measured.panes()).one();
+
+      const refusal = await pane
+        .captureBounded({ byteLimit: 100_000, end: 0, lineLimit: 1, start: 0 })
+        .catch((error: unknown) => error);
+
+      expect(replacementPid).toBe(String(fixture.daemonIdentity.pid));
+      expect(replacementPid).not.toBe(originalPid);
+      expect(capturePids).toEqual([originalPid]);
+      expect(refusal).toBeInstanceOf(TmuxServerRestartedError);
+    });
+  }, 40_000);
+
+  test("rechecks a wide snapshot when the pane has shrunk enough to fit the budget", async () => {
+    await withServer(async (fixture) => {
+      const ordinary = serverFor(fixture);
+      const session = await ordinary.newSession({
+        name: "capture-shrink",
+        height: 8,
+        width: 160,
+        shellCommand: "printf 'fits\\n'; exec sleep 20",
+      });
+      const pane = session.panes.one();
+      await captureUntil(pane, (lines) => lines[0] === "fits");
+
+      const transport = new NodeSpawnTransport();
+      const replies: { readonly readsGrid: boolean; readonly bytes: number }[] = [];
+      const measured = new Server({
+        engine: {
+          async execute(request) {
+            const result = await transport.execute(request);
+            if (
+              request.commands.some(
+                ([name, ...args]) =>
+                  name === "if-shell" &&
+                  args.some((arg) => arg.includes("libtmux-capture-resized-")),
+              )
+            ) {
+              replies.push({ readsGrid: readsGrid(request), bytes: result.stdout.byteLength });
+            }
+            return result;
+          },
+        },
+        environment: fixture.controllerEnvironment,
+        socketPath: fixture.socketPath,
+        tmuxBin: fixture.tmuxExecutable,
+      });
+      const wide = (await measured.panes()).one({ id: pane.id });
+      const options = { byteLimit: 1_000, end: 0, lineLimit: 1, start: 0 };
+      expect(Number(wide.width)).toBe(160);
+      expect((await wide.captureBounded({ ...options, byteLimit: 0 })).lines).toEqual([]);
+      expect(replies).toEqual([]);
+      expect(await wide.captureBounded(options)).toMatchObject({ byteClamped: true, lines: [] });
+
+      await session.windows.one().resize({ width: 20, height: 8 });
+      expect(Number((await pane.refreshed()).width)).toBe(20);
+      expect(await wide.captureBounded(options)).toEqual({
+        byteClamped: false,
+        lines: ["fits"],
+        range: { clamped: false, end: 0, start: 0 },
+      });
+      expect(replies).toEqual([
+        { readsGrid: false, bytes: 0 },
+        { readsGrid: false, bytes: 0 },
+        { readsGrid: true, bytes: 5 },
+      ]);
+    });
+  }, 40_000);
+
+  test("reports duplicate input slots, a missing pane and borrowed-server survival", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const pane = (await server.snapshot()).panes.one();
+      const disposable = await pane.split({ shellCommand: "cat" });
+      await disposable.kill();
+      const group = new PaneSet([pane, disposable, pane], { concurrency: 1 });
+      const submitted = await group.sendKeys("duplicate-marker", { enter: false, literal: true });
+      expect(submitted.map(({ status }) => status)).toEqual(["complete", "failed", "complete"]);
+      expect(submitted[1]?.error).toBeInstanceOf(TmuxCommandError);
+      expect(submitted[0]?.result?.cmd).toContain("send-keys");
+      expect(submitted[2]?.target).toEqual(submitted[0]?.target);
+      const captures = await group.capture();
+      expect(captures.map(({ status }) => status)).toEqual(["complete", "failed", "complete"]);
+      expect(await server.isAlive()).toBe(true);
+    });
+  });
+  test("reads typed grid columns only on known diagnostic formats", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = await server.newSession({
+        name: "cells",
+        width: 18,
+        height: 6,
+        shellCommand: "stty -echo; printf '界é🙂\\134)\n'; read -r hold",
+      });
+      const pane = session.panes.one();
+      await captureUntil(pane, (lines) => lines.includes("界é🙂\\)"));
+      const version = (await server.cmd("display-message", ["-p", "#{version}"]))[0];
+      if (version !== "3.8" && version !== "3.8a") {
+        await expect(pane.captureCells()).rejects.toBeInstanceOf(UnsupportedCellCaptureError);
+        expect((await pane.capture())[0]).toBe("界é🙂\\)");
+        return;
+      }
+      await expect(pane.captureCells({ maxCells: 107 })).rejects.toThrow(/maxCells/u);
+      const grid = await pane.captureCells({ maxCells: 108 });
+      expect(grid.columns).toBe(18);
+      expect(grid.rows).toHaveLength(6);
+      expect(
+        grid.rows[0]
+          ?.slice(0, 7)
+          .map(({ glyph, width, continuation }) => [glyph, width, continuation]),
+      ).toEqual([
+        ["界", 2, false],
+        ["", 0, true],
+        ["é", 1, false],
+        ["🙂", 2, false],
+        ["", 0, true],
+        ["\\", 1, false],
+        [")", 1, false],
+      ]);
+      expect(Object.isFrozen(grid.rows[0]?.[0]?.foreground)).toBe(true);
+    });
+  }, 40_000);
+
+  testCellCapture(
+    "lets pending work run during a large cell capture",
+    async () => {
+      let callbackRan = false;
+      let callback: Promise<void> | undefined;
+      await withLargeCellPane(
+        (report) => {
+          if (!isCellCapture(report)) return;
+          callback = new Promise((resolve) => {
+            setImmediate(() => {
+              callbackRan = true;
+              resolve();
+            });
+          });
+        },
+        async (pane) => {
+          try {
+            await pane.captureCells();
+            expect(callbackRan).toBe(true);
+          } finally {
+            await callback;
+          }
+        },
+      );
+    },
+    40_000,
+  );
+
+  testCellCapture(
+    "cancels cell decoding after tmux replies",
+    async () => {
+      const controller = new AbortController();
+      const reason = new Error("cancel the grid read");
+      await withLargeCellPane(
+        (report) => {
+          if (isCellCapture(report)) setImmediate(() => controller.abort(reason));
+        },
+        async (pane) => {
+          await expect(pane.captureCells({ signal: controller.signal })).rejects.toMatchObject({
+            cause: reason,
+            delivery: "replied",
+            kind: "cancelled",
+          });
+        },
+      );
+    },
+    40_000,
+  );
+
   test("sends literal text and captures it back", async () => {
     await withServer(async (fixture) => {
       const pane = (await serverFor(fixture).snapshot()).panes.one();
@@ -192,6 +593,69 @@ describe("pane input and capture", () => {
     });
   }, 40_000);
 
+  test("captures each retained physical row with its history-entry time on tmux 3.8", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      await server.setGlobalOption("session", "history-limit", "8");
+      const before = Math.floor(Date.now() / 1000);
+      const { activePane: pane } = await server.newSession({
+        name: "history-time",
+        height: 4,
+        width: 12,
+        shellCommand:
+          "stty -echo; printf 'pruned\\n1\\n2\\n3\\n4\\n5\\n6\\n7\\n8\\n9\\n" +
+          "\\n123456789ABCwrapped\\n  123 epoch\\nlast\\nVISIBLE'; " +
+          "read -r phase; printf '\\033[?1049hALT'; read -r phase; printf '\\033[?1049l'; exec cat",
+      });
+      if (pane === undefined) throw new Error("a new session has one pane");
+      await captureUntil(pane, (lines) => lines.includes("VISIBLE"));
+      const joined = await pane.capture({ start: -100, joinWrapped: true });
+      expect(joined).toContain("123456789ABCwrapped");
+      if (!(await server.versionAtLeast("3.8"))) {
+        await expect(pane.captureRows()).rejects.toBeInstanceOf(VersionTooLowError);
+        return;
+      }
+
+      const rows = await pane.captureRows({ start: -100 });
+      expect(rows.map(({ text }) => text)).toEqual([
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "",
+        "123456789ABC",
+        "wrapped",
+        "  123 epoch",
+        "last",
+        "VISIBLE",
+      ]);
+      const after = Math.floor(Date.now() / 1000);
+      for (const row of rows.slice(0, 8)) {
+        expect(row.historyEnteredAt ?? 0).toBeGreaterThanOrEqual(before);
+        expect(row.historyEnteredAt ?? 0).toBeLessThanOrEqual(after);
+      }
+      expect(rows.slice(8).map(({ historyEnteredAt }) => historyEnteredAt)).toEqual([
+        null,
+        null,
+        null,
+        null,
+      ]);
+      expect(await pane.captureRows({ start: -2, end: -1 })).toEqual(rows.slice(6, 8));
+
+      await pane.sendKeys("first");
+      await captureUntil(pane, (lines) => lines.some((line) => line.endsWith("ALT")));
+      expect((await pane.captureRows()).some(({ text }) => text === "")).toBe(true);
+      expect(await pane.captureRows({ alternateScreen: true, start: -100 })).toEqual(rows.slice(8));
+
+      await pane.sendKeys("second");
+      await captureUntil(pane, (lines) => lines.includes("VISIBLE"));
+      await pane.clearHistory();
+      expect(await pane.captureRows({ start: -100 })).toEqual(rows.slice(8));
+    });
+  }, 40_000);
+
   test("guards a pipe-pane command starting with a dash", async () => {
     await withServer(async (fixture) => {
       const pane = (await serverFor(fixture).snapshot()).panes.one();
@@ -205,4 +669,100 @@ describe("pane input and capture", () => {
       await pane.pipeTo();
     });
   }, 15_000);
+});
+
+describe("sampled pane screens", () => {
+  test("yields immutable frames and resets with newer epochs", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = await server.newSession({
+        name: "screen",
+        width: 30,
+        height: 6,
+        shellCommand: "stty -echo; printf 'READY\\n'; exec cat",
+      });
+      const pane = session.activePane;
+      if (pane === undefined) throw new Error("a new session has one pane");
+      await captureUntil(pane, (lines) => lines.includes("READY"));
+      await using stream = pane.watchScreen({ intervalMs: 30 });
+
+      const first = (await stream.next()).value;
+      expect(first).toMatchObject({
+        height: 6,
+        width: 30,
+        paneId: pane.id,
+        reset: "initial",
+        epoch: 1,
+        revision: 1,
+      });
+      expect(first?.lines).toEqual(["READY", "", "", "", "", ""]);
+      expect(Object.isFrozen(first) && Object.isFrozen(first?.lines)).toBe(true);
+
+      await pane.sendKeys("one", { literal: true });
+      await pane.sendKeys("two", { literal: true });
+      await captureUntil(pane, (lines) => lines.includes("two"));
+      const change = (await stream.next()).value;
+      expect(change?.lines).toContain("one");
+      expect(change?.lines).toContain("two");
+      expect(change).toMatchObject({ epoch: 1, revision: 2 });
+      expect(change?.reset).toBeUndefined();
+
+      await pane.window?.resize({ width: 28, height: 7 });
+      const resized = (await stream.next()).value;
+      expect(resized).toMatchObject({
+        reset: "geometry",
+        width: 28,
+        height: 7,
+        epoch: 2,
+        revision: 3,
+      });
+
+      await pane.respawn("printf 'REPLACED\\n'; exec cat", { kill: true });
+      await captureUntil(pane, (lines) => lines.includes("REPLACED"));
+      expect((await stream.next()).value).toMatchObject({
+        reset: "pane-process",
+        epoch: 3,
+        revision: 4,
+      });
+    });
+  }, 40_000);
+
+  test("recaptures after a temporary socket loss and interrupts a pending next on return", async () => {
+    await withServer(async (fixture) => {
+      const pane = (await serverFor(fixture).snapshot()).panes.one();
+      await using stream = pane.watchScreen({ intervalMs: 60, reconnectAttempts: 10 });
+      const first = (await stream.next()).value;
+      const backup = `${fixture.socketPath}.hold`;
+      await rename(fixture.socketPath, backup);
+      const recovering = stream.next();
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 180));
+      } finally {
+        await rename(backup, fixture.socketPath);
+      }
+      const after = (await recovering).value;
+      expect(after).toMatchObject({
+        reset: "reconnect",
+        epoch: 2,
+        revision: 2,
+        daemon: first?.daemon,
+      });
+
+      const pending = stream.next();
+      expect(await stream.return()).toMatchObject({ done: true });
+      expect(await pending).toMatchObject({ done: true });
+    });
+  }, 40_000);
+
+  test("reports a pane removed during observation", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const pane = (await server.newSession({ name: "removed", shellCommand: "cat" })).activePane;
+      if (pane === undefined) throw new Error("a new session has one pane");
+      await using stream = pane.watchScreen();
+      expect((await stream.next()).done).toBe(false);
+      await pane.kill();
+      await expect(stream.next()).rejects.toThrow(/cannot find pane|can't find pane/u);
+    });
+  }, 40_000);
 });

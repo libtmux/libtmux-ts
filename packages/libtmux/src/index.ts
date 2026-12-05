@@ -1,9 +1,49 @@
+export {
+  ActivityJournal,
+  type ActivityJournalOptions,
+  type ActivityJournalSnapshot,
+  type JournalEntry,
+} from "./activity_journal.js";
 export { Client } from "./client.js";
-export { Pane, type PanePlans } from "./pane.js";
+export { PaneSet, type PaneSetOptions, type PaneSetOutcome } from "./pane_set.js";
+export { Pane, waitForAllPaneText, waitForAnyPaneText, type PanePlans } from "./pane.js";
 export { Program } from "./program.js";
 export { Server, type DaemonIdentity, type ServerOptions } from "./server.js";
 export { Session, type SessionPlans } from "./session.js";
 export { Window, type WindowPlans } from "./window.js";
+export {
+  adoptPane,
+  adoptSession,
+  adoptWindow,
+  findOrCreatePane,
+  findOrCreateSession,
+  findOrCreateWindow,
+  ownPane,
+  ownSession,
+  ownWindow,
+  TmuxAcquisitionError,
+  withOwned,
+  type CleanupState,
+  type FindOrCreateResult,
+  type Owned,
+  type OwnershipReceipt,
+  type PaneIdentity,
+} from "./lifecycle.js";
+
+export {
+  capabilityManifest,
+  tmuxCatalogue,
+  type CapabilityManifest,
+  type TmuxBuiltinOptionName,
+  type TmuxCatalogue,
+  type TmuxCatalogueEntry,
+  type TmuxHookEntry,
+  type TmuxOptionEntry,
+  type TmuxOptionInput,
+  type TmuxOptionKind,
+  type TmuxOptionMap,
+  type TmuxOptionName,
+} from "./capabilities.js";
 
 export {
   compileBoundedRegex,
@@ -20,8 +60,41 @@ export {
 } from "./selection.js";
 
 export type {
+  AllPaneTextResult,
+  AnyPaneTextResult,
+  PaneTextGroupOptions,
+  PaneTextMatch,
+  PaneTextOutcome,
+  PaneTextUnfinished,
   AbortLike,
+  BatchResults,
+  CapabilityAvailability,
+  CapabilityCommand,
+  CapabilityHandling,
+  CapabilityId,
+  CapabilityRecord,
+  ArmedPaneTextMatch,
+  CapturedRow,
+  CaptureCellsOptions,
+  ArmedEventWait,
+  ArmedMonitorWait,
+  CreateFormatMonitorOptions,
+  FormatMonitor,
+  FormatMonitorChange,
+  FormatMonitorDefinition,
+  FormatMonitorInfo,
+  FormatMonitorScope,
+  FormatMonitorTarget,
+  EventFireOptions,
+  EventWaitOptions,
+  HookEvent,
+  UserEventName,
   CaptureOptions,
+  CaptureRowsOptions,
+  PaneScreenFrame,
+  PaneScreenResetReason,
+  PaneScreenStream,
+  WatchPaneScreenOptions,
   ConnectOptions,
   ConnectionOptions,
   CmdOptions,
@@ -36,9 +109,23 @@ export type {
   MenuEntry,
   MenuItem,
   MoveWindowOptions,
+  PasteBufferOptions,
+  PaneStability,
+  PaneStabilityMetric,
+  PaneStabilityOptions,
+  PaneStabilitySample,
+  PaneCell,
+  PaneCellCapture,
+  PaneCellColour,
+  PaneCellLink,
   PlannedOperation,
   NewSessionOptions,
   NewWindowOptions,
+  PaneTextMatchOptions,
+  PaneCaptureObservation,
+  PaneCapturePolicy,
+  PaneCapturePredicate,
+  PaneCaptureWaitOptions,
   PopupOptions,
   ProgramExit,
   ProgramPlacement,
@@ -53,6 +140,7 @@ export type {
   SaveBufferOptions,
   SendKeysOptions,
   ServerSnapshot,
+  ServerCapabilities,
   SnapshotOptions,
   SetEnvironmentOptions,
   SetHookOptions,
@@ -67,6 +155,7 @@ export type {
   TmuxEvent,
   TmuxEventStream,
   TmuxExitEvent,
+  TmuxFormatSupport,
   TmuxLayoutChangeEvent,
   TmuxMessageEvent,
   TmuxOutputEvent,
@@ -85,8 +174,20 @@ export type {
   TmuxWindowRenamedEvent,
   WatchOptions,
   WindowTarget,
+  WorkaroundAvailability,
+  WorkaroundId,
+  WorkaroundRecord,
 } from "./types.js";
 export { isSplitSize, isTmuxName, splitSize } from "./types.js";
+
+export {
+  PaneTail,
+  type PaneCursorProblem,
+  type PaneTailChange,
+  type PaneTailEndReason,
+  type PaneTailOptions,
+  type PaneTailRead,
+} from "./pane_tail.js";
 
 export {
   LibTmuxError,
@@ -95,7 +196,9 @@ export {
   MultipleObjectsError,
   NoMatchError,
   ObjectNotFoundError,
+  PaneCaptureWaitError,
   QueryValidationError,
+  TmuxBatchError,
   TmuxCommandError,
   TmuxServerRestartedError,
   TmuxTransportError,
@@ -105,6 +208,7 @@ export {
   type ProgramStartFailure,
   ServerNotLocalError,
   StreamLimitError,
+  UnsupportedCellCaptureError,
   VersionTooLowError,
   WaitTimeoutError,
 } from "./errors.js";
@@ -132,15 +236,19 @@ export {
   WindowDirection,
 } from "./constants.js";
 
-/** @deprecated Use {@link LibTmuxError}. Removed at `0.1.0`. */
+/** @deprecated Use {@link LibTmuxError}. Exported in 0.1.x; no removal is scheduled. */
 export { LibTmuxException } from "./errors.js";
-/** @deprecated Use {@link ObjectNotFoundError}. Removed at `0.1.0`. */
+/** @deprecated Use {@link ObjectNotFoundError}. Exported in 0.1.x; no removal is scheduled. */
 export { ObjectDoesNotExist } from "./errors.js";
-/** @deprecated Use {@link MultipleObjectsError}. Removed at `0.1.0`. */
+/** @deprecated Use {@link MultipleObjectsError}. Exported in 0.1.x; no removal is scheduled. */
 export { MultipleObjectsReturned } from "./errors.js";
-/** @deprecated Use {@link VersionTooLowError}. Removed at `0.1.0`. */
+/** @deprecated Use {@link VersionTooLowError}. Exported in 0.1.x; no removal is scheduled. */
 export { VersionTooLow } from "./errors.js";
-/** @deprecated Use {@link WaitTimeoutError}. Removed at `0.1.0`. */
+/** @deprecated Use {@link WaitTimeoutError}. Exported in 0.1.x; no removal is scheduled. */
 export { WaitTimeout } from "./errors.js";
-/** @deprecated Use {@link TmuxServerRestartedError}. Removed at `0.1.0`. */
+/** @deprecated Use {@link TmuxServerRestartedError}. Exported in 0.1.x; no removal is scheduled. */
 export { TmuxServerRestarted } from "./errors.js";
+
+export type { ShellCommandOptions, ShellCommandResult } from "./shell-command.js";
+export { hookNames } from "./types.js";
+export type { HookBindingName, HookName, NativeHookName } from "./types.js";

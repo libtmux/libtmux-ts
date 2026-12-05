@@ -45,6 +45,26 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 
 ## Unreleased
 
+### Changes
+
+`applyWorkspace` preserves existing pane identities as a window grows, sends
+startup input only to its declared pane even in synchronized windows, and
+prunes surplus panes from the end when allowed.
+`WorkspaceApplyError.paneInputDelivery` records the target pane and how far
+tmux got with each startup input. (#269)
+
+`applyWorkspace` appends a new window after existing windows even when an
+earlier tmux index is free. Reapplying the same workspace keeps the existing
+window names and IDs. (#305)
+
+`applyWorkspace` selects the last pane marked `focus: true` in each window.
+(#339)
+
+`applyWorkspace` forwards cancellation through window renames, session and
+window refreshes, layout changes, and focus selection.
+`WorkspaceApplyError.failed` identifies the stage that was active when the
+apply stopped. (#348)
+
 ## 0.1.4 (2026-11-22)
 
 ### `@libtmux/workspace`

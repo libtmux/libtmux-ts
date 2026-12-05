@@ -1950,6 +1950,31 @@ describe("typed criteria values", () => {
     expect(sessions.where({ panes: { some: { active: true } } }).count()).toBeGreaterThan(0);
   });
 
+  test("serializes adjacent output generations with every digit intact", () => {
+    const encoded = encodeWhereDocument({
+      model: "pane",
+      version: 1,
+      where: { outputGeneration: { in: [9_007_199_254_740_992n, 9_007_199_254_740_993n] } },
+    });
+    expect(JSON.parse(encoded)).toMatchObject({
+      model: "pane",
+      version: 1,
+      where: { pane_output_generation: { in: ["9007199254740992", "9007199254740993"] } },
+    });
+    expect(decodeWhereDocument(JSON.parse(encoded) as unknown)).toMatchObject({
+      model: "pane",
+      version: 1,
+      where: { outputGeneration: { in: ["9007199254740992", "9007199254740993"] } },
+    });
+    expectInvalidQuery(() =>
+      decodeWhereDocument({
+        model: "pane",
+        version: 1,
+        where: { pane_output_generation: "18446744073709551616" },
+      }),
+    );
+  });
+
   test("serializes a typed query as the text it always was", () => {
     // A typed value is spelled out before it reaches the document, so the wire
     // format is unchanged.

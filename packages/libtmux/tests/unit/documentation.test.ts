@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
-
-/**
- * The README is the package's documentation, so it is gated like the rest of
- * the surface. An operation a caller can reach that the README never names is
- * undiscoverable, and nothing else in the build would notice it was added.
- */
+import {
+  readGuideDocuments,
+  readGuideExamples,
+  splitForExecution,
+} from "../../scripts/doc-examples/example_harness.js";
 
 const handleModules = ["server", "session", "window", "pane", "client"] as const;
 
@@ -17,15 +16,13 @@ async function operationsOf(module: string): Promise<readonly string[]> {
     .filter((name) => name !== "constructor");
 }
 
-describe("README coverage", () => {
-  test("shows every operation in a code block, not just a list", async () => {
-    const readme = await readFile(new URL("../../README.md", import.meta.url), "utf8");
-    // Naming an operation proves it exists; showing a call proves what it takes
-    // and what it gives back. A bare list of names is an index, not
-    // documentation.
-    const blocks = [...readme.matchAll(/```ts\n([\s\S]*?)```/gu)]
-      .map((match) => match[1])
-      .join("\n");
+async function guideText(): Promise<string> {
+  return (await readGuideDocuments()).map(({ markdown }) => markdown).join("\n");
+}
+
+describe("Guide coverage", () => {
+  test("shows every operation in a TypeScript example", async () => {
+    const blocks = (await readGuideExamples()).map(({ code }) => code).join("\n");
 
     const declared = await Promise.all(
       handleModules.map(async (module) =>
@@ -42,7 +39,7 @@ describe("README coverage", () => {
   });
 
   test("names every operation a handle exposes", async () => {
-    const readme = await readFile(new URL("../../README.md", import.meta.url), "utf8");
+    const guides = await guideText();
     const declared = await Promise.all(
       handleModules.map(async (module) =>
         (await operationsOf(module)).map((operation) => `${module}.${operation}`),
@@ -51,21 +48,21 @@ describe("README coverage", () => {
 
     const missing = declared
       .flat()
-      .filter((entry) => !readme.includes(entry.slice(entry.indexOf(".") + 1)));
+      .filter((entry) => !guides.includes(entry.slice(entry.indexOf(".") + 1)));
 
     expect(missing).toEqual([]);
   });
 
   test("documents every runtime export", async () => {
-    const readme = await readFile(new URL("../../README.md", import.meta.url), "utf8");
+    const guides = await guideText();
     const root = (await import("../../src/index.js")) as Record<string, unknown>;
 
-    const missing = Object.keys(root).filter((name) => !readme.includes(name));
+    const missing = Object.keys(root).filter((name) => !guides.includes(name));
 
     expect(missing).toEqual([]);
   });
 
-  test("shows the entrypoints the package publishes", async () => {
+  test("shows the entrypoints the package publishes in the README", async () => {
     const readme = await readFile(new URL("../../README.md", import.meta.url), "utf8");
     const manifest = JSON.parse(
       await readFile(new URL("../../package.json", import.meta.url), "utf8"),
@@ -81,23 +78,69 @@ describe("README coverage", () => {
   });
 });
 
+describe("documentation example imports", () => {
+  test("hoists a wrapped import from a published entrypoint", () => {
+    const code = [
+      "import {",
+      "  capabilityManifest,",
+      "  tmuxCatalogue,",
+      "  type TmuxOptionName,",
+      '} from "libtmux/capabilities";',
+      'const release = tmuxCatalogue("3.8");',
+    ].join("\n");
+    const { body, imports } = splitForExecution(code, new Map());
+
+    expect(body).toBe('const release = tmuxCatalogue("3.8");');
+    expect(imports).toContain("capabilityManifest");
+    expect(imports).toContain("tmuxCatalogue");
+    expect(imports).toContain("type TmuxOptionName");
+    expect(imports).toContain('from "../../src/capabilities.js";');
+  });
+
+  test("rejects an unpublished specifier even if its source file exists", () => {
+    expect(() =>
+      splitForExecution('import { PaneTail } from "libtmux/pane_tail";', new Map()),
+    ).toThrow(/libtmux\/pane_tail/u);
+  });
+});
+
 describe("generated API reference", () => {
   test("covers root helpers and behavioral scalar types", async () => {
     const api = await readFile(new URL("../../docs/api.md", import.meta.url), "utf8");
     const rootEntries = [...api.matchAll(/^### (`[^`]+`(?: type)?)$/gmu)].map((match) => match[1]!);
 
     expect(rootEntries).toEqual([
+      "`waitForAnyPaneText`",
+      "`waitForAllPaneText`",
+      "`ownSession`",
+      "`ownWindow`",
+      "`ownPane`",
+      "`adoptSession`",
+      "`adoptWindow`",
+      "`adoptPane`",
+      "`withOwned`",
+      "`findOrCreateSession`",
+      "`findOrCreateWindow`",
+      "`findOrCreatePane`",
+      "`capabilityManifest`",
+      "`tmuxCatalogue`",
+      "`compileBoundedRegex`",
       "`encodeWhereDocument`",
       "`decodeWhereDocument`",
-      "`isSafeInteger`",
-      "`safeInteger`",
       "`isTmuxName`",
       "`isSplitSize`",
       "`splitSize`",
-      "`SafeInteger` type",
+      "`hookNames`",
+      "`isSafeInteger`",
+      "`safeInteger`",
+      "`assertSupportedTmux`",
+      "`MINIMUM_TMUX`",
       "`SplitCellSize` type",
       "`SplitPercentage` type",
       "`SplitSize` type",
+      "`BatchResults` type",
+      "`SafeInteger` type",
+      "`ShellCommandResult` type",
     ]);
   });
 

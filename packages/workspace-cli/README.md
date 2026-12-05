@@ -240,9 +240,11 @@ A workspace arranges windows and panes for a task
 ([concepts][concept-workspaces]). The files use tmuxp's fields, one page each:
 
 - [Session][wsconfig-session] sets the name, shared options and environment.
-- [Windows][wsconfig-windows] sets indexes, layouts and option timing.
+- [Windows][wsconfig-windows] sets indexes, layouts and option timing. Native
+  loads support [implicit windows and panes](docs/contracts.md#workspace-shorthand).
 - [Panes][wsconfig-panes] defines commands, launch shells and focus.
-- [Commands][wsconfig-commands] controls ordering, Enter and delays.
+- [Commands][wsconfig-commands] controls ordering, Enter and delays. Each
+  command starts with the [pane defaults](docs/contracts.md#command-settings).
 - [Environment][wsconfig-environment] separates loader settings from pane
   variables.
 - [Directories][wsconfig-directories] explains discovery and working
@@ -263,7 +265,8 @@ accepts these fields:
 
 - **[Unknown fields fail](docs/contracts.md#unsupported-fields).** `load`
   rejects an unsupported field before any input runs a script, and names its
-  path. `entter: false` is an error; `enter: false` leaves a command unsent.
+  path. `entter: false` is an error. `enter: false` types the command without
+  pressing Enter.
 - **[`x-` keys](docs/contracts.md#unsupported-fields).** A key starting with
   `x-`, at any scope, is accepted, ignored at load and left alone by
   [`convert`][cli-convert].
@@ -412,7 +415,10 @@ detached load, add it to your MCP client with that socket and the `inspect`
     "tmux": {
       "command": "npx",
       "args": ["-y", "@libtmux/mcp@0.1.4"],
-      "env": { "LIBTMUX_SOCKET": "workspace-cli-demo", "LIBTMUX_TOOLSETS": "inspect" }
+      "env": {
+        "LIBTMUX_SOCKET": "workspace-cli-demo",
+        "LIBTMUX_TOOLSETS": "inspect"
+      }
     }
   }
 }
@@ -615,7 +621,7 @@ $ bun run --cwd packages/workspace-cli test:install
 
 - Plugin and custom-builder execution has output, cancellation and
   borrowed-state tests.
-- The native process and terminal tests run on Linux, including WSL. macOS is
+- Runs on Linux, including WSL. macOS is
   supported on a best-effort basis, and CI coverage for it is highly limited.
 - The core library keeps its zero-runtime-dependency contract. Commander, YAML,
   and terminal text helpers are bundled into this CLI; `libtmux` remains a

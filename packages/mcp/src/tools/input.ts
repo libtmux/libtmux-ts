@@ -17,11 +17,13 @@ import {
   VersionTooLowError,
   type Pane,
 } from "libtmux";
+import { shellCommandSupport } from "libtmux/shell-command";
 import { z } from "zod";
 import {
   isPaneInputConflict,
   reserveFramedCommand,
   reservePaneInput,
+  reservePaneRecovery,
   runFramedCommand,
   type FramedResult,
 } from "../command.js";
@@ -41,7 +43,7 @@ import {
   effectiveWaitMs,
   MAX_RESULT_BYTES,
 } from "../policy.js";
-import type { ToolRegistrar } from "../register.js";
+import { toolOffered, type ToolRegistrar } from "../register.js";
 import { boundText, fail, ok, renderBoundedText } from "../results.js";
 import {
   fitsInlineRequest,
@@ -56,24 +58,6 @@ import { isFailure } from "../target_resolution.js";
 const INHERIT_TIMEOUT_MS = 10_000;
 /** The most stdin `run_program` takes, which it writes to a file rather than typing. */
 const MAX_INPUT_BYTES = 1_048_576;
-
-/**
- * Shells whose syntax the command framing is written in.
- *
- * `run_shell_command` uses POSIX subshells, positional parameters, `printf`, and `$?`.
- * fish, csh, and PowerShell do not share that grammar, so a command framed for
- * them fails to parse and the wait runs to its deadline against a syntax error.
- */
-const POSIX_SHELLS = new Set(["ash", "bash", "dash", "ksh", "mksh", "sh", "zsh"]);
-
-/**
- * Shells the framing cannot address, named so the refusal can say which.
- *
- * Separate from "not a shell at all": one wants `send_keys`, the other wants a
- * different pane, and telling them apart is the difference between one more
- * call and several.
- */
-const OTHER_SHELLS = new Set(["csh", "elvish", "fish", "ion", "nu", "pwsh", "tcsh", "xonsh"]);
 
 /**
  * Run `command` in a pane's idle POSIX shell through the framing, holding the
@@ -103,10 +87,15 @@ async function runInShell(
       timeoutMs,
       signal,
       true,
-      async () => {
+      async (request) => {
         let final: ReturnType<typeof runPreflight>;
         try {
-          const finalPlan = planPaneInput(await context.observeInput(), paneId, force, "run in");
+          const finalPlan = planPaneInput(
+            await context.observeInput(request),
+            paneId,
+            force,
+            "run in",
+          );
           if (isFailure(finalPlan)) throw RUN_TRANSITION;
           final = runPreflight(finalPlan, paneId);
         } catch {
@@ -124,7 +113,7 @@ async function runInShell(
     if (error === RUN_TRANSITION) return runTransitionFailure(paneId);
     throw error;
   }
-  reservation.settleWith(result.settled);
+  reservation.settleWith(result.settled, result.pending);
   return result;
 }
 
@@ -249,18 +238,23 @@ async function inheritedEnvironment(
   return sourced;
 }
 
-/** tmux reports a login shell as `-zsh`; the leading dash is not part of it. */
-function shellName(command: string): string {
-  return command.replace(/^-/, "");
-}
-
-function commandFollowups(policy: Policy, paneId: string): string[] {
-  const offered = (name: string): boolean => policy.tools === undefined || policy.tools.has(name);
-  return [
-    policy.liveEnabled && offered("wait_for_text")
-      ? `wait_for_text on ${paneId} keeps waiting for it`
-      : "",
-  ].filter((text) => text !== "");
+function commandFollowups(policy: Policy, paneId: string, result: FramedResult): string {
+  const actions: string[] = [];
+  if (policy.liveEnabled && toolOffered(policy, "wait_for_text")) {
+    actions.push(`Use wait_for_text on ${paneId} to watch for expected output.`);
+  }
+  if (result.pending?.interruptiblePid !== undefined && toolOffered(policy, "send_keys")) {
+    actions.push(
+      `To interrupt, use send_keys with paneId=${paneId}, keys="C-c" and enter=false. ` +
+        'Use keys="C-d" with enter=false to send EOF to a program reading terminal input.',
+    );
+  }
+  if (toolOffered(policy, "respawn_pane")) {
+    actions.push(
+      `To replace the pane's process, use respawn_pane with paneId=${paneId} and killFirst=true.`,
+    );
+  }
+  return actions.length === 0 ? "" : `\n\n${actions.join(" ")}`;
 }
 
 interface RunPreflight {
@@ -282,13 +276,13 @@ function runPreflight(plan: PaneInputPlan, paneId: string): ReturnType<typeof fa
     });
   }
 
-  const rawCommand = pane.currentCommand;
-  const running = shellName(typeof rawCommand === "string" ? rawCommand : "");
-  if (!POSIX_SHELLS.has(running)) {
+  const { kind, name: running } = shellCommandSupport(pane.currentCommand);
+  if (kind !== "supported") {
     return fail({
-      hint: OTHER_SHELLS.has(running)
-        ? "Use send_keys, or run the command in a pane running sh, bash, dash, or zsh."
-        : "Use send_keys if input belongs to that program, or choose a pane at a supported POSIX shell prompt.",
+      hint:
+        kind === "unsupported"
+          ? "Use send_keys, or run the command in a pane running sh, bash, dash, or zsh."
+          : "Use send_keys if input belongs to that program, or choose a pane at a supported POSIX shell prompt.",
       reason:
         running === ""
           ? `Pane ${paneId} has no trusted foreground shell state.`
@@ -316,7 +310,8 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
     {
       description:
         "Send keystrokes to a pane. Use for TUIs, control keys (C-c), and partial " +
-        "lines. For a shell command whose result you want, use run_shell_command — it " +
+        "lines. After a shell command times out, send a single C-c or C-d with enter=false " +
+        "to its pane. For a shell command whose result you want, use run_shell_command — it " +
         "waits for completion and reports exit status, which this does not. For only a " +
         "program's own output, use run_program.",
       inputSchema: {
@@ -352,16 +347,29 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
     async ({ enter, force, keys, literal, paneId }) => {
       const initial = planPaneInput(await context.observeInput(), paneId, force, "type into");
       if (isFailure(initial)) return initial;
-      const reserved = reservePaneInput(
-        initial.observation.authority,
-        initial.resolvedPaneIds,
-        "input",
-        "send_keys",
-      );
+      const recovery =
+        enter === false &&
+        literal !== true &&
+        (keys === "C-c" || keys === "C-d") &&
+        initial.resolvedPaneIds.length === 1
+          ? reservePaneRecovery(initial.observation.authority, initial.pane, "send_keys")
+          : undefined;
+      const reserved =
+        recovery ??
+        reservePaneInput(
+          initial.observation.authority,
+          initial.resolvedPaneIds,
+          "input",
+          "send_keys",
+        );
       if (isPaneInputConflict(reserved)) return busyPane(reserved);
       try {
         const final = planPaneInput(await context.observeInput(), paneId, force, "type into");
-        if (isFailure(final) || final.signature !== initial.signature) {
+        if (
+          isFailure(final) ||
+          final.signature !== initial.signature ||
+          recovery?.isPending() === false
+        ) {
           return paneInputChanged(paneId, "send_keys");
         }
         await dispatchPaneKeys(final.pane, keys, {
@@ -591,7 +599,9 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
         returnedBytes: z.number().int().describe("UTF-8 output bytes returned."),
         stillRunning: z
           .boolean()
-          .describe("Whether the command may still be running after this call returned."),
+          .describe(
+            "Whether the command may still be running. The text lists available recovery tools.",
+          ),
       },
       title: "Run a shell command and wait",
     },
@@ -610,7 +620,7 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
         result.outputComplete && bounded.droppedLines === 0 && bounded.omittedBytes === 0;
       const stillRunning =
         result.commandStarted && (result.outcome === "timed_out" || result.outcome === "cancelled");
-      const followups = stillRunning ? commandFollowups(context.policy, paneId) : [];
+      const followups = stillRunning ? commandFollowups(context.policy, paneId, result) : "";
 
       let headline: string;
       switch (result.outcome) {
@@ -624,14 +634,14 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
           break;
         case "cancelled":
           headline = stillRunning
-            ? `request cancelled after the command started; it may still be running${followups.length === 0 ? "" : ` — ${followups.join(", or ")}`}`
+            ? "request cancelled after the command started and it may still be running"
             : "request cancelled before the command started";
           break;
         case "timed_out":
           // Not "call again": a second call mints a fresh marker and sends a
           // whole new command, so it cannot resume this wait even in principle.
           headline = stillRunning
-            ? `still running after ${String(result.effectiveTimeoutMs)}ms${followups.length === 0 ? "" : ` — ${followups.join(", or ")}`}`
+            ? `still running after ${String(result.effectiveTimeoutMs)}ms`
             : `did not start within ${String(result.effectiveTimeoutMs)}ms`;
           break;
       }
@@ -661,7 +671,7 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
             ? "\n[another writer printed into this pane while the command ran; " +
               "output attributable to them was removed, what remains may still be theirs]"
             : ""
-        }`,
+        }${followups}`,
       );
     },
   );

@@ -1,8 +1,13 @@
 import { randomUUID } from "node:crypto";
+import { lookupFormatField } from "./_internal/codec/format_registry.js";
 import { createConnectedServer } from "./_internal/control/connected_server.js";
 import { ControlConnection, watchServer } from "./_internal/control/connection.js";
 import { observerBoundTransport } from "./_internal/control/observer_transport.js";
-import { acquireServerGraph } from "./_internal/operations/acquire.js";
+import {
+  acquireServerCapabilities,
+  acquireServerGraph,
+  acquireServerVersion,
+} from "./_internal/operations/acquire.js";
 import {
   getEnvironment,
   removeEnvironment,
@@ -10,6 +15,8 @@ import {
   showEnvironment,
   unsetEnvironment,
 } from "./_internal/operations/environment.js";
+import { armEvent, fireEvent } from "./_internal/operations/events.js";
+import { createFormatMonitor, showFormatMonitors } from "./_internal/operations/format_monitors.js";
 import { setHook, showHooks, unsetHook } from "./_internal/operations/hooks.js";
 import { validateLayouts } from "./_internal/operations/layout.js";
 import { killServer, newSession } from "./_internal/operations/mutations.js";
@@ -19,7 +26,8 @@ import {
   showResolvedOptions,
   unsetOption,
 } from "./_internal/operations/options.js";
-import { runPipeline } from "./_internal/operations/pipeline.js";
+import { runPipeline, runPlans } from "./_internal/operations/pipeline.js";
+import { resolvePlan } from "./_internal/operations/plans.js";
 import { runProgram, spawnProgram } from "./_internal/operations/program_start.js";
 import { runRawCommand } from "./_internal/operations/raw.js";
 import { connectionArguments } from "./_internal/operations/request.js";
@@ -50,6 +58,8 @@ import {
   registerServerRuntime,
   runtimeForServer,
   runtimeForServerValue,
+  sameDaemon,
+  serverAddress,
   type RuntimeContext,
 } from "./_internal/runtime/context.js";
 import {
@@ -65,6 +75,7 @@ import {
 } from "./_internal/transport/bounded_transport.js";
 import { NodeSpawnTransport } from "./_internal/transport/node_spawn_transport.js";
 import type { CommandTransport } from "./_internal/transport/types.js";
+import type { TmuxOptionInput, TmuxOptionMap } from "./capabilities.js";
 import { Client } from "./client.js";
 import type {
   CommandOptions,
@@ -73,12 +84,27 @@ import type {
   TmuxInvocationObserver,
 } from "./common.js";
 import type { DaemonGuard, TmuxEngine } from "./engine.js";
-import { LibTmuxError, VersionTooLowError } from "./errors.js";
+import {
+  LibTmuxError,
+  TmuxBatchError,
+  TmuxServerRestartedError,
+  VersionTooLowError,
+} from "./errors.js";
+import type { FormatFieldName } from "./field_types.js";
 import { Pane } from "./pane.js";
 import type { Program } from "./program.js";
 import type { Selection } from "./selection.js";
 import { Session } from "./session.js";
 import type {
+  ArmedEventWait,
+  CreateFormatMonitorOptions,
+  EventFireOptions,
+  EventWaitOptions,
+  FormatMonitor,
+  FormatMonitorInfo,
+  FormatMonitorScope,
+  UserEventName,
+  BatchResults,
   CmdOptions,
   ConnectOptions,
   ConnectedServer,
@@ -89,6 +115,7 @@ import type {
   ProgramResult,
   RunOptions,
   RunShellOptions,
+  ServerCapabilities,
   ServerSnapshot,
   SnapshotOptions,
   SaveBufferOptions,
@@ -97,8 +124,11 @@ import type {
   SetOptionOptions,
   SpawnOptions,
   TmuxEventStream,
+  TmuxFormatSupport,
   TmuxVersion,
   WatchOptions,
+  HookBindingName,
+  HookName,
 } from "./types.js";
 import { Window } from "./window.js";
 
@@ -192,8 +222,8 @@ export interface ServerOptions {
    *
    * ```ts
    * const traced = new Server({
-   *   onInvocation: (report) => {
-   *     console.log(report.commands[0]?.[0], report.durationMs, report.delivery);
+   *   onInvocation: ({ commands, durationMs, delivery }) => {
+   *     console.log(commands[0]?.[0], durationMs, delivery);
    *   },
    * });
    * ```
@@ -210,36 +240,6 @@ export interface ServerOptions {
    * present because their observer is a local tmux process.
    */
   readonly engine?: TmuxEngine;
-}
-
-/**
- * How a connection addresses its daemon, as one comparable string.
- *
- * An absolute socket path names the daemon outright. A name does not: it is
- * resolved against `TMUX_TMPDIR` (then the default tmpdir) and a per-user
- * directory, so the tmpdir in force is part of the address. tmux's own default
- * name is `default`, which is why an unnamed connection is not a third case.
- */
-function socketAddress(connection: TmuxConnection): string {
-  if (connection.socketPath !== undefined) return `path ${connection.socketPath}`;
-  const tmpdir = connection.environment.TMUX_TMPDIR ?? "";
-  return `name ${tmpdir} ${connection.socketName ?? "default"}`;
-}
-
-/**
- * Which tmux this runtime addresses, or `undefined` when that is unknowable.
- *
- * An engine's socket is a path on a machine this process cannot see, so the
- * socket alone does not name the daemon. Unknowable rather than guessed: an
- * engine that declares no endpoint is the one case where answering would mean
- * inventing the fact the comparison turns on.
- */
-function serverAddress(runtime: RuntimeContext): string | undefined {
-  const socket = socketAddress(runtime.connection);
-  if (runtime.engine === undefined) return `local ${socket}`;
-  const endpoint = runtime.engine.endpoint;
-  if (endpoint === undefined || endpoint === "") return undefined;
-  return `engine ${endpoint} ${socket}`;
 }
 
 /**
@@ -310,7 +310,7 @@ async function checkServerVersion(runtime: RuntimeContext): Promise<DaemonGuard>
  * client while it is open, and each refuses a server built with an `engine`.
  *
  * - Alive: {@link Server.isAlive}, {@link Server.checkAlive}
- * - Version: {@link Server.version}, {@link Server.versionAtLeast}
+ * - Version: {@link Server.version}, {@link Server.versionAtLeast}, {@link Server.formatSupport}
  * - Daemon: {@link Server.daemonIdentity}
  * - Built from: {@link Server.socketName}, {@link Server.socketPath},
  *   {@link Server.configFile}, {@link Server.colors}, {@link Server.tmuxBin}
@@ -362,8 +362,10 @@ async function checkServerVersion(runtime: RuntimeContext): Promise<DaemonGuard>
  * mutations planned through a handle's `plan`, such as {@link Session.plan}, in
  * order and resolves each to what it made, all from one final snapshot. It is
  * not atomic: tmux stops at the first failure and leaves everything before it
- * applied. A command tmux refuses rejects with {@link TmuxCommandError}, which
- * carries tmux's own stderr.
+ * applied. A raw {@link Server.cmd} call can reject with
+ * {@link TmuxCommandError}, which carries tmux's stderr. Batch validation
+ * throws its own error. A later failure gives {@link TmuxBatchError} with the
+ * original failure and the count of successful command replies.
  *
  * {@link Server.newSession}, {@link Server.kill}, and {@link Server.batch}
  *
@@ -460,13 +462,19 @@ async function checkServerVersion(runtime: RuntimeContext): Promise<DaemonGuard>
  *   failures.push(error);
  * } finally {
  *   try {
- *     if ((await readdir(directory)).includes("tmux.sock")) await server.kill();
+ *     if ((await readdir(directory)).includes("tmux.sock")) {
+ *       await server.kill();
+ *     }
  *     await rm(directory, { recursive: true });
  *   } catch (error) {
- *     failures.push(new Error(`Cleanup failed; inspect ${directory}`, { cause: error }));
+ *     failures.push(
+ *       new Error(`Cleanup failed; inspect ${directory}`, { cause: error }),
+ *     );
  *   }
  * }
- * if (failures.length > 0) throw new AggregateError(failures, "Example failed");
+ * if (failures.length > 0) {
+ *   throw new AggregateError(failures, "Example failed");
+ * }
  * ```
  *
  * @throws TypeError if both `socketName` and `socketPath` are given.
@@ -526,7 +534,7 @@ export class Server {
    * ```ts
    * const opened = await server.withConnection(async (live) => {
    *   await session.newWindow({ name: "build" });
-   *   return live.waitFor((current) => current.windows.exists({ name: "build" }));
+   *   return live.waitFor((state) => state.windows.exists({ name: "build" }));
    * });
    * opened.windows.count({ name: "build" }); // 1
    * ```
@@ -680,7 +688,9 @@ export class Server {
    * ```ts
    * await using live = await server.connect();
    * for await (const event of live.subscribe()) {
-   *   if (event.kind === "window-add") console.log((await live.snapshot()).windows.count());
+   *   if (event.kind === "window-add") {
+   *     console.log((await live.snapshot()).windows.count());
+   *   }
    * }
    * ```
    *
@@ -734,6 +744,7 @@ export class Server {
       connection: runtime.connection,
       connectionAlias: randomUUID() as ConnectionAlias,
       daemonEpoch: 0 as DaemonEpoch,
+      endpointTransport: runtime.endpointTransport,
       ...(runtime.timeoutMs === undefined ? {} : { timeoutMs: runtime.timeoutMs }),
       transport: connectedCommands,
     });
@@ -799,9 +810,9 @@ export class Server {
    *       .sort()
    *       .join(", "),
    *   );
-   *   const production = sessions.where({ name: { startsWith: "prod-" } }).one();
-   *   assert.equal(production.name, "prod-api");
-   *   console.log("production:", production.name);
+   *   const prod = sessions.where({ name: { startsWith: "prod-" } }).one();
+   *   assert.equal(prod.name, "prod-api");
+   *   console.log("production:", prod.name);
    *   assert.equal(sessions.oneOrUndefined({ name: "missing" }), undefined);
    *   try {
    *     sessions.one({ name: "missing" });
@@ -814,13 +825,19 @@ export class Server {
    *   failures.push(error);
    * } finally {
    *   try {
-   *     if ((await readdir(directory)).includes("tmux.sock")) await server.kill();
+   *     if ((await readdir(directory)).includes("tmux.sock")) {
+   *       await server.kill();
+   *     }
    *     await rm(directory, { recursive: true });
    *   } catch (error) {
-   *     failures.push(new Error(`Cleanup failed; inspect ${directory}`, { cause: error }));
+   *     failures.push(
+   *       new Error(`Cleanup failed; inspect ${directory}`, { cause: error }),
+   *     );
    *   }
    * }
-   * if (failures.length > 0) throw new AggregateError(failures, "Example failed");
+   * if (failures.length > 0) {
+   *   throw new AggregateError(failures, "Example failed");
+   * }
    * ```
    */
   async sessions(): Promise<Selection<Session>> {
@@ -860,7 +877,10 @@ export class Server {
    *     windowName: "shell",
    *     shellCommand: "cat",
    *   });
-   *   const window = await session.newWindow({ name: "logs", shellCommand: "cat" });
+   *   const window = await session.newWindow({
+   *     name: "logs",
+   *     shellCommand: "cat",
+   *   });
    *   await window.link({ session: guest });
    *   const windows = await server.windows();
    *   const logs = windows.where({ name: "logs" });
@@ -887,13 +907,19 @@ export class Server {
    *   failures.push(error);
    * } finally {
    *   try {
-   *     if ((await readdir(directory)).includes("tmux.sock")) await server.kill();
+   *     if ((await readdir(directory)).includes("tmux.sock")) {
+   *       await server.kill();
+   *     }
    *     await rm(directory, { recursive: true });
    *   } catch (error) {
-   *     failures.push(new Error(`Cleanup failed; inspect ${directory}`, { cause: error }));
+   *     failures.push(
+   *       new Error(`Cleanup failed; inspect ${directory}`, { cause: error }),
+   *     );
    *   }
    * }
-   * if (failures.length > 0) throw new AggregateError(failures, "Example failed");
+   * if (failures.length > 0) {
+   *   throw new AggregateError(failures, "Example failed");
+   * }
    * ```
    */
   async windows(): Promise<Selection<Window>> {
@@ -929,7 +955,10 @@ export class Server {
    *     shellCommand: "cat",
    *   });
    *   const pane = session.panes.one();
-   *   await pane.split({ direction: PaneDirection.Below, shellCommand: "cat" });
+   *   await pane.split({
+   *     direction: PaneDirection.Below,
+   *     shellCommand: "cat",
+   *   });
    *   const panes = await server.panes();
    *   assert.equal(panes.count(), 2);
    *   const active = panes.where({ active: true });
@@ -944,13 +973,19 @@ export class Server {
    *   failures.push(error);
    * } finally {
    *   try {
-   *     if ((await readdir(directory)).includes("tmux.sock")) await server.kill();
+   *     if ((await readdir(directory)).includes("tmux.sock")) {
+   *       await server.kill();
+   *     }
    *     await rm(directory, { recursive: true });
    *   } catch (error) {
-   *     failures.push(new Error(`Cleanup failed; inspect ${directory}`, { cause: error }));
+   *     failures.push(
+   *       new Error(`Cleanup failed; inspect ${directory}`, { cause: error }),
+   *     );
    *   }
    * }
-   * if (failures.length > 0) throw new AggregateError(failures, "Example failed");
+   * if (failures.length > 0) {
+   *   throw new AggregateError(failures, "Example failed");
+   * }
    * ```
    */
   async panes(): Promise<Selection<Pane>> {
@@ -1004,7 +1039,7 @@ export class Server {
    * options.get("escape-time");
    * ```
    */
-  showOptions(options?: CommandOptions): Promise<ReadonlyMap<string, string>> {
+  showOptions(options?: CommandOptions): Promise<TmuxOptionMap<"server">> {
     return showOptions(runtimeForServer(this), "server", null, options);
   }
 
@@ -1019,7 +1054,7 @@ export class Server {
    * (await server.showResolvedOptions()).get("message-limit");
    * ```
    */
-  showResolvedOptions(options?: CommandOptions): Promise<ReadonlyMap<string, string>> {
+  showResolvedOptions(options?: CommandOptions): Promise<TmuxOptionMap<"server">> {
     return showResolvedOptions(runtimeForServer(this), "server", null, options);
   }
 
@@ -1030,7 +1065,11 @@ export class Server {
    * await server.setOption("escape-time", "0");
    * ```
    */
-  setOption(name: string, value: string, options?: SetOptionOptions): Promise<void> {
+  setOption(
+    name: TmuxOptionInput<"server">,
+    value: string,
+    options?: SetOptionOptions,
+  ): Promise<void> {
     return setOption(runtimeForServer(this), "server", null, name, value, options);
   }
 
@@ -1041,7 +1080,7 @@ export class Server {
    * await server.unsetOption("escape-time");
    * ```
    */
-  unsetOption(name: string): Promise<void> {
+  unsetOption(name: TmuxOptionInput<"server">): Promise<void> {
     return unsetOption(runtimeForServer(this), "server", null, name);
   }
 
@@ -1082,10 +1121,10 @@ export class Server {
    * defaults.get("default-shell");
    * ```
    */
-  showGlobalOptions(
-    scope: "session" | "window",
+  showGlobalOptions<Scope extends "session" | "window">(
+    scope: Scope,
     options?: CommandOptions,
-  ): Promise<ReadonlyMap<string, string>> {
+  ): Promise<TmuxOptionMap<Scope>> {
     return showOptions(runtimeForServer(this), scope, null, { ...options, global: true });
   }
 
@@ -1096,9 +1135,9 @@ export class Server {
    * await server.setGlobalOption("session", "history-limit", "50000");
    * ```
    */
-  setGlobalOption(
-    scope: "session" | "window",
-    name: string,
+  setGlobalOption<Scope extends "session" | "window">(
+    scope: Scope,
+    name: TmuxOptionInput<Scope>,
     value: string,
     options?: SetOptionOptions,
   ): Promise<void> {
@@ -1115,12 +1154,107 @@ export class Server {
    * await server.unsetGlobalOption("session", "history-limit");
    * ```
    */
-  unsetGlobalOption(scope: "session" | "window", name: string): Promise<void> {
+  unsetGlobalOption<Scope extends "session" | "window">(
+    scope: Scope,
+    name: TmuxOptionInput<Scope>,
+  ): Promise<void> {
     return unsetOption(runtimeForServer(this), scope, null, name, { global: true });
   }
 
   /**
-   * Every global hook tmux currently reports.
+   * Register a one-shot wait for a native hook or user event.
+   *
+   * Await registration before doing the work that fires the event. A wait
+   * observes events from that point forward. Requires tmux 3.8 or newer.
+   * Dispose the returned wait to cancel it and release its tmux client.
+   * The raw transcript includes events the filter refused. Use
+   * `payload: "fields"` for events with line-safe, stable field layouts.
+   * A native force-wake can end a filtered wait with only rejected payloads.
+   * Keep the waiter's native client free of external wake commands when
+   * using its final payload as evidence that the filter matched.
+   *
+   * @throws VersionTooLowError when the daemon predates tmux 3.8.
+   * @throws TmuxTransportError if registration is cancelled.
+   *
+   * ```ts
+   * if (await server.versionAtLeast("3.8")) {
+   *   const options = { payload: "fields", timeoutMs: 5_000 } as const;
+   *   await using pending = await server.armEvent("@build-ready", options);
+   *   await server.fireEvent("@build-ready", { target: pane.id });
+   *   const ready = await pending.result;
+   *   ready.fields?.get("pane");
+   * }
+   * ```
+   */
+  armEvent(name: string, options?: EventWaitOptions): Promise<ArmedEventWait> {
+    return armEvent(runtimeForServer(this), name, options);
+  }
+
+  /**
+   * Fire a user event whose payload identifies the tmux target.
+   *
+   * Requires tmux 3.8 or newer. tmux sends its own target fields to
+   * registered waiters and hooks.
+   *
+   * @throws VersionTooLowError when the daemon predates tmux 3.8.
+   * @throws ObjectNotFoundError if the explicitly named target has gone.
+   *
+   * ```ts
+   * if (await server.versionAtLeast("3.8")) {
+   *   await server.fireEvent("@build-ready", { target: pane.id });
+   * }
+   * ```
+   */
+  fireEvent(name: UserEventName, options?: EventFireOptions): Promise<void> {
+    return fireEvent(runtimeForServer(this), name, options);
+  }
+
+  /**
+   * Register an owned tmux format monitor.
+   *
+   * The first sample establishes a baseline. After that tmux samples once
+   * per second and reports eligible changes to armed waits. Keep the handle
+   * and dispose it when finished. Requires tmux 3.8 or newer.
+   *
+   * @throws VersionTooLowError when the daemon predates tmux 3.8.
+   * @throws ObjectNotFoundError when the scope target does not exist.
+   *
+   * ```ts
+   * if (await server.versionAtLeast("3.8")) {
+   *   await using monitor = await server.createFormatMonitor({
+   *     at: { scope: "pane", target: pane.id },
+   *     format: "#{pane_title}",
+   *     target: { pane: pane.id },
+   *   });
+   *   monitor.name;
+   * }
+   * ```
+   */
+  createFormatMonitor(options: CreateFormatMonitorOptions): Promise<FormatMonitor> {
+    return createFormatMonitor(runtimeForServer(this), options);
+  }
+
+  /**
+   * List monitors stored in one hook table.
+   *
+   * Without a scope this reads the global session table. Pass a session,
+   * window or pane ID to inspect that object's table. Requires tmux 3.8 or
+   * newer.
+   *
+   * ```ts
+   * if (await server.versionAtLeast("3.8")) {
+   *   const at = { scope: "pane", target: pane.id } as const;
+   *   const monitors = await server.showFormatMonitors(at);
+   *   monitors.map(({ name }) => name);
+   * }
+   * ```
+   */
+  showFormatMonitors(at?: FormatMonitorScope): Promise<readonly FormatMonitorInfo[]> {
+    return showFormatMonitors(runtimeForServer(this), at);
+  }
+
+  /**
+   * Read built-in hooks from tmux's two global hook tables and user hooks from the global session table.
    *
    * A hook is an array of commands, keyed by the name `setHook` takes, so
    * what was set reads back under the name it was set with. tmux prints each
@@ -1131,7 +1265,7 @@ export class Server {
    * hooks.get("session-created")?.[0];
    * ```
    */
-  showHooks(): Promise<ReadonlyMap<string, readonly string[]>> {
+  showHooks(): Promise<ReadonlyMap<HookName<"server">, readonly string[]>> {
     return showHooks(runtimeForServer(this), "server");
   }
 
@@ -1143,10 +1277,16 @@ export class Server {
    *
    * ```ts
    * await server.setHook("session-created", "display-message 'hello'");
-   * await server.setHook("session-created", "display-message 'and this'", { append: true });
+   * await server.setHook("session-created", "display-message 'and this'", {
+   *   append: true,
+   * });
    * ```
    */
-  setHook(name: string, command: string, options?: SetHookOptions): Promise<void> {
+  setHook(
+    name: HookBindingName<"server">,
+    command: string,
+    options?: SetHookOptions,
+  ): Promise<void> {
     return setHook(runtimeForServer(this), "server", null, name, command, options);
   }
 
@@ -1157,7 +1297,7 @@ export class Server {
    * await server.unsetHook("session-created");
    * ```
    */
-  unsetHook(name: string): Promise<void> {
+  unsetHook(name: HookBindingName<"server">): Promise<void> {
     return unsetHook(runtimeForServer(this), "server", null, name);
   }
 
@@ -1189,6 +1329,29 @@ export class Server {
   }
 
   /**
+   * Library features and workarounds for the daemon currently answering.
+   *
+   * Each call verifies daemon identity. A restart invalidates the cached version
+   * before the report is returned. The immutable result is advisory: later
+   * operations still enforce their own requirements before sending commands.
+   * This live read uses the ordinary observation transport: configured command
+   * aliases and hooks retain their native effects. Use a trusted daemon
+   * configuration. Snapshot capabilities require no additional I/O.
+   * The catalogue includes native command, option and hook names from the
+   * most recent supported release at or below the observed version.
+   *
+   * ```ts
+   * const report = await server.capabilities();
+   * if (report.features["program-run"].supported) {
+   *   console.log("Managed programs available on tmux", report.version);
+   * }
+   * ```
+   */
+  capabilities(options: SnapshotOptions = {}): Promise<ServerCapabilities> {
+    return acquireServerCapabilities(runtimeForServer(this), options.signal);
+  }
+
+  /**
    * The tmux version this server is running.
    *
    * The version is probed once per connection and cached with the rest of the
@@ -1199,8 +1362,8 @@ export class Server {
    * version.major; // 3
    * ```
    */
-  async version(): Promise<TmuxVersion> {
-    return (await runtimeForServer(this).capabilities.bind()).tmuxVersion;
+  async version(options: SnapshotOptions = {}): Promise<TmuxVersion> {
+    return (await runtimeForServer(this).capabilities.bind(options.signal)).tmuxVersion;
   }
 
   /**
@@ -1215,12 +1378,47 @@ export class Server {
    *
    * ```ts
    * if (await server.versionAtLeast("3.5")) {
-   *   await server.setHook("command-error", "display-message 'a command failed'");
+   *   const command = "display-message 'a command failed'";
+   *   await server.setHook("command-error", command);
    * }
    * ```
    */
-  async versionAtLeast(minimum: string): Promise<boolean> {
-    return tmuxVersionAtLeast(await this.version(), parseTmuxVersion(minimum));
+  async versionAtLeast(minimum: string, options?: SnapshotOptions): Promise<boolean> {
+    return tmuxVersionAtLeast(await this.version(options), parseTmuxVersion(minimum));
+  }
+
+  /**
+   * Check whether the connected daemon provides a known format field.
+   *
+   * This reads daemon identity before using the version recorded for that
+   * daemon. If tmux restarts during the read, it rebinds and tries once more.
+   * A supported field can still be empty in a particular row. Like
+   * {@link Server.capabilities}, the live read retains native aliases and hooks.
+   *
+   * @throws TypeError for an unknown format token.
+   * @throws LibTmuxError if the daemon cannot be identified or changes repeatedly.
+   * @throws VersionTooLowError if the daemon predates the library's minimum.
+   * @throws TmuxServerRestartedError if a control observer reaches a different daemon.
+   * @throws TmuxTransportError if transport fails or the supplied signal aborts it.
+   *
+   * ```ts
+   * const support = await server.formatSupport("pane_output_generation");
+   * if (support.supported) console.log(support.version);
+   * ```
+   */
+  async formatSupport(
+    token: FormatFieldName,
+    options: SnapshotOptions = {},
+  ): Promise<TmuxFormatSupport> {
+    const field = lookupFormatField(token);
+    if (field === undefined) throw new TypeError(`unknown tmux format field ${token}`);
+    const version = await acquireServerVersion(runtimeForServer(this), options.signal);
+    return Object.freeze({
+      scope: field.scope,
+      since: field.since.raw,
+      supported: tmuxVersionAtLeast(version, field.since),
+      version: version.raw,
+    });
   }
 
   /**
@@ -1335,13 +1533,19 @@ export class Server {
    *   failures.push(error);
    * } finally {
    *   try {
-   *     if ((await readdir(directory)).includes("tmux.sock")) await server.kill();
+   *     if ((await readdir(directory)).includes("tmux.sock")) {
+   *       await server.kill();
+   *     }
    *     await rm(directory, { recursive: true });
    *   } catch (error) {
-   *     failures.push(new Error(`Cleanup failed; inspect ${directory}`, { cause: error }));
+   *     failures.push(
+   *       new Error(`Cleanup failed; inspect ${directory}`, { cause: error }),
+   *     );
    *   }
    * }
-   * if (failures.length > 0) throw new AggregateError(failures, "Example failed");
+   * if (failures.length > 0) {
+   *   throw new AggregateError(failures, "Example failed");
+   * }
    * ```
    */
   newSession(options?: NewSessionOptions): Promise<Session> {
@@ -1351,9 +1555,17 @@ export class Server {
   /**
    * Terminate the tmux server and every session on it.
    *
+   * Resolves once the original daemon has stopped accepting connections or a
+   * successor answers on the socket. The wait shares the command timeout.
+   *
    * ```ts
    * await server.kill();
    * ```
+   *
+   * @throws TmuxCommandError If tmux rejects `kill-server`.
+   * @throws TmuxServerRestartedError If the daemon changes before the command runs.
+   * @throws TmuxTransportError If tmux cannot be reached or shutdown cannot be confirmed.
+   * @throws VersionTooLowError If the daemon is older than the supported minimum.
    */
   kill(): Promise<void> {
     return killServer(runtimeForServer(this));
@@ -1420,8 +1632,8 @@ export class Server {
    * await server.loadBuffer("payload", new Uint8Array([0x68, 0x69]));
    * ```
    */
-  loadBuffer(name: string, data: string | Uint8Array): Promise<void> {
-    return loadBuffer(runtimeForServer(this), name, data);
+  loadBuffer(name: string, data: string | Uint8Array, options?: CommandOptions): Promise<void> {
+    return loadBuffer(runtimeForServer(this), name, data, options);
   }
 
   /**
@@ -1490,8 +1702,8 @@ export class Server {
    * await server.deleteBuffer("greeting");
    * ```
    */
-  deleteBuffer(name: string): Promise<void> {
-    return deleteBuffer(runtimeForServer(this), name);
+  deleteBuffer(name: string, options?: CommandOptions): Promise<void> {
+    return deleteBuffer(runtimeForServer(this), name, options);
   }
 
   /**
@@ -1643,7 +1855,7 @@ export class Server {
   /**
    * Assert the server is reachable, raising with tmux's reason if not.
    *
-   * @deprecated Use {@link checkAlive}. Removed at `0.1.0`.
+   * @deprecated Use {@link checkAlive}. Exported in 0.1.x; no removal is scheduled.
    *
    * ```ts
    * await server.raiseIfDead(); // throws when no tmux server is listening
@@ -1656,17 +1868,14 @@ export class Server {
   /**
    * Run a tmux command this package does not model.
    *
-   * tmux has many more commands than any wrapper types. Rather than leaving a
-   * caller to build their own subprocess — and reproduce the socket, the
-   * environment, the deadline, and the error handling — this runs one through
-   * the same path every other operation uses.
+   * The command uses the server's socket, environment, and deadline policy.
    *
    * ```ts
    * await server.cmd("list-keys", ["-T", "copy-mode"]);
    * ```
    *
-   * Failure raises {@link TmuxCommandError} like any other command, carrying
-   * tmux's own stderr.
+   * A tmux refusal can give {@link TmuxCommandError} with tmux's stderr.
+   * A timeout or cancellation raises {@link TmuxTransportError}.
    */
   cmd(
     command: string,
@@ -1707,9 +1916,8 @@ export class Server {
    * Run planned mutations in order, resolving each to what it made.
    *
    * The batched form of calling them one at a time: the same options go in and
-   * the same handles come out, positionally and individually typed. Calling
-   * `newWindow` repeatedly takes one snapshot after each mutation; a batch runs
-   * the mutations in order and resolves all of them from one final snapshot.
+   * the same handles come out as a {@link BatchResults} tuple. A batch runs
+   * the mutations in order and resolves them from one final snapshot.
    *
    * ```ts
    * const [editor, logs] = await server.batch([
@@ -1721,29 +1929,72 @@ export class Server {
    * Not atomic, for the same reason {@link Server.pipeline} is not: tmux runs
    * them in order and stops at the first failure, leaving everything before it
    * applied.
+   *
+   * A plan belongs to the tmux server its handle came from and to the daemon
+   * that handle was read from. A `Server` for another tmux server refuses it
+   * with `TypeError`. Validation refuses a known restart with
+   * {@link TmuxServerRestartedError}. Another `Server` over the same socket
+   * and daemon runs the plan. Each command is guarded inside tmux, so a
+   * restart mid-batch stops the commands meant for the previous daemon.
+   * A copy of a plan, by spread or `.map`, is checked like the original. A plan
+   * written by hand has no origin and runs here.
+   *
+   * A plan's own `signal` and `timeoutMs` bound its own command and combine
+   * with `options`: either signal abandons the command, and the shorter
+   * deadline applies. A plan's `timeoutMs: null` means no deadline of its own,
+   * not "lift the batch's": it does not relax a deadline `options` names, and
+   * relaxes only the server's default when `options` names none. Every
+   * deadline is validated before the first command runs. A signal that has
+   * already fired stops the batch before its command is sent.
+   *
+   * Validation throws its own error before any planned command runs. A later
+   * failure gives {@link TmuxBatchError} with `phase` of `"command"`, `"snapshot"`
+   * or `"resolve"` and the original failure in `cause`. `applied` counts
+   * successful command replies. A timeout or cancellation can leave the
+   * failing command's effects in tmux.
+   *
+   * A snapshot or resolver failure carries the full count. A snapshot from a
+   * replacement daemon gives a {@link TmuxServerRestartedError} cause with
+   * `delivery: "replied"`. A signal already aborted at the first command gives
+   * `phase: "command"` and `applied: 0`. Only plans that read the snapshot need
+   * it, so a batch of kills resolves even when it removed the last session.
+   *
+   * @throws TypeError for invalid arguments, plan origins, or deadlines.
+   * @throws TmuxServerRestartedError for a known restart before dispatch.
+   * @throws TmuxBatchError for command, snapshot, or resolver failures.
    */
   async batch<const T extends readonly PlannedOperation<unknown>[]>(
     operations: T,
     options?: CommandOptions,
-  ): Promise<{
-    -readonly [K in keyof T]: T[K] extends PlannedOperation<infer R> ? R : never;
-  }> {
-    const printed = await this.pipeline(
-      operations.map((operation) => operation.argv),
-      options,
-    );
-    // One snapshot for the whole group, taken after every command has run, so
-    // each plan reads the same instant and the group costs one snapshot rather
-    // than one per mutation. It carries the caller's signal: a batch abandoned
-    // between its commands and this read is abandoned, and taking it
-    // unsignalled left the handles resolving against a server the caller had
-    // already stopped waiting for.
-    const snapshot = await this.snapshot(
-      options?.signal === undefined ? {} : { signal: options.signal },
-    );
-    return operations.map((operation, index) =>
-      operation.resolve(snapshot, printed[index] ?? []),
-    ) as { -readonly [K in keyof T]: T[K] extends PlannedOperation<infer R> ? R : never };
+  ): Promise<BatchResults<T>> {
+    const plans = [...operations];
+    const replies = await runPlans(runtimeForServer(this), plans, options);
+    let phase: "snapshot" | "resolve" = "snapshot";
+    try {
+      const snapshot = plans.some((plan) => plan.needsSnapshot !== false)
+        ? await this.snapshot(options?.signal === undefined ? {} : { signal: options.signal })
+        : undefined;
+      if (
+        snapshot !== undefined &&
+        replies.some(
+          ({ daemon }, index) =>
+            plans[index]?.needsSnapshot !== false &&
+            daemon !== undefined &&
+            !sameDaemon(daemon, snapshot.daemonIdentity),
+        )
+      ) {
+        throw new TmuxServerRestartedError(
+          "tmux restarted after the batch commands replied and before their results could be resolved",
+          { delivery: "replied", subcommand: "batch" },
+        );
+      }
+      phase = "resolve";
+      return plans.map((plan, index) =>
+        resolvePlan(plan, snapshot, replies[index]?.lines ?? []),
+      ) as BatchResults<T>;
+    } catch (error) {
+      throw new TmuxBatchError(phase, replies.length, error);
+    }
   }
 
   /**
@@ -1753,7 +2004,10 @@ export class Server {
    * identity, so a server constructed twice against one socket is equal to
    * itself. A socket *name* is not that socket: tmux resolves `-L work` under
    * `TMUX_TMPDIR`, so the same name with two different tmpdirs addresses two
-   * different daemons, and this reports them as different. Accepts `unknown`
+   * different daemons, and this reports them as different. Absolute paths are
+   * compared with `.`, `..` and doubled or trailing slashes removed; a symbolic
+   * link, a relative path, and a name against the path it resolves to are
+   * different addresses here. Accepts `unknown`
    * because the interesting comparisons are against values a caller has not
    * narrowed yet.
    *

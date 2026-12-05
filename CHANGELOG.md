@@ -48,8 +48,141 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+`PaneTail` lets readers resume pane output from a saved cursor.
+`get_server_info` reports which features the tmux daemon supports.
+When `applyWorkspace` fails, it reports startup input delivery by pane.
+`tmux-workspace load` accepts implicit windows. (#348)
+
+[`libtmux`](packages/libtmux/CHANGELOG.md#unreleased) ·
+[`@libtmux/mcp`](packages/mcp/CHANGELOG.md#unreleased) ·
+[`@libtmux/workspace`](packages/workspace/CHANGELOG.md#unreleased) ·
+[`@libtmux/workspace-cli`](packages/workspace-cli/CHANGELOG.md#unreleased)
+
+### Development
+
+Linux integration fixtures can start with all locale variables unset. The
+bootstrap client now preserves the UTF-8 launch frame. (#348)
+
+- Run the quickstart, capture, agent, and workspace examples on a tmux server
+  lent by the docs arena. Each artifact reports the daemon PID, socket, and
+  challenge for verification. (#10)
+
+The Linux workflow runs its test commands beside an outer private tmux server
+and checks that they leave its socket and sessions alone. (#143)
+
+The Linux and Node test suites now verify command deadlines independently of a
+fresh client’s initial tmux version probe. (#311)
+
+CI installs tmux with `libtmux/setup-tmux`, using prebuilt release binaries
+where available. The contributor guide shows how to install local tmux
+versions with `libtmux/mise-tmux`. (#278)
+
+- In a trusted checkout, `mise exec` selects a development socket for that worktree. The contributor guide covers agent shells and MCP registrations.
+  (#292)
+
+`test:node` runs the core suites on tmux 3.3a. Its program scenario checks the
+version refusal on older servers and executes programs on tmux 3.8 and newer.
+(#296)
+
+The MCP input-contract tests wait for the framed script to appear before
+checking its permissions and location. (#297)
+
+The CLI tests cover a successful workspace load that warns while its shell is
+still starting. (#300)
+
+- Full CI runs exercise the daemon refusal tests against tmux 3.2a in the
+  supported floor lane. (#308)
+
 The Linux Bun checks now allow 35 minutes for runner setup and package tests.
 (#309)
+
+- The documentation check covers the workspace CLI’s Bun floor and platform
+  statement and the nested control-mode benchmark. (#310)
+
+MCP timing tests keep their elapsed-time bounds when the system clock changes
+during echo or program output. (#326)
+
+The Linux test suite distinguishes an exited child awaiting collection from a
+live process and verifies its cleanup. (#328)
+
+The Node control-mode fixture uses a shorter socket path and reports child
+startup errors while waiting for its readiness marker. (#329)
+
+`TestServer` starts ordinary owned panes in a non-login `/bin/sh` by default.
+Fixtures can supply an explicit environment for native shell startup. MCP
+staging and live-output checks wait for the observation they assert. (#341)
+
+The Linux test harness waits for an exiting tmux process before it releases
+its fixture directory. (#342)
+
+The workspace CLI editor fixture publishes its complete PID before the test
+interrupts the CLI and checks that the editor exits on Linux. (#344)
+
+### Documentation
+
+The example-width check covers the READMEs, runnable TypeScript examples and
+generated API reference. The examples fit in 80 columns. (#52)
+
+The generated API reference reads the public root exports, including renamed
+declarations. Deprecated exception aliases carry the deprecation information
+from their declarations. (#195)
+
+`bun run --cwd packages/libtmux capabilities:catalogue /path/to/tmux`
+regenerates the native catalogue from a local tmux checkout. Each release
+records its source revision. (#225)
+
+The session lease example shows when an owner can renew or release a session
+and when a native expiry can leave a session behind. (#343)
+
+### Examples
+
+The [word-count
+example](examples/watch/README.md#count-words-in-a-worker-pane) sends a
+request to a worker window and reads its reply through a control-mode stream. (#270)
+
+[Standalone programs](examples/README.md#run-one-capability) exercise typed
+navigation, key input, program completion, window management and layout on
+private tmux servers. (#270)
+
+`examples/capture/golden.ts` compares the rendered screen after a resize and
+reports the first differing character. The capture recipes name their tmux
+floors so each one runs on a daemon that supports its commands. (#271)
+
+`examples/mcp-agent/tournament.ts` runs a tournament through an MCP stdio
+client. It reads scores from the match panes and uses those readings to rank
+the teams. (#272)
+
+The README quickstart states each example’s tmux floor and helps choose a
+screen read, output stream, or command result. The packaged control-mode
+guide covers subscriptions, busy panes, and waiting for a snapshot. On tmux
+3.7 and newer, the `Server.watch` recipe waits for its worker and reply on a
+private server. A refused shutdown leaves its address available. (#273)
+
+The pane-output example test waits for its control client to attach before the
+writer emits the marker. (#291)
+
+`examples/quickstart/quickstart.ts` runs directly on Bun. To run it from a
+source checkout on Node 22.18 or newer, build `libtmux` first. The example
+prints `editor build` and removes its private server and socket. (#336)
+
+- The pane observation example compares echoed input, erased output, reflow, redraw and command completion on a private tmux server.
+  Its guide distinguishes screen samples, matching lines, future output, MCP
+  cursor reads, and command exit status. The full comparison requires tmux 3.8
+  or newer. Older supported releases report the command-completion refusal. (#346)
+
+### Release tooling
+
+The four release archives contain the local documents targeted by their README
+links. Package checks verify those links and Markdown anchors directly in the
+packed tarballs. (#274)
+
+- Release preparation checks the package versions and internal `libtmux` ranges
+  in `bun.lock` before packing the release. (#301)
+
+- The tag workflow publishes the core package notes to GitHub Releases after
+  all four npm artifacts pass verification. Reruns update the existing release.
+  Packing requires a nonempty core changelog section for the tagged version.
+  (#306)
 
 ## 0.1.4 (2026-11-22)
 

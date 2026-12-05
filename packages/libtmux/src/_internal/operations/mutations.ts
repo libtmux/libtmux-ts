@@ -1,4 +1,6 @@
+import { setTimeout as delay } from "node:timers/promises";
 import type { CommandOptions } from "../../common.js";
+import { TmuxCommandError, TmuxTransportError, VersionTooLowError } from "../../errors.js";
 import type { Pane } from "../../pane.js";
 import type { Server } from "../../server.js";
 import type { Session } from "../../session.js";
@@ -9,7 +11,9 @@ import type {
   SplitOptions,
 } from "../../types.js";
 import type { Window } from "../../window.js";
+import { decodeBackslashReplace } from "../codec/backslash_replace.js";
 import type { RuntimeContext } from "../runtime/context.js";
+import { daemonProbe, interpretProbe, requireCoreVersion } from "../support/versions.js";
 import { runCommand } from "./command.js";
 import {
   planKill,
@@ -17,7 +21,9 @@ import {
   planNewSession,
   planNewWindow,
   planSplitWindow,
+  resolvePlan,
 } from "./plans.js";
+import { connectionArguments } from "./request.js";
 import { buildServerSnapshot } from "./snapshot.js";
 
 /**
@@ -37,11 +43,18 @@ import { buildServerSnapshot } from "./snapshot.js";
 async function runPlan<T>(
   server: Server,
   runtime: RuntimeContext,
-  plan: PlannedOperation<T>,
+  plan: PlannedOperation<T> & {
+    explainSnapshotFailure?: (cause: unknown, lines: readonly string[]) => unknown;
+  },
   options: CommandOptions = {},
 ): Promise<T> {
   const lines = await runCommand(runtime, plan.argv, options);
-  return plan.resolve(await buildServerSnapshot(server, runtime, options.signal), lines);
+  const snapshot = await buildServerSnapshot(server, runtime, options.signal).catch(
+    (error: unknown) => {
+      throw plan.explainSnapshotFailure?.(error, lines) ?? error;
+    },
+  );
+  return resolvePlan(plan, snapshot, lines);
 }
 
 export function newSession(
@@ -87,5 +100,76 @@ export async function killPaneIfWindowUnshared(
 }
 
 export async function killServer(runtime: RuntimeContext): Promise<void> {
-  await runCommand(runtime, ["kill-server"]);
+  const deadline =
+    runtime.timeoutMs === undefined ? undefined : performance.now() + runtime.timeoutMs;
+  const budget = (delivery: "not_started" | "replied"): { timeoutMs?: number } => {
+    if (deadline === undefined) return {};
+    const timeoutMs = Math.ceil(deadline - performance.now());
+    if (timeoutMs <= 0) {
+      throw new TmuxTransportError("timed out stopping tmux", {
+        delivery,
+        kind: "timeout",
+        subcommand: "kill-server",
+      });
+    }
+    return { timeoutMs };
+  };
+  const probe = async (options: { timeoutMs?: number }) => {
+    const { marker, request } = daemonProbe({
+      environment: runtime.connection.environment,
+      executable: runtime.connection.executable,
+      globalArgs: connectionArguments(runtime.connection),
+      ...options,
+    });
+    return { marker, result: await runtime.endpointTransport.execute(request) };
+  };
+
+  const before = await probe(budget("not_started"));
+  const original = interpretProbe(before.result, before.marker);
+  if (original.kind === "absent") {
+    throw new TmuxCommandError({
+      args: ["kill-server"],
+      exitCode: 1,
+      stderr: [original.reason],
+      stdout: [],
+    });
+  }
+  const { daemon, rawVersion } = original.reading;
+  requireCoreVersion(rawVersion);
+  await runCommand(runtime, ["kill-server"], { daemon, ...budget("not_started") });
+
+  // During shutdown tmux closes new peers and can send an empty exit to ones
+  // it had already accepted.
+  for (;;) {
+    const remaining = budget("replied");
+    try {
+      // eslint-disable-next-line no-await-in-loop -- shutdown observations are sequential.
+      const { marker, result } = await probe(remaining);
+      const stderr = decodeBackslashReplace(result.stderr).trimEnd();
+      const closing =
+        result.signal === null &&
+        result.stdout.length === 0 &&
+        ((result.exitCode === 1 && stderr === "server exited unexpectedly") ||
+          (result.exitCode === 0 && stderr === ""));
+      if (!closing) {
+        const current = interpretProbe(result, marker);
+        if (
+          current.kind === "absent" ||
+          current.reading.daemon.pid !== daemon.pid ||
+          current.reading.daemon.startTime !== daemon.startTime
+        )
+          return;
+      }
+    } catch (error) {
+      if (error instanceof VersionTooLowError) return;
+      throw new TmuxTransportError("could not confirm tmux shutdown", {
+        cause: error,
+        delivery: "replied",
+        kind: error instanceof TmuxTransportError ? error.kind : "protocol",
+        subcommand: "kill-server",
+      });
+    }
+    // eslint-disable-next-line no-await-in-loop -- wait for the listener before its next probe.
+    await delay(Math.min(25, budget("replied").timeoutMs ?? 25));
+  }
 }

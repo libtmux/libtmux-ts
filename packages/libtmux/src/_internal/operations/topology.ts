@@ -1,15 +1,40 @@
 import type { CommandOptions } from "../../common.js";
 import { RESIZE_ADJUSTMENT_DIRECTION_FLAG_MAP } from "../../constants.js";
 import { VersionTooLowError } from "../../errors.js";
-import type { MoveWindowOptions, ResizeOptions, ResizeWindowOptions } from "../../types.js";
+import type {
+  AbortLike,
+  MoveWindowOptions,
+  PasteBufferOptions,
+  ResizeOptions,
+  ResizeWindowOptions,
+} from "../../types.js";
 import type { RuntimeContext } from "../runtime/context.js";
 import { tmuxVersionAtLeast } from "../runtime/tmux_version.js";
 import { capabilitySince } from "../support/capabilities.js";
 import { quoteCommand } from "../transport/lexer.js";
-import { runCommand, runCommands } from "./command.js";
+import { literalFormat, runCommand, runCommands } from "./command.js";
 import { parseClassicLayout, type ClassicLayoutParse, type LayoutRejection } from "./layout.js";
 import { assertName } from "./names.js";
-import { planRemoveWindowPlacement } from "./plans.js";
+import {
+  guardPlacements,
+  placementRefusal,
+  planRemoveWindowPlacement,
+  type Placement,
+} from "./plans.js";
+
+/** Run a placement-guarded command, naming a refusal for what it is. */
+async function runPlaced(
+  runtime: RuntimeContext,
+  placement: Placement,
+  command: readonly string[],
+  options: CommandOptions = {},
+): Promise<void> {
+  try {
+    await runCommand(runtime, command, { ...options, daemon: placement.daemon });
+  } catch (error) {
+    throw placementRefusal(error);
+  }
+}
 
 function destination(options: MoveWindowOptions): readonly string[] {
   if (options.session === undefined && options.index === undefined) return [];
@@ -22,15 +47,15 @@ export async function renameWindow(
   runtime: RuntimeContext,
   windowId: string | null,
   name: string,
+  options?: CommandOptions,
 ): Promise<void> {
   // `--` keeps a name starting with `-` from being read as a flag:
   // `assertName` refuses `.`, `:`, and control characters, not a dash.
-  await runCommand(runtime, [
-    "rename-window",
-    ...target(windowId),
-    "--",
-    assertName("window", name),
-  ]);
+  await runCommand(
+    runtime,
+    ["rename-window", ...target(windowId), "--", literalFormat(assertName("window", name))],
+    options,
+  );
 }
 
 /**
@@ -38,15 +63,17 @@ export async function renameWindow(
  *
  * `-d` keeps the destination session from being selected as a side effect, so
  * moving a window never silently changes which session a client is looking at.
+ * Tmux refuses it unless the placement still holds the window it was read as.
  */
 export async function moveWindow(
   runtime: RuntimeContext,
-  windowId: string | null,
+  source: Placement,
   options: MoveWindowOptions = {},
 ): Promise<void> {
-  await runCommand(
+  await runPlaced(
     runtime,
-    ["move-window", "-d", ...(windowId == null ? [] : ["-s", windowId]), ...destination(options)],
+    source,
+    guardPlacements([source], ["move-window", "-d", "-s", source.target, ...destination(options)]),
     options,
   );
 }
@@ -65,39 +92,57 @@ export async function linkWindow(
 }
 
 /** Remove one placement of a window, leaving its other placements intact. */
-export async function unlinkWindow(
-  runtime: RuntimeContext,
-  windowId: string | null,
-): Promise<void> {
-  await runCommand(runtime, ["unlink-window", ...target(windowId)]);
+export async function unlinkWindow(runtime: RuntimeContext, placement: Placement): Promise<void> {
+  await runPlaced(
+    runtime,
+    placement,
+    guardPlacements([placement], ["unlink-window", "-t", placement.target]),
+  );
 }
 
 /** Unlink one placement or destroy its last ungrouped window. */
 export async function removeWindowPlacement(
   runtime: RuntimeContext,
-  windowId: string,
+  placement: Placement,
 ): Promise<void> {
-  await runCommand(runtime, planRemoveWindowPlacement(windowId).argv);
+  await runPlaced(runtime, placement, planRemoveWindowPlacement(placement).argv);
 }
 
 /**
  * Exchange the positions of two windows.
  *
- * The destination is required: tmux resolves an absent `-t` to the current
- * window, which is never what a caller naming a source means.
+ * Both placements are checked in tmux's queue before either moves: a swap
+ * aimed at an index that now holds another window would exchange the wrong
+ * pair. The destination is required: tmux resolves an absent `-t` to the
+ * current window, which is never what a caller naming a source means.
  */
 export async function swapWindows(
   runtime: RuntimeContext,
-  source: string | null,
-  destinationWindow: string,
+  source: Placement,
+  destinationWindow: Placement,
 ): Promise<void> {
-  await runCommand(runtime, [
-    "swap-window",
-    "-d",
-    ...(source == null ? [] : ["-s", source]),
-    "-t",
-    destinationWindow,
-  ]);
+  await runPlaced(
+    runtime,
+    source,
+    guardPlacements(
+      [source, destinationWindow],
+      ["swap-window", "-d", "-s", source.target, "-t", destinationWindow.target],
+    ),
+  );
+}
+
+/** Make a window the active one in its session, if it still holds this placement. */
+export async function selectPlacement(
+  runtime: RuntimeContext,
+  placement: Placement,
+  options?: CommandOptions,
+): Promise<void> {
+  await runPlaced(
+    runtime,
+    placement,
+    guardPlacements([placement], ["select-window", "-t", placement.target]),
+    options,
+  );
 }
 
 const LAYOUT_PRESETS = new Set([
@@ -155,8 +200,11 @@ function lookupLayoutPreset(
  * to 3.5), so `main-v` is a unique prefix of `main-vertical` below that
  * release and ambiguous from it on.
  */
-async function versionedLayoutPresetNames(runtime: RuntimeContext): Promise<readonly string[]> {
-  const { tmuxVersion } = await runtime.capabilities.bind();
+async function versionedLayoutPresetNames(
+  runtime: RuntimeContext,
+  signal?: AbortLike,
+): Promise<readonly string[]> {
+  const { tmuxVersion } = await runtime.capabilities.bind(signal);
   return tmuxVersionAtLeast(tmuxVersion, MIRRORED_LAYOUTS_SINCE)
     ? LAYOUT_SET_NAMES
     : [...LAYOUT_PRESETS];
@@ -184,12 +232,16 @@ async function versionedLayoutPresetNames(runtime: RuntimeContext): Promise<read
  * between two, the answer cannot change with the running tmux's own
  * (possibly smaller) table, so the common case never pays for one.
  */
-async function assertLayoutValue(runtime: RuntimeContext, layout: string): Promise<void> {
+async function assertLayoutValue(
+  runtime: RuntimeContext,
+  layout: string,
+  signal?: AbortLike,
+): Promise<void> {
   const broad = lookupLayoutPreset(layout, LAYOUT_SET_NAMES);
   const preset =
     broad.kind === "ambiguous" ||
     (broad.kind === "resolved" && MIRRORED_LAYOUT_PRESETS.has(broad.name))
-      ? lookupLayoutPreset(layout, await versionedLayoutPresetNames(runtime))
+      ? lookupLayoutPreset(layout, await versionedLayoutPresetNames(runtime, signal))
       : broad;
   if (preset.kind === "ambiguous") {
     throw new TypeError(
@@ -216,7 +268,7 @@ async function assertLayoutValue(runtime: RuntimeContext, layout: string): Promi
       `${JSON.stringify(layout)} is neither a tmux layout preset nor a layout string tmux reported`,
     );
   }
-  const { tmuxVersion } = await runtime.capabilities.bind();
+  const { tmuxVersion } = await runtime.capabilities.bind(signal);
   if (!tmuxVersionAtLeast(tmuxVersion, since)) {
     throw new VersionTooLowError({
       criteriaName: resolved !== undefined ? `the ${resolved} layout` : "a JSON layout string",
@@ -238,9 +290,10 @@ export async function selectLayout(
   runtime: RuntimeContext,
   windowId: string | null,
   layout: string,
+  options: CommandOptions = {},
 ): Promise<void> {
-  await assertLayoutValue(runtime, layout);
-  await runCommand(runtime, ["select-layout", ...target(windowId), "--", layout]);
+  await assertLayoutValue(runtime, layout, options.signal);
+  await runCommand(runtime, ["select-layout", ...target(windowId), "--", layout], options);
 }
 
 /**
@@ -338,10 +391,8 @@ export async function resizePane(
 /**
  * Resize a window, in the same three forms a pane offers plus the client ones.
  *
- * A window's size is normally tmux's to choose: under the default
- * `window-size` it tracks the attached clients, and a resize here is
- * overwritten the next time they change. Setting `window-size manual` is what
- * makes an explicit size stick.
+ * tmux sets the window’s local `window-size` to `manual` on resize.
+ * Unsetting that option restores the inherited sizing policy.
  */
 export async function resizeWindow(
   runtime: RuntimeContext,
@@ -391,8 +442,9 @@ export async function selectTarget(
   runtime: RuntimeContext,
   command: "select-pane" | "select-window",
   id: string | null,
+  options?: CommandOptions,
 ): Promise<void> {
-  await runCommand(runtime, [command, ...target(id)]);
+  await runCommand(runtime, [command, ...target(id)], options);
 }
 
 /** Set a pane's title, which is what `#{pane_title}` reports. */
@@ -401,7 +453,7 @@ export async function setPaneTitle(
   id: string | null,
   title: string,
 ): Promise<void> {
-  await runCommand(runtime, ["select-pane", ...target(id), "-T", title]);
+  await runCommand(runtime, ["select-pane", ...target(id), "-T", literalFormat(title)]);
 }
 
 /** Step a window through its layouts, in either direction. */
@@ -431,13 +483,17 @@ export async function rotateWindow(
   ]);
 }
 
-/** Paste a named buffer's contents into a pane, as if typed. */
 export async function pasteBuffer(
   runtime: RuntimeContext,
   paneId: string | null,
   name: string,
+  options: PasteBufferOptions,
 ): Promise<void> {
-  await runCommand(runtime, ["paste-buffer", "-b", name, ...target(paneId)]);
+  await runCommand(
+    runtime,
+    ["paste-buffer", ...(options.bracketed === true ? ["-p"] : []), "-b", name, ...target(paneId)],
+    options,
+  );
 }
 
 function target(id: string | null): readonly string[] {

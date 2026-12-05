@@ -170,7 +170,13 @@ for (const shell of ["bash", "fish"] as const) {
         [["load", "fi"], "file space.yaml"],
         [["import", "teamocil", "--save-to", "fi"], "file space.yaml"],
       ];
-      if (shell === "fish") cases.push([["load", "file\\ s"], "file space.yaml"]);
+      if (shell === "fish") {
+        cases.push(
+          [["load", "file\\ s"], "file space.yaml"],
+          [["load", "FI"], "file space.yaml"],
+          [["load", "Fo"], "folder space/"],
+        );
+      }
       const commands = cases.map(([args]) => {
         const words = ["tmux-workspace", ...args];
         return shell === "bash"
@@ -183,7 +189,7 @@ for (const shell of ["bash", "fish"] as const) {
         const values = results[index]!.trim()
           .split("\n")
           .map((line) => line.split("\t")[0]);
-        expect(values.includes(expected)).toBe(present);
+        expect(values.includes(expected), commands[index]).toBe(present);
       }
     });
   });

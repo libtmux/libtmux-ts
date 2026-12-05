@@ -7,7 +7,7 @@
  */
 
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { ServerSnapshot } from "libtmux";
+import type { AbortLike, ServerSnapshot } from "libtmux";
 import type { Server } from "libtmux/server";
 import {
   readCallerEnvironment,
@@ -18,7 +18,7 @@ import {
   type ServerAuthority,
 } from "./caller.js";
 import { LiveHub } from "./live.js";
-import type { PaneTail } from "./pane_tail.js";
+import type { LiveTail } from "./live_tail.js";
 import type { Policy } from "./policy.js";
 import { fail } from "./results.js";
 import { pinTmuxRoute, type PinnedTmuxRoute } from "./route.js";
@@ -26,10 +26,10 @@ import { pinTmuxRoute, type PinnedTmuxRoute } from "./route.js";
 export interface ToolContext {
   readonly hub: LiveHub;
   identity(snapshot: ServerSnapshot): Promise<CallerIdentity>;
-  observeInput(signal?: AbortSignal): Promise<PaneInputObservation>;
+  observeInput(signal?: AbortLike): Promise<PaneInputObservation>;
   readonly policy: Policy;
   readonly route: PinnedTmuxRoute;
-  snapshot(signal?: AbortSignal): Promise<ServerSnapshot>;
+  snapshot(signal?: AbortLike): Promise<ServerSnapshot>;
   readonly tmux: Server;
 }
 
@@ -116,9 +116,9 @@ export function createContext(
 ): ToolContext & { close(): Promise<void> } {
   const route = pinTmuxRoute(tmux);
   const hub = new LiveHub(tmux, { connectTimeoutMs: policy.commandTimeoutMs });
-  const snapshot = (signal?: AbortSignal): Promise<ServerSnapshot> =>
+  const snapshot = (signal?: AbortLike): Promise<ServerSnapshot> =>
     withRecovery(tmux, tmux.snapshot(signal === undefined ? {} : { signal }));
-  const authority = async (signal?: AbortSignal): Promise<InputAuthority> => ({
+  const authority = async (signal?: AbortLike): Promise<InputAuthority> => ({
     ...(await withRecovery(tmux, readServerAuthority(tmux, signal))),
     routeSelector: route.selector,
   });
@@ -154,7 +154,7 @@ export function createContext(
  * makes the next call the right one.
  */
 export function requireLiveCursor(
-  tail: PaneTail,
+  tail: LiveTail,
   from: string | undefined,
   paneId: string,
 ): CallToolResult | undefined {

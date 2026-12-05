@@ -12,6 +12,7 @@ import {
   type Program,
   type ProgramExit,
 } from "libtmux";
+import { TextFilter } from "libtmux/pane-tail";
 import { z } from "zod";
 import type { ToolContext } from "../context.js";
 import { DEFAULT_BLOCKING_WAIT_MS, effectiveWaitMs, INLINE_RESULT_CHARS } from "../policy.js";
@@ -19,7 +20,6 @@ import type { ToolRegistrar } from "../register.js";
 import { fail, ok } from "../results.js";
 import { inlineRequestText, paneIdSchema } from "../schemas.js";
 import { isFailure } from "../target_resolution.js";
-import { TextFilter } from "../text.js";
 import { besidePane, programArgv } from "./input.js";
 
 /** How long a started program runs unless told otherwise, and at most. */

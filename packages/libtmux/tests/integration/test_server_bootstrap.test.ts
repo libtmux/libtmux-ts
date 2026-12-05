@@ -67,6 +67,66 @@ async function runTmux(args: readonly string[]): Promise<{
 }
 
 describe("TestServer bootstrap", () => {
+  test.each([undefined, "/bin/bash"])(
+    "selects the owned fixture shell with an explicit setting of %s",
+    async (shell) => {
+      await withTemporaryRunRoot("fixture-shell", async (runRoot) => {
+        const server = await TestServer.create({
+          ...(shell === undefined ? {} : { environment: { ...process.env, SHELL: shell } }),
+          runRoot,
+        });
+        try {
+          const { stdout } = await server.executeText(["show-options", "-gv", "default-shell"]);
+          expect(stdout).toEqual([shell ?? "/bin/sh"]);
+        } finally {
+          await server.dispose();
+        }
+      });
+    },
+  );
+
+  test.each(["initial", "replacement"])(
+    "starts ordinary fixture panes in a non-login shell after %s startup",
+    async (generation) => {
+      await withTemporaryRunRoot("fixture-pane-shell", async (runRoot) => {
+        const server = await TestServer.create({ runRoot });
+        try {
+          if (generation === "replacement") await server.replace("replacement");
+          const {
+            stdout: [pane],
+          } = await server.executeText([
+            "new-window",
+            "-d",
+            "-P",
+            "-F",
+            "#{pane_id}",
+            "-t",
+            server.sessionId,
+          ]);
+          if (pane === undefined) throw new Error("missing fixture pane");
+          await server.executeText([
+            "send-keys",
+            "-t",
+            pane,
+            'case "$0" in -*) mode=login;; *) mode=plain;; esac; tmux set-option -p -t "$TMUX_PANE" @fixture-shell "$mode"; tmux wait-for -S shell-observed',
+            "Enter",
+          ]);
+          await server.executeText(["wait-for", "shell-observed"]);
+          const result = await server.executeText([
+            "show-options",
+            "-pqv",
+            "-t",
+            pane,
+            "@fixture-shell",
+          ]);
+          expect(result.stdout).toEqual(["plain"]);
+        } finally {
+          await server.dispose();
+        }
+      });
+    },
+  );
+
   test("publishes owner v2 and a closed running fixture v3 record", async () => {
     const parent = await makeTestDirectory("ltx4-generation-schema-");
     const runRoot = join(parent, "root");
@@ -256,7 +316,8 @@ describe("TestServer bootstrap", () => {
         protocol: string;
       };
       expect(record.protocol).toBe("libtmux-test-fixture-v3");
-      expect(record.bootstrapArgv.slice(1, 8)).toEqual([
+      expect(record.bootstrapArgv.slice(1, 9)).toEqual([
+        "-u",
         "-f",
         "/dev/null",
         "-S",
@@ -495,9 +556,28 @@ describe("TestServer bootstrap", () => {
       const original = await readFile(server.recordPath, "utf8");
       try {
         const changed = JSON.parse(original) as { bootstrapArgv: string[] };
-        changed.bootstrapArgv[10] = `${changed.bootstrapArgv[10] ?? ""} ; kill-server`;
+        const branch = changed.bootstrapArgv.length - 2;
+        changed.bootstrapArgv[branch] = `${changed.bootstrapArgv[branch] ?? ""} ; kill-server`;
         await writeFile(server.recordPath, `${JSON.stringify(changed)}\n`, { mode: 0o600 });
         await expect(readFixtureRecord(server.reservationPath)).rejects.toThrow("bootstrap argv");
+      } finally {
+        await writeFile(server.recordPath, original, { mode: 0o600 });
+        await server.dispose();
+      }
+    });
+  });
+  test("reads the recorded command of a fixture launched before UTF-8 bootstrap", async () => {
+    await withTemporaryRunRoot("legacy-bootstrap", async (runRoot) => {
+      const server = await TestServer.create({ runRoot });
+      const original = await readFile(server.recordPath, "utf8");
+      try {
+        const legacy = JSON.parse(original) as { bootstrapArgv: string[] };
+        expect(legacy.bootstrapArgv.splice(1, 1)).toEqual(["-u"]);
+        await writeFile(server.recordPath, JSON.stringify(legacy), { mode: 0o600 });
+        expect(await readFixtureRecord(server.reservationPath)).toMatchObject({
+          bootstrapArgv: legacy.bootstrapArgv,
+          phase: "running",
+        });
       } finally {
         await writeFile(server.recordPath, original, { mode: 0o600 });
         await server.dispose();

@@ -29,6 +29,7 @@ export type CriteriaModel = "client" | "pane" | "session" | "window";
 
 export interface FormatFieldRecord {
   readonly criteriaWireNames: Readonly<Partial<Record<CriteriaModel, string>>>;
+  readonly ownScopeOnly?: true;
   readonly rawRepresentation: "string";
   readonly scalarFilterDomain: "string" | null;
   readonly scope: FormatScope;
@@ -159,6 +160,13 @@ const FORMAT_SCOPES_BY_LIST_COMMAND: Readonly<Record<ListCommand, readonly Forma
     "list-windows": ordinaryListScopes,
   });
 
+const MODEL_BY_LIST_COMMAND: Readonly<Record<ListCommand, CriteriaModel>> = {
+  "list-clients": "client",
+  "list-panes": "pane",
+  "list-sessions": "session",
+  "list-windows": "window",
+};
+
 function compareStrings(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
@@ -229,6 +237,7 @@ function createFormatRegistry(
     >;
     return Object.freeze({
       criteriaWireNames,
+      ...(field.ownScopeOnly === true ? { ownScopeOnly: true } : {}),
       rawRepresentation: "string",
       scalarFilterDomain: criteriaEntries.length === 0 ? null : "string",
       scope: field.scope,
@@ -259,7 +268,10 @@ export function formatFieldsForListCommand(
   const scopes: ReadonlySet<FormatScope> = new Set(FORMAT_SCOPES_BY_LIST_COMMAND[listCommand]);
   return Object.freeze(
     FORMAT_REGISTRY.filter(
-      (field) => scopes.has(field.scope) && compareTmuxVersions(version, field.since) >= 0,
+      (field) =>
+        scopes.has(field.scope) &&
+        (field.ownScopeOnly !== true || field.scope === MODEL_BY_LIST_COMMAND[listCommand]) &&
+        compareTmuxVersions(version, field.since) >= 0,
     ),
   );
 }
@@ -318,14 +330,23 @@ function renderFormatFieldNamesSource(fields: readonly GeneratedFormatField[]): 
 }
 
 function renderFormatFieldsSource(fields: readonly GeneratedFormatField[]): string {
-  const records = fields.map(
-    ({ scope, since, token }) =>
-      `  Object.freeze({ scope: ${JSON.stringify(scope)}, since: ${JSON.stringify(since)}, token: ${JSON.stringify(token)} }),`,
-  );
+  const records = fields.map(({ ownScopeOnly, scope, since, token }) => {
+    const properties = [
+      ...(ownScopeOnly === true ? ["ownScopeOnly: true"] : []),
+      `scope: ${JSON.stringify(scope)}`,
+      `since: ${JSON.stringify(since)}`,
+      `token: ${JSON.stringify(token)}`,
+    ];
+    const line = `  Object.freeze({ ${properties.join(", ")} }),`;
+    return line.length <= 100
+      ? line
+      : `  Object.freeze({\n${properties.map((property) => `    ${property},`).join("\n")}\n  }),`;
+  });
   return [
     'import type { FormatFieldName, FormatScope } from "./format_field_names.js";',
     "",
     "export interface GeneratedFormatField {",
+    "  readonly ownScopeOnly?: true;",
     "  readonly scope: FormatScope;",
     "  readonly since: string;",
     "  readonly token: FormatFieldName;",
@@ -343,6 +364,8 @@ function renderFormatFieldsSource(fields: readonly GeneratedFormatField[]): stri
     "",
   ].join("\n");
 }
+
+export type FormatTypeLookup = (token: string) => FormatValueType | undefined;
 
 export interface GeneratedWhereField {
   readonly criteriaName: string;
@@ -364,13 +387,15 @@ export interface GeneratedWhereField {
 export function criteriaFieldsForModel(
   fields: readonly GeneratedFormatField[],
   model: CriteriaModel,
+  valueTypeFor: FormatTypeLookup = formatValueType,
 ): readonly GeneratedWhereField[] {
-  return generatedWhereFields(createFormatRegistry(fields), model);
+  return generatedWhereFields(createFormatRegistry(fields), model, valueTypeFor);
 }
 
 function generatedWhereFields(
   registry: readonly FormatFieldRecord[],
   model: CriteriaModel,
+  valueTypeFor: FormatTypeLookup,
 ): readonly GeneratedWhereField[] {
   const taken = new Set<string>(CRITERIA_RELATIONS_V1[model].map(({ name }) => name));
   for (const field of registry) {
@@ -387,7 +412,7 @@ function generatedWhereFields(
         : [
             {
               criteriaName: criteriaName(field.token, model, taken),
-              domain: formatValueType(field.token) ?? ("string" as const),
+              domain: valueTypeFor(field.token) ?? ("string" as const),
               since: field.since.raw,
               token: field.token,
               wireName,
@@ -400,7 +425,10 @@ function generatedWhereFields(
     );
 }
 
-function renderWhereFieldsSource(registry: readonly FormatFieldRecord[]): string {
+function renderWhereFieldsSource(
+  registry: readonly FormatFieldRecord[],
+  valueTypeFor: FormatTypeLookup,
+): string {
   const lines = [
     'import type { FormatValueType } from "../field_types.js";',
     'import type { FormatFieldName } from "./format_field_names.js";',
@@ -427,7 +455,7 @@ function renderWhereFieldsSource(registry: readonly FormatFieldRecord[]): string
   ];
   for (const model of criteriaModels) {
     lines.push(`const ${model}Fields: readonly WhereField[] = Object.freeze([`);
-    for (const field of generatedWhereFields(registry, model)) {
+    for (const field of generatedWhereFields(registry, model, valueTypeFor)) {
       const oneLine = `  Object.freeze({ criteriaName: ${JSON.stringify(field.criteriaName)}, domain: ${JSON.stringify(field.domain)}, since: ${JSON.stringify(field.since)}, token: ${JSON.stringify(field.token)}, wireName: ${JSON.stringify(field.wireName)} }),`;
       if (oneLine.length <= 100) lines.push(oneLine);
       else {
@@ -468,11 +496,12 @@ function renderWhereFieldsSource(registry: readonly FormatFieldRecord[]): string
 
 export function renderGeneratedFormatSources(
   fields: readonly GeneratedFormatField[] = GENERATED_FORMAT_FIELDS,
+  valueTypeFor: FormatTypeLookup = formatValueType,
 ): Readonly<Record<"format_field_names.ts" | "format_fields.ts" | "where_fields.ts", string>> {
   const registry = createFormatRegistry(fields);
   return Object.freeze({
     "format_field_names.ts": renderFormatFieldNamesSource(fields),
     "format_fields.ts": renderFormatFieldsSource(fields),
-    "where_fields.ts": renderWhereFieldsSource(registry),
+    "where_fields.ts": renderWhereFieldsSource(registry, valueTypeFor),
   });
 }

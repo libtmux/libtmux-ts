@@ -1,12 +1,22 @@
 import { isName } from "./_internal/operations/names.js";
+import { nativeHookNames } from "./_internal/support/hook_names.js";
+import type { TmuxCatalogue } from "./capabilities.js";
 import type { Client } from "./client.js";
 import {
   isSafeInteger,
   type CommandOptions,
+  type ConnectionAlias,
+  type DaemonEpoch,
+  type DeliveryStatus,
+  type OperationStatus,
   type PaneId,
+  type PaneIdInput,
+  type PaneRef,
   type SafeInteger,
   type SessionId,
+  type SessionIdInput,
   type WindowId,
+  type WindowIdInput,
 } from "./common.js";
 import type {
   OptionScope as OptionScopeValue,
@@ -14,6 +24,7 @@ import type {
   ResizeAdjustmentDirection,
   WindowDirection,
 } from "./constants.js";
+import type { FormatScope } from "./field_types.js";
 import type { Pane } from "./pane.js";
 import type { Selection } from "./selection.js";
 import type { DaemonIdentity, Server } from "./server.js";
@@ -28,6 +39,103 @@ import type { Window } from "./window.js";
  * The dependency points inward: internals import these, not the reverse.
  */
 
+/** Library features whose requirements come from the shared capability table. */
+export type CapabilityId =
+  | "buffer-delete-named"
+  | "buffer-rename"
+  | "capture-history-time"
+  | "clipboard-query"
+  | "control-mode"
+  | "format-monitor"
+  | "layout-json"
+  | "layout-mirrored-main"
+  | "layout-without-checksum"
+  | "native-events"
+  | "pane-wait"
+  | "program-run";
+
+/** Version-specific defects the library refuses or repairs. */
+export type WorkaroundId =
+  | "break-pane-misnames-windows"
+  | "name-separators-rejected"
+  | "run-shell-output-in-copy-mode"
+  | "split-window-percent-size";
+
+/** A tmux command, and the flags of it a record depends on. */
+export interface CapabilityCommand {
+  readonly command: string;
+  readonly flags?: readonly string[];
+}
+
+/** How the package behaves where a capability is not available. */
+export type CapabilityHandling = "fallback" | "refuse" | "repair";
+
+/** A library operation and its tmux requirements. */
+export interface CapabilityRecord {
+  readonly id: CapabilityId;
+  readonly name: string;
+  readonly summary: string;
+  /** The first tmux release on which this library operation is qualified. */
+  readonly since: string;
+  /** Releases at or above `since` where it does not work. */
+  readonly except?: readonly string[];
+  readonly handling: CapabilityHandling;
+  /** The error a refusal raises. Required when `handling` is `refuse`. */
+  readonly error?: string;
+  readonly apis: readonly string[];
+  readonly commands: readonly CapabilityCommand[];
+}
+
+/** A defect of specific releases that the package refuses or repairs. */
+export interface WorkaroundRecord {
+  readonly id: WorkaroundId;
+  readonly name: string;
+  readonly summary: string;
+  /** Exact releases the defect is on. */
+  readonly releases: readonly string[];
+  readonly handling: "refuse" | "repair";
+  readonly apis: readonly string[];
+  readonly commands: readonly CapabilityCommand[];
+  /**
+   * The first release without the defect, when every earlier one has it.
+   *
+   * Extends `releases` to development builds before the fixed release.
+   */
+  readonly fixedIn?: string;
+}
+
+/** A library feature and the decision for the observed daemon. */
+export interface CapabilityAvailability extends CapabilityRecord {
+  readonly supported: boolean;
+  readonly reason: string;
+}
+
+/** A library workaround and whether it applies to the observed daemon. */
+export interface WorkaroundAvailability extends WorkaroundRecord {
+  readonly active: boolean;
+  readonly reason: string;
+}
+
+/**
+ * Feature decisions for one observed daemon, using the library's admission rules.
+ *
+ * This immutable report is an observation, not permission for a later command.
+ * Operations check their own requirements again. Features describe library APIs;
+ * an MCP server may expose fewer tools under its startup policy.
+ */
+export interface ServerCapabilities {
+  readonly version: string;
+  readonly minimumVersion: string;
+  readonly daemonIdentity: DaemonIdentity;
+  readonly connectionAlias: ConnectionAlias;
+  readonly daemonEpoch: DaemonEpoch;
+  readonly fingerprint: string;
+  /** Commands, options and hooks from the relevant released tmux source. */
+  readonly catalogue: TmuxCatalogue;
+  readonly features: Readonly<Record<CapabilityId, CapabilityAvailability>>;
+  readonly workarounds: Readonly<Record<WorkaroundId, WorkaroundAvailability>>;
+}
+
 /**
  * An immutable view of the server at one instant.
  *
@@ -41,6 +149,8 @@ import type { Window } from "./window.js";
  * ```
  */
 export interface ServerSnapshot {
+  /** Feature decisions for the daemon that answered this same acquisition. */
+  readonly capabilities: ServerCapabilities;
   readonly clients: Selection<Client>;
   /** The daemon that answered this acquisition, including when no sessions exist. */
   readonly daemonIdentity: DaemonIdentity;
@@ -49,7 +159,21 @@ export interface ServerSnapshot {
   readonly windows: Selection<Window>;
 }
 
-/** Options for {@link Server.snapshot}. */
+/** Availability of a known format field on the daemon that answered. */
+export interface TmuxFormatSupport {
+  /** The field's native scope. */
+  readonly scope: FormatScope;
+  /** The first supported tmux release that provides the field. */
+  readonly since: string;
+  readonly supported: boolean;
+  /** The running tmux release. */
+  readonly version: string;
+}
+
+/**
+ * Options for snapshots, session and window refreshes, daemon identity reads,
+ * and capability discovery.
+ */
 export interface SnapshotOptions {
   /** Abort acquisition and join the command that was running. */
   readonly signal?: AbortLike;
@@ -94,7 +218,7 @@ export interface NewSessionOptions extends CommandOptions {
    */
   readonly height?: number;
   /**
-   * The session's name, tmux's `-s`.
+   * The session's literal name, tmux's `-s`. A `#` stays part of the name.
    *
    * Empty names, `:`, `.`, control characters and DEL are refused, because the
    * supported servers do not agree on them: 3.3a through 3.6b rewrite a
@@ -111,6 +235,7 @@ export interface NewSessionOptions extends CommandOptions {
    * closes, unless `remain-on-exit` says otherwise.
    */
   readonly shellCommand?: string;
+  /** Literal working directory for the first pane. */
   readonly startDirectory?: string;
   /** Columns for the session's first window. See `height`. */
   readonly width?: number;
@@ -151,7 +276,7 @@ export interface NewWindowOptions extends CommandOptions {
    */
   readonly index?: number;
   /**
-   * The window's name.
+   * The window's literal name. A `#` stays part of the name.
    *
    * Refuses what a session name refuses, and for the same reason: the
    * supported servers do not store a delimiter identically.
@@ -165,6 +290,7 @@ export interface NewWindowOptions extends CommandOptions {
    * closes, unless `remain-on-exit` says otherwise.
    */
   readonly shellCommand?: string;
+  /** Literal working directory for the new pane. */
   readonly startDirectory?: string;
 }
 
@@ -300,6 +426,7 @@ export interface SplitOptions extends CommandOptions {
    * of the choices. Combining this with `vertical` throws `TypeError`.
    */
   readonly direction?: PaneDirection;
+  /** Literal working directory for the new pane. */
   readonly startDirectory?: string;
   /**
    * A command for tmux to run in place of the default shell.
@@ -311,7 +438,7 @@ export interface SplitOptions extends CommandOptions {
   readonly shellCommand?: string;
   /**
    * @deprecated Use `direction: PaneDirection.Below` for `true` or
-   * `direction: PaneDirection.Right` for `false`. Removed at `0.1.0`. Do not
+   * `direction: PaneDirection.Right` for `false`. Exported in 0.1.x; no removal is scheduled. Do not
    * combine with `direction`.
    */
   readonly vertical?: boolean;
@@ -329,6 +456,12 @@ export interface SendKeysOptions extends CommandOptions {
   readonly enter?: boolean;
   /** Send the string literally instead of letting tmux resolve key names. */
   readonly literal?: boolean;
+}
+
+/** Options for {@link Pane.pasteBuffer}. */
+export interface PasteBufferOptions extends CommandOptions {
+  /** Request paste delimiters if the pane's application has enabled bracketed paste. */
+  readonly bracketed?: boolean;
 }
 
 /** Options for {@link Server.cmd} and the handle-level `cmd`. */
@@ -356,7 +489,7 @@ export interface JoinOptions extends CommandOptions {
   /**
    * @deprecated Use `direction: PaneDirection.Below` for `true` or
    * `direction: PaneDirection.Right` for `false`, matching
-   * {@link SplitOptions.direction}. Removed at `0.1.0`. Do not combine with
+   * {@link SplitOptions.direction}. Exported in 0.1.x; no removal is scheduled. Do not combine with
    * `direction`.
    */
   readonly vertical?: boolean;
@@ -390,7 +523,7 @@ export interface CaptureOptions extends CommandOptions {
    * screen" whenever there is nothing on it.
    */
   readonly alternateScreen?: boolean;
-  /** Last line to capture; negative counts back from the visible bottom. */
+  /** Last row to capture. Zero is the top visible row and negative offsets reach into history. */
   readonly end?: number;
   /**
    * Keep the escape sequences that colour and style the text, tmux's `-e`.
@@ -406,6 +539,157 @@ export interface CaptureOptions extends CommandOptions {
   readonly start?: number;
 }
 
+interface CaptureRange {
+  readonly clamped: boolean;
+  readonly end: number | undefined;
+  readonly start: number | undefined;
+}
+
+/** Plain-text rows and the native range used to read them. */
+export interface BoundedGridCapture {
+  /** The byte limit reduced the requested row range. */
+  readonly byteClamped: boolean;
+  readonly lines: readonly string[];
+  /** Physical offsets requested from tmux. Both are undefined when no row fits. */
+  readonly range: CaptureRange;
+}
+
+/** Limits for a plain-text read of the pane grid. */
+export interface BoundedCaptureOptions extends Pick<CommandOptions, "signal" | "timeoutMs"> {
+  /** Maximum UTF-8 bytes in the native grid response. */
+  readonly byteLimit: number;
+  /** Last row. Zero is the top visible row and negative offsets reach into history. */
+  readonly end?: number;
+  /** Join wrapped lines, matching tmux's `-J`. */
+  readonly joinWrapped?: boolean;
+  /** Maximum physical rows to read, before joining wrapped lines. */
+  readonly lineLimit: number;
+  /** First row. Zero is the top visible row and negative offsets reach into history. */
+  readonly start?: number;
+}
+
+/** Match the presence or absence of literal text in the sampled screen. */
+export type PaneCapturePredicate =
+  | { readonly present: string; readonly absent?: never }
+  | { readonly absent: string; readonly present?: never };
+
+/** Screen selection and rendering for a pane observation. */
+export type PaneCapturePolicy = Pick<
+  CaptureOptions,
+  "alternateScreen" | "end" | "escapeSequences" | "joinWrapped" | "start"
+>;
+
+/** An immutable capture and the time interval in which it was read. */
+export interface PaneCaptureObservation {
+  readonly capture: Readonly<PaneCapturePolicy>;
+  readonly lines: readonly string[];
+  /** Unix milliseconds after the capture returned. */
+  readonly observedAt: number;
+  readonly paneId: PaneId;
+  /** Unix milliseconds before starting this capture. */
+  readonly startedAt: number;
+}
+
+/** Timing and capture policy for {@link Pane.waitForCapture}. */
+export interface PaneCaptureWaitOptions {
+  readonly capture?: PaneCapturePolicy;
+  /** Minimum delay between reads. A positive timer-safe integer, default 100 ms. */
+  readonly pollIntervalMs?: number;
+  readonly signal?: AbortLike;
+  /** Whole wait deadline. A positive timer-safe integer, default 30 seconds. */
+  readonly timeoutMs?: number;
+}
+
+/** Which physical rows to read, with tmux's history-entry times. */
+export type CaptureRowsOptions = Omit<CaptureOptions, "joinWrapped">;
+
+/** One physical display row from {@link Pane.captureRows}. */
+export interface CapturedRow {
+  /** Seconds since the Unix epoch when tmux moved the row to history, or null when unavailable. */
+  readonly historyEnteredAt: number | null;
+  /** The row's text, without the timestamp prefix. */
+  readonly text: string;
+}
+
+/** Select which fields must agree across successive visible pane samples. */
+export type PaneStabilityMetric = "visible-text" | "visible-text-and-geometry";
+
+/** Timing and state selection for {@link Pane.waitForStable}. */
+export interface PaneStabilityOptions {
+  readonly metric: PaneStabilityMetric;
+  /** Minimum span of agreeing samples, in milliseconds. */
+  readonly stableForMs: number;
+  /** Overall deadline in milliseconds. Defaults to 30,000. */
+  readonly timeoutMs?: number;
+  /** Delay between samples when there is no output to wake a read. Defaults to 100 ms. */
+  readonly pollIntervalMs?: number;
+  readonly signal?: AbortLike;
+}
+
+/** The read of a visible pane that completed a stability wait. */
+export interface PaneStabilitySample {
+  readonly target: PaneRef;
+  readonly lines: readonly string[];
+  readonly width: number;
+  readonly height: number;
+  /** Bounds of the native read on this process's monotonic clock. */
+  readonly startedMonotonicMs: number;
+  readonly completedMonotonicMs: number;
+}
+
+/** Evidence that the selected fields agreed across an interval of sampled reads. */
+export interface PaneStability {
+  readonly metric: PaneStabilityMetric;
+  /** Span from completion of the first agreeing read to the start of the last. */
+  readonly observedStableMs: number;
+  readonly observation: PaneStabilitySample;
+}
+
+/** Limits for a diagnostic cell read. */
+export interface CaptureCellsOptions extends CommandOptions {
+  /** Bound the whole export, including history. Defaults to 16,384 and admits at most 65,536 cells. */
+  readonly maxCells?: number;
+}
+
+/** The name and encoded value tmux reports for a grid colour. */
+export interface PaneCellColour {
+  readonly name: string;
+  readonly value: number;
+}
+
+/** OSC 8 hyperlink values from one cell. tmux's ambiguous `NONE` sentinel is retained verbatim. */
+export interface PaneCellLink {
+  readonly uri: string;
+  readonly id: string;
+}
+
+/** A terminal cell sampled from the pane application's grid. Its array offset is its terminal column. */
+export interface PaneCell {
+  readonly glyph: string;
+  /** Columns used by the glyph. A continuation occupies its array column with width zero. */
+  readonly width: number;
+  readonly continuation: boolean;
+  /** The glyph's width extends past the right edge of this sample. */
+  readonly clipped: boolean;
+  readonly flags: number;
+  readonly attributes: number;
+  readonly foreground: PaneCellColour;
+  readonly background: PaneCellColour;
+  readonly underline: PaneCellColour;
+  readonly link: PaneCellLink;
+}
+
+/** One immutable reading of the pane application's grid, in screen order. */
+export interface PaneCellCapture {
+  readonly target: PaneRef;
+  readonly columns: number;
+  readonly rows: readonly (readonly PaneCell[])[];
+  readonly alternateScreen: boolean;
+  /** Prefix rows tmux exported and the parser discarded. */
+  readonly historyRows: number;
+}
+
+/** How a paste buffer is written to a file. */
 export interface SaveBufferOptions extends CommandOptions {
   /** Append to the file rather than replacing it, tmux's `-a`. */
   readonly append?: boolean;
@@ -414,11 +698,8 @@ export interface SaveBufferOptions extends CommandOptions {
 /** Which hook table the binding is written to, and whether it replaces or adds. */
 export interface SetHookOptions extends CommandOptions {
   /**
-   * Add to the commands this hook already holds, tmux's `-a`.
-   *
-   * A hook is a list, and without this each write replaces the whole list. It
-   * is what builds the several commands `showHooks` reports, and the reason a
-   * hook read back can hold more than was last written to it.
+   * Append with tmux's `-a`. Built-in hooks gain another command. For an
+   * `@` user hook, tmux concatenates the supplied text with its scalar value.
    */
   readonly append?: boolean;
 }
@@ -574,8 +855,8 @@ export interface SpawnOptions {
    */
   readonly historyLimit?: number;
   /**
-   * Copy everything the program writes, so {@link Program.stream} can return
-   * all of it. Needs the tmux server on this machine: the copy is a file in
+   * Copy the program's terminal output for {@link Program.stream} and
+   * {@link Program.streamBytes}. The tmux server needs access to the copy in
    * this process's temporary directory.
    */
   readonly stream?: boolean;
@@ -588,8 +869,10 @@ export interface SpawnOptions {
    */
   readonly signal?: AbortLike;
   /**
-   * Stop the copy after this many bytes; {@link Program.stream} then yields
-   * them and throws {@link StreamLimitError}. The program runs on. No limit by
+   * Cap copied output in bytes before UTF-8 decoding. If output exceeds the
+   * cap, {@link Program.streamBytes} yields the byte prefix and
+   * {@link Program.stream} yields complete characters from it. The iterator
+   * then throws {@link StreamLimitError} and the program runs on. No limit by
    * default, and the temporary directory may be memory-backed.
    */
   readonly maxStreamBytes?: number;
@@ -618,7 +901,7 @@ export interface RunOptions extends Omit<SpawnOptions, "maxStreamBytes" | "strea
   readonly signal?: AbortLike;
 }
 
-/** Options for {@link Program.stream}. */
+/** Options for {@link Program.stream} and {@link Program.streamBytes}. */
 export interface ProgramStreamOptions {
   /** Ends the stream; the program runs on. */
   readonly signal?: AbortLike;
@@ -664,10 +947,10 @@ export interface ProgramResult extends ProgramExit {
   /**
    * What the program printed, as its terminal shows it, scrollback included:
    * NUL and other control bytes are dropped and wrapped lines joined. For the
-   * bytes as written, use {@link Server.spawn} with `stream: true`.
+   * copied terminal bytes, use {@link Program.streamBytes}.
    */
   readonly output: string;
-  /** What the program wrote to stderr, as written, when `separateStderr` was set. */
+  /** The program's stderr as UTF-8 text, including a leading U+FEFF, when `separateStderr` was set. */
   readonly stderr?: string;
   /** Whether the program exited with status 0. */
   readonly success: boolean;
@@ -706,6 +989,7 @@ export interface IfShellOptions extends CommandOptions {
 export interface RespawnOptions extends CommandOptions {
   /** Replace a target that is still running rather than only a dead one. */
   readonly kill?: boolean;
+  /** Literal working directory for the restarted command. */
   readonly startDirectory?: string;
   /**
    * Variables to set in the respawned process, tmux's `-e`.
@@ -752,6 +1036,47 @@ export interface MenuEntry {
  */
 export type MenuItem = MenuEntry | "separator";
 
+/** The next frame starts a new observation epoch for this reason. */
+export type PaneScreenResetReason =
+  | "initial"
+  | "geometry"
+  | "pane-process"
+  | "reconnect"
+  | "sample-gap";
+
+/** One immutable, text-only observation of a pane's visible screen. */
+export interface PaneScreenFrame {
+  readonly paneId: PaneId;
+  readonly daemon: DaemonIdentity;
+  /** Increases on each reset. */
+  readonly epoch: number;
+  /** Increases among frames emitted by the same stream. */
+  readonly revision: number;
+  readonly width: number;
+  readonly height: number;
+  readonly lines: readonly string[];
+  readonly reset?: PaneScreenResetReason;
+}
+
+/** Poll cadence, cancellation, and retry budget for one pane observer. */
+export interface WatchPaneScreenOptions {
+  /** Time between captures in milliseconds. Defaults to 250. */
+  readonly intervalMs?: number;
+  /** Retry count after a transport loss or inconsistent sample. Defaults to three. */
+  readonly reconnectAttempts?: number;
+  /** Deadline per capture. Defaults to the server's deadline or five seconds. */
+  readonly timeoutMs?: number;
+  readonly signal?: AbortLike;
+}
+
+/** A pull-based stream with one pending read at a time. */
+export interface PaneScreenStream
+  extends AsyncIterableIterator<PaneScreenFrame, undefined>, AsyncDisposable {
+  /** Interrupt the pending read and stop sampling. */
+  close(): Promise<void>;
+  return(): Promise<IteratorResult<PaneScreenFrame, undefined>>;
+}
+
 /**
  * What the interactive chooser shows and what selecting a row runs.
  *
@@ -767,6 +1092,267 @@ export type { OptionScope } from "./constants.js";
 
 /** The server, session, window, or pane table that holds a hook. */
 export type HookScope = OptionScopeValue;
+
+/** An application event name accepted by tmux's `set-hook -E`. */
+export type UserEventName = `@${string}`;
+
+/** The native filter and deadline for a one-shot event wait. */
+export interface EventWaitOptions extends Pick<CommandOptions, "signal" | "timeoutMs"> {
+  /** A tmux format evaluated against the event. A false answer leaves the waiter armed. */
+  readonly filter?: string;
+  /** Use line fields when every value fits on one line. Defaults to raw lines. */
+  readonly payload?: "fields" | "raw";
+}
+
+/** Event output from a completed native wait. */
+export interface HookEvent {
+  readonly name: string;
+  /**
+   * The final sorted block of fields, including unrecognized keys and empty values.
+   * Use for payloads with one line per value and the same keys in every event.
+   * Multiline values can resemble field boundaries. See `lines` for the wire text.
+   */
+  readonly fields: ReadonlyMap<string, string> | undefined;
+  /** The lines tmux printed, including any events the native filter rejected. */
+  readonly lines: readonly string[];
+}
+
+/** A single native event waiter registered on the daemon. */
+export interface ArmedEventWait extends AsyncDisposable {
+  /**
+   * Resolves with the native waiter reply. A matched event normally ends the
+   * wait. A force-wake can return earlier rejected events. Cancellation
+   * rejects with a transport error.
+   */
+  readonly result: Promise<HookEvent>;
+  /** Cancel the pending wait and wait for its transport to close. */
+  close(): Promise<void>;
+}
+
+/** The target whose tmux identity becomes the user event's payload. */
+export interface EventFireOptions extends Omit<CommandOptions, "stdin"> {
+  /** Omit to use tmux's current target. */
+  readonly target?: PaneIdInput | WindowIdInput | SessionIdInput;
+}
+
+/** The hook table that stores a monitor. */
+export type FormatMonitorScope =
+  | { readonly scope: "server" }
+  | { readonly scope: "session"; readonly target: SessionIdInput }
+  | { readonly scope: "window"; readonly target: WindowIdInput }
+  | { readonly scope: "pane"; readonly target: PaneIdInput };
+
+/** The target whose format tmux samples in the scope's session context. */
+export type FormatMonitorTarget =
+  | "session"
+  | "panes"
+  | "windows"
+  | { readonly pane: PaneIdInput }
+  | { readonly window: WindowIdInput };
+
+/** The expression to sample, and whether all changes or only true changes fire. */
+export interface FormatMonitorDefinition {
+  readonly format: string;
+  readonly target: FormatMonitorTarget;
+  /** In true mode an empty string and `"0"` do not fire. */
+  readonly when?: "change" | "true";
+}
+
+/** Register a format monitor in a hook table. Defaults to the global session table. */
+export interface CreateFormatMonitorOptions
+  extends FormatMonitorDefinition, Omit<CommandOptions, "stdin"> {
+  readonly at?: FormatMonitorScope;
+}
+
+/** One stored monitor, including monitors created by other tools. */
+export interface FormatMonitorInfo {
+  readonly name: UserEventName;
+  readonly format: string;
+  readonly target: FormatMonitorTarget;
+  /** Undefined when tmux cannot report which rule was used for a borrowed monitor. */
+  readonly when?: "change" | "true";
+  /** Number of samples that caused tmux to fire this monitor's event. */
+  readonly fireCount: number;
+}
+
+/** The previous and new sample with tmux's target attribution. */
+export interface FormatMonitorChange {
+  readonly last: string;
+  readonly value: string;
+  readonly pane?: PaneId;
+  readonly session?: SessionId;
+  readonly window?: WindowId;
+  readonly windowIndex?: number;
+}
+
+/** A one-shot wait for a sampled change on an owned monitor. */
+export interface ArmedMonitorWait extends AsyncDisposable {
+  readonly result: Promise<FormatMonitorChange>;
+  close(): Promise<void>;
+}
+
+/** One monitor in the connected tmux daemon, owned by its creator. */
+export interface FormatMonitor extends AsyncDisposable {
+  readonly name: UserEventName;
+  /** Register a wait before making the change to observe. */
+  arm(options?: Pick<CommandOptions, "signal" | "timeoutMs">): Promise<ArmedMonitorWait>;
+  /** Replace the definition at the same scope and start a new sample baseline. */
+  replace(definition: FormatMonitorDefinition): Promise<void>;
+  /** Cancel its waits and remove the monitor. Safe to call more than once. */
+  close(): Promise<void>;
+}
+
+// <libtmux-generated-hook-names>
+interface ScopeHookNames {
+  readonly server: ScopeHookNames["session"] | ScopeHookNames["window"];
+  readonly session:
+    | "after-bind-key"
+    | "after-capture-pane"
+    | "after-copy-mode"
+    | "after-display-message"
+    | "after-display-panes"
+    | "after-kill-pane"
+    | "after-list-buffers"
+    | "after-list-clients"
+    | "after-list-keys"
+    | "after-list-panes"
+    | "after-list-sessions"
+    | "after-list-windows"
+    | "after-load-buffer"
+    | "after-lock-server"
+    | "after-new-session"
+    | "after-new-window"
+    | "after-paste-buffer"
+    | "after-pipe-pane"
+    | "after-queue"
+    | "after-refresh-client"
+    | "after-rename-session"
+    | "after-rename-window"
+    | "after-resize-pane"
+    | "after-resize-window"
+    | "after-save-buffer"
+    | "after-select-layout"
+    | "after-select-pane"
+    | "after-select-window"
+    | "after-send-keys"
+    | "after-set-buffer"
+    | "after-set-environment"
+    | "after-set-hook"
+    | "after-set-option"
+    | "after-show-environment"
+    | "after-show-messages"
+    | "after-show-options"
+    | "after-split-window"
+    | "after-swap-window"
+    | "after-unbind-key"
+    | "alert-activity"
+    | "alert-bell"
+    | "alert-silence"
+    | "client-active"
+    | "client-attached"
+    | "client-closed"
+    | "client-created"
+    | "client-dark-theme"
+    | "client-detached"
+    | "client-focus-in"
+    | "client-focus-out"
+    | "client-light-theme"
+    | "client-resized"
+    | "client-session-changed"
+    | "command-error"
+    | "marked-pane-changed"
+    | "session-added-to-group"
+    | "session-closed"
+    | "session-created"
+    | "session-removed-from-group"
+    | "session-renamed"
+    | "session-window-changed"
+    | "window-linked"
+    | "window-unlinked";
+  readonly window:
+    | "pane-activity"
+    | "pane-bell"
+    | "pane-command-finished"
+    | "pane-command-started"
+    | "pane-created"
+    | "pane-died"
+    | "pane-exited"
+    | "pane-focus-in"
+    | "pane-focus-out"
+    | "pane-mode-changed"
+    | "pane-mode-entered"
+    | "pane-mode-exited"
+    | "pane-moved"
+    | "pane-prompt-closed"
+    | "pane-prompt-opened"
+    | "pane-resized"
+    | "pane-set-clipboard"
+    | "pane-shell-prompt"
+    | "pane-title-changed"
+    | "window-closed"
+    | "window-created"
+    | "window-layout-changed"
+    | "window-pane-changed"
+    | "window-renamed"
+    | "window-resized"
+    | "window-unzoomed"
+    | "window-zoomed";
+  readonly pane:
+    | "pane-activity"
+    | "pane-bell"
+    | "pane-command-finished"
+    | "pane-command-started"
+    | "pane-created"
+    | "pane-died"
+    | "pane-exited"
+    | "pane-focus-in"
+    | "pane-focus-out"
+    | "pane-mode-changed"
+    | "pane-mode-entered"
+    | "pane-mode-exited"
+    | "pane-moved"
+    | "pane-prompt-closed"
+    | "pane-prompt-opened"
+    | "pane-resized"
+    | "pane-set-clipboard"
+    | "pane-shell-prompt"
+    | "pane-title-changed";
+}
+// </libtmux-generated-hook-names>
+
+/** A built-in hook available at a scope on at least one supported tmux release. */
+export type NativeHookName<Scope extends HookScope = HookScope> = ScopeHookNames[Scope];
+
+/** A built-in hook or a user hook named with tmux's `@` prefix. */
+export type HookName<Scope extends HookScope = HookScope> = NativeHookName<Scope> | `@${string}`;
+
+/** A hook name or one indexed element of a built-in hook. */
+export type HookBindingName<Scope extends HookScope = HookScope> =
+  | HookName<Scope>
+  | `${NativeHookName<Scope>}[${bigint}]`;
+
+/**
+ * List built-in hooks a tmux release can store at a scope.
+ *
+ * The server scope includes tmux's global session and global window tables.
+ * Pass the version from `server.version()` for a running server. On tmux 3.8
+ * or newer, user hooks appear in the matching handle's `showHooks()`.
+ *
+ * ```ts
+ * import { hookNames } from "libtmux";
+ * const paneHooks = hookNames("pane", await server.version());
+ * if (paneHooks.includes("pane-title-changed")) {
+ *   const command = "display-message 'title changed'";
+ *   await pane.setHook("pane-title-changed", command);
+ * }
+ * ```
+ */
+export function hookNames<Scope extends HookScope>(
+  scope: Scope,
+  version: TmuxVersion | string,
+): readonly NativeHookName<Scope>[] {
+  return nativeHookNames(scope, version);
+}
 
 /**
  * The tmux version a server is running.
@@ -835,8 +1421,18 @@ export interface TmuxOutputEvent {
    * behind before tmux pauses the pane.
    */
   readonly age?: number;
+  /**
+   * Unescaped bytes received in this notification, when
+   * {@link ConnectionOptions.outputBytes} is enabled. This subscriber owns the
+   * buffer. UTF-8 carry can make its boundaries differ from `data`.
+   */
+  readonly bytes?: Uint8Array;
   readonly data: string;
   readonly kind: "output";
+  /** This observer's attachment number, present with `bytes`. Reconnecting advances it. */
+  readonly outputEpoch?: number;
+  /** Connection-wide raw-output ordinal, starting at one before any subscriber’s queue can drop it. */
+  readonly outputSequence?: number;
   readonly paneId: PaneId;
 }
 
@@ -1110,6 +1706,15 @@ export interface ConnectionOptions {
    * heap until the process dies, which is worse than losing an event.
    */
   readonly bufferSize?: number;
+  /** Include owned raw payload bytes on output events. Defaults to false. */
+  readonly outputBytes?: boolean;
+  /**
+   * Raw output payload bytes retained per subscriber, with `outputBytes`.
+   * Defaults to 1 MiB. A positive safe integer; the event-count bound also
+   * applies. Oversized notifications are discarded whole. This bounds raw
+   * buffers, not metadata or total heap usage.
+   */
+  readonly maxBufferedOutputBytes?: number;
   /** Abort the connection when this signal fires. */
   readonly signal?: AbortLike;
   /**
@@ -1166,6 +1771,20 @@ export interface WatchOptions extends ConnectionOptions {
   readonly subscriptions?: readonly FormatSubscription[];
 }
 
+/** Timing and cancellation for an armed pane text match. */
+export interface PaneTextMatchOptions {
+  /** Cancel while arming or matching and leave the stream open. */
+  readonly signal?: AbortLike;
+  /** Time to attach and match. A positive timer-safe integer, default 30 seconds. */
+  readonly timeoutMs?: number;
+}
+
+/** A text match ready to receive pane output. */
+export interface ArmedPaneTextMatch {
+  /** The decoded notification that completed the match. */
+  readonly matched: Promise<TmuxOutputEvent>;
+}
+
 /**
  * A live stream of tmux control-mode events.
  *
@@ -1174,6 +1793,36 @@ export interface WatchOptions extends ConnectionOptions {
  * so a stream is iterated once.
  */
 export interface TmuxEventStream extends AsyncIterable<TmuxEvent>, AsyncDisposable {
+  /**
+   * Register a literal text match before sending input to a pane.
+   *
+   * Await registration before causing the output. The match starts from that
+   * registration and can span notifications. It sees decoded text including
+   * terminal echo, so a match confirms receipt of text. Iteration of the
+   * same stream can continue alongside the match.
+   *
+   * ```ts
+   * await using events = server.watch({ target: session.id });
+   * const { matched } = await events.armTextMatch(pane.id, "words 5");
+   * await pane.sendKeys("count", { literal: true });
+   * await matched;
+   * ```
+   *
+   * @throws QueryValidationError when `paneId` is malformed.
+   * @throws TypeError when `text` is empty, exceeds 4096 UTF-16 code units,
+   * has an unpaired surrogate, or the deadline is invalid.
+   * @throws LibTmuxError when this stream already has 32 pending matches.
+   * @throws WaitTimeoutError when the attach and match exceed the deadline.
+   * @throws TmuxTransportError of kind `cancelled` when `signal` aborts.
+   * @throws OutputLostError when output pauses for the target pane, the
+   * attached session changes, or the observer ends or reconnects. A source
+   * failure is passed through when available.
+   */
+  armTextMatch(
+    paneId: PaneIdInput,
+    text: string,
+    options?: PaneTextMatchOptions,
+  ): Promise<ArmedPaneTextMatch>;
   /** End the connection. Safe to call more than once. */
   close(): Promise<void>;
   /**
@@ -1212,6 +1861,8 @@ export interface TmuxEventStream extends AsyncIterable<TmuxEvent>, AsyncDisposab
   ready(): Promise<void>;
   /** Events discarded because the consumer fell behind. */
   readonly dropped: number;
+  /** Raw output bytes discarded by event or byte overflow, when available. */
+  readonly droppedOutputBytes?: number;
   [Symbol.asyncDispose](): Promise<void>;
 }
 
@@ -1290,8 +1941,107 @@ export interface ConnectedServer extends Server, AsyncDisposable {
  * The type parameter is what the command resolves to, so a batch of mixed
  * operations still comes back typed one by one.
  */
-export interface PlannedOperation<T> {
-  readonly argv: readonly string[];
-  /** What `argv` produced, read out of a snapshot taken after it ran. */
-  readonly resolve: (snapshot: ServerSnapshot, lines: readonly string[]) => T;
+export type PlannedOperation<T> =
+  | {
+      readonly argv: readonly string[];
+      /**
+       * Whether `resolve` reads the snapshot. Absent means it does.
+       *
+       * {@link Server.batch} takes its final snapshot only when some plan needs
+       * one, so a batch of kills does not read a server it may have just
+       * emptied. A plan that declares `false` is handed no snapshot, and its
+       * `resolve` is typed to match.
+       */
+      readonly needsSnapshot?: true;
+      /**
+       * The `signal` and `timeoutMs` the plan was written with, which bound its
+       * own command when a batch runs it.
+       *
+       * They combine with the batch's own: either signal abandons the command,
+       * and the shorter deadline applies. A plan that names none is bound by
+       * the batch's alone.
+       */
+      readonly options?: Pick<CommandOptions, "signal" | "timeoutMs">;
+      /** What `argv` produced, read out of a snapshot taken after it ran. */
+      readonly resolve: (snapshot: ServerSnapshot, lines: readonly string[]) => T;
+    }
+  | {
+      readonly argv: readonly string[];
+      readonly needsSnapshot: false;
+      readonly options?: Pick<CommandOptions, "signal" | "timeoutMs">;
+      /** What `argv` produced; there is no snapshot to read it from. */
+      readonly resolve: (snapshot: undefined, lines: readonly string[]) => T;
+    };
+
+/**
+ * The result tuple from {@link Server.batch}, in the plans' order.
+ *
+ * The tuple is writable even when the caller supplies readonly plans.
+ *
+ * ```ts
+ * import type { BatchResults, PlannedOperation, Window } from "libtmux";
+ *
+ * type Plans = readonly [PlannedOperation<Window>, PlannedOperation<void>];
+ * type Result = BatchResults<Plans>; // [Window, void]
+ * ```
+ */
+export type BatchResults<Plans extends readonly PlannedOperation<unknown>[]> = {
+  -readonly [K in keyof Plans]: Plans[K] extends PlannedOperation<infer R> ? R : never;
+};
+
+/**
+ * The options a plan builder takes: the direct call's, less `stdin`.
+ *
+ * A plan honours `signal` and `timeoutMs` when {@link Server.batch} runs it. It
+ * describes a command without running one, so there is nothing to feed `stdin`
+ * to.
+ */
+export type PlanOptions<T extends CommandOptions> = Omit<T, "stdin">;
+
+/** One budget and request ceiling for an ordered wait over panes. */
+export interface PaneTextGroupOptions {
+  /** Maximum concurrent tmux reads. Defaults to 4. */
+  readonly concurrency?: number;
+  /** Stop the group's reads and return the evidence collected so far. */
+  readonly signal?: AbortLike;
+  /** One deadline for all slots in milliseconds. Defaults to 30 seconds. */
+  readonly timeoutMs?: number;
 }
+
+interface PaneTextSlot {
+  readonly index: number;
+  readonly pane: Pane;
+}
+
+/** A matching line attributed to the pane's original position in the input. */
+export interface PaneTextMatch extends PaneTextSlot {
+  readonly delivery: "replied";
+  readonly observation: string;
+  readonly status: "complete";
+}
+
+/** A slot with no matching line and the delivery status of its read. */
+export interface PaneTextUnfinished extends PaneTextSlot {
+  readonly delivery: DeliveryStatus;
+  readonly error: unknown;
+  readonly status: Exclude<OperationStatus, "complete">;
+}
+
+/** The evidence collected for one input position, even when panes repeat. */
+export type PaneTextOutcome = PaneTextMatch | PaneTextUnfinished;
+
+/** The outcomes in input order when every slot settles or the wait ends. */
+export interface AllPaneTextResult {
+  /** `settled` means each slot has a terminal observation or error. */
+  readonly outcome: "settled" | "timed_out" | "cancelled";
+  readonly outcomes: readonly PaneTextOutcome[];
+}
+
+/** The first match, if one arrived, and the outcomes in input order. */
+export type AnyPaneTextResult =
+  | AllPaneTextResult
+  | {
+      readonly match: PaneTextMatch;
+      readonly outcome: "matched";
+      readonly outcomes: readonly PaneTextOutcome[];
+    };

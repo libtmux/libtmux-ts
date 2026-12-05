@@ -56,6 +56,10 @@ never in that default, so name it.
 
 ## Toolset selection and the startup line
 
+Each tool rejects unknown argument names before touching tmux. Its
+`tools/list` input schema declares `additionalProperties: false`. Batched
+reads accept the same arguments as their direct calls.
+
 `LIBTMUX_TOOLSETS` chooses sets, `LIBTMUX_TOOLS` adds individual tools, and
 `LIBTMUX_EXCLUDE_TOOLS` removes tools last. An explicitly empty value selects
 none.
@@ -204,8 +208,9 @@ Search is one bounded operation even when it spans the whole socket: at most 200
 panes, 20,000 captured lines, 256 KiB of matched input, and five seconds of
 matching work.
 
-The result states which aggregate limit stopped it, so a caller can narrow by
-session, window, or pane instead of retrying the same broad scan.
+The result names the aggregate limit that stopped the search. Pass `session`
+to search one session. Use `list_panes` to find panes in a window and
+`capture_pane` to read an individual pane.
 
 [`call_read_tools_batch`][tool-call_read_tools_batch] accepts only its declared
 16 read operations. Each row keeps its input index, success flag, error or
@@ -261,7 +266,7 @@ name, `A=b` included, which `env` would read as an assignment. That `sh` runs
 the program and lingers 50 ms after it, because tmux can remove a pane before
 reading its last output, then exits with the status it saw. A program a signal
 ended reports `signal`, with `exitStatus` null. The library's
-[program runs contract](../../libtmux/docs/contracts.md#program-runs) has the
+[program runs contract](https://github.com/libtmux/libtmux-ts/blob/master/packages/libtmux/docs/contracts.md#program-runs) has the
 detail.
 
 The session is an ordinary one named `libtmux-program-…`. `list_sessions` shows
@@ -320,7 +325,7 @@ and once renewals stop, a tmux timer SIGKILLs the program and removes its pane.
 It needs tmux 3.8 or newer: earlier releases have no `wait-for -E`, and
 through 3.7c a remain-on-exit pane keeps its pipe open after the program exits.
 The library's
-[program runs contract](../../libtmux/docs/contracts.md#program-runs) links
+[program runs contract](https://github.com/libtmux/libtmux-ts/blob/master/packages/libtmux/docs/contracts.md#program-runs) links
 the tmux source for both.
 
 ## [`start_program`][tool-start_program], [`read_program`][tool-read_program] and [`stop_program`][tool-stop_program]
@@ -412,15 +417,16 @@ the real exit status.
 `run_shell_command` additionally requires a singular configured cohort and a
 supported POSIX foreground shell.
 
-It checks once before reservation and live tail setup, then takes one fresh
-check after setup immediately before the first and only wrapper dispatch.
+It checks input policy before reserving the pane and opening the live tail,
+then checks again before staging or sending the wrapper.
 
 A change in pane identity, daemon, placement, liveness, input state, mode,
 shell, or cohort refuses the command without sending the wrapper. The final
 check also reapplies caller, attended-pane, and competing-input policy.
 
-These are exactly two observational checks and one dispatch. They are not
-atomic, so another process can still race the final check.
+Another process can change the pane after the final check. When the shell
+reports that it cannot read the staged script, the server types the wrapper in
+the pane. Daemons before tmux 3.4 receive the wrapper inline from the start.
 
 The frame uses the shell's `command printf` primitive so an inherited `printf`
 alias or function cannot forge its bookkeeping.
@@ -433,8 +439,18 @@ It is a correctness protocol for a trusted interactive shell and gives no
 protection against a hostile one. It trusts the selected tmux executable, the daemon and
 its loaded configuration, and the supported foreground shell.
 
-For `run-and-check`, a `timed_out` outcome means the command may still be
-running. Continue observing it; do not run the command again.
+The deadline uses elapsed time. When a command times out with
+`stillRunning: true`, its reservation stays in place until the wrapper reports
+completion or its pane process ends. The server checks pane liveness when
+settlement begins and then on an elapsed-time schedule.
+`send_keys` can send one nonliteral `C-c` or `C-d` with `enter: false` once
+the server has seen the wrapper start in that process. The usual pane checks
+still apply and the configured input cohort must contain only that pane.
+
+`respawn_pane` with `killFirst: true` replaces the process and retires its
+reservation after a timeout or cancellation, even if the wrapper never
+reported completion. Both recovery tools hold the pane through the operation.
+Use `run_shell_command` again once the pane's shell is ready for another command.
 
 ## Echo and waiting
 
@@ -489,15 +505,12 @@ programs running inside them.
 Use those when identity continuity matters instead of killing and recreating
 topology.
 
-A detached session has no client to size it, so tmux gives it 80 columns and
-every program in it formats to that.
+[`create_session`][tool-create_session] accepts a terminal width and height.
+Set them before starting a program that formats its output to the terminal.
 
-[`create_session`][tool-create_session] takes `width` and `height`, and
-[`resize_window`][tool-resize_window] changes one afterwards —
-[`resize_pane`][tool-resize_pane] only redistributes space inside a window.
-
-A program that formats to its terminal width truncates at the source, where no
-capture option recovers the columns.
+[`resize_window`][tool-resize_window] sets the window’s local `window-size` to
+`manual`. To restore the inherited policy, unset `window-size` at window scope
+in tmux. [`resize_pane`][tool-resize_pane] redistributes cells inside the window.
 
 ## Settings and environment tools
 
@@ -602,7 +615,7 @@ tests those sink claims against each schema.
 
 Public capability rows expose the resulting controls: fields that tmux would
 otherwise interpret as formats declare the `double-hash-once` literalization
-strategy.
+strategy. The core library applies it when building the tmux command.
 
 Validated variable names are called out separately because they control a format
 lookup without accepting a free-form format expression.

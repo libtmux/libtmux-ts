@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LibTmuxError, VersionTooLowError } from "../../packages/libtmux/src/errors.js";
+import {
+  LibTmuxError,
+  VersionTooLowError,
+} from "../../packages/libtmux/src/errors.js";
 import { Server } from "../../packages/libtmux/src/server.js";
 import { runsPrograms, withServer } from "../test-support/with-server.js";
 import {
@@ -28,7 +31,9 @@ describe("program", () => {
       const directory = await mkdtemp(join(tmpdir(), "ltx-example-program-"));
       try {
         if (!runsPrograms) {
-          await expect(listFiles(server, directory)).rejects.toBeInstanceOf(VersionTooLowError);
+          await expect(listFiles(server, directory)).rejects.toBeInstanceOf(
+            VersionTooLowError,
+          );
           return;
         }
         await writeFile(join(directory, "b"), "");
@@ -73,9 +78,13 @@ describe("program", () => {
           tmuxBin: fixture.tmuxExecutable,
         });
         let text = "";
-        const exitCode = await followOutput(server, ["sh", "-c", "seq 1 3; exit 4"], (chunk) => {
-          text += chunk;
-        });
+        const exitCode = await followOutput(
+          server,
+          ["sh", "-c", "seq 1 3; exit 4"],
+          (chunk) => {
+            text += chunk;
+          },
+        );
         expect(text).toBe("1\r\n2\r\n3\r\n");
         expect(exitCode).toBe(4);
         await expect(
@@ -95,7 +104,9 @@ describe("program", () => {
           socketPath: fixture.socketPath,
           tmuxBin: fixture.tmuxExecutable,
         });
-        expect(await readAfterExit(server, ["sh", "-c", "echo one; echo two"])).toBe("one\ntwo");
+        expect(
+          await readAfterExit(server, ["sh", "-c", "echo one; echo two"]),
+        ).toBe("one\ntwo");
       });
     },
     60_000,
@@ -110,7 +121,10 @@ describe("program", () => {
           socketPath: fixture.socketPath,
           tmuxBin: fixture.tmuxExecutable,
         });
-        expect(await sortLines(server, "pear\napple\n")).toEqual(["apple", "pear"]);
+        expect(await sortLines(server, "pear\napple\n")).toEqual([
+          "apple",
+          "pear",
+        ]);
         expect(await sortLines(server, "")).toEqual([]);
       });
     },
@@ -129,9 +143,15 @@ describe("program", () => {
         const pane = (await server.panes()).toArray()[0];
         if (pane === undefined) throw new Error("the fixture has a pane");
         expect(await runBeside(server, pane, ["echo", "built"])).toBe(true);
-        const beside = (await server.panes()).toArray().find((each) => each.id !== pane.id);
-        expect((await beside?.capture())?.filter((line) => line !== "")).toEqual(["built"]);
-        expect((await server.cmd("display-message", ["-p", "#{pane_id}"]))[0]).toBe(pane.id);
+        const beside = (await server.panes())
+          .toArray()
+          .find((each) => each.id !== pane.id);
+        expect(
+          (await beside?.capture())?.filter((line) => line !== ""),
+        ).toEqual(["built"]);
+        expect(
+          (await server.cmd("display-message", ["-p", "#{pane_id}"]))[0],
+        ).toBe(pane.id);
       });
     },
     60_000,
@@ -148,9 +168,9 @@ describe("program", () => {
         });
         const talking = ["sh", "-c", `echo warming up >&2; echo '{"ok":true}'`];
         expect(await readJson(server, talking)).toEqual({ ok: true });
-        await expect(readJson(server, ["sh", "-c", "echo no config >&2; exit 2"])).rejects.toThrow(
-          "exit 2: no config",
-        );
+        await expect(
+          readJson(server, ["sh", "-c", "echo no config >&2; exit 2"]),
+        ).rejects.toThrow("exit 2: no config");
       });
     },
     60_000,
@@ -165,17 +185,31 @@ describe("program", () => {
           socketPath: fixture.socketPath,
           tmuxBin: fixture.tmuxExecutable,
         });
-        expect(await runUnlessCancelled(server, ["sleep", "30"], AbortSignal.abort())).toEqual({
+        expect(
+          await runUnlessCancelled(
+            server,
+            ["sleep", "30"],
+            AbortSignal.abort(),
+          ),
+        ).toEqual({
           cancelled: "not_started",
         });
         const sessionsBefore = (await server.sessions()).length;
         expect(
-          await runUnlessCancelled(server, ["sleep", "30"], AbortSignal.timeout(2000)),
+          await runUnlessCancelled(
+            server,
+            ["sleep", "30"],
+            AbortSignal.timeout(2000),
+          ),
         ).toEqual({
           cancelled: "written",
         });
         expect((await server.sessions()).length).toBe(sessionsBefore);
-        const finished = await runUnlessCancelled(server, ["true"], new AbortController().signal);
+        const finished = await runUnlessCancelled(
+          server,
+          ["true"],
+          new AbortController().signal,
+        );
         expect(finished).toMatchObject({ success: true });
       });
     },
@@ -199,9 +233,9 @@ describe("program", () => {
         expect(await server.hasSession(service.sessionName)).toBe(true);
         await service.kill();
         expect(await server.hasSession(service.sessionName)).toBe(false);
-        await expect(startService(server, ["echo", "nope"], "listening")).rejects.toThrow(
-          /before printing/u,
-        );
+        await expect(
+          startService(server, ["echo", "nope"], "listening"),
+        ).rejects.toThrow(/before printing/u);
       });
     },
     60_000,

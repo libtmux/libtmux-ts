@@ -10,7 +10,6 @@
 import { z } from "zod";
 import { requireActive } from "../abort.js";
 import { requireLiveCursor, type ToolContext } from "../context.js";
-import { captureGridBounded } from "../grid_capture.js";
 import { effectiveResultLines, MAX_RESULT_BYTES } from "../policy.js";
 import type { ToolRegistrar } from "../register.js";
 import { boundText, fail, ok, renderBoundedText, tailBytes, tailLines } from "../results.js";
@@ -71,13 +70,14 @@ export function registerCapture(mcp: ToolRegistrar, context: ToolContext): void 
       },
       title: "Capture pane",
     },
-    async ({ end, joinWrapped, maxLines, paneId, start }) => {
-      const snapshot = await context.snapshot();
+    async ({ end, joinWrapped, maxLines, paneId, start }, extra) => {
+      const snapshot = await context.snapshot(extra.signal);
       const pane = requirePane(snapshot, paneId);
       if (isFailure(pane)) return pane;
 
       const limit = effectiveResultLines(context.policy, maxLines);
-      const bounded = await captureGridBounded(pane, {
+      const bounded = await pane.captureBounded({
+        signal: extra.signal,
         byteLimit: MAX_RESULT_BYTES,
         ...(end === undefined ? {} : { end }),
         ...(joinWrapped === undefined ? {} : { joinWrapped }),
@@ -211,7 +211,7 @@ export function registerCapture(mcp: ToolRegistrar, context: ToolContext): void 
       title: live ? "Observe new output" : "Capture current pane",
     },
     async ({ cursor, maxLines, paneId, waitMs }, extra) => {
-      const snapshot = await context.snapshot();
+      const snapshot = await context.snapshot(extra.signal);
       const pane = requirePane(snapshot, paneId);
       if (isFailure(pane)) return pane;
       const sessionId = pane.format.session_id;
@@ -235,7 +235,8 @@ export function registerCapture(mcp: ToolRegistrar, context: ToolContext): void 
       // position it can trust for deltas.
       if (tail === undefined) {
         const limit = effectiveResultLines(context.policy, maxLines);
-        const captured = await captureGridBounded(pane, {
+        const captured = await pane.captureBounded({
+          signal: extra.signal,
           byteLimit: MAX_RESULT_BYTES,
           lineLimit: limit,
         });
@@ -267,7 +268,8 @@ export function registerCapture(mcp: ToolRegistrar, context: ToolContext): void 
         // repeated on the next call, but it can never disappear between them.
         const seededCursor = tail.cursor;
         const limit = effectiveResultLines(context.policy, maxLines);
-        const captured = await captureGridBounded(pane, {
+        const captured = await pane.captureBounded({
+          signal: extra.signal,
           byteLimit: MAX_RESULT_BYTES,
           lineLimit: limit,
           start: -SEED_LINES,
@@ -300,9 +302,11 @@ export function registerCapture(mcp: ToolRegistrar, context: ToolContext): void 
       // Waits on the stream itself rather than re-reading it on a timer, so a
       // pane that stays quiet costs nothing and one that speaks is answered as
       // soon as tmux says so.
-      while (delta.text === "" && Date.now() < deadline && extra.signal.aborted !== true) {
+      while (delta.text === "" && extra.signal.aborted !== true) {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) break;
         // eslint-disable-next-line no-await-in-loop -- each read follows its wait.
-        const change = await tail.changed(deadline - Date.now(), extra.signal);
+        const change = await tail.changed(remaining, extra.signal);
         if (change === "closed") {
           return requireLiveCursor(tail, cursor, paneId) ?? fail({ reason: "Live stream ended." });
         }

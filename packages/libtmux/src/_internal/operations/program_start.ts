@@ -26,7 +26,15 @@ import { lastObservedDaemon, type RuntimeContext } from "../runtime/context.js";
 import { requireOnServer } from "../runtime/live_handle.js";
 import { capabilitySince, hasCapability } from "../support/capabilities.js";
 import { acquireServerGraph } from "./acquire.js";
-import { executableTmuxVersion, isColdEndpoint, runCommand, runCommands } from "./command.js";
+import {
+  executableTmuxVersion,
+  isColdEndpoint,
+  isServerGone,
+  literalFormat,
+  runCommand,
+  runCommands,
+} from "./command.js";
+import { detachedServerError, EXIT_UNATTACHED_FORMAT } from "./detached_session.js";
 import {
   cancelled,
   drainChannel,
@@ -49,11 +57,13 @@ import {
 } from "./program.js";
 import { leaseTimer, startRenewal, type Lease } from "./program_lease.js";
 import { markSequences } from "./program_stream.js";
+import { shellQuote } from "./shell_quote.js";
 
 /**
  * Finds `$0` as `exec` would, and names why it cannot run. `exec` searches
  * `PATH` past builtins, which `command -v` reports instead, so this walks it,
  * and a file it finds but cannot execute is 126 unless a later one can run.
+ * The extra colon keeps the final field, even when `PATH` ends in an empty one.
  * What `exec` meets after that, such as a script's missing interpreter, it
  * reports itself as a status.
  */
@@ -61,8 +71,8 @@ const FIND =
   '[ -n "$ltx_e" ] || case $0 in ' +
   '*/*) if [ ! -e "$0" ]; then ltx_e=127 ltx_r=not-found; ' +
   'elif [ -d "$0" ] || [ ! -x "$0" ]; then ltx_e=126 ltx_r=not-executable; fi ;; ' +
-  "*) ltx_e=127 ltx_r=not-found; ltx_i=$IFS; IFS=:; set -f; " +
-  'for ltx_d in $PATH; do if [ -f "${ltx_d:-.}/$0" ]; then if [ -x "${ltx_d:-.}/$0" ]; ' +
+  "*) ltx_e=127 ltx_r=not-found; ltx_p=$PATH:; ltx_i=$IFS; IFS=:; set -f; " +
+  'for ltx_d in $ltx_p; do if [ -f "${ltx_d:-.}/$0" ]; then if [ -x "${ltx_d:-.}/$0" ]; ' +
   "then ltx_e= ltx_r=; break; fi; ltx_e=126 ltx_r=not-executable; fi; done; " +
   "set +f; IFS=$ltx_i ;; esac; " +
   "case $ltx_r in not-found) printf '%s: not found\\n' \"$0\" >&3 ;; " +
@@ -101,18 +111,9 @@ const MAX_SIZE = 10_000;
 /** tmux's own ceiling on `history-limit`, `INT_MAX`. */
 const MAX_HISTORY_LIMIT = 2 ** 31 - 1;
 
-/** A directory as tmux's `-c` takes it: tmux expands start directories as formats. */
-function literalDirectory(path: string): string {
-  return path.replaceAll("#", "##");
-}
-
 /** A command as `pipe-pane` takes it: tmux expands it as a format and with strftime. */
 function literalPipe(command: string): string {
-  return command.replaceAll("#", "##").replaceAll("%", "%%");
-}
-
-function shellQuote(value: string): string {
-  return `'${value.replaceAll("'", "'\\''")}'`;
+  return literalFormat(command).replaceAll("%", "%%");
 }
 
 /** Where the program runs, refusing a placement its options do not fit. */
@@ -194,13 +195,18 @@ function arming(
   ];
 }
 
+interface CreatedSession {
+  readonly paneId: string;
+  readonly exitUnattached: string;
+}
+
 /** Create the session whose dead placeholder pane the program will be respawned into. */
 async function createSession(
   runtime: RuntimeContext,
   sessionName: string,
   spawn: SpawnOptions,
   arm: (target: string, owned: Owned) => string[][],
-): Promise<string> {
+): Promise<CreatedSession> {
   const target = `=${sessionName}:`;
   const [line = ""] = await runCommands(runtime, [
     [
@@ -208,7 +214,7 @@ async function createSession(
       "-d",
       "-P",
       "-F",
-      "#{pane_id} #{pid} #{start_time}",
+      `#{pane_id} #{pid} #{start_time} ${EXIT_UNATTACHED_FORMAT}`,
       "-s",
       sessionName,
       ...(spawn.width === undefined ? [] : ["-x", String(spawn.width)]),
@@ -232,13 +238,15 @@ async function createSession(
     ],
     ...arm(target, { kind: "session", target: `=${sessionName}` }),
   ]);
-  const [paneId = "", pid = "", startTime = ""] = line.split(" ");
+  const [paneId = "", pid = "", startTime = "", exitUnattached = ""] = line.split(" ");
   const seen = lastObservedDaemon(runtime);
   // new-session started a server where the last one exited; the ids sent next are its.
   if (seen !== undefined && (seen.pid !== pid || seen.startTime !== startTime)) {
-    await acquireServerGraph(runtime);
+    await acquireServerGraph(runtime).catch((error: unknown) => {
+      throw detachedServerError(exitUnattached, error);
+    });
   }
-  return paneId;
+  return { exitUnattached, paneId };
 }
 
 /** The placeholder's pane beside `from`, in its session and directory, and what to remove. */
@@ -263,8 +271,7 @@ async function createBeside(
     "#{session_name}",
     "#{pane_current_path}",
   ]);
-  // tmux expands a start directory as a format; the inherited path is literal.
-  const directory = path === "" ? [] : ["-c", literalDirectory(path)];
+  const directory = path === "" ? [] : ["-c", literalFormat(path)];
   if (placement === "split") {
     const [paneId = ""] = await runCommand(runtime, [
       "split-window",
@@ -346,11 +353,7 @@ function wrapped(
  */
 async function requireShared(runtime: RuntimeContext, directory: string): Promise<void> {
   const probe = join(directory, "shared");
-  await runCommand(runtime, [
-    "run-shell",
-    "--",
-    literalDirectory(`: > ${shellQuote(probe)}`),
-  ]).catch(() => undefined);
+  await runCommand(runtime, ["run-shell", "--", literalFormat(`: > ${shellQuote(probe)}`)]);
   if (!(await exists(probe))) {
     throw new ServerNotLocalError(
       "stream, input and separateStderr need a tmux server that shares this process's temporary directory: a file its shell wrote there never arrived",
@@ -467,14 +470,6 @@ async function confirmStarted(
   if (timedOut) throw new LibTmuxError(`tmux did not start the program in ${paneId}`);
 }
 
-/** Whether a command failed because the server exited under it, or had already. */
-function serverWentAway(error: unknown): boolean {
-  return (
-    isColdEndpoint(error) ||
-    (error instanceof TmuxTransportError && error.message.endsWith("server exited unexpectedly"))
-  );
-}
-
 /** Refuse a tmux below 3.8; on a cold socket, the executable that will start the server answers. */
 async function requireProgramRun(runtime: RuntimeContext, mayStart: boolean): Promise<void> {
   const tmuxVersion = await runtime.capabilities.bind().then(
@@ -547,6 +542,7 @@ export async function spawnProgram(
   let lease: Lease | undefined;
   let owned: Owned | undefined;
   let paneId: string | undefined;
+  let exitUnattached = "";
   try {
     files = await runFiles(spawn);
     const orphanAfterMs =
@@ -566,12 +562,15 @@ export async function spawnProgram(
       owned = { kind: "session", target: `=${sessionName}` };
       // A run that removed its server's last session leaves the server exiting, and this
       // new-session can meet it on the way out; nothing it made survives that, so try again.
-      paneId = await createSession(runtime, sessionName, spawn, arm).catch(
-        async (error: unknown) => {
-          if (!serverWentAway(error)) throw error;
-          return createSession(runtime, sessionName, spawn, arm);
-        },
-      );
+      ({ paneId, exitUnattached } = await createSession(
+        runtime,
+        sessionName,
+        spawn,
+        arm,
+      ).catch<CreatedSession>(async (error: unknown) => {
+        if (!isServerGone(error)) throw error;
+        return createSession(runtime, sessionName, spawn, arm);
+      }));
     } else {
       ({ owned, paneId, sessionName } = await createBeside(
         runtime,
@@ -650,7 +649,7 @@ export async function spawnProgram(
     if (files !== undefined) {
       await rm(files.directory, { force: true, recursive: true }).catch(() => undefined);
     }
-    throw error;
+    throw detachedServerError(exitUnattached, error);
   }
 }
 
