@@ -2084,30 +2084,30 @@ also answer `undefined`:
 
 ## Errors
 
-A failing call raises a typed error you can branch on without parsing a
-message. The [errors topic][topic-errors] describes the whole family.
+Check the error type to decide how to handle a failed call. The
+[errors topic][topic-errors] covers the error classes.
 
 ### [`TmuxCommandError`][ref-tmuxcommanderror]: tmux said no
 
-A failing tmux command raises it with its parts:
+A [`Server.cmd`][ref-server-cmd] call can reject with `TmuxCommandError`
+when tmux refuses the command. Inspect the arguments and tmux's stderr on
+that error.
 
 ```ts
 import { Server, TmuxCommandError } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-errors" });
+const server = new Server({ socketName: `ltx-errors-${crypto.randomUUID()}` });
 try {
-  const session = await server.newSession({ name: "work" });
-  const pane = session.panes.one();
-
+  await server.newSession({ name: "work" });
   try {
-    await pane.capture();
+    await server.cmd("libtmux-example-unknown-command", [], { target: null });
+    throw new Error("expected tmux to refuse the command");
   } catch (error) {
-    if (error instanceof TmuxCommandError) {
-      error.args; // the argument vector
-      error.exitCode;
-      error.stderr; // tmux's own lines
-      error.target; // the -t target, when there was one
-    }
+    if (!(error instanceof TmuxCommandError)) throw error;
+    error.args; // the argument vector
+    error.exitCode;
+    error.stderr; // tmux's own lines
+    error.target; // the -t target, when there was one
   }
 } finally {
   await server.kill();
