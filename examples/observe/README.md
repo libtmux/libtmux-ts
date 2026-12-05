@@ -61,6 +61,14 @@ whose order matters.
 
 ## Compare the pane screen with received output
 
+| What do you need to know? | How to observe it |
+| --- | --- |
+| Is the prompt visible? | `pane.waitForText(pattern, { timeoutMs })` returns the matching line. |
+| What is on screen after a resize? | `pane.capture()` samples the rendered rows using the new geometry. |
+| Did the application print a message it later erased? | Attach with `server.watch({ target: session.id })`, await `ready()` before the action, and read the pane’s output events. Check the stream’s dropped count. |
+| What has arrived since an MCP client last read? | Start with `capture_since` and reuse its cursor. A null cursor with `streaming: false` means the result is a fresh screen sample. |
+| What status did the shell command return? | `pane.waitForCommand({ send, timeoutMs })` waits for command markers from the shell. A rendered prompt alone cannot supply the exit status. |
+
 Run the diagnostic from the repository root after building the library. It
 starts Bash with its own prompt on a private tmux socket. It removes the socket
 and its sessions when the run finishes.
