@@ -40,6 +40,8 @@ import type { CommandTransport } from "../../src/_internal/transport/types.js";
 import * as clientModule from "../../src/client.js";
 import { Client } from "../../src/client.js";
 import type {
+  CommandOptions,
+  CommandResult,
   ConnectionAlias,
   DaemonEpoch,
   LogicalRef,
@@ -51,6 +53,14 @@ import type {
 } from "../../src/common.js";
 import type { TmuxEngine } from "../../src/engine.js";
 import type { RowWithIdentities } from "../../src/field_types.js";
+import {
+  PaneSet,
+  type PaneSetOutcome,
+  type PaneTail,
+  type TmuxBuiltinOptionName,
+  type TmuxOptionMap,
+  type TmuxOptionName,
+} from "../../src/index.js";
 import * as paneModule from "../../src/pane.js";
 import { Pane } from "../../src/pane.js";
 import type { Selection } from "../../src/selection.js";
@@ -61,6 +71,8 @@ import { Session } from "../../src/session.js";
 import {
   isSplitSize,
   splitSize,
+  type PlannedOperation,
+  type SnapshotOptions,
   type SplitCellSize,
   type SplitOptions,
   type SplitPercentage,
@@ -69,6 +81,22 @@ import {
 import * as windowModule from "../../src/window.js";
 import { Window } from "../../src/window.js";
 import type { Equal, Expect } from "./assert.js";
+
+type _ServerOptionIsScoped = Expect<
+  Equal<"escape-time" extends TmuxBuiltinOptionName<"server"> ? true : false, true>
+>;
+type _SessionOptionExcludesServer = Expect<
+  Equal<"escape-time" extends TmuxOptionName<"session"> ? true : false, false>
+>;
+type _UserOption = Expect<
+  Equal<"@stage cost*" extends TmuxOptionName<"pane"> ? true : false, true>
+>;
+type _ArrayElement = Expect<
+  Equal<"command-alias[2]" extends TmuxOptionName<"server"> ? true : false, true>
+>;
+type _ReadSessionOptions = Expect<
+  Equal<ReturnType<Session["showOptions"]>, Promise<TmuxOptionMap<"session">>>
+>;
 
 type ExpectedServerOptions = {
   readonly colors?: 256;
@@ -92,6 +120,7 @@ type ExpectedRuntimeContextOptions = {
   readonly connectionAlias: ConnectionAlias;
   readonly daemonEpoch: DaemonEpoch;
   readonly engine?: CommandTransport;
+  readonly endpointTransport?: CommandTransport;
   readonly timeoutMs?: number;
   readonly transport: CommandTransport;
 };
@@ -102,6 +131,7 @@ type ExpectedRuntimeContext = {
   readonly connectionAlias: ConnectionAlias;
   readonly daemonEpoch: DaemonEpoch;
   readonly engine: CommandTransport | undefined;
+  readonly endpointTransport: CommandTransport;
   readonly timeoutMs: number | undefined;
   readonly transport: CommandTransport;
 };
@@ -159,7 +189,9 @@ type _ServerFields = Expect<
 >;
 
 type _ClientModule = Expect<Equal<keyof typeof clientModule, "Client">>;
-type _PaneModule = Expect<Equal<keyof typeof paneModule, "Pane">>;
+type _PaneModule = Expect<
+  Equal<keyof typeof paneModule, "Pane" | "waitForAllPaneText" | "waitForAnyPaneText">
+>;
 type _SessionModule = Expect<Equal<keyof typeof sessionModule, "Session">>;
 type _WindowModule = Expect<Equal<keyof typeof windowModule, "Window">>;
 type _ServerModule = Expect<Equal<keyof typeof serverModule, "Server">>;
@@ -243,8 +275,12 @@ type _PaneWindow = Expect<Equal<Pane["window"], Window | undefined>>;
 // re-narrow what it already knew.
 type _ClientRefreshed = Expect<Equal<Client["refreshed"], () => Promise<Client>>>;
 type _PaneRefreshed = Expect<Equal<Pane["refreshed"], () => Promise<Pane>>>;
-type _SessionRefreshed = Expect<Equal<Session["refreshed"], () => Promise<Session>>>;
-type _WindowRefreshed = Expect<Equal<Window["refreshed"], () => Promise<Window>>>;
+type _SessionRefreshed = Expect<
+  Equal<Session["refreshed"], (options?: SnapshotOptions) => Promise<Session>>
+>;
+type _WindowRefreshed = Expect<
+  Equal<Window["refreshed"], (options?: SnapshotOptions) => Promise<Window>>
+>;
 
 // `sameTmuxIdAs` takes its own model rather than `unknown`: comparing raw ids
 // across models is a question with no useful answer, and the type says so.
@@ -473,3 +509,106 @@ export const boundable: readonly Promise<unknown>[] = [
   cancelPane.sendKeys("x", { timeoutMs: 1_000 }),
   cancelServer.newSession({ timeoutMs: 1_000 }),
 ];
+
+const paneGroup = new PaneSet([cancelPane, cancelPane] as const);
+export const groupCaptures: Promise<readonly PaneSetOutcome<readonly string[]>[]> =
+  paneGroup.capture({ signal: abort, timeoutMs: 100 });
+export const groupSubmissions: Promise<readonly PaneSetOutcome<undefined>[]> = paneGroup.sendKeys(
+  "go",
+  {
+    literal: true,
+    enter: false,
+    signal: abort,
+  },
+);
+type CaptureSlot = Awaited<typeof groupCaptures>[number];
+type CompleteSlot = Extract<CaptureSlot, { status: "complete" }>;
+type FailedSlot = Extract<CaptureSlot, { status: "failed" }>;
+type SkippedSlot = Extract<CaptureSlot, { status: "skipped" }>;
+type UnknownSlot = Extract<CaptureSlot, { status: "unknown" }>;
+type _CompleteReply = Expect<Equal<CompleteSlot["delivery"], "replied">>;
+type _CompleteResult = Expect<Equal<CompleteSlot["result"], CommandResult>>;
+type _CompleteCapture = Expect<Equal<CompleteSlot["value"], readonly string[]>>;
+type _FailedDelivery = Expect<Equal<FailedSlot["delivery"], "not_started" | "replied">>;
+type _FailedError = Expect<Equal<Pick<FailedSlot, "error">, { readonly error: unknown }>>;
+type _FailedValue = Expect<Equal<FailedSlot["value"], undefined>>;
+type _SkippedDelivery = Expect<Equal<SkippedSlot["delivery"], "not_started">>;
+type _UnknownDelivery = Expect<Equal<UnknownSlot["delivery"], "indeterminate" | "written">>;
+// @ts-expect-error target order is retained as a readonly list.
+paneGroup.panes.push(cancelPane);
+// @ts-expect-error groups accept pane handles, not raw ids.
+void new PaneSet(["%0"]);
+// A plan carries the two options its direct call honours, and says whether it
+// needs the batch's final snapshot to resolve.
+type _PlanCarriesOptions = Expect<
+  Equal<
+    PlannedOperation<unknown>["options"],
+    Pick<CommandOptions, "signal" | "timeoutMs"> | undefined
+  >
+>;
+type _PlanDeclaresSnapshot = Expect<
+  Equal<PlannedOperation<unknown>["needsSnapshot"], boolean | undefined>
+>;
+export const plannedWithOptions: readonly PlannedOperation<unknown>[] = [
+  cancelSession.plan.newWindow({ signal: abort, timeoutMs: 1_000 }),
+  cancelWindow.plan.split({ signal: abort, timeoutMs: 1_000 }),
+];
+
+// A plan that declares `needsSnapshot: false` is resolved without a snapshot,
+// so reading one is a compile error rather than a crash on `undefined`.
+export const snapshotFree: PlannedOperation<void> = {
+  argv: ["kill-session"],
+  needsSnapshot: false,
+  // @ts-expect-error a snapshot-free resolver is handed none
+  resolve: (snapshot) => void snapshot.sessions,
+};
+export const snapshotFreeIgnoring: PlannedOperation<void> = {
+  argv: ["kill-session"],
+  needsSnapshot: false,
+  resolve: () => undefined,
+};
+export const snapshotReading: PlannedOperation<number> = {
+  argv: ["list-sessions"],
+  resolve: (snapshot) => snapshot.sessions.count(),
+};
+
+// Mixed plans keep their own result type through `batch`.
+export const mixedBatch = cancelServer.batch([
+  cancelSession.plan.kill(),
+  cancelSession.plan.newWindow(),
+  cancelWindow.plan.split(),
+  snapshotReading,
+]);
+type _MixedBatchResult = Expect<Equal<Awaited<typeof mixedBatch>, [void, Window, Pane, number]>>;
+
+// A plan describes a command without running it, so it cannot be fed stdin.
+export const refusedStdin = [
+  // @ts-expect-error stdin belongs to a direct call
+  cancelSession.plan.newWindow({ stdin: "x" }),
+  // @ts-expect-error stdin belongs to a direct call
+  cancelWindow.plan.split({ stdin: "x" }),
+  // @ts-expect-error stdin belongs to a direct call
+  cancelPane.plan.split({ stdin: "x" }),
+];
+declare const hookServer: Server;
+declare const hookSession: Session;
+declare const hookPane: Pane;
+declare const hookWindow: Window;
+void hookServer.setHook("window-renamed", "display-message hi");
+void hookSession.setHook("after-new-window[4]", "display-message hi");
+void hookPane.setHook("@custom", "display-message hi");
+void hookWindow.setHook("pane-title-changed", "display-message hi");
+// @ts-expect-error The pane cannot store a session hook.
+void hookPane.setHook("after-new-window", "display-message hi");
+// @ts-expect-error Built-in hooks use their full names.
+void hookServer.setHook("window-renmaed", "display-message hi");
+// @ts-expect-error The session's hook map has no window hook key.
+void hookSession.showHooks().then((hooks) => hooks.get("window-renamed"));
+
+declare const retainedTail: PaneTail;
+// @ts-expect-error A bare tail has no idle eviction policy.
+retainedTail.idleMs(0);
+// @ts-expect-error Expiry belongs to the caller that owns the observation.
+retainedTail.close("expired");
+// @ts-expect-error Hub shutdown belongs to the hub.
+retainedTail.close("hub_closed");

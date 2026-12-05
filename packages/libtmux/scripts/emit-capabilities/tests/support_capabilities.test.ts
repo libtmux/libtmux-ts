@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
+import { CATALOGUE_UPDATES } from "../../../src/_generated/tmux_catalogue.js";
 import { parseTmuxVersion } from "../../../src/_internal/runtime/tmux_version.js";
 import {
   CAPABILITIES,
@@ -17,12 +18,42 @@ import { MANIFEST_PATH } from "../emit-capabilities.js";
 const version = parseTmuxVersion;
 
 describe("support.capabilities", () => {
+  test("the quickstart version table agrees with the capability catalog", async () => {
+    const readme = await readFile(new URL("../../../../../README.md", import.meta.url), "utf8");
+    const section = /^## Choose a tmux version\n([\s\S]*?)(?=^## )/mu.exec(readme)?.[1] ?? "";
+    const versions = Array.from(
+      section.matchAll(/^\|\s*\[[^\]]+\]\(([^)]+)\)\s*\|\s*([\d.]+[a-z]?)\s*\|$/gmu),
+      (row) => [row[1], row[2]],
+    );
+    const manifest = capabilityManifest();
+    const floors = new Map(manifest.capabilities.map(({ id, since }) => [id, since]));
+    const control = floors.get("control-mode");
+    const program = floors.get("program-run");
+    expect(control).toBeDefined();
+    expect(program).toBeDefined();
+    expect(versions).toEqual([
+      ["#quickstart", manifest.floor.minimum],
+      ["#watch-tmux-change", control],
+      ["examples/program/README.md", program],
+    ]);
+  });
+
   test("the committed manifest is the registry", async () => {
     expect(await readFile(MANIFEST_PATH, "utf8")).toBe(renderCapabilityManifest());
   });
 
   test("names the floor the package enforces", () => {
     expect(capabilityManifest().floor.minimum).toBe(MINIMUM_TMUX);
+  });
+
+  test("covers the supported release matrix with pinned sources", async () => {
+    const matrix = await readFile(
+      new URL("../../../../../.github/ci-matrix.txt", import.meta.url),
+      "utf8",
+    );
+    const supported = [...matrix.matchAll(/^supported (\S+)$/gmu)].map((row) => row[1]!);
+    expect(CATALOGUE_UPDATES.map(({ release }) => release)).toEqual(supported);
+    for (const update of CATALOGUE_UPDATES) expect(update.revision).toMatch(/^[a-f0-9]{40}$/u);
   });
 
   test("keeps ids unique and kebab-case", () => {

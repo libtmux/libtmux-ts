@@ -20,7 +20,7 @@
 
 [![@libtmux/mcp](https://img.shields.io/npm/v/@libtmux/mcp?label=%40libtmux%2Fmcp)](https://www.npmjs.com/package/@libtmux/mcp)
 [![typescript](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml/badge.svg)](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml)
-[![tmux](https://img.shields.io/badge/tmux-3.3a%E2%80%933.8-1bb91f)](../../.github/workflows/typescript.yml)
+[![tmux](https://img.shields.io/badge/tmux-3.3a%E2%80%933.8-1bb91f)](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/en/ts/latest/mcp/)
 
@@ -116,6 +116,11 @@ Ask the client to call `list_sessions`, then read
 [`tmux://capabilities`][res-capabilities] to see which tools it was offered. The
 [connection guide][guide-verify-and-expand-the-surface] shows the same check.
 
+Call [`get_server_info`][tool-get_server_info] for the connected daemon's version,
+library feature availability and active workarounds. Each feature names its
+minimum release, decision and reason. These describe core library operations;
+the tools this MCP process enables remain listed in `tmux://capabilities`.
+
 ### `bun packages/mcp/src/server.ts`: run it from a clone
 
 ```console
@@ -124,7 +129,7 @@ $ bun packages/mcp/src/server.ts
 
 Repository contributors can preview, apply, and exactly revert registrations
 across supported clients with the
-[native MCP swap helper](../../scripts/mcp_swap/README.md).
+[native MCP swap helper](https://github.com/libtmux/libtmux-ts/blob/master/scripts/mcp_swap/README.md).
 
 ### [`createTmuxMcpServer`][mcpref-mcp-server-createtmuxmcpserver]: run it inside your own program
 
@@ -312,7 +317,9 @@ $ LIBTMUX_TOOLSETS=inspect,execute npx -y @libtmux/mcp@0.1.4
 inclusions makes a smaller purpose-built surface:
 
 ```console
-$ LIBTMUX_TOOLSETS= LIBTMUX_TOOLS=list_sessions,capture_pane npx -y @libtmux/mcp@0.1.4
+$ LIBTMUX_TOOLSETS= \
+    LIBTMUX_TOOLS=list_sessions,capture_pane \
+    npx -y @libtmux/mcp@0.1.4
 ```
 
 - Exclusions always win, including inside
@@ -385,8 +392,24 @@ What tells one tool from another is its capability row in
 | [`get_session_info`][tool-get_session_info]           | One session's metadata                        |
 | [`get_window_info`][tool-get_window_info]             | One window's metadata                         |
 | [`get_pane_info`][tool-get_pane_info]                 | One pane's metadata                           |
-| [`find_pane_by_position`][tool-find_pane_by_position] | The pane at a window coordinate               |
+| [`find_pane_by_position`][tool-find_pane_by_position] | The visible pane at a window corner           |
 
+For a layout view, call `list_panes` with the window ID.
+
+```text
+list_panes  window=@1
+```
+
+A lower-right pane in an 80×24 window might have these fields in `panes`.
+
+```json
+{ "id": "%3", "left": 41, "top": 13, "width": 39, "height": 11 }
+```
+
+- Structured pane rows report `left` and `top` as zero-based column and row
+  offsets within the window. A zoomed pane reports its expanded geometry,
+  including any offset for pane border status. Hidden panes keep their tiled
+  offsets and dimensions.
 - Pane rows identify the active pane, the MCP caller's pane when that identity
   can be proven, and panes watched by attached clients.
 - A write or teardown call refuses the server's own pane unless `force` confirms
@@ -418,7 +441,8 @@ search_panes  pattern='Listening on'  scrollbackLines=200
 ```
 
 - A search is bounded across the whole socket. The result names the aggregate
-  limit that stopped it; narrow by session, window, or pane instead of retrying.
+  limit that stopped it. Pass `session` to narrow the search, or use
+  `capture_pane` to read a known pane.
 - [The limits](docs/contracts.md#reading-panes-and-limits).
 
 ### [`capture_pane`][tool-capture_pane]: read the rendered screen
@@ -501,13 +525,16 @@ program wrote, with no command line or echo.
 run_program  argv=["git","status","--short"]  timeoutMs=20000
 ```
 
-From a client, as [`examples/mcp-agent`](../../examples/mcp-agent/mcp-agent.ts)
+From a client, as [`examples/mcp-agent`](https://github.com/libtmux/libtmux-ts/blob/master/examples/mcp-agent/mcp-agent.ts)
 calls it with a stdin:
 
 <!-- runs: examples/mcp-agent/mcp-agent.ts -->
 
 ```ts
-const ran = await callTool<CommandResult>(client, "run_program", { argv, input });
+const ran = await callTool<CommandResult>(client, "run_program", {
+  argv,
+  input,
+});
 ```
 
 - `argv` runs as given: no shell parses it, so `$HOME` and `*` reach the program
@@ -547,7 +574,7 @@ const ran = await callTool<CommandResult>(client, "run_program", { argv, input }
 cuts short. A build or a server that runs longer is started, read as it
 writes, and stopped.
 
-From a client, as [`examples/mcp-agent`](../../examples/mcp-agent/mcp-agent.ts)
+From a client, as [`examples/mcp-agent`](https://github.com/libtmux/libtmux-ts/blob/master/examples/mcp-agent/mcp-agent.ts)
 calls them; `callTool` there returns a result's `structuredContent`:
 
 <!-- runs: examples/mcp-agent/mcp-agent.ts -->
@@ -561,19 +588,27 @@ interface Read {
   readonly outputComplete: boolean;
   readonly text: string;
 }
-const { programId } = await callTool<{ programId: string }>(client, "start_program", { argv });
+const { programId } = await callTool<{ programId: string }>(
+  client,
+  "start_program",
+  { argv },
+);
 let text = "";
 let read: Read;
 try {
   read = await callTool<Read>(client, "read_program", { programId });
   text = read.text;
   while (!read.ended) {
-    read = await callTool<Read>(client, "read_program", { cursor: read.cursor, programId });
+    read = await callTool<Read>(client, "read_program", {
+      cursor: read.cursor,
+      programId,
+    });
     text += read.text;
   }
 } finally {
-  // A failed stop must not hide a failed read; the lifetime ends the program either way.
-  await callTool(client, "stop_program", { programId }).catch(() => undefined);
+  // Keep the read error if stopping fails. The lease ends the program.
+  const stopping = callTool(client, "stop_program", { programId });
+  await stopping.catch(() => undefined);
 }
 ```
 
@@ -603,8 +638,9 @@ try {
 
 ### [`run_shell_command`][tool-run_shell_command]: run a command and get its exit status
 
-`run_shell_command` sends a framed command to a pane, waits through tmux's
-notifications, and returns `exitStatus`, `outcome`, and the output in one call.
+`run_shell_command` sends a framed command to a pane and returns `exitStatus`,
+`outcome`, and the output in one call. It observes tmux's notifications when
+available and falls back to capturing the rendered pane.
 
 ```text
 run_shell_command  paneId=%1  command='make test'  timeoutMs=60000
@@ -614,10 +650,16 @@ run_shell_command  paneId=%1  command='make test'  timeoutMs=60000
   csh, and PowerShell are refused, even with `force`.
 - The command runs in a subshell: its `cd`, `export`, functions, and traps do
   not reach the parent shell.
-- A `timed_out` outcome means the command may still be running. Keep observing
-  it; do not run it again.
-- The pane is checked twice and the command dispatched once. That is not an
-  atomic tmux transaction, so another process can still race the final check.
+- If `timed_out` leaves `stillRunning: true`, wait for the command to finish or
+  recover the pane. To interrupt the command, call `send_keys` with
+  `keys: "C-c"` and `enter: false`. For a program reading terminal input, use
+  `keys: "C-d"` and `enter: false` to send EOF.
+- If the command keeps running, `respawn_pane` with `killFirst: true` replaces
+  its process and keeps the pane ID. After the command ends or the pane
+  restarts, a new `run_shell_command` can use the same pane.
+- The server checks input policy before reserving the pane and again before
+  staging or sending the wrapper. Another process can change the pane after
+  the final check.
 - [Framing and checks](docs/contracts.md#run_shell_command-framing-and-checks)
   and the [commands topic][topic-commands-waits-and-cursors].
 
@@ -660,7 +702,7 @@ second only to notice a kill, which fires no event.
 wait_for_exit  paneId=%3  timeoutMs=20000
 ```
 
-From a client, as [`examples/mcp-agent`](../../examples/mcp-agent/mcp-agent.ts)
+From a client, as [`examples/mcp-agent`](https://github.com/libtmux/libtmux-ts/blob/master/examples/mcp-agent/mcp-agent.ts)
 calls it:
 
 <!-- runs: examples/mcp-agent/mcp-agent.ts -->
@@ -757,12 +799,12 @@ swap_pane  paneId=%1  otherPaneId=%2
 
 ### [`create_session`][tool-create_session] and [`resize_window`][tool-resize_window]: size a detached session
 
-A detached session has no client to size it, so tmux gives it 80 columns and
-every program in it formats to that. A program that formats to its terminal
-width truncates at the source.
+`create_session` accepts `width` and `height` in cells. Give a detached
+session enough columns for programs that format their output to the terminal.
 
-`create_session` takes `width` and `height`, and `resize_window` changes one
-afterwards. `resize_pane` only redistributes space inside a window.
+`resize_window` sets the window’s local `window-size` to `manual`. Later
+client resizes leave its size alone. To resume the inherited sizing policy,
+run `tmux set-option -wu -t <window-id> window-size` on the same server.
 
 ```text
 create_session  name=build  width=200  height=50
@@ -824,7 +866,9 @@ set_history_limit  lines=10000
 explicitly selected server does not get by default. Name it to opt in:
 
 ```console
-$ LIBTMUX_SOCKET=agent LIBTMUX_TOOLSETS=inspect,teardown npx -y @libtmux/mcp@0.1.4
+$ LIBTMUX_SOCKET=agent \
+    LIBTMUX_TOOLSETS=inspect,teardown \
+    npx -y @libtmux/mcp@0.1.4
 ```
 
 - These tools refuse to end the pane hosting the MCP process unless `force`
@@ -992,17 +1036,17 @@ const mcp = createTmuxMcpServer(serverFromEnvironment());
 
 ## See also
 
-| Link                                       | What it is                                      |
-| ------------------------------------------ | ----------------------------------------------- |
-| [API reference][mcp-api-reference]         | Every exported identifier, one page each        |
-| [Tools][tools-index]                       | One page per tool                               |
-| [Connection guide][guide-connect-a-client] | Launch from a client on a named socket          |
-| [Topics][mcp-topics]                       | Toolsets, pane input, cursors                   |
-| [Examples][mcp-examples]                   | Calls and a complete in-memory program          |
-| [`docs/contracts.md`](docs/contracts.md)   | The long contracts behind the short rules above |
-| [`AGENTS.md`](AGENTS.md)                   | Rules for working on this package               |
-| [`CHANGELOG.md`](CHANGELOG.md)             | What each release changed                       |
-| [`../libtmux/`](../libtmux/)               | The library this serves                         |
+| Link                                                                                    | What it is                                      |
+| --------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| [API reference][mcp-api-reference]                                                      | Every exported identifier, one page each        |
+| [Tools][tools-index]                                                                    | One page per tool                               |
+| [Connection guide][guide-connect-a-client]                                              | Launch from a client on a named socket          |
+| [Topics][mcp-topics]                                                                    | Toolsets, pane input, cursors                   |
+| [Examples][mcp-examples]                                                                | Calls and a complete in-memory program          |
+| [`docs/contracts.md`](docs/contracts.md)                                                | The long contracts behind the short rules above |
+| [`AGENTS.md`](https://github.com/libtmux/libtmux-ts/blob/master/packages/mcp/AGENTS.md) | Rules for working on this package               |
+| [`CHANGELOG.md`](CHANGELOG.md)                                                          | What each release changed                       |
+| [`../libtmux/`](https://github.com/libtmux/libtmux-ts/tree/master/packages/libtmux)     | The library this serves                         |
 
 ## License
 

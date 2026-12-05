@@ -1,5 +1,6 @@
 import { types as nodeTypes } from "node:util";
 import type { DeliveryStatus } from "./common.js";
+import type { PaneCaptureObservation } from "./types.js";
 
 /**
  * The criteria a lookup was given, carried on the error it raised.
@@ -154,15 +155,19 @@ export type LibTmuxErrorCode =
   | "MultipleObjectsError"
   | "NoMatchError"
   | "ObjectNotFoundError"
+  | "PaneCaptureWaitError"
   | "QueryValidationError"
   | "OutputLostError"
   | "ProgramStartError"
   | "ServerNotLocalError"
   | "StreamLimitError"
+  | "TmuxAcquisitionError"
+  | "TmuxBatchError"
   | "TmuxCommandError"
   | "TmuxObjectNotFoundError"
   | "TmuxServerRestartedError"
   | "TmuxTransportError"
+  | "UnsupportedCellCaptureError"
   | "VersionTooLowError"
   | "WaitTimeoutError";
 
@@ -207,6 +212,38 @@ export class LibTmuxError extends Error {
     return this.subcommand === undefined
       ? `${this.name}: ${this.message}`
       : `${this.subcommand}: ${this.message}`;
+  }
+}
+
+type BatchPhase = "command" | "snapshot" | "resolve";
+
+/**
+ * A batch stopped during its commands, its final snapshot, or result resolution.
+ *
+ * The count belongs to this invocation even when another batch throws the same
+ * cause. The cause can be any JavaScript value.
+ */
+export class TmuxBatchError extends LibTmuxError {
+  static override readonly code: LibTmuxErrorCode = "TmuxBatchError";
+
+  /** The failure this batch encountered, kept by reference. */
+  declare readonly cause: unknown;
+  /** How many commands replied successfully before the failure. */
+  readonly applied: number;
+  /** The phase that failed. */
+  readonly phase: BatchPhase;
+
+  constructor(phase: BatchPhase, applied: number, cause: unknown) {
+    const message: unknown = nodeTypes.isNativeError(cause)
+      ? Object.getOwnPropertyDescriptor(cause, "message")?.value
+      : cause;
+    super(typeof message === "string" ? message : `batch failed during ${phase}`, {
+      subcommand: "batch",
+    });
+    Object.defineProperty(this, "cause", { value: cause });
+    this.applied = applied;
+    this.phase = phase;
+    Object.freeze(this);
   }
 }
 
@@ -433,6 +470,23 @@ export class WaitTimeoutError extends LibTmuxError {
   static override readonly code: LibTmuxErrorCode = "WaitTimeoutError";
 }
 
+/** A failed pane capture wait, with its original cause and latest sample. */
+export class PaneCaptureWaitError extends LibTmuxError {
+  static override readonly code: LibTmuxErrorCode = "PaneCaptureWaitError";
+
+  readonly lastObservation: PaneCaptureObservation | undefined;
+
+  constructor(message: string, cause: unknown, lastObservation?: PaneCaptureObservation) {
+    super(message, { cause });
+    this.lastObservation = lastObservation;
+  }
+}
+
+/** Cell capture requires a qualified native export and its bounded local transport. */
+export class UnsupportedCellCaptureError extends LibTmuxError {
+  static override readonly code: LibTmuxErrorCode = "UnsupportedCellCaptureError";
+}
+
 /**
  * A program's stream copy reached `maxStreamBytes` and stopped. Everything up
  * to the limit was yielded first; the program runs on, uncopied.
@@ -442,9 +496,8 @@ export class StreamLimitError extends LibTmuxError {
 }
 
 /**
- * A program's output ended without the run's end mark: tmux removed the pane
- * before reading its last output, or something killed its process group.
- * What arrived was yielded first.
+ * A program's output copy ended early or a pane text match lost continuity.
+ * For a program, the stream yields all received output before raising.
  */
 export class OutputLostError extends LibTmuxError {
   static override readonly code: LibTmuxErrorCode = "OutputLostError";
@@ -489,7 +542,7 @@ export class MultipleMatchesError extends MultipleObjectsError {
   static override readonly code: LibTmuxErrorCode = "MultipleMatchesError";
 }
 
-/** @deprecated Use {@link QueryValidationReason}. Removed at `0.1.0`. */
+/** @deprecated Use {@link QueryValidationReason}. Exported in 0.1.x; no removal is scheduled. */
 export type QueryValidationErrorCode = QueryValidationReason;
 
 /**
@@ -547,8 +600,10 @@ export class QueryValidationError extends LibTmuxError {
  * carries a condition on the daemon's pid and start time and takes a branch
  * that refuses instead of running.
  *
- * `delivery` is always `not_started`: the whole point of the condition is that
- * a refused command never ran, so retrying against a fresh handle is safe.
+ * A refusal before a command runs has `delivery: "not_started"`. When a
+ * batch's commands reply and its resolving snapshot comes from a replacement
+ * daemon, {@link TmuxBatchError} carries the command count and this cause has
+ * `delivery: "replied"`.
  *
  * ```ts
  * try {
@@ -563,11 +618,15 @@ export class QueryValidationError extends LibTmuxError {
 export class TmuxServerRestartedError extends LibTmuxError {
   static override readonly code: LibTmuxErrorCode = "TmuxServerRestartedError";
 
-  /** How far the refused command got, which is nowhere. */
-  readonly delivery: DeliveryStatus = "not_started";
+  /** Whether tmux refused the command or replied before resolution failed. */
+  readonly delivery: DeliveryStatus;
 
-  constructor(message: string, options: ExceptionOptions = {}) {
+  constructor(
+    message: string,
+    options: ExceptionOptions & { readonly delivery?: "not_started" | "replied" } = {},
+  ) {
     super(message, options);
+    this.delivery = options.delivery ?? "not_started";
   }
 }
 
@@ -613,17 +672,17 @@ export class TmuxCommandError extends LibTmuxError {
   }
 }
 
-/** @deprecated Use {@link LibTmuxError}. Removed at `0.1.0`. */
+/** @deprecated Use {@link LibTmuxError}. Exported in 0.1.x; no removal is scheduled. */
 export { LibTmuxError as LibTmuxException };
-/** @deprecated Use {@link ObjectNotFoundError}. Removed at `0.1.0`. */
+/** @deprecated Use {@link ObjectNotFoundError}. Exported in 0.1.x; no removal is scheduled. */
 export { ObjectNotFoundError as ObjectDoesNotExist };
-/** @deprecated Use {@link MultipleObjectsError}. Removed at `0.1.0`. */
+/** @deprecated Use {@link MultipleObjectsError}. Exported in 0.1.x; no removal is scheduled. */
 export { MultipleObjectsError as MultipleObjectsReturned };
-/** @deprecated Use {@link TmuxObjectNotFoundError}. Removed at `0.1.0`. */
+/** @deprecated Use {@link TmuxObjectNotFoundError}. Exported in 0.1.x; no removal is scheduled. */
 export { TmuxObjectNotFoundError as TmuxObjectDoesNotExist };
-/** @deprecated Use {@link VersionTooLowError}. Removed at `0.1.0`. */
+/** @deprecated Use {@link VersionTooLowError}. Exported in 0.1.x; no removal is scheduled. */
 export { VersionTooLowError as VersionTooLow };
-/** @deprecated Use {@link WaitTimeoutError}. Removed at `0.1.0`. */
+/** @deprecated Use {@link WaitTimeoutError}. Exported in 0.1.x; no removal is scheduled. */
 export { WaitTimeoutError as WaitTimeout };
-/** @deprecated Use {@link TmuxServerRestartedError}. Removed at `0.1.0`. */
+/** @deprecated Use {@link TmuxServerRestartedError}. Exported in 0.1.x; no removal is scheduled. */
 export { TmuxServerRestartedError as TmuxServerRestarted };

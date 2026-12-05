@@ -41,6 +41,7 @@ interface TypeScriptConfig {
 const expectedScripts = {
   build: "bun run generate:check && rm -rf dist && tsc -p tsconfig.build.json",
   capabilities: "bun scripts/emit-capabilities/emit-capabilities.ts --write",
+  "capabilities:catalogue": "bun scripts/emit-capabilities/generate-catalogue.ts",
   "capabilities:check": "bun scripts/emit-capabilities/emit-capabilities.ts --check",
   format: "oxfmt --write .",
   "format:check": "oxfmt --check .",
@@ -172,11 +173,12 @@ describe("package contract", () => {
     }
   });
 
-  test("publishes only ESM root and package metadata entrypoints", async () => {
+  test("publishes the declared ESM entrypoints", async () => {
     const packageManifest = await readJson<PackageManifest>("package.json");
 
     // The root entrypoint is the surface a consumer actually imports.
     expect(Object.keys(await import("../../src/index.js")).toSorted()).toEqual([
+      "ActivityJournal",
       "Client",
       "LibTmuxError",
       "LibTmuxException",
@@ -190,7 +192,10 @@ describe("package contract", () => {
       "OptionScope",
       "OutputLostError",
       "Pane",
+      "PaneCaptureWaitError",
       "PaneDirection",
+      "PaneSet",
+      "PaneTail",
       "Program",
       "ProgramStartError",
       "QueryValidationError",
@@ -199,25 +204,42 @@ describe("package contract", () => {
       "ServerNotLocalError",
       "Session",
       "StreamLimitError",
+      "TmuxAcquisitionError",
       "TmuxCommandError",
       "TmuxServerRestarted",
       "TmuxServerRestartedError",
       "TmuxTransportError",
+      "UnsupportedCellCaptureError",
       "VersionTooLow",
       "VersionTooLowError",
       "WaitTimeout",
       "WaitTimeoutError",
       "Window",
       "WindowDirection",
+      "adoptPane",
+      "adoptSession",
+      "adoptWindow",
       "assertSupportedTmux",
+      "capabilityManifest",
       "compileBoundedRegex",
       "decodeWhereDocument",
       "encodeWhereDocument",
+      "findOrCreatePane",
+      "findOrCreateSession",
+      "findOrCreateWindow",
+      "hookNames",
       "isSafeInteger",
       "isSplitSize",
       "isTmuxName",
+      "ownPane",
+      "ownSession",
+      "ownWindow",
       "safeInteger",
       "splitSize",
+      "tmuxCatalogue",
+      "waitForAllPaneText",
+      "waitForAnyPaneText",
+      "withOwned",
     ]);
     expect(packageManifest.name).toBe("libtmux");
     // Stable and prerelease manifests share the same coordinated release path.
@@ -267,6 +289,7 @@ describe("package contract", () => {
       "assets",
       "CHANGELOG.md",
       "dist",
+      "docs",
       "!dist/_internal/test",
       "src",
       "!src/_internal/test",
@@ -276,6 +299,7 @@ describe("package contract", () => {
     expect(Object.keys(packageManifest.exports)).toEqual([
       ".",
       "./package.json",
+      "./capabilities",
       "./common",
       "./errors",
       "./exc",
@@ -286,10 +310,15 @@ describe("package contract", () => {
       "./session",
       "./window",
       "./pane",
+      "./pane-set",
+      "./pane-tail",
       "./program",
+      "./activity-journal",
       "./client",
       "./selection",
+      "./lifecycle",
       "./engine",
+      "./shell-command",
       "./testing",
     ]);
     expect(packageManifest.exports["."]).toEqual({
@@ -299,6 +328,12 @@ describe("package contract", () => {
       default: "./dist/index.js",
     });
     expect(packageManifest.exports["./package.json"]).toBe("./package.json");
+    expect(packageManifest.exports["./capabilities"]).toEqual({
+      types: "./dist/capabilities.d.ts",
+      bun: "./src/capabilities.ts",
+      import: "./dist/capabilities.js",
+      default: "./dist/capabilities.js",
+    });
     expect(packageManifest.exports["./common"]).toEqual({
       types: "./dist/common.d.ts",
       bun: "./src/common.ts",
@@ -335,7 +370,34 @@ describe("package contract", () => {
       import: "./dist/field_types.js",
       default: "./dist/field_types.js",
     });
-    for (const model of ["server", "session", "window", "pane", "client", "selection", "engine"]) {
+    expect(packageManifest.exports["./shell-command"]).toEqual({
+      types: "./dist/shell-command.d.ts",
+      bun: "./src/shell-command.ts",
+      import: "./dist/shell-command.js",
+      default: "./dist/shell-command.js",
+    });
+    expect(packageManifest.exports["./activity-journal"]).toEqual({
+      types: "./dist/activity_journal.d.ts",
+      bun: "./src/activity_journal.ts",
+      import: "./dist/activity_journal.js",
+      default: "./dist/activity_journal.js",
+    });
+    expect(packageManifest.exports["./pane-tail"]).toEqual({
+      types: "./dist/pane_tail.d.ts",
+      bun: "./src/pane_tail.ts",
+      import: "./dist/pane_tail.js",
+      default: "./dist/pane_tail.js",
+    });
+    for (const model of [
+      "server",
+      "session",
+      "window",
+      "pane",
+      "client",
+      "selection",
+      "lifecycle",
+      "engine",
+    ]) {
       expect(packageManifest.exports[`./${model}`]).toEqual({
         types: `./dist/${model}.d.ts`,
         bun: `./src/${model}.ts`,
@@ -432,7 +494,7 @@ describe("package contract", () => {
    * `0.1.0` is where every one in this package goes: the alphas precede it,
    * and semantic versioning starts applying there.
    */
-  test("names a removal point on every deprecation", async () => {
+  test("says what is true of every deprecation in this release", async () => {
     const root = new URL("../../src/", import.meta.url).pathname;
     const missing: string[] = [];
     let tags = 0;
@@ -442,7 +504,7 @@ describe("package contract", () => {
       for (const block of text.matchAll(/\/\*\*[\s\S]*?\*\//gu)) {
         if (!block[0].includes("@deprecated")) continue;
         tags += 1;
-        if (!/Removed at `0\.1\.0`/u.test(block[0])) {
+        if (!/Exported in 0\.1\.x; no removal is scheduled\./u.test(block[0])) {
           missing.push(`${relative}: ${block[0].replaceAll(/\s+/gu, " ").slice(0, 70)}`);
         }
       }
@@ -635,6 +697,7 @@ describe("package contract", () => {
   type SessionId,
   type SessionIdInput,
   type SessionWhere,
+  type TmuxFormatSupport,
   type WindowId,
   type WindowIdInput,
 } from "libtmux";
@@ -674,6 +737,19 @@ const paneIdFromDecoder: PaneId = decodedPaneId;
 const sessionId: SessionId = rootSnapshot.sessions.one().id;
 const windowId: WindowId = rootWindow.id;
 const paneId: PaneId = rootPane.id;
+const formatSupport: Promise<TmuxFormatSupport> = rootServer.formatSupport("pane_output_generation");
+const outputGeneration: bigint | null = rootPane.outputGeneration;
+const modalPane: PaneId | null = rootWindow.modalPane;
+const rawModalPane: PaneId | "" | null = rootWindow.format.window_modal_pane;
+const observationQuery = rootSnapshot.panes.where({
+  historyAdded: 0,
+  lastOutputTime: rootPane.lastOutputTime,
+  modalFlag: false,
+  outputGeneration: { in: [9007199254740993n, "18446744073709551615"] },
+});
+const modalQuery = rootSnapshot.windows.where({ modalPane });
+// @ts-expect-error Output generations use bigint and canonical decimal text.
+rootSnapshot.panes.where({ outputGeneration: 1 });
 const rawSessionId: SessionIdInput = "$1";
 const rawWindowId: WindowIdInput = "@1";
 const rawPaneId: PaneIdInput = "%1";
@@ -703,6 +779,12 @@ void [
   rawWindowId,
   rawPaneId,
   wrongSessionId,
+  formatSupport,
+  outputGeneration,
+  modalPane,
+  rawModalPane,
+  observationQuery,
+  modalQuery,
   LibTmuxException,
   NoMatchError,
   ServerFromSubpath,

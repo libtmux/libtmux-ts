@@ -229,7 +229,7 @@ export function registerTargetTools(registry: ToolRegistry, context: ToolContext
   registry.registerTool(
     "find_pane_by_position",
     {
-      description: "Find the pane occupying a named corner of a window.",
+      description: "Find the visible pane at a window corner. A zoomed pane occupies every corner.",
       inputSchema: {
         corner: z.enum(CORNERS).describe("Which corner of the window's layout to resolve."),
         windowId: windowIdSchema,
@@ -241,13 +241,14 @@ export function registerTargetTools(registry: ToolRegistry, context: ToolContext
       const snapshot = await context.snapshot();
       const window = requireWindow(snapshot, windowId);
       if (isFailure(window)) return window;
-      const panes = snapshot.panes.toArray().filter((pane) => pane.format.window_id === window.id);
-      const found = panes.find((pane) => {
-        if (corner === "top-left") return pane.atTop && pane.atLeft;
-        if (corner === "top-right") return pane.atTop && pane.atRight;
-        if (corner === "bottom-left") return pane.atBottom && pane.atLeft;
-        return pane.atBottom && pane.atRight;
-      });
+      const found = window.zoomedFlag
+        ? window.activePane
+        : window.panes.toArray().find((pane) => {
+            if (corner === "top-left") return pane.atTop && pane.atLeft;
+            if (corner === "top-right") return pane.atTop && pane.atRight;
+            if (corner === "bottom-left") return pane.atBottom && pane.atLeft;
+            return pane.atBottom && pane.atRight;
+          });
       if (found === undefined)
         return fail({ reason: `No pane occupies ${corner} in ${windowId}.` });
       const view = await projectedPane(snapshot, found.id, context);
@@ -591,9 +592,8 @@ export function registerTargetTools(registry: ToolRegistry, context: ToolContext
   const readBatchOperationSchemas = eligibleReadBatchTools.map((tool) =>
     z
       .object({
-        arguments: z
-          .object(registry.nativeInputShape(tool))
-          .strict()
+        arguments: registry
+          .nativeInputSchema(tool)
           .optional()
           .describe(
             `Arguments for \`${tool}\`, exactly the shape it takes when called on its own.`,

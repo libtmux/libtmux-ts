@@ -18,9 +18,10 @@ or newer.
 
 A daemon older than tmux 3.3a is refused before anything is sent to it.
 `tests/integration/core_minimum.test.ts` checks that against a daemon started
-from the tmux named by `LIBTMUX_REJECTED_TMUX`, driven by the tmux on `PATH`;
-CI does not run it. Without the variable those tests skip, and
-`LIBTMUX_REQUIRE_REJECTED=1` makes a missing binary fail instead.
+from the tmux named by `LIBTMUX_REJECTED_TMUX`, driven by the tmux on `PATH`.
+The first lane for the oldest supported tmux client requires these tests
+in the full CI matrix. Locally they skip if the variable is unset.
+`LIBTMUX_REQUIRE_REJECTED=1` makes a missing binary fail.
 
 `test:node` runs the emitted `dist` on Node 22, which is the artifact a Node
 consumer gets — the `bun` export condition serves `src` only to Bun. It runs
@@ -70,6 +71,21 @@ $ just clean
 ```console
 $ just nuke
 ```
+
+### Select a socket for development commands
+
+In a trusted checkout, `mise exec -- <command>` supplies a socket name based
+on that worktree’s directory. A shell-supplied `LIBTMUX_SOCKET` overrides the
+default. Set `LIBTMUX_SOCKET_PATH` to select an absolute socket path. A path
+takes precedence over a name. Put per-machine values in the root `.env` or
+`.env.local`.
+
+From an agent shell, use the same `mise exec` command. For an MCP client whose
+working directory is elsewhere, set the socket name or path in its server
+registration. Bun also reads environment files from the directory where it
+starts. To load a root file from a package, pass its path with
+`--env-file=../../.env`. Test and documentation harnesses allocate their own
+private sockets.
 
 ## The gates
 
@@ -172,6 +188,14 @@ $ bun run test:docs
 
 All three start real tmux servers, and each fails on a server that outlives the
 block or example that made it.
+
+CI supplies each real-tmux gate with a private caller server. It fails if a
+gate contacts that server, removes its session, or resolves a socket under
+the caller's `TMUX_TMPDIR`. To run a gate with the same check:
+
+```console
+$ bun scripts/tmux_isolation/check-tmux-isolation.ts bun run test:docs
+```
 
 ### Writing an example a gate can see
 
@@ -288,9 +312,26 @@ that break specifically.
 
 ## Real tmux
 
+When adding a supported release to `.github/ci-matrix.txt`, regenerate the
+native catalogue from a local tmux source checkout containing the release
+tags. This records their source revisions.
+
+```console
+$ bun run --cwd packages/libtmux capabilities:catalogue /path/to/tmux
+```
+
 Probe before you commit. `~/.local/share/libtmux-tmux-matrix` holds the
 supported range as `<version>/bin/tmux` prefixes; point `LIBTMUX_TMUX_BUILDS`
 at it for `test:compat`.
+
+To install local tmux matrix releases (`3.0a` through `3.8`, `preview`, or git
+refs) on Linux or macOS, use
+[libtmux/mise-tmux](https://github.com/libtmux/mise-tmux) (`v0.1.0`) with
+`mise`, for example:
+
+```console
+$ mise use vfox:libtmux/mise-tmux@3.8
+```
 
 Other libtmux ports run their own suites on this machine, so everything this
 one leaves in the temporary directory is named `ltx…` and nothing else is.
@@ -317,7 +358,9 @@ repository root, each package directory and each example preload the sandbox for
 runners, the documentation gates and the install gates enter it from `testkit`,
 and the Node lane's vitest setup file joins the one `test-node.ts` entered. The
 preload releases on `SIGINT` and `SIGTERM`, which skip `afterAll`. A fixture
-refuses to start tmux in a process that is not sandboxed. A script that may
+refuses to start tmux in a process that is not sandboxed. Its default shell is
+a non-login `/bin/sh` with `ENV=/dev/null`. An explicit fixture environment
+keeps tmux’s native shell startup. A script that may
 start tmux calls `await enterSandbox()` before it does, or names the reason it
 needs none in `needsNoSandbox`, which `scripts/check-testkit-boundary.ts` holds
 it to.
@@ -400,15 +443,16 @@ connects only the account that started the run.
 
 ### Native tmux in CI
 
-Every job that needs a tmux uses the shared
-[build-tmux action](https://github.com/libtmux/.github/tree/main/actions/build-tmux)
-of `libtmux/.github`, pinned to a full commit SHA, and every `apt-get` call uses
-its [apt-get action](https://github.com/libtmux/.github/tree/main/actions/apt-get).
-Neither lives in this repository. The build-tmux README covers what the action
-does: the checksum pin of each release, how a tag, branch or commit resolves to
-one commit, the cache identity, and how a restored build is validated. A new
-release's checksum, or a change to either action, goes to that repository; then
-move the pins in `.github/workflows/typescript.yml` to the new commit.
+Every job that needs a tmux uses
+[libtmux/setup-tmux](https://github.com/libtmux/setup-tmux), pinned to a full
+commit SHA, and every `apt-get` call uses the
+[apt-get action](https://github.com/libtmux/.github/tree/main/actions/apt-get)
+of `libtmux/.github`. Neither lives in this repository. The `setup-tmux` README
+covers what the action does: prebuilt release binaries and source builds,
+checksum pins, how a tag, branch, or commit resolves to one commit, the cache
+identity, and how a restored build is validated. A new release's checksum, or a
+change to either action, goes to its repository; then move the pins in
+`.github/workflows/typescript.yml` to the new commit.
 
 The action saves a validated installation before any test runs. GitHub caches
 are immutable: repairing an invalid exact hit fixes the current job, but cannot
@@ -449,14 +493,19 @@ for that commit to pass the supported Bun, Node, package, and boundary tmux
 (`scope: edges`) gates. Set `GITHUB_EVENT_NAME=workflow_dispatch` when running
 the coordinator locally to use its dry-run mode without an npm identity.
 
-The release coordinator first requires every package version and internal
-`libtmux` dependency to agree. It then builds every npm tarball and reads
+After changing the package versions and internal `libtmux` dependencies, run
+`bun install --lockfile-only`. The release coordinator checks those versions and
+ranges against the release packages in `bun.lock` before packing. It then builds every npm tarball and reads
 every package, target version, integrity digest, and dist-tag before publishing
 any of them. It publishes those exact tarballs, then checks all registry
 artifacts and tags again. A partial rerun skips an existing version only when
 its integrity and intended tag match. A different artifact, a missing
 established package, or any registry error other than a target-version 404
 stops the release.
+
+After npm verification, the release job publishes the tag's section of
+`packages/libtmux/CHANGELOG.md` to GitHub Releases. Prerelease versions are
+marked accordingly. Rerunning the job updates the notes under the same tag.
 
 A package the registry does not hold yet carries `firstPublication` in
 `RELEASE_PACKAGES`, so a tag release does not stop on that package's absence.
@@ -472,7 +521,8 @@ before the first publication. From that reviewed checkout, preview the
 coordinator with:
 
 ```console
-$ GITHUB_EVENT_NAME=workflow_dispatch bun scripts/publish-release/publish-release.ts
+$ GITHUB_EVENT_NAME=workflow_dispatch \
+    bun scripts/publish-release/publish-release.ts
 ```
 
 A trusted publisher cannot be configured for a package the registry does not

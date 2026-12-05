@@ -25,6 +25,7 @@
     "assets",
     "CHANGELOG.md",
     "dist",
+    "docs",
     "src"
   ],
   "type": "module",

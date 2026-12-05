@@ -30,6 +30,20 @@ decoding exists to prevent.
 [The library README](../../packages/libtmux/README.md#find-sessions-windows-and-panes)
 quotes this file's criteria recipe.
 
+## Observe pane output
+
+```console
+$ bun examples/fields/observe-output.ts
+```
+
+The example starts a private server, sends input to a pane, and prints the
+state before and after the pane writes without a newline. On tmux 3.8 the
+output generation advances even though no lines enter history. On an older
+daemon the report gives its release and the required release.
+
+The [observation fields](../../packages/libtmux/docs/contracts.md#pane-output-and-history-fields)
+describe the counters, timestamps, and modal pane ID.
+
 ## Where to go next
 
 [`../quickstart/`](../quickstart/README.md) covers the same ground more

@@ -45,6 +45,46 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 
 ## Unreleased
 
+### Changes
+
+`capture_pane` and `capture_since` cancel tmux reads when the SDK client
+cancels a request, including cursor seeding and fallback capture. (#348)
+
+`get_server_info` returns `libraryFeatures` and `libraryWorkarounds` in text
+and structured results. The version, daemon PID and counts come from one
+snapshot. `tools/list` and `tmux://capabilities` describe the configured MCP
+surface. (#225)
+
+`list_panes` and `get_pane_info` report pane geometry in window coordinates.
+The text and structured responses use the same native values. (#276)
+
+- `create_session`, `create_window` and `split_window` compare the working
+  directory with the original request when its path contains `#`.
+  `split_window` can inherit a path containing `#` from its source pane. (#288)
+
+- After `run_shell_command` times out, `send_keys` accepts one nonliteral
+  `C-c` or `C-d` with `enter: false` once the server sees the wrapper
+  start in that process. The input cohort must contain only that pane.
+  `respawn_pane` with `killFirst: true` replaces the process after a timeout
+  or cancellation and frees the same pane for a new command. It refuses
+  panes in human-owned modes. (#294)
+
+MCP tools reject unknown argument names before running a call. Tool discovery
+and batched reads advertise the same strict input schemas. (#302)
+
+`search_panes` documents its session filter and how to read a pane in a
+particular window. (#314)
+
+`run_shell_command` honors its elapsed timeout when the system clock moves
+backward. If the pane dies while a timed-out command still owns a staged
+script, cleanup checks pane liveness on its usual cadence. (#327)
+
+`find_pane_by_position` returns the visible pane for every corner of a zoomed
+window. (#338)
+
+`resize_window` now describes how resizing sets the window’s sizing policy to
+`manual` and how to restore its inherited policy. (#345)
+
 ## 0.1.4 (2026-11-22)
 
 ### `@libtmux/mcp`

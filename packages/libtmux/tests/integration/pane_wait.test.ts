@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { rm } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   prepareRunRoot,
@@ -9,18 +9,25 @@ import {
   TestServer,
   makeTestDirectory,
 } from "../../src/_internal/test/testkit.js";
+import type { TmuxInvocationObserver } from "../../src/common.js";
 import {
   LibTmuxError,
   ObjectNotFoundError,
   TmuxTransportError,
+  TmuxServerRestartedError,
   VersionTooLowError,
   WaitTimeoutError,
 } from "../../src/errors.js";
+import { waitForAllPaneText, waitForAnyPaneText } from "../../src/index.js";
 import type { Pane } from "../../src/pane.js";
 import { Server } from "../../src/server.js";
+import { writeTmuxProxy } from "../support/fake_tmux.js";
 import { tmuxReaches } from "../support/tmux_release.js";
 
-async function withServer(body: (server: Server) => Promise<void>): Promise<void> {
+async function withServer(
+  body: (server: Server, fixture: TestServer) => Promise<void>,
+  onInvocation?: TmuxInvocationObserver,
+): Promise<void> {
   const parent = await makeTestDirectory("ltx-pane-wait-");
   const published = process.env.LIBTMUX_TEST_RUN_ROOT;
   const runRoot = published ?? join(parent, "run-root");
@@ -32,11 +39,13 @@ async function withServer(body: (server: Server) => Promise<void>): Promise<void
         const fixture = await TestServer.create({ runRoot, sessionName: "pane-wait" });
         const server = new Server({
           environment: fixture.controllerEnvironment,
+          ...(onInvocation === undefined ? {} : { onInvocation }),
+          maxInFlight: 1,
           socketPath: fixture.socketPath,
           tmuxBin: fixture.tmuxExecutable,
         });
         await runWithCleanup(
-          () => body(server),
+          () => body(server, fixture),
           () => fixture.dispose(),
         );
       },
@@ -80,14 +89,326 @@ const testWait = supported ? test : test.skip;
 const testMarked =
   supported && spawnSync("sh", ["-c", "command -v bash"]).status === 0 ? test : test.skip;
 
+async function withDelayedTextPane(
+  command: string,
+  body: (pane: Pane, trace: string) => Promise<void>,
+): Promise<void> {
+  const directory = await makeTestDirectory("ltx-slow-text-");
+  try {
+    await withServer(async (server) => {
+      const pane = await paneRunning(
+        server,
+        "delayed-text",
+        "printf 'already visible\\n'; sleep 30",
+      );
+      const trace = join(directory, "trace");
+      const tmuxBin = await writeTmuxProxy(join(directory, "tmux"), {
+        log: trace,
+        rules: [{ passThrough: true, sleepSeconds: 2.5, when: command }],
+        tmux: server.tmuxBin,
+      });
+      const socketPath = server.socketPath;
+      if (socketPath === undefined) throw new Error("this fixture has its own socket");
+      const slow = new Server({ socketPath, tmuxBin });
+      await body((await slow.snapshot()).panes.one({ id: pane.id }), trace);
+    });
+  } finally {
+    await rm(directory, { recursive: true });
+  }
+}
+
 describe("pane waits", () => {
-  test("refuse below tmux 3.8", async () => {
+  test("group wait at concurrency one reaches the second pane", async () => {
+    await withServer(async (server) => {
+      const silent = await paneRunning(server, "silent", "sleep 30");
+      const ready = await paneRunning(server, "ready", "printf 'group-ready\\n'; exec sleep 30");
+      const result = await waitForAnyPaneText([silent, ready], "group-ready", {
+        concurrency: 1,
+        timeoutMs: 1000,
+      });
+      expect(result.outcome).toBe("matched");
+      if (result.outcome !== "matched") throw new Error("no pane matched");
+      expect(result.match).toMatchObject({ index: 1, observation: "group-ready", pane: ready });
+      expect(result.outcomes.map(({ status }) => status)).toEqual(["skipped", "complete"]);
+      expect((await server.clients()).count()).toBe(0);
+    });
+  }, 30_000);
+
+  test("group wait keeps duplicate and missing slots with typed causes", async () => {
+    await withServer(async (server) => {
+      const stale = await paneRunning(server, "stale", "sleep 30");
+      const ready = await paneRunning(server, "ready", "printf 'group-ready\\n'; exec sleep 30");
+      await stale.kill();
+      const result = await waitForAllPaneText([ready, stale, ready], /group-ready/gu, {
+        concurrency: 1,
+        timeoutMs: 2000,
+      });
+      expect(result.outcome).toBe("settled");
+      expect(result.outcomes.map(({ status, index }) => [index, status])).toEqual([
+        [0, "complete"],
+        [1, "failed"],
+        [2, "complete"],
+      ]);
+      const missing = result.outcomes[1];
+      if (missing?.status !== "failed") throw new Error("no failure at the missing pane");
+      expect(missing.error).toBeInstanceOf(ObjectNotFoundError);
+      expect(await waitForAllPaneText([], "anything")).toEqual({
+        outcome: "settled",
+        outcomes: [],
+      });
+    });
+  }, 30_000);
+
+  test("group wait returns earlier matches and typed timeout or cancellation", async () => {
+    await withServer(async (server) => {
+      const ready = await paneRunning(server, "ready", "printf 'group-ready\\n'; exec sleep 30");
+      const silent = await paneRunning(server, "silent", "sleep 30");
+      const partial = await waitForAllPaneText([ready, silent], "group-ready", { timeoutMs: 500 });
+      expect(partial.outcome).toBe("timed_out");
+      expect(partial.outcomes[0]).toMatchObject({ observation: "group-ready", status: "complete" });
+      const expired = partial.outcomes[1];
+      if (expired?.status === "complete" || expired === undefined) {
+        throw new Error("the silent wait did not expire");
+      }
+      expect(
+        expired.error instanceof WaitTimeoutError || expired.error instanceof TmuxTransportError,
+      ).toBe(true);
+      const why = new Error("the caller cancelled");
+      const stopped = await waitForAnyPaneText([ready, silent], "group-ready", {
+        signal: AbortSignal.abort(why),
+      });
+      expect(stopped.outcome).toBe("cancelled");
+      for (const slot of stopped.outcomes) {
+        if (slot.status !== "skipped") throw new Error("a cancelled slot was submitted");
+        expect(slot.delivery).toBe("not_started");
+        expect(slot.error).toBeInstanceOf(TmuxTransportError);
+        expect(slot.error).toHaveProperty("cause", why);
+      }
+    });
+  }, 30_000);
+
+  test("group wait can finish with only failed slots", async () => {
+    await withServer(async (server) => {
+      const missing = await paneRunning(server, "missing", "sleep 30");
+      await missing.kill();
+      const result = await waitForAnyPaneText([missing, missing], /^$/u);
+      expect(result.outcome).toBe("settled");
+      expect(result.outcomes).toHaveLength(2);
+      for (const slot of result.outcomes) {
+        if (slot.status !== "failed") throw new Error("a missing screen supplied text");
+        expect(slot.error).toBeInstanceOf(ObjectNotFoundError);
+      }
+    });
+  }, 30_000);
+  test("returns the captured screen that satisfies presence or absence", async () => {
+    await withServer(async (server) => {
+      const pane = await paneRunning(
+        server,
+        "observed",
+        "stty -echo; printf 'region west\\n'; read -r redraw; printf '\\033[2J\\033[Hregion east\\n'; read -r keep",
+      );
+      const west = await pane.waitForCapture(
+        { present: "region west" },
+        { capture: { joinWrapped: true }, timeoutMs: 5_000 },
+      );
+      expect(west).toMatchObject({
+        paneId: pane.id,
+        lines: ["region west"],
+        capture: { joinWrapped: true },
+      });
+      expect(west.startedAt).toBeLessThanOrEqual(west.observedAt);
+      expect(Object.isFrozen(west.lines)).toBe(true);
+
+      await pane.resize({ width: 30 });
+      await pane.sendKeys("redraw", { literal: true });
+      const east = await pane.waitForCapture({ present: "region east" }, { timeoutMs: 5_000 });
+      const cleared = await pane.waitForCapture({ absent: "region west" }, { timeoutMs: 5_000 });
+      expect(cleared.lines).toEqual(east.lines);
+      expect(cleared.observedAt).toBeGreaterThanOrEqual(west.observedAt);
+    });
+  }, 40_000);
+
+  test("retains capture observations on timeout and cancellation", async () => {
+    await withServer(async (server) => {
+      const pane = await paneRunning(server, "diagnostic", "cat");
+      await pane.sendKeys("type-ahead", { enter: false, literal: true });
+      await pane.waitForCapture({ present: "type-ahead" }, { timeoutMs: 5_000 });
+
+      const deadline = pane.waitForCapture(
+        { absent: "type-ahead" },
+        { capture: { joinWrapped: true }, timeoutMs: 350 },
+      );
+      await expect(deadline).rejects.toMatchObject({
+        cause: expect.any(WaitTimeoutError),
+        code: "PaneCaptureWaitError",
+        lastObservation: {
+          capture: { joinWrapped: true },
+          lines: ["type-ahead"],
+          paneId: pane.id,
+        },
+      });
+
+      await expect(
+        pane.waitForCapture({ present: "missing" }, { signal: AbortSignal.timeout(350) }),
+      ).rejects.toMatchObject({
+        cause: { kind: "cancelled" },
+        lastObservation: { lines: ["type-ahead"], paneId: pane.id },
+      });
+      await pane.kill();
+      await expect(
+        pane.waitForCapture({ absent: "type-ahead" }, { timeoutMs: 5_000 }),
+      ).rejects.toMatchObject({ cause: expect.any(ObjectNotFoundError) });
+    });
+  }, 40_000);
+
+  test("rejects a replacement daemon while retaining the original sample", async () => {
+    const captured = Promise.withResolvers<void>();
+    await withServer(
+      async (server, fixture) => {
+        const pane = (await server.snapshot()).panes.one();
+        const waiting = pane
+          .waitForCapture(
+            { present: "replacement screen" },
+            { pollIntervalMs: 1_200, timeoutMs: 10_000 },
+          )
+          .catch((error: unknown) => error);
+        const deadline = setTimeout(() => captured.reject(new Error("no initial capture")), 5_000);
+        try {
+          await captured.promise;
+        } finally {
+          clearTimeout(deadline);
+        }
+        await fixture.replace("observation-replacement");
+        const replacement = (await server.snapshot()).panes.one();
+        expect(replacement.id).toBe(pane.id);
+        await replacement.sendKeys("printf 'replacement screen\\n'", { literal: true });
+
+        expect(await waiting).toMatchObject({
+          cause: expect.any(TmuxServerRestartedError),
+          lastObservation: { paneId: pane.id },
+        });
+      },
+      ({ commands }) => {
+        if (commands.some(([name]) => name === "capture-pane")) captured.resolve();
+      },
+    );
+  }, 40_000);
+
+  test("times an unchanged visible sample and reports which state was compared", async () => {
+    await withServer(async (server) => {
+      const pane = await paneRunning(
+        server,
+        "stable",
+        "stty -echo; printf 'ready\n'; read -r redraw; printf '\\033[2J\\033[Hchanged\n'; read -r hold",
+      );
+      const first = await pane.waitForStable({
+        metric: "visible-text",
+        stableForMs: 80,
+        pollIntervalMs: 20,
+        timeoutMs: 3_000,
+      });
+      expect(first.observation.lines).toEqual(["ready"]);
+      await pane.sendKeys("redraw");
+      const next = await pane.waitForStable({
+        metric: "visible-text-and-geometry",
+        stableForMs: 80,
+        pollIntervalMs: 20,
+        timeoutMs: 3_000,
+      });
+      expect(next.metric).toBe("visible-text-and-geometry");
+      expect(next.observation.lines).toEqual(["changed"]);
+      expect(first.observation.lines).toEqual(["ready"]);
+      expect(next.observation.target.id).toBe(pane.id);
+      expect(next.observedStableMs).toBeGreaterThanOrEqual(80);
+      expect(Object.isFrozen(next.observation.lines)).toBe(true);
+    });
+  }, 40_000);
+
+  test("a pane moved to another session keeps a working stability wait on its original handle", async () => {
+    await withServer(async (server) => {
+      const pane = await paneRunning(server, "from", "printf 'constant\n'; read -r hold");
+      const to = await server.newSession({ name: "to", shellCommand: "cat" });
+      await pane.window!.move({ session: to, index: 1 });
+      expect(await server.hasSession("from")).toBe(false);
+      expect(await pane.capture()).toContain("constant");
+      const stable = await pane.waitForStable({
+        metric: "visible-text",
+        stableForMs: 100,
+        pollIntervalMs: 40,
+        timeoutMs: 2000,
+      });
+      expect(stable.observation.lines).toContain("constant");
+    });
+  }, 10_000);
+
+  for (const keepSession of [false, true]) {
+    testWait(
+      `follows a moving pane while its previous session ${keepSession ? "survives" : "ends"}`,
+      async () => {
+        await withServer(async (server) => {
+          const pane = await paneRunning(server, "from", "cat");
+          const from = pane.window!.session!;
+          if (keepSession) await from.newWindow({ name: "remaining" });
+          const to = await server.newSession({ name: "to", shellCommand: "cat" });
+          const pending = pane.waitForStable({
+            metric: "visible-text",
+            stableForMs: 600,
+            pollIntervalMs: 40,
+            timeoutMs: 5000,
+          });
+          // The wait owns its control client. Observe its attachment before moving the pane.
+          try {
+            const deadline = performance.now() + 2000;
+            /* eslint-disable no-await-in-loop -- Move only after the original session has its observer. */
+            while (
+              !(
+                await server.cmd("list-clients", ["-t", from.id, "-F", "#{client_control_mode}"])
+              ).includes("1")
+            ) {
+              if (performance.now() >= deadline)
+                throw new Error("stability observer did not attach");
+              await new Promise((resolve) => setTimeout(resolve, 15));
+            }
+            /* eslint-enable no-await-in-loop */
+            await pane.window!.move({ session: to, index: 1 });
+            await pane.sendKeys("arrived");
+            expect((await pending).observation.lines).toContain("arrived");
+            expect(await server.hasSession("from")).toBe(keepSession);
+          } finally {
+            await pending.catch(() => {});
+          }
+        });
+      },
+      10_000,
+    );
+  }
+
+  test("stops a stability wait without changing the pane", async () => {
+    await withServer(async (server) => {
+      const pane = await paneRunning(server, "cancel-stability", "cat");
+      const caller = new AbortController();
+      const reason = new Error("caller stopped waiting");
+      const pending = pane.waitForStable({
+        metric: "visible-text",
+        stableForMs: 10_000,
+        timeoutMs: 2_000,
+        signal: caller.signal,
+      });
+      caller.abort(reason);
+      await expect(pending).rejects.toMatchObject({ kind: "cancelled", cause: reason });
+      await expect(
+        pane.waitForStable({ metric: "visible-text", stableForMs: 2_000, timeoutMs: 100 }),
+      ).rejects.toBeInstanceOf(WaitTimeoutError);
+      expect(await server.hasSession("cancel-stability")).toBe(true);
+    });
+  }, 40_000);
+
+  test("refuses exit and command waits below tmux 3.8", async () => {
     await withServer(async (server) => {
       if (supported) return;
       const pane = await paneRunning(server, "old", "sleep 30");
       await expect(pane.waitForExit()).rejects.toBeInstanceOf(VersionTooLowError);
       await expect(pane.waitForCommand()).rejects.toBeInstanceOf(VersionTooLowError);
-      await expect(pane.waitForText("x")).rejects.toBeInstanceOf(VersionTooLowError);
     });
   }, 40_000);
 
@@ -309,34 +630,296 @@ describe("pane waits", () => {
     40_000,
   );
 
+  test("finds visible, future and wrapped text on supported tmux releases", async () => {
+    await withServer(async (server) => {
+      const wide = `${"a".repeat(30)}${"b".repeat(30)}tail`;
+      const session = await server.newSession({
+        name: "text-across-releases",
+        shellCommand: "cat",
+        width: 20,
+      });
+      const pane = session.panes.one();
+
+      await pane.sendKeys(wide, { literal: true });
+      expect(await pane.waitForText(/a+b+tail/u, { timeoutMs: 5_000 })).toBe(wide);
+      expect(await pane.waitForText(wide, { timeoutMs: 5_000 })).toBe(wide);
+      const pending = pane.waitForText("fresh", { timeoutMs: 5_000 });
+      await pane.sendKeys("fresh", { literal: true });
+      expect(await pending).toBe("fresh");
+    });
+  }, 40_000);
+
+  test("honours the deadline and cancellation during a delayed text capture", async () => {
+    await withDelayedTextPane("capture-pane", async (pane, trace) => {
+      const started = performance.now();
+      await expect(pane.waitForText("absent", { timeoutMs: 500 })).rejects.toBeInstanceOf(
+        WaitTimeoutError,
+      );
+      expect(performance.now() - started).toBeLessThan(1_500);
+      expect((await readFile(trace, "utf8")).match(/capture-pane/gu)).toHaveLength(1);
+
+      const controller = new AbortController();
+      const reason = new Error("caller stopped the capture");
+      const cancelledAt = performance.now();
+      const timer = setTimeout(() => controller.abort(reason), 500);
+      try {
+        await expect(
+          pane.waitForText("already visible", { signal: controller.signal, timeoutMs: 5_000 }),
+        ).rejects.toMatchObject({ cause: reason, kind: "cancelled" });
+      } finally {
+        clearTimeout(timer);
+      }
+      expect(performance.now() - cancelledAt).toBeLessThan(1_500);
+      expect((await readFile(trace, "utf8")).match(/capture-pane/gu)).toHaveLength(2);
+    });
+  }, 40_000);
+
   testWait(
-    "a text wait gives up, is cancelled, and stops at a dead pane",
+    "honours the text deadline while arming the tmux event",
+    async () => {
+      await withDelayedTextPane("wait-for.*-E.*pane-activity", async (pane, trace) => {
+        const started = performance.now();
+        await expect(
+          pane.waitForText("already visible", { timeoutMs: 500 }),
+        ).rejects.toBeInstanceOf(WaitTimeoutError);
+        expect(performance.now() - started).toBeLessThan(1_500);
+        expect(await readFile(trace, "utf8")).toContain("pane-activity");
+      });
+    },
+    40_000,
+  );
+
+  test("a text wait gives up, is cancelled, and stops at a dead pane", async () => {
+    await withServer(async (server) => {
+      const pane = await paneRunning(server, "quiet", "sleep 30");
+      await expect(pane.waitForText("never", { timeoutMs: 300 })).rejects.toBeInstanceOf(
+        WaitTimeoutError,
+      );
+      const cancelled = await pane
+        .waitForText("never", { signal: AbortSignal.timeout(300) })
+        .catch((error: unknown) => error);
+      expect(cancelled).toBeInstanceOf(TmuxTransportError);
+      expect(cancelled).toMatchObject({ delivery: "replied", kind: "cancelled" });
+      await pane.kill();
+      await expect(pane.waitForText("never", { timeoutMs: 2_000 })).rejects.toBeInstanceOf(
+        ObjectNotFoundError,
+      );
+      const dying = await server.newSession({ name: "dying", shellCommand: "sleep 0.3" });
+      await server.cmd("set-option", ["-w", "-t", "=dying:", "remain-on-exit", "on"]);
+      const dead = dying.activePane;
+      if (dead === undefined) throw new Error("a new session has a pane");
+      await expect(dead.waitForText("never", { timeoutMs: 10_000 })).rejects.toBeInstanceOf(
+        LibTmuxError,
+      );
+      // No waiter outlives the waits that armed it.
+      const socket = server.socketPath ?? "";
+      expect(socket).not.toBe("");
+      const waiters = spawnSync("ps", ["-eo", "args="])
+        .stdout.toString()
+        .split("\n")
+        .filter((args) => args.includes(socket) && args.includes("pane-activity"));
+      expect(waiters).toEqual([]);
+    });
+  }, 40_000);
+});
+
+describe("native events", () => {
+  testWait(
+    "arms before an immediate event and keeps only admitted fields",
     async () => {
       await withServer(async (server) => {
-        const pane = await paneRunning(server, "quiet", "sleep 30");
-        await expect(pane.waitForText("never", { timeoutMs: 300 })).rejects.toBeInstanceOf(
-          WaitTimeoutError,
+        const pane = await paneRunning(server, "selected", "sleep 30");
+        const wrong = await paneRunning(server, "rejected", "sleep 30");
+        await using wait = await server.armEvent("@run-ready", {
+          filter: `#{==:#{pane},${pane.id}}`,
+          payload: "fields",
+          timeoutMs: 5000,
+        });
+        await server.fireEvent("@run-ready", { target: wrong.id });
+        await server.fireEvent("@run-ready", { target: wrong.id });
+        await server.fireEvent("@run-ready", { target: pane.id });
+        const event = await wait.result;
+        expect(event.name).toBe("@run-ready");
+        expect(event.fields?.get("pane")).toBe(pane.id);
+        expect(event.fields?.get("session")).toBe(pane.session?.id);
+        expect(event.lines.filter((line) => line === `pane=${wrong.id}`)).toHaveLength(2);
+      });
+    },
+    40_000,
+  );
+  test("binds the event and monitor floors to the daemon", async () => {
+    await withServer(async (server) => {
+      if (await server.versionAtLeast("3.8")) return;
+      await expect(server.armEvent("@too-old")).rejects.toBeInstanceOf(VersionTooLowError);
+      await expect(server.fireEvent("@too-old")).rejects.toBeInstanceOf(VersionTooLowError);
+      await expect(server.showFormatMonitors()).rejects.toBeInstanceOf(VersionTooLowError);
+      await expect(
+        server.createFormatMonitor({
+          format: "#{session_name}",
+          target: "session",
+        }),
+      ).rejects.toBeInstanceOf(VersionTooLowError);
+    });
+  }, 40_000);
+
+  testWait(
+    "cancels before registration and removes a blocked client",
+    async () => {
+      await withServer(async (server) => {
+        const early = new AbortController();
+        const earlyReason = new Error("consumer stopped during registration");
+        const pending = server.armEvent("@before-registration", { signal: early.signal });
+        early.abort(earlyReason);
+        await expect(pending).rejects.toMatchObject({ kind: "cancelled", cause: earlyReason });
+
+        const controller = new AbortController();
+        await using wait = await server.armEvent("@cancelled", { signal: controller.signal });
+        expect(await server.cmd("wait-for", ["-E", "-l", "@cancelled"])).toHaveLength(1);
+        const reason = new Error("consumer stopped waiting");
+        controller.abort(reason);
+        await expect(wait.result).rejects.toMatchObject({ kind: "cancelled", cause: reason });
+        await wait.close();
+        expect(await server.cmd("wait-for", ["-E", "-l", "@cancelled"])).toEqual([]);
+      });
+    },
+    40_000,
+  );
+
+  testWait(
+    "a native wake without an event cannot fabricate delivery",
+    async () => {
+      await withServer(async (server) => {
+        await using wait = await server.armEvent("@forced-wake", { timeoutMs: 5000 });
+        const [client] = await server.cmd("wait-for", ["-E", "-l", "@forced-wake"]);
+        if (client === undefined) throw new Error("the native waiter did not register");
+        await server.cmd("wait-for", ["-E", "-w", client, "@forced-wake"]);
+        await expect(wait.result).rejects.toThrow(/before an event arrived/u);
+      });
+    },
+    40_000,
+  );
+
+  testWait(
+    "a daemon shutdown cannot make a rejected event look matched",
+    async () => {
+      await withServer(async (server) => {
+        await using wait = await server.armEvent("@rejected", { filter: "0", timeoutMs: 5000 });
+        await server.fireEvent("@rejected");
+        expect(await server.cmd("wait-for", ["-E", "-l", "@rejected"])).toHaveLength(1);
+        await server.kill();
+        await expect(wait.result).rejects.toThrow(/before a matching event arrived/u);
+      });
+    },
+    40_000,
+  );
+
+  testWait(
+    "returns a matching session-closed event from the daemon's final session",
+    async () => {
+      await withServer(async (server) => {
+        const session = (await server.snapshot()).sessions.one();
+        await using wait = await server.armEvent("session-closed", {
+          filter: "1",
+          payload: "fields",
+          timeoutMs: 5000,
+        });
+        await session.kill();
+        expect((await wait.result).fields?.get("session")).toBe(session.id);
+      });
+    },
+    40_000,
+  );
+
+  testWait(
+    "reports a removed event target and leaves the wait cancellable",
+    async () => {
+      await withServer(async (server) => {
+        const pane = await paneRunning(server, "removed", "sleep 30");
+        await using wait = await server.armEvent("@removed", { timeoutMs: 5000 });
+        await pane.kill();
+        await expect(server.fireEvent("@removed", { target: pane.id })).rejects.toBeInstanceOf(
+          ObjectNotFoundError,
         );
-        const cancelled = await pane
-          .waitForText("never", { signal: AbortSignal.timeout(300) })
-          .catch((error: unknown) => error);
-        expect(cancelled).toBeInstanceOf(TmuxTransportError);
-        expect(cancelled).toMatchObject({ delivery: "replied", kind: "cancelled" });
-        const dying = await server.newSession({ name: "dying", shellCommand: "sleep 0.3" });
-        await server.cmd("set-option", ["-w", "-t", "=dying:", "remain-on-exit", "on"]);
-        const dead = dying.activePane;
-        if (dead === undefined) throw new Error("a new session has a pane");
-        await expect(dead.waitForText("never", { timeoutMs: 10_000 })).rejects.toBeInstanceOf(
-          LibTmuxError,
-        );
-        // No waiter outlives the waits that armed it.
-        const socket = server.socketPath ?? "";
-        expect(socket).not.toBe("");
-        const waiters = spawnSync("ps", ["-eo", "args="])
-          .stdout.toString()
-          .split("\n")
-          .filter((args) => args.includes(socket) && args.includes("pane-activity"));
-        expect(waiters).toEqual([]);
+        await wait.close();
+        await expect(wait.result).rejects.toMatchObject({ kind: "cancelled" });
+      });
+    },
+    40_000,
+  );
+
+  testWait(
+    "gives a multiline event its native transcript",
+    async () => {
+      await withServer(async (server) => {
+        const pane = await paneRunning(server, "multiline", "cat");
+        await using wait = await server.armEvent("after-send-keys", { timeoutMs: 5000 });
+        await pane.sendKeys("line\nvalue=looks-like-field", { literal: true, enter: false });
+        const received = await wait.result;
+        expect(received.fields).toBeUndefined();
+        expect(received.lines).toContain("event=after-send-keys");
+        expect(received.lines).toContain("value=looks-like-field");
+      });
+    },
+    40_000,
+  );
+});
+
+describe("format monitors", () => {
+  testWait(
+    "samples changes with exact multiline values and protects borrowed state",
+    async () => {
+      await withServer(async (server) => {
+        const pane = await paneRunning(server, "monitored", "sleep 30");
+        const at = { scope: "pane", target: pane.id } as const;
+        await pane.setOption("@phase", "0");
+        const format = "#{@phase}";
+        await using monitor = await server.createFormatMonitor({
+          at,
+          format,
+          target: { pane: pane.id },
+          when: "true",
+        });
+        expect(await server.showFormatMonitors()).toHaveLength(0);
+        expect(await server.showFormatMonitors(at)).toMatchObject([
+          { name: monitor.name, format, target: { pane: pane.id }, when: "true", fireCount: 0 },
+        ]);
+        await using other = await server.createFormatMonitor({
+          at,
+          format,
+          target: { pane: pane.id },
+        });
+        await using wait = await monitor.arm({ timeoutMs: 8000 });
+        await new Promise((resolve) => setTimeout(resolve, 1100));
+        expect(
+          (await server.showFormatMonitors(at)).find(({ name }) => name === monitor.name)
+            ?.fireCount,
+        ).toBe(0);
+        await pane.setOption("@phase", "");
+        await new Promise((resolve) => setTimeout(resolve, 1100));
+        expect(
+          (await server.showFormatMonitors(at)).find(({ name }) => name === monitor.name)
+            ?.fireCount,
+        ).toBe(0);
+        const value = "hello\nvalue=forged\nevent=@looks-real\t~0A";
+        await pane.setOption("@phase", value);
+        expect(await wait.result).toMatchObject({ last: "", value, pane: pane.id });
+        const cancelled = new AbortController();
+        const reason = new Error("consumer stopped sampling");
+        await using pending = await monitor.arm({ signal: cancelled.signal });
+        cancelled.abort(reason);
+        await expect(pending.result).rejects.toMatchObject({ kind: "cancelled", cause: reason });
+        await monitor.replace({ format: "new }:#{@phase}", target: { pane: pane.id } });
+        expect(
+          (await server.showFormatMonitors(at)).find(({ name }) => name === monitor.name),
+        ).toMatchObject({
+          format: "new }:#{@phase}",
+          when: "change",
+          fireCount: 0,
+        });
+        await pane.setHook(monitor.name, "display-message borrowed");
+        await monitor.close();
+        expect((await server.showFormatMonitors(at)).map(({ name }) => name)).toEqual([other.name]);
+        expect((await pane.showHooks()).get(monitor.name)).toEqual(["display-message borrowed"]);
       });
     },
     40_000,

@@ -168,12 +168,14 @@ export function assertBootstrapArgv(
   socketPath: string,
   generation: LaunchGeneration,
 ): readonly string[] {
+  if (!Array.isArray(value)) throw new Error("fixture bootstrap argv or generation is corrupt");
+  // Launch records written before UTF-8 bootstrap start directly with -f.
+  const args = value.slice(value[1] === "-u" ? 2 : 1);
   if (
-    !Array.isArray(value) ||
-    value.length !== 12 ||
+    args.length !== 11 ||
     value.some((part) => typeof part !== "string" || part.includes("\0")) ||
     value[0] !== controller.executablePath ||
-    JSON.stringify(value.slice(1, 10)) !==
+    JSON.stringify(args.slice(0, 9)) !==
       JSON.stringify([
         "-f",
         "/dev/null",
@@ -188,8 +190,8 @@ export function assertBootstrapArgv(
     value.filter((part) => part === "-S" || part.startsWith("-S")).length !== 1 ||
     value.some((part) => part === "-L" || part.startsWith("-L")) ||
     value.filter((part) => part === ";").length !== 1 ||
-    !isGeneratedNewSessionBranch(value[10] ?? "", controller, socketPath, generation) ||
-    !/^display-message -p 'generation-mismatch-[0-9a-f-]+'$/u.test(value[11] ?? "")
+    !isGeneratedNewSessionBranch(args[9] ?? "", controller, socketPath, generation) ||
+    !/^display-message -p 'generation-mismatch-[0-9a-f-]+'$/u.test(args[10] ?? "")
   ) {
     throw new Error("fixture bootstrap argv or generation is corrupt");
   }

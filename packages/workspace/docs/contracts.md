@@ -15,6 +15,9 @@ section per topic. The README links to the matching section from each rule.
 Commands use `create-only` policy by default: `shell_command` and
 `shell_command_before` run only in panes this apply created.
 
+When expanding a window, applying appends new panes in declaration order. A
+later prune removes surplus panes from the end of that order.
+
 Pass [`{ commands: "always" }`][wsref-applyworkspaceoptions-commands] only for
 commands that are safe to repeat.
 
@@ -102,15 +105,39 @@ Planning accepts `prune`; command policy is apply-only.
 If tmux rejects a later operation, `applyWorkspace` throws
 [`WorkspaceApplyError`][wsref-workspaceapplyerror]. Its frozen
 [`completed`][wsref-workspaceapplyerror-completed] milestones name the
-high-level work that finished,
-[`failed`][wsref-workspaceapplyerror-failed] names the stage that stopped, and
-`cause` retains the original error.
+high-level work that finished, and
+[`failed`][wsref-workspaceapplyerror-failed] names the stage that stopped.
+When a pruning batch fails, `cause` holds a `TmuxBatchError`. Its `applied`
+field counts successful replies and its `cause` holds the underlying error.
 
 [`requiresReplan`][wsref-workspaceapplyerror-requiresreplan] is always true:
 callers must rediscover tmux structure before deciding what to do next.
 
-It does not report whether pane commands ran; mutations are not transactions,
-and transport failure may leave delivery indeterminate.
+Startup input goes directly to each declared pane, including in synchronized
+windows. The builder preserves embedded line feeds and appends a carriage return
+to submit each command.
+
+`paneInputDelivery` is a frozen record keyed by the pane IDs observed on the
+daemon for this apply. Each pane ID has an entry per resolved placement with
+startup inputs. `windowIndex` and `paneIndex` are zero-based positions in the
+workspace declaration. Inputs follow `shell_command_before` and then
+`shell_command`, omitting empty inputs.
+
+- `acknowledged`: tmux replied successfully to the input and its Enter.
+- `unsent`: the builder did not submit the input, or the transport confirmed
+  it never started.
+- `indeterminate`: some or all of the input may have reached tmux.
+
+A pane returned by a split is recorded against the declaration entry that
+requested it, even if the apply stops before sending. Once the builder
+resolves the final send targets, records describe the panes addressed. Panes
+skipped by policy or outside the placements resolved before failure have no
+records. Check the current daemon and topology before acting on a record,
+since tmux can reuse IDs after a restart.
+
+`create-only` still skips surviving panes on a retry. Callers decide whether
+and how to resend an input. Observe the application separately to learn
+whether startup succeeded. See the [recovery example](../README.md#handle-a-failed-apply).
 
 ## Racing applies
 

@@ -1,33 +1,37 @@
+import { PANE_CURSOR_PATTERN } from "libtmux/pane-tail";
+import { MAX_FRAMED_COMMAND_BYTES } from "libtmux/shell-command";
 import { z } from "zod";
-import { PANE_CURSOR_PATTERN } from "./pane_tail.js";
-import {
-  MAX_FRAMED_COMMAND_BYTES,
-  MAX_INLINE_REQUEST_BYTES,
-  MAX_REQUEST_BYTES,
-  MAX_REQUEST_ITEMS,
-} from "./policy.js";
+import { MAX_INLINE_REQUEST_BYTES, MAX_REQUEST_BYTES, MAX_REQUEST_ITEMS } from "./policy.js";
+
+interface InlineRequestOptions {
+  readonly literalFormat?: boolean;
+}
 
 /** Bytes the daemon guard needs after quoting one argument. */
-export function inlineRequestBytes(value: string): number {
-  let quotes = 0;
+function inlineRequestBytes(value: string, options: InlineRequestOptions): number {
+  let overhead = 2;
   for (let index = 0; index < value.length; index += 1) {
-    if (value[index] === "'") quotes += 1;
+    if (value[index] === "'") overhead += 3;
+    else if (options.literalFormat && value[index] === "#") overhead += 1;
   }
-  return Buffer.byteLength(value, "utf8") + 3 * quotes + 2;
+  return Buffer.byteLength(value, "utf8") + overhead;
 }
 
 /** Whether quoted values leave half of a tmux invocation for fixed arguments. */
-export function fitsInlineRequest(values: readonly (string | undefined)[]): boolean {
+export function fitsInlineRequest(
+  values: readonly (string | undefined)[],
+  options: InlineRequestOptions = {},
+): boolean {
   let bytes = 0;
   for (const value of values) {
-    if (value !== undefined) bytes += inlineRequestBytes(value);
+    if (value !== undefined) bytes += inlineRequestBytes(value, options);
   }
   return bytes <= MAX_INLINE_REQUEST_BYTES;
 }
 
 /** Validate text quoted into a tmux invocation without copying it into the diagnostic. */
-export function inlineRequestText(label: string) {
-  return z.string().refine((value) => inlineRequestBytes(value) <= MAX_INLINE_REQUEST_BYTES, {
+export function inlineRequestText(label: string, options: InlineRequestOptions = {}) {
+  return z.string().refine((value) => fitsInlineRequest([value], options), {
     message: `${label} is too large after tmux quoting; the limit is ${String(MAX_INLINE_REQUEST_BYTES)} bytes.`,
   });
 }
@@ -36,13 +40,11 @@ export const TMUX_FORMAT_SCHEMA_KEY = "x-libtmux-tmux-format";
 export const TMUX_FORMAT_LITERALIZATION = "literalized-once";
 export const TMUX_FORMAT_VALIDATED_VARIABLE = "validated-variable-name";
 
-/** Encode text once where tmux would otherwise expand it as a format. */
+/** Account for format escaping when libtmux builds the command. */
 export function literalTmuxText(label: string) {
-  return z
-    .string()
-    .transform((value) => value.replaceAll("#", "##"))
-    .pipe(inlineRequestText(label))
-    .meta({ [TMUX_FORMAT_SCHEMA_KEY]: TMUX_FORMAT_LITERALIZATION });
+  return inlineRequestText(label, { literalFormat: true }).meta({
+    [TMUX_FORMAT_SCHEMA_KEY]: TMUX_FORMAT_LITERALIZATION,
+  });
 }
 
 /** Validate a command before the shell wrapper expands every byte fivefold. */

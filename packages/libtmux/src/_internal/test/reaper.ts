@@ -22,6 +22,7 @@ import {
 } from "./fixture_launch.js";
 import {
   assertControllerCurrent,
+  awaitProcessExit,
   readDaemonIdentity,
   readProcessIdentity,
   resolveControllerIdentity,
@@ -421,22 +422,6 @@ async function discoverLaunchingDaemon(
   return preflightReservation(capability);
 }
 
-async function awaitDaemonExit(
-  daemon: DaemonIdentity,
-  boundMs: number = deadlineMs(DAEMON_EXIT_DEADLINE_MS),
-): Promise<boolean> {
-  const deadline = performance.now() + boundMs;
-  while (performance.now() < deadline) {
-    // eslint-disable-next-line no-await-in-loop -- each observation is bounded by one monotonic deadline.
-    const current = await readDaemonIdentity(daemon.pid);
-    if (current === undefined || current.startIdentity !== daemon.startIdentity) return true;
-    // eslint-disable-next-line no-await-in-loop -- yielding permits the daemon's exit notification to run.
-    await new Promise((resolve) => setImmediate(resolve));
-  }
-  const current = await readDaemonIdentity(daemon.pid);
-  return current === undefined || current.startIdentity !== daemon.startIdentity;
-}
-
 async function connectedGenerationKill(
   capability: ReservationCapability,
   record: Extract<FixtureRecord, { readonly phase: "running" }>,
@@ -500,12 +485,7 @@ export async function retireFixtureGeneration(
 
     await assertControllerCurrent(record.controller);
     const observed = await readDaemonIdentity(record.daemon.pid);
-    if (observed === undefined) {
-      const processAtPid = await readProcessIdentity(record.daemon.pid);
-      if (processAtPid?.startIdentity === record.daemon.startIdentity) {
-        throw new Error(`daemon executable identity mismatch for PID ${String(record.daemon.pid)}`);
-      }
-    } else {
+    if (observed !== undefined) {
       await assertExactProcessLaunch(record, record.daemon);
       if (initialSocketState !== "authenticated") {
         throw new Error("live fixture daemon has no authenticated socket");
@@ -515,7 +495,10 @@ export async function retireFixtureGeneration(
         throw new Error(`fixture generation could not be retired: ${outcome}`);
       }
     }
-    if (!(await awaitDaemonExit(record.daemon, deadlineMs(DAEMON_REAPED_DEADLINE_MS)))) {
+    if (!(await awaitProcessExit(record.daemon, deadlineMs(DAEMON_REAPED_DEADLINE_MS)))) {
+      if (observed === undefined) {
+        throw new Error(`daemon executable identity mismatch for PID ${String(record.daemon.pid)}`);
+      }
       throw new Error(`daemon ${String(record.daemon.pid)} remained live after retirement`);
     }
 
@@ -577,12 +560,7 @@ async function reapReservation(capability: ReservationCapability): Promise<ReapR
     const initialSocketState = classifySocketEvidence(preflight, record.socketIdentity);
     await assertControllerCurrent(record.controller);
     const observed = await readDaemonIdentity(record.daemon.pid);
-    if (observed === undefined) {
-      const processAtPid = await readProcessIdentity(record.daemon.pid);
-      if (processAtPid?.startIdentity === record.daemon.startIdentity) {
-        return leak(`daemon executable identity mismatch for PID ${String(record.daemon.pid)}`);
-      }
-    } else {
+    if (observed !== undefined) {
       await assertExactProcessLaunch(record, record.daemon);
       if (initialSocketState === "authenticated") {
         const outcome = await connectedGenerationKill(capability, record);
@@ -590,7 +568,10 @@ async function reapReservation(capability: ReservationCapability): Promise<ReapR
           const failure = await reapViaPidfd(capability, record, record.daemon);
           return leak(failure ?? "fixture socket server generation mismatch");
         }
-        if (outcome === "unavailable" || !(await awaitDaemonExit(record.daemon))) {
+        if (
+          outcome === "unavailable" ||
+          !(await awaitProcessExit(record.daemon, deadlineMs(DAEMON_EXIT_DEADLINE_MS)))
+        ) {
           const failure = await reapViaPidfd(capability, record, record.daemon);
           if (failure !== undefined) return leak(failure);
         }
@@ -599,7 +580,10 @@ async function reapReservation(capability: ReservationCapability): Promise<ReapR
         if (failure !== undefined) return leak(failure);
       }
     }
-    if (!(await awaitDaemonExit(record.daemon, deadlineMs(DAEMON_REAPED_DEADLINE_MS)))) {
+    if (!(await awaitProcessExit(record.daemon, deadlineMs(DAEMON_REAPED_DEADLINE_MS)))) {
+      if (observed === undefined) {
+        return leak(`daemon executable identity mismatch for PID ${String(record.daemon.pid)}`);
+      }
       return leak(`daemon ${String(record.daemon.pid)} remained live after cleanup`);
     }
     const finalPreflight = await preflightReservation(capability);

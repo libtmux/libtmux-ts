@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   prepareRunRoot,
@@ -10,9 +10,10 @@ import {
 } from "../../src/_internal/test/testkit.js";
 import { safeInteger } from "../../src/common.js";
 import { PaneDirection, ResizeAdjustmentDirection, WindowDirection } from "../../src/constants.js";
-import { MultipleMatchesError, VersionTooLowError } from "../../src/errors.js";
+import { LibTmuxError, MultipleMatchesError, VersionTooLowError } from "../../src/errors.js";
 import type { Pane } from "../../src/pane.js";
 import { Server } from "../../src/server.js";
+import type { Window } from "../../src/window.js";
 import { testControl } from "../support/tmux_release.js";
 
 function serverFor(fixture: TestServer): Server {
@@ -112,6 +113,20 @@ describe("window and pane topology", () => {
       await window.rename("renamed");
 
       expect((await server.snapshot()).windows.count({ name: "renamed" })).toBe(1);
+    });
+  }, 40_000);
+
+  test("preserves hashes when renaming sessions and windows", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = (await server.snapshot()).sessions.one();
+      const window = session.windows.one();
+
+      await session.rename("-work ## #S");
+      await window.rename("-C## notes");
+
+      const renamed = await session.refreshed();
+      expect([renamed.name, renamed.windows.one().name]).toEqual(["-work ## #S", "-C## notes"]);
     });
   }, 40_000);
 
@@ -830,8 +845,8 @@ describe("window and pane topology", () => {
 
       // Without `kill`, tmux refuses to respawn a pane whose process is alive,
       // which is the whole reason the flag exists.
-      await expect(pane.respawn("sleep 30")).rejects.toThrow();
-      await pane.respawn("sleep 30", { kill: true });
+      await expect(pane.respawn("exec sleep 30")).rejects.toThrow();
+      await pane.respawn("exec sleep 30", { kill: true });
 
       // The replacement process has to be scheduled before tmux reports it as
       // the pane's foreground command, so this converges rather than asserting
@@ -915,15 +930,15 @@ describe("window and pane topology", () => {
     });
   }, 60_000);
 
-  test("sets a pane title that tmux reports back", async () => {
+  test("sets a literal pane title that tmux reports back", async () => {
     await withServer(async (fixture) => {
       const pane = (await serverFor(fixture).snapshot()).panes.one();
 
-      await pane.setTitle("build output");
+      await pane.setTitle("C## notes #S");
 
       const reported = await pane.cmd("display-message", ["-p", "#{pane_title}"]);
-      expect(reported[0]).toBe("build output");
-      expect((await pane.refreshed()).title).toBe("build output");
+      expect(reported[0]).toBe("C## notes #S");
+      expect((await pane.refreshed()).title).toBe("C## notes #S");
     });
   }, 30_000);
 
@@ -1088,14 +1103,17 @@ describe("window and pane topology", () => {
     await withServer(async (fixture) => {
       const server = serverFor(fixture);
       const window = (await server.snapshot()).windows.one();
-      // A window follows its attached clients under the default `window-size`,
-      // which would overwrite the size asked for here before it is read back.
-      await window.setOption("window-size", "manual");
+      const inherited = (await window.showResolvedOptions()).get("window-size");
+      expect(inherited).toBe("latest");
 
       await window.resize({ height: 30, width: 100 });
 
       const size = await window.cmd("display-message", ["-p", "#{window_width}x#{window_height}"]);
       expect(size[0]).toBe("100x30");
+      expect((await window.showResolvedOptions()).get("window-size")).toBe("manual");
+
+      await window.unsetOption("window-size");
+      expect((await window.showResolvedOptions()).get("window-size")).toBe(inherited);
     });
   }, 40_000);
 
@@ -1112,6 +1130,31 @@ describe("window and pane topology", () => {
       await window.respawn("sh", { kill: true });
 
       expect(await pidOf()).not.toBe(before);
+    });
+  }, 40_000);
+
+  test("preserves hashes in pane and window respawn directories", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const window = (await server.snapshot()).windows.one();
+      const pane = window.panes.one();
+      const directory = await makeTestDirectory("ltx-respawn-");
+      const panePath = join(directory, "pane ## #S");
+      const windowPath = join(directory, "window ## #S");
+      try {
+        await Promise.all([mkdir(panePath), mkdir(windowPath)]);
+        await pane.respawn("cat", { kill: true, startDirectory: panePath });
+        const paneDirectory = (await pane.refreshed()).currentPath;
+        await window.respawn("cat", { kill: true, startDirectory: windowPath });
+        const windowDirectory = (await window.refreshed()).panes.one().currentPath;
+
+        expect({ paneDirectory, windowDirectory }).toEqual({
+          paneDirectory: panePath,
+          windowDirectory: windowPath,
+        });
+      } finally {
+        await rm(directory, { recursive: true });
+      }
     });
   }, 40_000);
 
@@ -1194,12 +1237,59 @@ describe("window and pane topology", () => {
     });
   }, 40_000);
 
+  test.each([
+    ["enabled, opt in", "h", { bracketed: true }, "1b5b3230307e7265640d677265656e1b5b3230317e"],
+    ["disabled, opt in", "l", { bracketed: true }, "7265640d677265656e"],
+    ["enabled, default", "h", undefined, "7265640d677265656e"],
+    ["enabled, opt out", "h", { bracketed: false }, "7265640d677265656e"],
+  ] as const)(
+    "pastes exact bytes (%s)",
+    async (_case, mode, options, expected) => {
+      await withServer(async (fixture) => {
+        const server = serverFor(fixture);
+        const script = String.raw`
+          const chunks = [];
+          process.stdin.setRawMode(true);
+          process.stdin.on("data", (chunk) => {
+            const end = chunk.indexOf(4);
+            chunks.push(end === -1 ? chunk : chunk.subarray(0, end));
+            if (end !== -1) {
+              process.stdout.write("bytes=" + Buffer.concat(chunks).toString("hex") + "\r\n");
+            }
+          });
+          process.stdout.write("\x1b[?2004" + process.argv[1] + "paste-ready\r\n");
+      `;
+        const executable = process.execPath.replaceAll("'", "'\\''");
+        const session = await server.newSession({
+          name: "paste",
+          shellCommand: `exec '${executable}' -e '${script}' ${mode}`,
+        });
+        const pane = session.panes.one();
+        await captureUntil(pane, (captured) => captured.includes("paste-ready"));
+        await server.setBuffer("greeting", "red\ngreen");
+
+        if (options === undefined) await pane.pasteBuffer("greeting");
+        else await pane.pasteBuffer("greeting", options);
+        await pane.sendKeys("C-d", { enter: false });
+
+        const lines = await captureUntil(pane, (captured) =>
+          captured.some((line) => line.startsWith("bytes=")),
+        );
+        expect(lines.find((line) => line.startsWith("bytes="))).toBe("bytes=" + expected);
+      });
+    },
+    40_000,
+  );
+
   test("pastes a buffer into a pane as input", async () => {
     await withServer(async (fixture) => {
       const server = serverFor(fixture);
       const pane = (await server.snapshot()).panes.one();
       await server.setBuffer("greeting", "echo pasted-from-buffer\n");
 
+      await expect(
+        pane.pasteBuffer("greeting", { signal: AbortSignal.abort() }),
+      ).rejects.toMatchObject({ name: "TmuxTransportError", delivery: "not_started" });
       await pane.pasteBuffer("greeting");
 
       const lines = await captureUntil(pane, (captured) =>
@@ -1208,4 +1298,141 @@ describe("window and pane topology", () => {
       expect(lines.some((line) => line.includes("pasted-from-buffer"))).toBe(true);
     });
   }, 40_000);
+
+  describe("placement writes name the window they captured", () => {
+    /**
+     * Two windows trade places behind a handle's back: `w1` held index 5 when
+     * it was captured and now sits at 9, while `w2` took over index 5.
+     */
+    async function reorder(server: Server): Promise<{ w1: Window; w2: Window; session: string }> {
+      const session = (await server.snapshot()).sessions.one();
+      const w1 = await session.newWindow({ index: 5, name: "w1" });
+      const w2 = await session.newWindow({ index: 6, name: "w2" });
+      await server.cmd("move-window", ["-d", "-s", `${session.id}:5`, "-t", `${session.id}:9`], {
+        target: null,
+      });
+      await server.cmd("move-window", ["-d", "-s", `${session.id}:6`, "-t", `${session.id}:5`], {
+        target: null,
+      });
+      // Something now sits at `w2`'s captured index, and the window at `w1`'s
+      // is linked elsewhere, so a write aimed by index alone would succeed
+      // against the wrong window instead of failing on its own.
+      await session.newWindow({ index: 6, name: "w3" });
+      const elsewhere = await server.newSession({ name: "elsewhere" });
+      await (await server.snapshot()).windows.one({ id: w2.id }).link({ session: elsewhere.id });
+      return { session: session.id, w1, w2 };
+    }
+
+    const writes: readonly [string, (w1: Window, w2: Window) => Promise<unknown>][] = [
+      ["removePlacement", (w1) => w1.removePlacement()],
+      ["plan.removePlacement", (w1) => w1.server.batch([w1.plan.removePlacement()])],
+      ["move", (w1) => w1.move({ index: 20 })],
+      ["unlink", (w1) => w1.unlink()],
+      ["swapWith (source)", (w1, w2) => w1.swapWith(w2)],
+      ["swapWith (destination)", (w1, w2) => w2.swapWith(w1)],
+      ["select", (w1) => w1.select()],
+      ["Session.selectWindow(window)", (w1) => w1.session!.selectWindow(w1)],
+    ];
+
+    for (const [name, write] of writes) {
+      test(`${name} refuses a reordered placement and changes nothing`, async () => {
+        await withServer(async (fixture) => {
+          const server = serverFor(fixture);
+          const { w1, w2, session } = await reorder(server);
+          const layout = async (): Promise<string[]> =>
+            (await server.snapshot()).windows
+              .filter((window) => window.session?.id === session)
+              .toArray()
+              .map((window) => `${window.id}@${window.index}${window.active ? "*" : ""}`)
+              .sort();
+          const before = await layout();
+
+          await expect(write(w1, w2)).rejects.toThrow(/no longer at the placement/u);
+
+          expect(await layout()).toEqual(before);
+        });
+      }, 40_000);
+    }
+
+    test("names an empty index and a window that is gone as the same refusal", async () => {
+      await withServer(async (fixture) => {
+        const server = serverFor(fixture);
+        const session = (await server.snapshot()).sessions.one();
+        const w1 = await session.newWindow({ index: 5, name: "w1" });
+        const w2 = await session.newWindow({ index: 6, name: "w2" });
+        await server.cmd("kill-window", ["-t", w1.id], { target: null });
+        const elsewhere = await server.newSession({ name: "elsewhere" });
+        const gone = await elsewhere.newWindow({ index: 8, name: "gone" });
+        await elsewhere.kill();
+
+        // tmux alone would say "can't find window"; the guard says what happened.
+        for (const handle of [w1, gone]) {
+          for (const write of [
+            () => handle.select(),
+            () => handle.move({ index: 20 }),
+            () => handle.unlink(),
+            () => handle.removePlacement(),
+            () => handle.swapWith(w2),
+            () => w2.swapWith(handle),
+            () => (handle === gone ? elsewhere : session).selectWindow(handle),
+            () => server.batch([handle.plan.removePlacement()]),
+          ]) {
+            // eslint-disable-next-line no-await-in-loop -- each refusal is judged on its own.
+            const error = await write().then(
+              () => undefined,
+              (caught: unknown) => caught,
+            );
+            expect(error).toBeInstanceOf(LibTmuxError);
+            expect((error as Error).message).toMatch(/no longer at the placement/u);
+            expect((error as Error).message).not.toMatch(/can't find/u);
+          }
+        }
+        expect((await server.snapshot()).windows.exists({ id: w2.id })).toBe(true);
+      });
+    }, 40_000);
+
+    test("tells the two placements of a linked window apart", async () => {
+      await withServer(async (fixture) => {
+        const server = serverFor(fixture);
+        const first = (await server.snapshot()).sessions.one();
+        const second = await server.newSession({ name: "second" });
+        const w1 = await first.newWindow({ index: 5, name: "w1" });
+        await w1.link({ session: second.id, index: 7 });
+        const placements = (await server.snapshot()).windows.where({ id: w1.id }).toArray();
+        expect(placements.map((placement) => placement.format.window_index).toSorted()).toEqual([
+          "5",
+          "7",
+        ]);
+
+        // eslint-disable-next-line no-await-in-loop -- one select at a time.
+        for (const placement of placements) await placement.select();
+        // Both indexes name this window, but only in their own session.
+        await expect(
+          server.batch([
+            placements[0]!.plan.removePlacement(),
+            placements[1]!.plan.removePlacement(),
+          ]),
+        ).resolves.toEqual([undefined, undefined]);
+        expect((await server.snapshot()).windows.exists({ id: w1.id })).toBe(false);
+      });
+    }, 40_000);
+
+    test("still applies to a placement that has not moved", async () => {
+      await withServer(async (fixture) => {
+        const server = serverFor(fixture);
+        const session = (await server.snapshot()).sessions.one();
+        const w1 = await session.newWindow({ index: 5, name: "w1" });
+        const w2 = await session.newWindow({ index: 6, name: "w2" });
+
+        await w1.select();
+        await w2.move({ index: 20 });
+        await w1.removePlacement();
+        expect((await server.snapshot()).windows.exists({ id: w1.id })).toBe(false);
+        const third = await session.newWindow({ index: 30, name: "w3" });
+        const moved = (await server.snapshot()).windows.one({ id: w2.id });
+        await moved.swapWith(third);
+        expect((await server.snapshot()).windows.one({ id: w2.id }).index).toBe(safeInteger(30));
+      });
+    }, 40_000);
+  });
 });

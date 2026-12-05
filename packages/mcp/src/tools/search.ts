@@ -1,7 +1,7 @@
 import { compileBoundedRegex, TmuxCommandError } from "libtmux";
+import { boundedCaptureRange, captureRowLimit } from "libtmux/shell-command";
 import { z } from "zod";
 import type { ToolContext } from "../context.js";
-import { boundedCaptureRange, captureRowLimit } from "../grid_capture.js";
 import { effectiveResultLines, MAX_RESULT_BYTES } from "../policy.js";
 import type { ToolRegistrar } from "../register.js";
 import { fail, mapConcurrent, ok } from "../results.js";

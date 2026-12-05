@@ -4,13 +4,81 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { TmuxEngine } from "libtmux/engine";
 import { Server } from "libtmux/server";
-import { MAX_RESULT_BYTES, resolvePolicy } from "../src/policy.js";
+import type { ToolContext } from "../src/context.js";
+import { MAX_INLINE_REQUEST_BYTES, MAX_RESULT_BYTES, resolvePolicy } from "../src/policy.js";
+import type { ToolRegistrar } from "../src/register.js";
 import { createTmuxMcpServer, serverFromEnvironment } from "../src/server.js";
 import { inspectServerStartup } from "../src/startup.js";
 import { isFailure, resolvedPaneInputTargetIds } from "../src/target_resolution.js";
+import { registerDiscovery } from "../src/tools/discovery.js";
 import { SearchMatchBudget } from "../src/tools/search.js";
 import { ReadBatchAccumulator, readBatchWireBytes } from "../src/tools/target.js";
 import { checkedEngine } from "./support/checked_engine.js";
+
+test.each(["snapshot", "socket"] as const)(
+  "get_server_info cancels its in-flight %s read",
+  async (stage) => {
+    const controller = new AbortController();
+    const reason = new Error("caller stopped discovery");
+    const entered = Promise.withResolvers<void>();
+    const blocked = Promise.withResolvers<never>();
+    let observed: AbortSignal | undefined;
+    let joined = false;
+    const aborted = (): void => {
+      joined = true;
+      blocked.reject(reason);
+    };
+    const hold = (signal: AbortSignal | undefined): Promise<never> => {
+      observed = signal;
+      signal?.addEventListener("abort", aborted, { once: true });
+      entered.resolve();
+      return blocked.promise;
+    };
+    const context = {
+      snapshot: (signal?: AbortSignal) =>
+        stage === "snapshot"
+          ? hold(signal)
+          : Promise.resolve({
+              capabilities: {},
+            }),
+      tmux: {
+        cmd: (_command: string, _args: readonly string[], options: { signal?: AbortSignal }) =>
+          hold(options.signal),
+      },
+    } as unknown as ToolContext;
+    type Handler = (
+      args: Readonly<Record<string, never>>,
+      extra: { readonly signal: AbortSignal },
+    ) => Promise<unknown>;
+    const handlers = new Map<string, Handler>();
+    registerDiscovery(
+      {
+        registerTool(name: string, _config: unknown, handler: Handler): object {
+          handlers.set(name, handler);
+          return {};
+        },
+      } as unknown as ToolRegistrar,
+      context,
+    );
+    const handler = handlers.get("get_server_info");
+    if (handler === undefined) throw new Error("get_server_info is not registered");
+    const outcome = handler({}, { signal: controller.signal }).then(
+      (value) => ({ value, error: undefined }),
+      (error: unknown) => ({ error }),
+    );
+    try {
+      await entered.promise;
+      expect(observed).toBe(controller.signal);
+      controller.abort(reason);
+      expect((await outcome).error).toBe(reason);
+      expect(joined).toBe(true);
+    } finally {
+      observed?.removeEventListener("abort", aborted);
+      blocked.reject(reason);
+      await outcome;
+    }
+  },
+);
 
 const TOOLS_BY_TOOLSET = {
   inspect: [
@@ -173,6 +241,36 @@ async function withClient(
     await mcp.close();
   }
 }
+
+test("discovery and calls reject unknown top-level tool arguments", async () => {
+  await withClient(
+    { LIBTMUX_TOOLSETS: Object.keys(TOOLS_BY_TOOLSET).join(",") },
+    async (client) => {
+      const { tools } = await client.listTools();
+      expect(
+        tools
+          .filter((tool) => tool.inputSchema.additionalProperties !== false)
+          .map((tool) => tool.name),
+      ).toEqual([]);
+      const args = { pattern: "done", widnowId: "@0" };
+      const requests = [
+        { name: "search_panes", arguments: args },
+        {
+          name: "call_read_tools_batch",
+          arguments: { operations: [{ tool: "search_panes", arguments: args }] },
+        },
+        { name: "create_window", arguments: { session: "$0", widnowId: "@0" } },
+      ];
+      const replies = await Promise.all(requests.map((request) => client.callTool(request)));
+      for (const result of replies) {
+        expect(result.isError).toBe(true);
+        const text = JSON.stringify(result.content);
+        expect(text).toContain("-32602");
+        expect(text).toContain("widnowId");
+      }
+    },
+  );
+});
 
 test("one manifest governs every toolset subset, selection, metadata, and reporting", async () => {
   expect(() => resolvePolicy({ LIBTMUX_SAFETY: "readonly" })).toThrow(
@@ -674,12 +772,20 @@ test("tmux-format-bearing input is literalized exactly once", async () => {
         name: "create_session",
       });
       expect(result.isError).toBe(true);
+
+      const hashes = "#".repeat(Math.floor(MAX_INLINE_REQUEST_BYTES / 3));
+      const oversized = await client.callTool({
+        arguments: { name: hashes, windowName: hashes },
+        name: "create_session",
+      });
+      expect(JSON.stringify(oversized.content)).toContain("combined limit");
     },
     new Server({ engine }),
   );
   expect(commands[0]).toEqual(
     expect.arrayContaining(["session-##{session_name}", "/tmp/##{host}", "window-##H"]),
   );
+  expect(commands).toHaveLength(1);
   expect(commands[0]).not.toEqual(
     expect.arrayContaining(["session-####{session_name}", "/tmp/####{host}", "window-####H"]),
   );

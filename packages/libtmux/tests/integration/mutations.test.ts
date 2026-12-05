@@ -1,17 +1,24 @@
 import { describe, expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   prepareRunRoot,
   reapOwnedRunRoot,
   runWithCleanup,
   TestServer,
+  assertOwnedSocketPath,
   makeTestDirectory,
 } from "../../src/_internal/test/testkit.js";
 import { safeInteger } from "../../src/common.js";
-import { LibTmuxError, TmuxCommandError } from "../../src/errors.js";
+import {
+  LibTmuxError,
+  TmuxBatchError,
+  TmuxCommandError,
+  TmuxServerRestartedError,
+} from "../../src/errors.js";
 import type { Pane } from "../../src/pane.js";
 import { Server } from "../../src/server.js";
+import type { PlannedOperation, SnapshotOptions } from "../../src/types.js";
 
 function serverFor(fixture: TestServer): Server {
   return new Server({
@@ -63,6 +70,31 @@ async function captureUntil(
 }
 
 describe("lifecycle mutations", () => {
+  test.each(["destroy-unattached", "exit-unattached"])(
+    "names %s when it ends a detached session",
+    async (option) => {
+      await withServer(async (fixture) => {
+        const directory = await makeTestDirectory("ltx-detach-");
+        const configFile = join(directory, "conf");
+        const server = new Server({
+          configFile,
+          environment: fixture.controllerEnvironment,
+          socketPath: join(directory, "s"),
+          tmuxBin: fixture.tmuxExecutable,
+        });
+        try {
+          await writeFile(configFile, `set -g ${option} on\n`);
+          await expect(server.newSession({ name: "detached" })).rejects.toThrow(option);
+          expect(await server.hasSession("detached")).toBe(false);
+        } finally {
+          if (await server.isAlive()) await server.kill();
+          await rm(directory, { force: true, recursive: true });
+        }
+      });
+    },
+    30_000,
+  );
+
   /**
    * `newSession`, `newWindow` and `split` take `CommandOptions` and were typed
    * as though they honoured them, while the plan path called `runCommand` with
@@ -119,7 +151,11 @@ describe("lifecycle mutations", () => {
         server.batch([session.plan.newWindow({ name: "batched" })], {
           signal: controller.signal,
         }),
-      ).rejects.toMatchObject({ code: "TmuxTransportError", kind: "cancelled" });
+      ).rejects.toMatchObject({
+        applied: 1,
+        cause: { code: "TmuxTransportError", delivery: "not_started", kind: "cancelled" },
+        phase: "snapshot",
+      });
     });
   }, 60_000);
 
@@ -187,6 +223,52 @@ describe("lifecycle mutations", () => {
       // still reports the instant it was created at.
       expect(window.panes.length).toBe(1);
       expect((await server.snapshot()).panes.count({ window: { is: { name: "editor" } } })).toBe(2);
+    });
+  }, 40_000);
+
+  test("preserves hashes in creation names and start directories", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const directory = await makeTestDirectory("ltx-create-");
+      const firstPath = join(directory, "first ## #S");
+      const windowPath = join(directory, "window ## #S");
+      const splitPath = join(directory, "split ## #S");
+      try {
+        await Promise.all([mkdir(firstPath), mkdir(windowPath), mkdir(splitPath)]);
+        const session = await server.newSession({
+          name: "work ## notes",
+          windowName: "first ## #S",
+          shellCommand: "cat",
+          startDirectory: firstPath,
+        });
+        const first = session.windows.one();
+        const window = await session.newWindow({
+          name: "C## notes",
+          shellCommand: "cat",
+          startDirectory: windowPath,
+        });
+        const [split] = await server.batch([
+          window.plan.split({ shellCommand: "cat", startDirectory: splitPath }),
+        ]);
+
+        expect({
+          sessionName: session.name,
+          firstName: first.name,
+          firstDirectory: first.panes.one().currentPath,
+          windowName: window.name,
+          windowDirectory: window.panes.one().currentPath,
+          splitDirectory: split.currentPath,
+        }).toEqual({
+          sessionName: "work ## notes",
+          firstName: "first ## #S",
+          firstDirectory: firstPath,
+          windowName: "C## notes",
+          windowDirectory: windowPath,
+          splitDirectory: splitPath,
+        });
+      } finally {
+        await rm(directory, { recursive: true });
+      }
     });
   }, 40_000);
 
@@ -614,4 +696,443 @@ describe("lifecycle mutations", () => {
       }
     });
   }, 60_000);
+
+  describe("plans keep their origin and options", () => {
+    /** A second, independent tmux server beside the fixture's, killed on the way out. */
+    async function withSecondServer(
+      fixture: TestServer,
+      body: (second: Server) => Promise<void>,
+    ): Promise<void> {
+      const directory = await makeTestDirectory("ltx-second-");
+      const second = new Server({
+        environment: fixture.controllerEnvironment,
+        socketPath: join(directory, "s"),
+        tmuxBin: fixture.tmuxExecutable,
+      });
+      try {
+        await body(second);
+      } finally {
+        await second.cmd("kill-server").catch(() => undefined);
+        await rm(directory, { force: true, recursive: true });
+      }
+    }
+
+    test("checks every JavaScript deadline before sending a batch", async () => {
+      await withServer(async (fixture) => {
+        const server = serverFor(fixture);
+        const session = await server.newSession({ name: "deadline" });
+        const first = session.plan.newWindow({ name: "early" });
+        // @ts-expect-error JavaScript callers can supply a string.
+        const invalid = session.plan.newWindow({ name: "bad", timeoutMs: "3" });
+
+        await expect(server.batch([first, invalid])).rejects.toThrow(TypeError);
+        // @ts-expect-error An untyped caller can also supply a bad batch deadline.
+        await expect(server.batch([first], { timeoutMs: false })).rejects.toThrow(TypeError);
+        const windows = await server.windows();
+        expect(windows.exists({ name: "early" })).toBe(false);
+        expect(windows.exists({ name: "bad" })).toBe(false);
+        await expect(
+          server.batch([session.plan.newWindow({ name: "nullable", timeoutMs: null })], {
+            timeoutMs: null,
+          }),
+        ).resolves.toHaveLength(1);
+      });
+    }, 40_000);
+
+    test("refuses a plan made on another server before running anything", async () => {
+      await withServer(async (fixture) => {
+        const server = serverFor(fixture);
+        await withSecondServer(fixture, async (other) => {
+          // Both servers number their first session `$0`, so the id alone
+          // cannot tell whose session the plan means.
+          const mine = await server.newSession({ name: "mine" });
+          const theirs = await other.newSession({ name: "theirs" });
+          await other.newSession({ name: "theirs-too" });
+
+          await expect(other.batch([mine.plan.kill()])).rejects.toThrow(TypeError);
+          await expect(
+            other.batch([theirs.plan.newWindow({ name: "ok" }), mine.plan.kill()]),
+          ).rejects.toThrow(TypeError);
+
+          expect((await other.snapshot()).sessions.count()).toBe(2);
+          // The refusal came before the first command, so the valid plan ahead
+          // of the foreign one did not run either.
+          expect((await other.snapshot()).windows.count({ name: "ok" })).toBe(0);
+          expect((await server.snapshot()).sessions.exists({ name: "mine" })).toBe(true);
+        });
+      });
+    }, 40_000);
+
+    // Owns its socket: the fixture's server is watched, and a replacement on
+    // its socket path is a fault there rather than the thing under test.
+    test("refuses a plan saved before a restart through a new Server", async () => {
+      const directory = await makeTestDirectory("ltx-plan-restart-");
+      const socketPath = join(directory, "s");
+      assertOwnedSocketPath(socketPath);
+      const options = { socketPath, tmuxBin: process.env.LIBTMUX_TMUX_BIN ?? "tmux" };
+      const server = new Server(options);
+      try {
+        await server.newSession({ name: "before" });
+        const stale = (await server.snapshot()).sessions.one();
+        const plan = stale.plan.newWindow({ name: "via-plan" });
+        await server.kill();
+
+        const replacement = new Server(options);
+        await replacement.newSession({ name: "replacement" });
+
+        await expect(replacement.batch([plan])).rejects.toThrow(TmuxServerRestartedError);
+        await expect(server.batch([plan])).rejects.toMatchObject({
+          applied: 0,
+          cause: { code: "TmuxServerRestartedError", delivery: "not_started" },
+          phase: "command",
+        });
+        expect((await replacement.snapshot()).windows.count({ name: "via-plan" })).toBe(0);
+      } finally {
+        await new Server(options).cmd("kill-server").catch(() => undefined);
+        await rm(directory, { force: true, recursive: true });
+      }
+    }, 40_000);
+
+    test("accepts a plan through another Server over the same socket and daemon", async () => {
+      await withServer(async (fixture) => {
+        const server = serverFor(fixture);
+        const twin = serverFor(fixture);
+        const session = (await server.snapshot()).sessions.one();
+        const doomed = await session.newWindow({ name: "doomed" });
+
+        const [created, killed] = await twin.batch([
+          session.plan.newWindow({ name: "via-twin" }),
+          doomed.plan.kill(),
+        ]);
+
+        expect(created.name).toBe("via-twin");
+        expect(killed).toBeUndefined();
+        expect((await server.snapshot()).windows.exists({ id: doomed.id })).toBe(false);
+      });
+    }, 40_000);
+
+    test("refuses to resolve completed plans on a replacement daemon", async () => {
+      const directory = await makeTestDirectory("ltx-plan-reply-");
+      const socketPath = join(directory, "s");
+      assertOwnedSocketPath(socketPath);
+      const tmuxBin = process.env.LIBTMUX_TMUX_BIN ?? "tmux";
+      const options = { configFile: "/dev/null", socketPath, tmuxBin };
+      const first = new Server(options);
+      const shellCommand = "exec sleep 30";
+      try {
+        const session = await first.newSession({ name: "initial", shellCommand });
+        const before = await first.daemonIdentity();
+
+        class ReplaceBeforeSnapshot extends Server {
+          override async snapshot(request?: SnapshotOptions) {
+            await first.kill();
+            const replacement = new Server(options);
+            const keeper = await replacement.newSession({
+              name: "replacement",
+              windowName: "keeper",
+              shellCommand,
+            });
+            await keeper.newWindow({ name: "reused-first", shellCommand });
+            await keeper.newWindow({ name: "impostor", shellCommand });
+            return super.snapshot(request);
+          }
+        }
+
+        const error = await new ReplaceBeforeSnapshot(options)
+          .batch([
+            session.plan.newWindow({ name: "another" }),
+            session.plan.newWindow({ name: "report" }),
+          ])
+          .catch((thrown: unknown) => thrown);
+        const after = await new Server(options).snapshot();
+        expect(after.daemonIdentity).not.toEqual(before);
+        expect(String(after.windows.one({ name: "impostor" }).id)).toBe("@2");
+        expect(error).toBeInstanceOf(TmuxBatchError);
+        expect(error).toMatchObject({
+          applied: 2,
+          cause: { code: "TmuxServerRestartedError", delivery: "replied" },
+          phase: "snapshot",
+        });
+      } finally {
+        await new Server(options).kill().catch(() => undefined);
+        await rm(directory, { force: true, recursive: true });
+      }
+    }, 40_000);
+
+    test("refuses a copy of a plan made on another server", async () => {
+      await withServer(async (fixture) => {
+        const server = serverFor(fixture);
+        await withSecondServer(fixture, async (other) => {
+          const mine = await server.newSession({ name: "mine" });
+          await other.newSession({ name: "theirs" });
+          await other.newSession({ name: "theirs-too" });
+
+          await expect(other.batch([{ ...mine.plan.kill() }])).rejects.toThrow(TypeError);
+          await expect(
+            other.batch([mine.plan.kill()].map((plan) => Object.assign({}, plan, { options: {} }))),
+          ).rejects.toThrow(TypeError);
+
+          expect((await other.snapshot()).sessions.count()).toBe(2);
+          expect((await server.snapshot()).sessions.exists({ name: "mine" })).toBe(true);
+        });
+      });
+    }, 40_000);
+
+    test("honours a plan's own aborted signal and never runs its command", async () => {
+      await withServer(async (fixture) => {
+        const server = serverFor(fixture);
+        const session = (await server.snapshot()).sessions.one();
+        const controller = new AbortController();
+        controller.abort();
+
+        await expect(
+          server.batch([
+            session.plan.newWindow({ name: "before" }),
+            session.plan.newWindow({ name: "aborted", signal: controller.signal }),
+            session.plan.newWindow({ name: "after" }),
+          ]),
+        ).rejects.toMatchObject({
+          applied: 1,
+          cause: { code: "TmuxTransportError", delivery: "not_started", kind: "cancelled" },
+          phase: "command",
+        });
+
+        const windows = (await server.snapshot()).windows;
+        expect(windows.count({ name: "before" })).toBe(1);
+        expect(windows.count({ name: "aborted" })).toBe(0);
+        expect(windows.count({ name: "after" })).toBe(0);
+      });
+    }, 40_000);
+
+    test("stops the batch when a plan's signal fires while an earlier command runs", async () => {
+      await withServer(async (fixture) => {
+        const controller = new AbortController();
+        const server = new Server({
+          environment: fixture.controllerEnvironment,
+          onInvocation: (report) => {
+            if (report.commands.some((command) => command.includes("first"))) controller.abort();
+          },
+          socketPath: fixture.socketPath,
+          tmuxBin: fixture.tmuxExecutable,
+        });
+        const session = (await server.snapshot()).sessions.one();
+
+        await expect(
+          server.batch([
+            session.plan.newWindow({ name: "first" }),
+            session.plan.newWindow({ name: "second", signal: controller.signal }),
+          ]),
+        ).rejects.toMatchObject({
+          applied: 1,
+          cause: { code: "TmuxTransportError", delivery: "not_started", kind: "cancelled" },
+          phase: "command",
+        });
+        expect((await server.snapshot()).windows.count({ name: "second" })).toBe(0);
+      });
+    }, 40_000);
+
+    test("kills the last session in a batch without reading a server that is gone", async () => {
+      await withServer(async (fixture) => {
+        const server = serverFor(fixture);
+        const only = (await server.snapshot()).sessions.one();
+
+        await expect(server.batch([only.plan.kill()])).resolves.toEqual([undefined]);
+        await expect(server.hasSession(fixture.sessionName)).resolves.toBe(false);
+      });
+    }, 40_000);
+
+    test("refuses a plan whose argv and resolver came from different servers", async () => {
+      await withServer(async (fixture) => {
+        const server = serverFor(fixture);
+        await withSecondServer(fixture, async (other) => {
+          const mine = await server.newSession({ name: "mine" });
+          const theirs = await other.newSession({ name: "theirs" });
+          await other.newSession({ name: "theirs-too" });
+
+          // The argv names `mine` on `server`; the resolver is `theirs` on `other`.
+          // Spreading a union-typed plan loses its type, so say what it is.
+          const mixed = {
+            ...mine.plan.kill(),
+            resolve: theirs.plan.kill().resolve,
+          } as PlannedOperation<unknown>;
+          const reverse = {
+            ...theirs.plan.kill(),
+            resolve: mine.plan.kill().resolve,
+          } as PlannedOperation<unknown>;
+
+          await expect(other.batch([mixed])).rejects.toThrow(TypeError);
+          await expect(server.batch([mixed])).rejects.toThrow(TypeError);
+          await expect(other.batch([reverse])).rejects.toThrow(TypeError);
+          await expect(server.batch([reverse])).rejects.toThrow(TypeError);
+
+          expect((await other.snapshot()).sessions.count()).toBe(2);
+          expect((await server.snapshot()).sessions.exists({ name: "mine" })).toBe(true);
+        });
+      });
+    }, 40_000);
+
+    test("refuses every plan's bad timeout before any command runs", async () => {
+      await withServer(async (fixture) => {
+        const server = serverFor(fixture);
+        const session = (await server.snapshot()).sessions.one();
+
+        for (const bad of [2 ** 40, 1.5, -1, 0]) {
+          /* eslint-disable no-await-in-loop -- each refusal is checked before the next. */
+          await expect(
+            server.batch([
+              session.plan.newWindow({ name: "ran" }),
+              session.plan.newWindow({ name: "bad", timeoutMs: bad }),
+            ]),
+          ).rejects.toThrow(TypeError);
+          await expect(
+            server.batch([session.plan.newWindow({ name: "ran" })], { timeoutMs: bad }),
+          ).rejects.toThrow(TypeError);
+          /* eslint-enable no-await-in-loop */
+        }
+        // `null` is a named choice, not a bad number.
+        await expect(
+          server.batch([session.plan.newWindow({ name: "fine", timeoutMs: null })]),
+        ).resolves.toHaveLength(1);
+
+        expect((await server.snapshot()).windows.count({ name: "ran" })).toBe(0);
+      });
+    }, 40_000);
+
+    test("says how many commands a failed batch had applied", async () => {
+      await withServer(async (fixture) => {
+        const server = serverFor(fixture);
+        const session = (await server.snapshot()).sessions.one();
+        const controller = new AbortController();
+        controller.abort();
+
+        // A tmux refusal at the third command.
+        const refused = await server
+          .batch([
+            session.plan.newWindow({ name: "one" }),
+            session.plan.newWindow({ name: "two" }),
+            { argv: ["new-window", "-t", "$999999"], resolve: () => undefined },
+            session.plan.newWindow({ name: "never" }),
+          ])
+          .catch((error: unknown) => error);
+        expect(refused).toBeInstanceOf(TmuxBatchError);
+        expect(refused).toMatchObject({
+          applied: 2,
+          cause: expect.any(TmuxCommandError),
+          phase: "command",
+        });
+
+        // A signal that fired before the second command.
+        const cancelled = await server
+          .batch([
+            session.plan.newWindow({ name: "three" }),
+            session.plan.newWindow({ name: "four", signal: controller.signal }),
+          ])
+          .catch((error: unknown) => error);
+        expect(cancelled).toMatchObject({
+          applied: 1,
+          cause: { code: "TmuxTransportError", delivery: "not_started", kind: "cancelled" },
+          phase: "command",
+        });
+
+        await expect(
+          server.batch([session.plan.newWindow({ name: "zero" })], { signal: controller.signal }),
+        ).rejects.toMatchObject({
+          applied: 0,
+          cause: { code: "TmuxTransportError", delivery: "not_started", kind: "cancelled" },
+          phase: "command",
+        });
+
+        // A refusal before dispatch ran nothing, so it carries no count.
+        const early = await server
+          .batch([session.plan.newWindow({ name: "x" }), { argv: [], resolve: () => undefined }])
+          .catch((error: unknown) => error);
+        expect(early).toBeInstanceOf(TypeError);
+        expect(early).not.toHaveProperty("applied");
+      });
+    }, 40_000);
+
+    test("says every command was applied when the final snapshot fails", async () => {
+      await withServer(async (fixture) => {
+        const controller = new AbortController();
+        const server = new Server({
+          environment: fixture.controllerEnvironment,
+          onInvocation: (report) => {
+            if (report.commands.some((command) => command[0] === "new-window")) controller.abort();
+          },
+          socketPath: fixture.socketPath,
+          tmuxBin: fixture.tmuxExecutable,
+        });
+        const session = (await server.snapshot()).sessions.one();
+        const error = await server
+          .batch([session.plan.newWindow({ name: "snap" })], { signal: controller.signal })
+          .catch((thrown: unknown) => thrown);
+        expect(error).toMatchObject({
+          applied: 1,
+          cause: { delivery: "not_started", kind: "cancelled" },
+          phase: "snapshot",
+        });
+      });
+    }, 40_000);
+
+    test.each([
+      ["a shared error", new Error("resolver")],
+      ["a shared frozen error", Object.freeze(new Error("resolver"))],
+      ["a string", "resolver"],
+      ["undefined", undefined],
+    ] as const)(
+      "keeps independent progress when a resolver throws %s",
+      async (_, cause) => {
+        await withServer(async (fixture) => {
+          const server = serverFor(fixture);
+          const session = (await server.snapshot()).sessions.one();
+          const plan: PlannedOperation<never> = {
+            argv: ["display-message", "-p", "batch"],
+            needsSnapshot: false,
+            resolve() {
+              throw cause;
+            },
+          };
+          const first = await server.batch([plan]).catch((error: unknown) => error);
+          const second = await server
+            .batch([
+              plan,
+              session.plan.newWindow({ name: "first-window" }),
+              session.plan.newWindow({ name: "second-window" }),
+            ])
+            .catch((error: unknown) => error);
+
+          expect(first).not.toBe(second);
+          for (const [failure, applied] of [
+            [first, 1],
+            [second, 3],
+          ] as const) {
+            if (!(failure instanceof TmuxBatchError)) throw new Error("expected a batch error");
+            expect(failure).toMatchObject({ applied, code: "TmuxBatchError", phase: "resolve" });
+            expect(Object.isFrozen(failure)).toBe(true);
+            expect(Object.hasOwn(failure, "cause")).toBe(true);
+            expect(failure.cause).toBe(cause);
+          }
+          if (cause instanceof Error) expect(cause).not.toHaveProperty("applied");
+          expect((await server.snapshot()).windows.count({ name: "first-window" })).toBe(1);
+          expect((await server.snapshot()).windows.count({ name: "second-window" })).toBe(1);
+        });
+      },
+      40_000,
+    );
+
+    test("still takes the snapshot when any plan resolves a handle", async () => {
+      await withServer(async (fixture) => {
+        const server = serverFor(fixture);
+        const session = (await server.snapshot()).sessions.one();
+        const extra = await session.newWindow({ name: "doomed" });
+
+        const [killed, created] = await server.batch([
+          extra.plan.kill(),
+          session.plan.newWindow({ name: "kept" }),
+        ]);
+        expect(killed).toBeUndefined();
+        expect(created.name).toBe("kept");
+      });
+    }, 40_000);
+  });
 });

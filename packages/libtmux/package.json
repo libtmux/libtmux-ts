@@ -29,6 +29,7 @@
     "assets",
     "CHANGELOG.md",
     "dist",
+    "docs",
     "!dist/_internal/test",
     "src",
     "!src/_internal/test"
@@ -45,6 +46,12 @@
       "default": "./dist/index.js"
     },
     "./package.json": "./package.json",
+    "./capabilities": {
+      "types": "./dist/capabilities.d.ts",
+      "bun": "./src/capabilities.ts",
+      "import": "./dist/capabilities.js",
+      "default": "./dist/capabilities.js"
+    },
     "./common": {
       "types": "./dist/common.d.ts",
       "bun": "./src/common.ts",
@@ -105,11 +112,29 @@
       "import": "./dist/pane.js",
       "default": "./dist/pane.js"
     },
+    "./pane-set": {
+      "types": "./dist/pane_set.d.ts",
+      "bun": "./src/pane_set.ts",
+      "import": "./dist/pane_set.js",
+      "default": "./dist/pane_set.js"
+    },
+    "./pane-tail": {
+      "types": "./dist/pane_tail.d.ts",
+      "bun": "./src/pane_tail.ts",
+      "import": "./dist/pane_tail.js",
+      "default": "./dist/pane_tail.js"
+    },
     "./program": {
       "types": "./dist/program.d.ts",
       "bun": "./src/program.ts",
       "import": "./dist/program.js",
       "default": "./dist/program.js"
+    },
+    "./activity-journal": {
+      "types": "./dist/activity_journal.d.ts",
+      "bun": "./src/activity_journal.ts",
+      "import": "./dist/activity_journal.js",
+      "default": "./dist/activity_journal.js"
     },
     "./client": {
       "types": "./dist/client.d.ts",
@@ -123,11 +148,23 @@
       "import": "./dist/selection.js",
       "default": "./dist/selection.js"
     },
+    "./lifecycle": {
+      "types": "./dist/lifecycle.d.ts",
+      "bun": "./src/lifecycle.ts",
+      "import": "./dist/lifecycle.js",
+      "default": "./dist/lifecycle.js"
+    },
     "./engine": {
       "types": "./dist/engine.d.ts",
       "bun": "./src/engine.ts",
       "import": "./dist/engine.js",
       "default": "./dist/engine.js"
+    },
+    "./shell-command": {
+      "types": "./dist/shell-command.d.ts",
+      "bun": "./src/shell-command.ts",
+      "import": "./dist/shell-command.js",
+      "default": "./dist/shell-command.js"
     },
     "./testing": {
       "types": "./dist/testing.d.ts",
@@ -142,6 +179,7 @@
     "format:check": "oxfmt --check .",
     "capabilities": "bun scripts/emit-capabilities/emit-capabilities.ts --write",
     "capabilities:check": "bun scripts/emit-capabilities/emit-capabilities.ts --check",
+    "capabilities:catalogue": "bun scripts/emit-capabilities/generate-catalogue.ts",
     "generate": "bun scripts/generate-formats/generate-formats.ts --write",
     "generate:check": "bun scripts/generate-formats/generate-formats.ts --check",
     "lint": "oxlint . --ignore-pattern tests/fixtures/type-aware-lint/** --deny-warnings --report-unused-disable-directives && bun scripts/check-type-aware-lint.ts",

@@ -11,7 +11,14 @@ import type { Server } from "./server.js";
 import type { Session } from "./session.js";
 import type { Window } from "./window.js";
 
-/** Compile a regex under the deterministic selection-query work budget. */
+/**
+ * Compile a regex under the deterministic selection-query work budget.
+ *
+ * ```ts
+ * import { compileBoundedRegex } from "libtmux";
+ * compileBoundedRegex("^work-[0-9]+$").test("work-12"); // true
+ * ```
+ */
 export function compileBoundedRegex(pattern: string): RegExp {
   return compileRegex(pattern);
 }
@@ -48,7 +55,7 @@ type ModelKindOf<Model> = Model extends Client
  * flag, while an integer uses `${bigint}` intersected with a decimal prefix.
  * That rules out fractions, exponents, radix prefixes, leading zeroes, `-0`,
  * `NaN`, and prose. TypeScript cannot bound an integer's magnitude, so the
- * query validator also requires safe range at runtime. `format_values.test.ts`
+ * query validator also checks the field's range at runtime. `format_values.test.ts`
  * holds the layers in step.
  *
  * The substring operations stay `string` deliberately: `contains` asks about
@@ -86,11 +93,11 @@ type StringFilter<Value = never, Raw extends string = string> = StringFilterFiel
 /** A leading digit, which tmux never writes as `0` in a multi-digit number. */
 type NonZeroDigit = "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9";
 
+/** The decimal text tmux sends for a field declared as an unsigned 64-bit integer. */
+type RawUnsignedInteger = "0" | (`${bigint}` & `${NonZeroDigit}${string}`);
+
 /** The decimal text tmux sends for a field it reports as a number or timestamp. */
-type RawNumber =
-  | "0"
-  | (`${bigint}` & `${NonZeroDigit}${string}`)
-  | (`${bigint}` & `-${NonZeroDigit}${string}`);
+type RawNumber = RawUnsignedInteger | (`${bigint}` & `-${NonZeroDigit}${string}`);
 
 /** The text tmux sends for a flag: it writes these two and nothing else. */
 type RawFlag = "0" | "1";
@@ -223,6 +230,7 @@ export interface WindowWhere {
   readonly linked?: ScalarCriteria<boolean, RawFlag>;
   readonly linkedSessionsList?: ScalarCriteria;
   readonly markedFlag?: ScalarCriteria<boolean, RawFlag>;
+  readonly modalPane?: ScalarCriteria<PaneIdInput, never>;
   readonly name?: ScalarCriteria;
   readonly offsetX?: ScalarCriteria<number, RawNumber>;
   readonly offsetY?: ScalarCriteria<number, RawNumber>;
@@ -283,8 +291,11 @@ export interface PaneWhere {
   readonly floatingFlag?: ScalarCriteria<boolean, RawFlag>;
   readonly format?: ScalarCriteria<boolean, RawFlag>;
   readonly height?: ScalarCriteria<number, RawNumber>;
+  readonly historyAdded?: ScalarCriteria<number, RawNumber>;
   readonly historyAllBytes?: ScalarCriteria;
   readonly historyBytes?: ScalarCriteria<number, RawNumber>;
+  readonly historyCollected?: ScalarCriteria<number, RawNumber>;
+  readonly historyGeneration?: ScalarCriteria<number, RawNumber>;
   readonly historyLimit?: ScalarCriteria<number, RawNumber>;
   readonly historySize?: ScalarCriteria<number, RawNumber>;
   readonly id?: ScalarCriteria<PaneIdInput, never>;
@@ -296,9 +307,11 @@ export interface PaneWhere {
   readonly keypadCursorFlag?: ScalarCriteria<boolean, RawFlag>;
   readonly keypadFlag?: ScalarCriteria<boolean, RawFlag>;
   readonly last?: ScalarCriteria<boolean, RawFlag>;
+  readonly lastOutputTime?: ScalarCriteria<Date, RawNumber>;
   readonly left?: ScalarCriteria<number, RawNumber>;
   readonly marked?: ScalarCriteria<boolean, RawFlag>;
   readonly markedSet?: ScalarCriteria<boolean, RawFlag>;
+  readonly modalFlag?: ScalarCriteria<boolean, RawFlag>;
   readonly mode?: ScalarCriteria;
   readonly mouseAllFlag?: ScalarCriteria<boolean, RawFlag>;
   readonly mouseAnyFlag?: ScalarCriteria<boolean, RawFlag>;
@@ -306,6 +319,7 @@ export interface PaneWhere {
   readonly mouseSgrFlag?: ScalarCriteria<boolean, RawFlag>;
   readonly mouseStandardFlag?: ScalarCriteria<boolean, RawFlag>;
   readonly originFlag?: ScalarCriteria<boolean, RawFlag>;
+  readonly outputGeneration?: ScalarCriteria<bigint, RawUnsignedInteger>;
   readonly path?: ScalarCriteria;
   readonly pbProgress?: ScalarCriteria<number, RawNumber>;
   readonly pbState?: ScalarCriteria;
@@ -477,7 +491,9 @@ export interface Selection<Model> extends Iterable<Model> {
    * to another process, or stored.
    *
    * ```ts
-   * snapshot.panes.filter((entry) => entry.currentCommand?.startsWith("v") === true);
+   * snapshot.panes.filter(
+   *   (entry) => entry.currentCommand?.startsWith("v") === true,
+   * );
    * ```
    */
   filter<Narrowed extends Model>(

@@ -5,6 +5,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { flattenInvocation } from "libtmux/engine";
 import type { TmuxCommandResult, TmuxEngine, TmuxInvocationRequest } from "libtmux/engine";
+import { TmuxBatchError, TmuxTransportError } from "libtmux/errors";
 import { Server } from "libtmux/server";
 import {
   runWithCleanup,
@@ -83,6 +84,21 @@ async function readMarker(path: string): Promise<readonly string[]> {
   return (await file.text()).split("\n").filter((line) => line.length > 0);
 }
 
+async function waitForMarker(
+  path: string,
+  done: (lines: readonly string[]) => boolean,
+): Promise<readonly string[]> {
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    // eslint-disable-next-line no-await-in-loop -- Wait for the pane to write its receipt.
+    const lines = await readMarker(path);
+    if (done(lines)) return lines;
+    // eslint-disable-next-line no-await-in-loop -- Poll the receipt until the command runs.
+    await Bun.sleep(50);
+  }
+  throw new Error(`pane never finished writing ${path}`);
+}
+
 /**
  * Wait until every keystroke already sent to `session`'s first pane has run.
  *
@@ -92,22 +108,20 @@ async function readMarker(path: string): Promise<readonly string[]> {
  * *that* proves everything queued ahead of it has already happened — which is
  * the only way to assert that something did **not** get sent.
  */
-async function drain(server: Server, sessionName: string, marker: string): Promise<void> {
+async function drain(
+  server: Server,
+  sessionName: string,
+  marker: string,
+  paneIndex = 0,
+): Promise<void> {
   const pane = (await server.snapshot()).panes.one({
     session: { is: { name: sessionName } },
     window: { is: { name: "main" } },
-    index: "0",
+    index: paneIndex,
   });
   const sentinel = `sentinel-${String(await readMarker(marker).then((lines) => lines.length))}`;
   await pane.sendKeys(`echo ${sentinel} >> ${marker}`);
-  const deadline = Date.now() + 15_000;
-  while (Date.now() < deadline) {
-    // eslint-disable-next-line no-await-in-loop -- Polling for an external process's effect; the whole point is one read after another.
-    if ((await readMarker(marker)).includes(sentinel)) return;
-    // eslint-disable-next-line no-await-in-loop -- Same: the wait is the loop.
-    await Bun.sleep(50);
-  }
-  throw new Error(`pane never ran the ${sentinel} sentinel`);
+  await waitForMarker(marker, (lines) => lines.includes(sentinel));
 }
 
 function ranCount(lines: readonly string[]): number {
@@ -209,6 +223,104 @@ describe("workspace builder", () => {
     } finally {
       await rm(root, { force: true, recursive: true });
     }
+  }, 60_000);
+
+  test("pairs each pane's startup command with its declared directory", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const root = await makeTestDirectory("ltx-ws-pane-directories-");
+      markerDirectories.push(root);
+      const directories = ["api", "docs", "site"].map((name) => join(root, name));
+      await Promise.all(directories.map((path) => mkdir(path)));
+      const session = await applyWorkspace(server, {
+        session_name: "pane-directories",
+        windows: [
+          {
+            panes: directories.map((start_directory) => ({
+              shell_command: `pwd > '${start_directory}.receipt'`,
+              start_directory,
+            })),
+            window_name: "main",
+          },
+        ],
+      });
+
+      const actual = await Promise.all(
+        directories.map((path) => waitForMarker(`${path}.receipt`, (lines) => lines.length > 0)),
+      );
+      expect(actual).toEqual(directories.map((path) => [path]));
+      expect(session.panes.map((pane) => pane.format.pane_current_path)).toEqual(directories);
+    });
+  }, 60_000);
+
+  test.each([
+    ["first", 0],
+    ["middle", 1],
+  ] as const)(
+    "sends appended startup input with the %s pane selected",
+    async (_label, index) => {
+      await withServer(async (fixture) => {
+        const server = serverFor(fixture);
+        const marker = await markerPath("recipient");
+        const workspace = {
+          session_name: "pane-delivery",
+          windows: [{ panes: [{}, {}, {}], window_name: "main" }],
+        };
+        const original = (await applyWorkspace(server, workspace)).windows.one();
+        const originalIds = new Set(original.panes.map(({ id }) => id));
+        await original.panes.at(index)!.select();
+
+        const grown = await applyWorkspace(server, {
+          ...workspace,
+          windows: [
+            {
+              window_name: "main",
+              panes: [{}, {}, {}, { shell_command: `printf '%s\\n' "$TMUX_PANE" > '${marker}'` }],
+            },
+          ],
+        });
+        const added = grown.panes.filter(({ id }) => !originalIds.has(id)).one();
+        expect(await waitForMarker(marker, (lines) => lines.length > 0)).toEqual([added.id]);
+      });
+    },
+    60_000,
+  );
+
+  test("prunes the appended pane and keeps the original worker", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const marker = await markerPath("worker");
+      const workspace = {
+        session_name: "pane-worker",
+        windows: [
+          {
+            panes: [{}, { shell_command: `printf '%s\\n' "$$" > '${marker}'; exec /bin/sleep 60` }],
+            window_name: "main",
+          },
+        ],
+      };
+      const original = (await applyWorkspace(server, workspace)).windows.one();
+      const first = original.panes.at(0)!;
+      const worker = original.panes.at(1)!;
+      expect(await waitForMarker(marker, (lines) => lines.length > 0)).toEqual([
+        String(worker.format.pane_pid),
+      ]);
+      await first.select();
+      const grown = (
+        await applyWorkspace(server, {
+          ...workspace,
+          windows: [{ panes: [{}, {}, {}], window_name: "main" }],
+        })
+      ).windows.one();
+      const added = grown.panes.filter(({ id }) => id !== first.id && id !== worker.id).one();
+
+      const plan = await planWorkspace(server, workspace);
+      const restored = await applyWorkspace(server, workspace);
+      expect(plan.removesPanes.flatMap(({ paneIds }) => paneIds)).toEqual([added.id]);
+      expect(restored.panes.map(({ id }) => id)).toEqual([first.id, worker.id]);
+      const retained = restored.panes.one({ id: worker.id });
+      expect(retained.format.pane_pid).toBe(worker.format.pane_pid);
+    });
   }, 60_000);
 
   test("applies finite numeric and boolean YAML option values", async () => {
@@ -344,6 +456,7 @@ windows:
       expect(Object.isFrozen(error.completed)).toBe(true);
       expect(error.completed.every((step) => Object.isFrozen(step))).toBe(true);
       expect(Object.isFrozen(error.failed)).toBe(true);
+      expect(error.paneInputDelivery).toEqual({});
 
       const session = (await server.snapshot()).sessions.one({ name: "partial" });
       expect((await session.showOptions()).get("@completed")).toBe("yes");
@@ -352,6 +465,42 @@ windows:
 
   test("rejects a workspace missing its session name", () => {
     expect(() => parseWorkspaceYaml("windows: []")).toThrow();
+  });
+
+  test("reports acknowledged removals when pruning is cancelled", async () => {
+    await withServer(async (fixture) => {
+      const controller = new AbortController();
+      const server = new Server({
+        environment: fixture.controllerEnvironment,
+        socketPath: fixture.socketPath,
+        tmuxBin: fixture.tmuxExecutable,
+        onInvocation: ({ commands, exitCode }) => {
+          const removed = commands.some((command) =>
+            command.some((argument) => argument.includes("unlink-window")),
+          );
+          if (exitCode === 0 && removed) controller.abort();
+        },
+      });
+      const session = await server.newSession({ name: "prune-progress", windowName: "main" });
+      await session.newWindow({ name: "first" });
+      await session.newWindow({ name: "last" });
+
+      const error = await applyWorkspace(
+        server,
+        { session_name: "prune-progress", windows: [{ window_name: "main" }] },
+        { prune: "always", signal: controller.signal },
+      ).catch((failure: unknown) => failure);
+      if (!(error instanceof WorkspaceApplyError)) throw new Error("expected an apply error");
+      expect(error.failed.kind).toBe("windows-reconcile");
+      expect(error.cause).toBeInstanceOf(TmuxBatchError);
+      expect(error.cause).toMatchObject({
+        applied: 1,
+        phase: "command",
+        cause: { code: "TmuxTransportError", delivery: "not_started", kind: "cancelled" },
+      });
+      const current = (await server.snapshot()).sessions.one({ name: "prune-progress" });
+      expect(current.windows.toArray().map(({ name }) => name)).toEqual(["main", "last"]);
+    });
   });
 
   test("rejects a name tmux would not store unchanged, while parsing", () => {
@@ -555,6 +704,25 @@ windows:
     });
   }, 90_000);
 
+  test("selects the last focused pane in each window and the last focused window", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = await applyWorkspace(server, {
+        session_name: "last-focus",
+        windows: ["first", "second"].map((window_name) => ({
+          focus: true,
+          panes: [{ focus: true }, { focus: true }],
+          window_name,
+        })),
+      });
+
+      expect(session.windows.one({ active: true }).name).toBe("second");
+      for (const window of session.windows) {
+        expect(window.activePane?.id).toBe(window.panes.at(-1)?.id);
+      }
+    });
+  }, 60_000);
+
   test("runs shell_command_before ahead of every pane's own commands", async () => {
     await withServer(async (fixture) => {
       const server = serverFor(fixture);
@@ -636,9 +804,19 @@ windows:
         );
 
       // This safe tree reaches tmux, which rejects its mismatched child heights.
-      await expect(
-        applyWorkspace(server, workspace("79f5,80x24,0,0{39x23,0,0,0,40x24,40,0,1}")),
-      ).rejects.toBeInstanceOf(WorkspaceApplyError);
+      const error = await applyWorkspace(
+        server,
+        workspace("79f5,80x24,0,0{39x23,0,0,0,40x24,40,0,1}"),
+      ).catch((cause: unknown) => cause);
+      if (!(error instanceof WorkspaceApplyError)) throw new Error("expected a failed apply");
+      const pane = (await server.snapshot()).sessions
+        .one({ name: "once" })
+        .windows.one()
+        .panes.at(0);
+      if (pane === undefined) throw new Error("expected the pane to survive the failure");
+      expect(error.paneInputDelivery[pane.id]).toEqual([
+        { windowIndex: 0, paneIndex: 0, inputs: ["acknowledged"] },
+      ]);
       await drain(server, "once", marker);
       expect(ranCount(await readMarker(marker))).toBe(1);
 
@@ -647,6 +825,204 @@ windows:
       expect(ranCount(await readMarker(marker))).toBe(1);
     });
   }, 90_000);
+
+  test("reports the appended pane as the recipient when a previous pane has focus", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const source = {
+        session_name: "delivery",
+        windows: [{ window_name: "main", panes: [{}, {}] }],
+      };
+      const session = await applyWorkspace(server, source);
+      const window = session.windows.one();
+      const previous = new Set(window.panes.map((pane) => pane.id));
+      await window.panes.at(0)!.select();
+      const receipt = await applyWorkspace(server, {
+        ...source,
+        windows: [
+          { window_name: "main", panes: [{}, {}, { shell_command: "true" }] },
+          { window_name: "broken", options: { "unknown-test-option": 1 }, panes: [{}] },
+        ],
+      }).catch((error: unknown) => error);
+      if (!(receipt instanceof WorkspaceApplyError)) throw new Error("expected a partial apply");
+      const added = (await window.refreshed()).panes
+        .toArray()
+        .filter((pane) => !previous.has(pane.id));
+      expect(added).toHaveLength(1);
+      expect(receipt.paneInputDelivery).toEqual({
+        [added[0]!.id]: [{ windowIndex: 0, paneIndex: 2, inputs: ["acknowledged"] }],
+      });
+    });
+  });
+
+  test("reports known unsent startup inputs when a window option fails", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const marker = await markerPath("before-send");
+      const window = { window_name: "main", panes: [`echo ran >> ${marker}`] };
+      const error = await applyWorkspace(server, {
+        session_name: "unsent",
+        windows: [{ ...window, options: { "not-a-real-option": "bad" } }],
+      }).catch((cause: unknown) => cause);
+      if (!(error instanceof WorkspaceApplyError)) throw new Error("expected a failed apply");
+
+      const session = (await server.snapshot()).sessions.one({ name: "unsent" });
+      const pane = session.windows.one().panes.one();
+      expect(error.paneInputDelivery[pane.id]).toEqual([
+        { windowIndex: 0, paneIndex: 0, inputs: ["unsent"] },
+      ]);
+      expect(Object.isFrozen(error.paneInputDelivery)).toBe(true);
+      expect(Object.isFrozen(error.paneInputDelivery[pane.id])).toBe(true);
+      expect(Object.isFrozen(error.paneInputDelivery[pane.id]?.[0])).toBe(true);
+      expect(Object.isFrozen(error.paneInputDelivery[pane.id]?.[0]?.inputs)).toBe(true);
+      await applyWorkspace(server, { session_name: "unsent", windows: [window] });
+      await drain(server, "unsent", marker);
+      expect(ranCount(await readMarker(marker))).toBe(0);
+
+      const input = window.panes[0];
+      if (input === undefined) throw new Error("expected a configured startup input");
+      await pane.sendKeys(input, { literal: true });
+      await drain(server, "unsent", marker);
+      expect(ranCount(await readMarker(marker))).toBe(1);
+    });
+  }, 90_000);
+
+  test("keeps the new pane ID when layout fails immediately after splitting", async () => {
+    await withServer(async (fixture) => {
+      const marker = await markerPath("after-split");
+      const server = new Server({
+        engine: shellEngine((args) => {
+          if (args.includes("select-layout")) throw new Error("layout interrupted after split");
+        }),
+        environment: fixture.controllerEnvironment,
+        socketPath: fixture.socketPath,
+        tmuxBin: fixture.tmuxExecutable,
+      });
+      const before = await applyWorkspace(server, {
+        session_name: "split",
+        windows: [{ window_name: "main" }],
+      });
+      const oldPane = before.windows.one().panes.one();
+      const input = `echo ran >> ${marker}`;
+      const workspace = {
+        session_name: "split",
+        windows: [{ window_name: "main", panes: ["true", input] }],
+      };
+      const error = await applyWorkspace(server, workspace).catch((cause: unknown) => cause);
+      if (!(error instanceof WorkspaceApplyError)) throw new Error("expected a failed apply");
+      expect(error.cause).toEqual(new Error("layout interrupted after split"));
+
+      const session = await applyWorkspace(server, workspace);
+      const panes = session.windows.one().panes;
+      expect(panes.length).toBe(2);
+      const newPane = panes.toArray().find((pane) => pane.id !== oldPane.id);
+      if (newPane === undefined) throw new Error("expected the new pane to survive");
+      expect(error.paneInputDelivery[oldPane.id]).toBeUndefined();
+      expect(error.paneInputDelivery[newPane.id]).toEqual([
+        { windowIndex: 0, paneIndex: 1, inputs: ["unsent"] },
+      ]);
+      await drain(server, "split", marker, 1);
+      expect(ranCount(await readMarker(marker))).toBe(0);
+      await newPane.sendKeys(input, { literal: true });
+      await drain(server, "split", marker, 1);
+      expect(ranCount(await readMarker(marker))).toBe(1);
+    });
+  }, 90_000);
+
+  test("startup input stays in its new pane when the window synchronizes input", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const marker = await markerPath("synchronized");
+      const window = { window_name: "main", panes: [{}, {}] };
+      const workspace = { session_name: "synchronized", windows: [window] };
+      await applyWorkspace(server, workspace);
+      const session = await applyWorkspace(server, {
+        ...workspace,
+        windows: [
+          {
+            ...window,
+            options: { "synchronize-panes": true },
+            panes: [...window.panes, { shell_command: 'echo "$TMUX_PANE" >> ' + marker }],
+          },
+        ],
+      });
+      const grown = session.windows.one();
+      const added = grown.panes.at(-1);
+      if (added === undefined) throw new Error("missing new pane");
+      await grown.setOption("synchronize-panes", "off");
+      for (const pane of grown.panes) {
+        // eslint-disable-next-line no-await-in-loop -- Drain each shell before counting its effects.
+        await drain(server, workspace.session_name, marker, Number(pane.index));
+      }
+      expect((await readMarker(marker)).filter((value) => value.startsWith("%"))).toEqual([
+        added.id,
+      ]);
+    });
+  }, 60_000);
+
+  test.each([
+    ["not_started", "unsent"],
+    ["indeterminate", "indeterminate"],
+  ] as const)(
+    "tracks a startup timeout (%s) separately from the unsent suffix",
+    async (delivery, expected) => {
+      await withServer(async (fixture) => {
+        const marker = await markerPath("startup-timeout");
+        const transport = shellEngine(() => {});
+        const attempted = `echo attempted >> ${marker}`;
+        const server = new Server({
+          engine: {
+            ...transport,
+            async execute(request) {
+              const branch = flattenInvocation(request).find((arg) => arg.includes(attempted));
+              if (branch !== undefined) {
+                expect(branch).toContain("set-buffer");
+                expect(branch).toContain("paste-buffer");
+                if (delivery === "indeterminate") await transport.execute(request);
+                throw new TmuxTransportError("timeout during startup input", {
+                  delivery,
+                  kind: "timeout",
+                });
+              }
+              return transport.execute(request);
+            },
+          },
+          environment: fixture.controllerEnvironment,
+          socketPath: fixture.socketPath,
+          tmuxBin: fixture.tmuxExecutable,
+        });
+        await server.setBuffer("keep", "existing");
+        const error = await applyWorkspace(server, {
+          session_name: "startup-timeout",
+          windows: [
+            {
+              window_name: "main",
+              shell_command_before: `echo confirmed >> ${marker}`,
+              panes: [{ shell_command: [attempted, `echo unsent >> ${marker}`] }],
+            },
+          ],
+        }).catch((cause: unknown) => cause);
+        if (!(error instanceof WorkspaceApplyError)) throw new Error("expected a failed apply");
+        expect(error.cause).toMatchObject({ delivery, kind: "timeout" });
+        expect(await server.listBuffers()).toEqual(["keep"]);
+        expect(await server.showBuffer("keep")).toEqual(["existing"]);
+
+        const pane = (await server.snapshot()).sessions
+          .one({ name: "startup-timeout" })
+          .windows.one()
+          .panes.one();
+        expect(error.paneInputDelivery[pane.id]).toEqual([
+          { windowIndex: 0, paneIndex: 0, inputs: ["acknowledged", expected, "unsent"] },
+        ]);
+        await drain(server, "startup-timeout", marker);
+        const lines = await readMarker(marker);
+        expect(lines).toContain("confirmed");
+        expect(lines.includes("attempted")).toBe(expected === "indeterminate");
+        expect(lines).not.toContain("unsent");
+      });
+    },
+    90_000,
+  );
 
   test("resends a pane's commands when asked to", async () => {
     await withServer(async (fixture) => {
@@ -727,6 +1103,60 @@ windows:
       await applyWorkspace(server, smaller);
       const after = (await server.snapshot()).sessions.one({ name: "owned" });
       expect(after.windows.count()).toBe(1);
+    });
+  }, 60_000);
+
+  test("appends windows after a gap and keeps existing window IDs on reapply", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const workspace = (...names: string[]) => ({
+        options: { "base-index": 4 },
+        session_name: "sparse-windows",
+        windows: names.map((window_name) => ({ window_name })),
+      });
+      const original = await applyWorkspace(server, workspace("fetch", "compile", "send"));
+      const fetchWindow = original.windows.one({ name: "fetch" });
+      const compile = original.windows.one({ name: "compile" });
+      const send = original.windows.one({ name: "send" });
+      expect([compile, send].map(({ index }) => Number(index))).toEqual([4, 5]);
+      await compile.kill();
+
+      const desired = workspace("fetch", "send", "publish", "report");
+      expect((await planWorkspace(server, desired)).createsWindows).toEqual([
+        { name: "publish", position: 2 },
+        { name: "report", position: 3 },
+      ]);
+      const applied = await applyWorkspace(server, desired);
+      expect(applied.windows.map(({ name, index }) => [name, Number(index)])).toEqual([
+        ["fetch", Number(fetchWindow.index)],
+        ["send", Number(send.index)],
+        ["publish", 6],
+        ["report", 7],
+      ]);
+      expect((await planWorkspace(server, desired)).renamesWindows).toEqual([]);
+      const repeated = await applyWorkspace(server, desired);
+      expect(repeated.windows.map(({ id }) => id)).toEqual(applied.windows.map(({ id }) => id));
+      expect(repeated.windows.one({ name: "fetch" }).id).toBe(fetchWindow.id);
+      expect(repeated.windows.one({ name: "send" }).id).toBe(send.id);
+    });
+  }, 60_000);
+
+  test("reports an append past tmux's maximum window index without filling a gap", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = await server.newSession({ name: "max-window-index", windowName: "first" });
+      const last = await session.newWindow({ index: 2_147_483_647, name: "last" });
+      const desired = {
+        session_name: "max-window-index",
+        windows: [{ window_name: "first" }, { window_name: "last" }, { window_name: "new" }],
+      };
+
+      await expect(applyWorkspace(server, desired)).rejects.toMatchObject({
+        failed: { kind: "window", index: 2 },
+        cause: { message: "cannot append after tmux window index 2147483647" },
+      });
+      const after = await session.refreshed();
+      expect(after.windows.map(({ id }) => id)).toEqual([session.windows.one().id, last.id]);
     });
   }, 60_000);
 
@@ -1058,3 +1488,101 @@ test("an already-aborted signal stops applyWorkspace before any session exists",
     expect(await server.hasSession("aborted-before-build")).toBe(false);
   });
 });
+
+test.each([
+  ["session refresh", "list-panes", "@before-session-refresh", "window"],
+  ["window refresh", "list-panes", "@before-window-refresh", "window"],
+  ["layout", "select-layout", undefined, "window"],
+  ["pane focus", "select-pane", undefined, "focus"],
+  ["window focus", "select-window", undefined, "focus"],
+] as const)(
+  "passes cancellation to %s during apply",
+  async (_, command, marker, stage) => {
+    await withServer(async (fixture) => {
+      const controller = new AbortController();
+      const native = shellEngine(() => undefined);
+      let ready = marker === undefined;
+      const intercepted: TmuxInvocationRequest[] = [];
+      const server = new Server({
+        engine: {
+          async execute(request) {
+            if (
+              ready &&
+              intercepted.length === 0 &&
+              request.commands.some(
+                (candidate) =>
+                  candidate[0] === command ||
+                  (command === "select-window" &&
+                    candidate[0] === "if-shell" &&
+                    candidate[5]?.startsWith("'select-window' ") === true),
+              )
+            ) {
+              intercepted.push(request);
+              controller.abort();
+              if (request.signal?.aborted === true) {
+                throw new TmuxTransportError("workspace cancelled", {
+                  kind: "cancelled",
+                  delivery: "not_started",
+                });
+              }
+            }
+            if (
+              marker !== undefined &&
+              request.commands.some(
+                ([name, ...args]) => name === "set-option" && args.includes(marker),
+              )
+            ) {
+              ready = true;
+            }
+            return native.execute(request);
+          },
+        },
+        environment: fixture.controllerEnvironment,
+        socketPath: fixture.socketPath,
+        tmuxBin: fixture.tmuxExecutable,
+      });
+      const result = await applyWorkspace(
+        server,
+        {
+          session_name: "cancel-in-flight",
+          options: { "@before-session-refresh": "1" },
+          windows: [
+            {
+              layout: "tiled",
+              focus: true,
+              options: { "@before-window-refresh": "1" },
+              panes: [{ focus: true }],
+            },
+          ],
+        },
+        { prune: "never", signal: controller.signal },
+      ).catch((error: unknown) => error);
+
+      expect(intercepted).toHaveLength(1);
+      const request = intercepted[0]!;
+      if (command === "select-window") {
+        const placement = request.commands.find(
+          (candidate) =>
+            candidate[0] === "if-shell" && candidate[5]?.startsWith("'select-window' ") === true,
+        );
+        expect(placement).toEqual([
+          "if-shell",
+          "-F",
+          "-t",
+          expect.stringMatching(/^\$\d+:\d+$/u),
+          expect.stringMatching(/^#\{==:#\{window_id\},@\d+\}$/u),
+          expect.stringMatching(/^'select-window' '-t' /u),
+          expect.stringMatching(/^'libtmux-placement-moved-[0-9a-f]{32}'$/u),
+        ]);
+        expect(request.daemonGuard).toMatchObject(await server.daemonIdentity());
+      }
+      expect(request.signal?.aborted).toBe(true);
+      expect(result).toBeInstanceOf(WorkspaceApplyError);
+      expect(result).toMatchObject({
+        failed: { kind: stage },
+        cause: { code: "TmuxTransportError", delivery: "not_started", kind: "cancelled" },
+      });
+    });
+  },
+  40_000,
+);

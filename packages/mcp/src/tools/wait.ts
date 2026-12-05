@@ -14,12 +14,12 @@ import {
   TmuxTransportError,
   WaitTimeoutError,
 } from "libtmux";
+import { captureGridBounded } from "libtmux/shell-command";
 import { z } from "zod";
 import { readServerAuthority } from "../caller.js";
 import { requireLiveCursor, type ToolContext } from "../context.js";
-import { captureGridBounded } from "../grid_capture.js";
+import type { LiveTailEndReason } from "../live_tail.js";
 import { liveEcho, withoutEchoes, type PaneServerIdentity } from "../pane_echo.js";
-import type { PaneTailEndReason } from "../pane_tail.js";
 import {
   DEFAULT_BLOCKING_WAIT_MS,
   effectiveResultLines,
@@ -47,7 +47,7 @@ interface WaitReport {
   readonly missedBytes: number;
   readonly outcome: WaitOutcome;
   readonly output: string;
-  readonly streamFailure: PaneTailEndReason | null;
+  readonly streamFailure: LiveTailEndReason | null;
 }
 
 /** How long a quiet stream is left alone before the loop looks again. */

@@ -54,8 +54,6 @@ $ bun add libtmux
 
 - [Node.js](https://nodejs.org) 22 or newer, or [Bun](https://bun.sh) 1.3.14 or
   newer, in TypeScript 5.7+ or plain ESM JavaScript.
-- tmux 3.3a or newer. An older daemon is refused with
-  [`VersionTooLowError`][ref-versiontoolowerror] before any command runs.
 - Runs on Linux, including WSL. macOS is supported on a best-effort basis,
   and CI coverage for it is highly limited.
 
@@ -63,6 +61,18 @@ $ bun add libtmux
 > or remove exported identifiers. Pin an exact version, and read the changelog
 > of each package you use before you upgrade. The [root changelog](CHANGELOG.md)
 > summarizes each release and links the package changelogs.
+
+## Choose a tmux version
+
+| What you want to do                                                                | Minimum tmux |
+| ---------------------------------------------------------------------------------- | ------------ |
+| [Create sessions, split panes, and take snapshots](#quickstart)                    | 3.3a         |
+| [Follow live output with control mode](#watch-tmux-change)                         | 3.7          |
+| [Run a program and collect its output and exit status](examples/program/README.md) | 3.8          |
+
+Calls that require a newer version raise [`VersionTooLowError`][ref-versiontoolowerror].
+Some builds before tmux 3.6 delay [pane exit reporting](packages/libtmux/docs/contracts.md#pane-exit-reporting).
+The [capability catalog](capabilities.json) lists the minimum for each version-gated feature.
 
 ## Quickstart
 
@@ -101,8 +111,8 @@ Or with Bun:
 $ bun quickstart.ts
 ```
 
-More: [`examples/quickstart`](examples/quickstart) runs the same calls and adds
-a pane action and a failed command.
+The [runnable quickstart](examples/quickstart) adds a pane action and a failed
+command. To read what happens next, [choose a pane observation](packages/libtmux/README.md#choose-a-pane-observation).
 
 ## Find sessions, windows and panes
 
@@ -192,11 +202,11 @@ try {
 
 ## Type into a pane
 
-### [`Pane.sendKeys`][ref-pane-sendkeys] and [`Pane.capture`][ref-pane-capture]: type, then read
+### [`Pane.sendKeys`][ref-pane-sendkeys] and [`Pane.waitForText`][ref-pane-waitfortext]: type, then read
 
 [`Window.split`][ref-window-split] makes the pane and
 [`Pane.resize`][ref-pane-resize] sets its height. `sendKeys` returns when tmux
-has the keys, so read until `cat` has echoed them:
+has the keys. Wait for the first line containing `hello` with a deadline.
 
 ```ts
 import { Server } from "libtmux";
@@ -208,9 +218,8 @@ try {
   await pane.resize({ height: 5 });
 
   await pane.sendKeys("hello");
-  let lines = await pane.capture();
-  while (lines.length === 0) lines = await pane.capture();
-  console.log(lines[0], (await pane.refreshed()).height);
+  const line = await pane.waitForText("hello", { timeoutMs: 5_000 });
+  console.log(line, (await pane.refreshed()).height);
   // hello 5
 } finally {
   await server.kill();
@@ -258,25 +267,71 @@ result each. More:
 ### [`Server.watch`][ref-server-watch]: control mode, no polling
 
 `watch()` holds one persistent `tmux -C` connection and yields each change as
-tmux announces it. Open it, await `ready()`, then act:
+tmux announces it. This worker echoes a lowercase request in uppercase.
+
+<!-- runs: examples/watch/watch-window.ts -->
 
 ```ts
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-watch" });
+const directory = await mkdtemp(join(tmpdir(), "ltx-watch-example-"));
+const server = new Server({
+  socketPath: join(directory, "s"),
+  configFile: "/dev/null",
+  environment: { ...process.env, SHELL: "/bin/sh" },
+});
 try {
   const session = await server.newSession({ name: "work" });
-  await using events = server.watch({ target: session.id });
-  await events.ready();
+  const events = server.watch({ target: session.id });
+  try {
+    await events.ready();
 
-  await session.newWindow({ name: "build" });
-  const opened = await events.find((event) => event.kind === "window-add", {
-    timeoutMs: 10_000,
-  });
-  console.log(opened?.kind);
-  // window-add
+    const worker = await session.newWindow({
+      name: "build",
+      shellCommand: "exec awk '{ print toupper($0); fflush() }'",
+    });
+    const pane = worker.panes.one();
+    let opened = false;
+    let output = "";
+    let reply: string | undefined;
+    const deadline = setTimeout(() => void events.close(), 5_000);
+    try {
+      for await (const event of events) {
+        if (
+          !opened &&
+          event.kind === "window-add" &&
+          event.windowId === worker.id
+        ) {
+          opened = true;
+          console.log(event.kind);
+          await pane.sendKeys("ready", { literal: true });
+        } else if (
+          opened &&
+          event.kind === "output" &&
+          event.paneId === pane.id
+        ) {
+          output += event.data;
+          reply = /^READY(?=\r?\n)/mu.exec(output)?.[0];
+          if (reply !== undefined) break;
+        }
+      }
+    } finally {
+      clearTimeout(deadline);
+    }
+    if (!opened) throw new Error("The worker window did not open");
+    if (reply === undefined) throw new Error("The worker did not answer");
+    console.log(reply);
+    // window-add
+    // READY
+  } finally {
+    await events.close();
+  }
 } finally {
-  await server.kill();
+  if (await server.isAlive()) await server.kill();
+  await rm(directory, { recursive: true, force: true });
 }
 ```
 
@@ -284,7 +339,8 @@ try {
 - [`Server.connect`][ref-server-connect] pairs the same observer with a server's
   commands, and [`waitFor`][ref-connected-waitfor] waits for a state to hold.
 
-More: [watching](packages/libtmux/README.md#watch-tmux-change).
+More: [watching](packages/libtmux/README.md#watch-tmux-change) and the runnable
+[word-count tutorial](examples/watch/README.md#count-words-in-a-worker-pane).
 
 ## Packages
 
@@ -625,6 +681,7 @@ See the [AI policy](https://libtmux.org/en/meta/ai-policy/), also kept as
 [ref-encodewheredocument]: https://libtmux.org/en/ts/latest/reference/selection-encodewheredocument/
 [ref-pane]: https://libtmux.org/en/ts/latest/reference/pane-pane/
 [ref-pane-capture]: https://libtmux.org/en/ts/latest/reference/pane-pane-capture/
+[ref-pane-waitfortext]: https://libtmux.org/en/ts/latest/reference/pane-pane-waitfortext/
 [ref-pane-resize]: https://libtmux.org/en/ts/latest/reference/pane-pane-resize/
 [ref-pane-sendkeys]: https://libtmux.org/en/ts/latest/reference/pane-pane-sendkeys/
 [ref-reference]: https://libtmux.org/en/ts/latest/reference/

@@ -8,10 +8,12 @@ value to match exactly or an object of operators.
 snapshot.panes.where({ currentCommand: { startsWith: "v" } });
 ```
 
-A field marked with a release arrived in that tmux. Filtering on one an
-older server predates raises `VersionTooLow` naming the field, the release
-that has it, and the release running — rather than matching nothing, which
-reads as "no member has this" and is a different answer.
+A field marked with a release requires that release or newer. Filtering
+on an unavailable field raises `VersionTooLowError` with the field name,
+required release, and running release.
+
+`outputGeneration` accepts an unsigned 64-bit `bigint` or its canonical
+decimal text. The serialized query uses decimal text.
 
 The vocabulary tracks tmux rather than the Python library this package
 ports, so a field tmux has is a field you can filter on. What is left out
@@ -55,7 +57,7 @@ Relations:
 
 ## Window
 
-`activeClientsList` · `activeClients` · `activeSessionsList` · `activeSessions` · `active` · `activityFlag` · `activity` · `bellFlag` · `bigger` · `cellHeight` · `cellWidth` · `endFlag` · `flags` · `format` · `height` · `id` · `index` · `lastFlag` · `layout` · `linkedSessionsList` · `linked` · `markedFlag` · `name` · `offsetX` · `offsetY` · `rawFlags` · `silenceFlag` · `stackIndex` · `startFlag` · `visibleLayout` · `width` · `windowLinkedSessions` · `windowPanes` · `zoomedFlag`
+`activeClientsList` · `activeClients` · `activeSessionsList` · `activeSessions` · `active` · `activityFlag` · `activity` · `bellFlag` · `bigger` · `cellHeight` · `cellWidth` · `endFlag` · `flags` · `format` · `height` · `id` · `index` · `lastFlag` · `layout` · `linkedSessionsList` · `linked` · `markedFlag` · `modalPane` (3.8+) · `name` · `offsetX` · `offsetY` · `rawFlags` · `silenceFlag` · `stackIndex` · `startFlag` · `visibleLayout` · `width` · `windowLinkedSessions` · `windowPanes` · `zoomedFlag`
 
 Relations:
 
@@ -66,7 +68,7 @@ Relations:
 
 ## Pane
 
-`active` · `alternateOn` · `alternateSavedX` · `alternateSavedY` · `atBottom` · `atLeft` · `atRight` · `atTop` · `bg` · `bottom` · `bracketPasteFlag` (3.7+) · `currentCommand` · `currentPath` · `cursorBlinking` (3.6+) · `cursorCharacter` · `cursorColour` (3.6+) · `cursorFlag` · `cursorShape` (3.6+) · `cursorVeryVisible` (3.6+) · `cursorX` · `cursorY` · `deadSignal` · `deadStatus` · `deadTime` · `dead` · `fg` · `flags` (3.7+) · `floatingFlag` (3.7+) · `format` · `height` · `historyAllBytes` · `historyBytes` · `historyLimit` · `historySize` · `id` · `inMode` · `index` · `inputOff` · `insertFlag` · `keyMode` (3.5+) · `keypadCursorFlag` · `keypadFlag` · `last` · `left` · `markedSet` · `marked` · `mode` · `mouseAllFlag` · `mouseAnyFlag` · `mouseButtonFlag` · `mouseSgrFlag` · `mouseStandardFlag` · `originFlag` · `path` · `pbProgress` (3.7+) · `pbState` (3.7+) · `pid` · `pipePid` (3.7+) · `pipe` · `right` · `scrollRegionLower` · `scrollRegionUpper` · `searchString` · `startCommand` · `startPath` · `synchronizedOutputFlag` (3.7+) · `synchronized` · `tabs` · `title` · `top` · `tty` · `unseenChanges` (3.4+) · `width` · `wrapFlag` · `x` (3.7+) · `y` (3.7+) · `z` (3.7+) · `zoomedFlag` (3.7+)
+`active` · `alternateOn` · `alternateSavedX` · `alternateSavedY` · `atBottom` · `atLeft` · `atRight` · `atTop` · `bg` · `bottom` · `bracketPasteFlag` (3.7+) · `currentCommand` · `currentPath` · `cursorBlinking` (3.6+) · `cursorCharacter` · `cursorColour` (3.6+) · `cursorFlag` · `cursorShape` (3.6+) · `cursorVeryVisible` (3.6+) · `cursorX` · `cursorY` · `deadSignal` · `deadStatus` · `deadTime` · `dead` · `fg` · `flags` (3.7+) · `floatingFlag` (3.7+) · `format` · `height` · `historyAdded` (3.8+) · `historyAllBytes` · `historyBytes` · `historyCollected` (3.8+) · `historyGeneration` (3.8+) · `historyLimit` · `historySize` · `id` · `inMode` · `index` · `inputOff` · `insertFlag` · `keyMode` (3.5+) · `keypadCursorFlag` · `keypadFlag` · `lastOutputTime` (3.8+) · `last` · `left` · `markedSet` · `marked` · `modalFlag` (3.8+) · `mode` · `mouseAllFlag` · `mouseAnyFlag` · `mouseButtonFlag` · `mouseSgrFlag` · `mouseStandardFlag` · `originFlag` · `outputGeneration` (3.8+) · `path` · `pbProgress` (3.7+) · `pbState` (3.7+) · `pid` · `pipePid` (3.7+) · `pipe` · `right` · `scrollRegionLower` · `scrollRegionUpper` · `searchString` · `startCommand` · `startPath` · `synchronizedOutputFlag` (3.7+) · `synchronized` · `tabs` · `title` · `top` · `tty` · `unseenChanges` (3.4+) · `width` · `wrapFlag` · `x` (3.7+) · `y` (3.7+) · `z` (3.7+) · `zoomedFlag` (3.7+)
 
 Relations:
 

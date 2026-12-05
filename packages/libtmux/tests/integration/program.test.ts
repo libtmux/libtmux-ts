@@ -3,6 +3,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { access, mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isServerGone } from "../../src/_internal/operations/command.js";
 import { leaseTimer } from "../../src/_internal/operations/program_lease.js";
 import {
   prepareRunRoot,
@@ -17,6 +18,7 @@ import {
   OutputLostError,
   ProgramStartError,
   ServerNotLocalError,
+  StreamLimitError,
   TmuxServerRestartedError,
   TmuxTransportError,
   VersionTooLowError,
@@ -648,6 +650,40 @@ describe("program runs", () => {
   );
 
   testProgram(
+    "run and streaming spawn name exit-unattached on a departing daemon",
+    async () => {
+      await withServer(async (_server, directory, fixture) => {
+        const configFile = join(directory, "exit-unattached.conf");
+        await writeFile(configFile, "set -g exit-unattached on\n");
+        const options = {
+          configFile,
+          environment: fixture.controllerEnvironment,
+          tmuxBin: fixture.tmuxExecutable,
+        };
+        const run = new Server({ ...options, socketPath: join(directory, "run") });
+        const stream = new Server({ ...options, socketPath: join(directory, "stream") });
+        try {
+          const results = await Promise.allSettled([
+            run.run(["echo", "hi"]),
+            stream.spawn(["echo", "hi"], { stream: true }),
+          ]);
+          for (const result of results) {
+            expect(result.status).toBe("rejected");
+            if (result.status === "rejected") {
+              expect(result.reason).toBeInstanceOf(LibTmuxError);
+              expect((result.reason as Error).message).toContain("exit-unattached");
+            }
+          }
+        } finally {
+          if (await run.isAlive()) await run.kill();
+          if (await stream.isAlive()) await stream.kill();
+        }
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
     "a client whose locale is not UTF-8 reads tmux's answers whole",
     async () => {
       await withServer(async (_server, directory, fixture) => {
@@ -712,15 +748,23 @@ describe("program runs", () => {
           socketPath: join(directory, "lone"),
           tmuxBin: fixture.tmuxExecutable,
         });
-        try {
-          // A larger output keeps the server exiting longer, which is when the next run meets it.
-          for (let run = 0; run < 30; run += 1) {
-            // eslint-disable-next-line no-await-in-loop -- each run follows the last one's exit.
-            expect((await lone.run(["seq", "1", "200000"])).exitCode).toBe(0);
-          }
-        } finally {
-          if (await lone.isAlive()) await lone.kill();
-        }
+        await runWithCleanup(
+          async () => {
+            // A larger output keeps the server exiting longer, which is when the next run meets it.
+            for (let run = 0; run < 30; run += 1) {
+              // eslint-disable-next-line no-await-in-loop -- each run follows the last one's exit.
+              expect((await lone.run(["seq", "1", "200000"])).exitCode).toBe(0);
+            }
+          },
+          async () => {
+            try {
+              await lone.kill();
+            } catch (error) {
+              // The last run can take this private daemon down before cleanup reaches it.
+              if (!isServerGone(error)) throw error;
+            }
+          },
+        );
       });
     },
     120_000,
@@ -784,6 +828,50 @@ describe("program runs", () => {
   );
 
   testProgram(
+    "searches the program's working directory for empty PATH components",
+    async () => {
+      await withServer(async (server, directory) => {
+        const name = "ltx-path-tool";
+        await writeFile(join(directory, name), "#!/bin/sh\nprintf '%s' \"$1\"\n", { mode: 0o700 });
+        const empty = join(directory, "empty-bin");
+        await mkdir(empty);
+        const argv = [name, "tool-ok"] as const;
+
+        for (const path of [`${empty}:`, "", `:${empty}`, `${empty}:.`]) {
+          const environment = { PATH: path };
+          // eslint-disable-next-line no-await-in-loop -- exercise one search path at a time.
+          expect(await server.run(argv, { startDirectory: directory, environment })).toMatchObject({
+            exitCode: 0,
+            output: "tool-ok",
+          });
+        }
+
+        await expect(
+          server.run(argv, { startDirectory: directory, environment: { PATH: empty } }),
+        ).rejects.toMatchObject({ reason: "not-found", exitCode: 127 });
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "separateStderr preserves a leading U+FEFF",
+    async () => {
+      await withServer(async (server) => {
+        const argv = ["/bin/sh", "-c", "printf '\\357\\273\\277header\\n' >&2"] as const;
+        const direct = spawnSync(argv[0], argv.slice(1), { encoding: "utf8" });
+        expect(direct.status).toBe(0);
+        expect(direct.stderr).toBe("\ufeffheader\n");
+        expect(await server.run(argv, { separateStderr: true })).toMatchObject({
+          exitCode: 0,
+          stderr: direct.stderr,
+        });
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
     "a signal ends a stream and leaves the program running",
     async () => {
       await withServer(async (server) => {
@@ -813,11 +901,88 @@ describe("program runs", () => {
   );
 
   testProgram(
+    "streamBytes preserves raw output and its final write",
+    async () => {
+      await withServer(async (server, directory) => {
+        const gate = join(directory, "continue");
+        const command = [
+          "sh",
+          "-c",
+          'printf "\\377\\000\\376A"; i=0; while [ ! -e "$1" ] && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i+1)); done; [ -e "$1" ] && printf B',
+          "fixture",
+          gate,
+        ];
+        await using program = await server.spawn(command, { stream: true });
+        const chunks: Uint8Array[] = [];
+        let size = 0;
+        for await (const chunk of program.streamBytes()) {
+          expect(chunk.constructor).toBe(Uint8Array);
+          chunks.push(chunk);
+          size += chunk.byteLength;
+          if (size === 4) await writeFile(gate, "");
+        }
+        expect(Buffer.concat(chunks)).toEqual(Buffer.from([255, 0, 254, 65, 66]));
+        expect(await program.wait()).toEqual({ exitCode: 0, signalCode: null });
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "streamBytes reports the raw limit after yielding its prefix",
+    async () => {
+      await withServer(async (server) => {
+        await using program = await server.spawn(["/usr/bin/printf", "\\357\\273\\277X"], {
+          stream: true,
+          maxStreamBytes: 2,
+        });
+        const chunks: Uint8Array[] = [];
+        const reading = (async () => {
+          for await (const chunk of program.streamBytes()) chunks.push(chunk);
+        })();
+        await expect(reading).rejects.toBeInstanceOf(StreamLimitError);
+        expect(Buffer.concat(chunks)).toEqual(Buffer.from([0xef, 0xbb]));
+        expect((await program.wait()).exitCode).toBe(0);
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "streamBytes cancellation and early return leave the program running",
+    async () => {
+      await withServer(async (server) => {
+        await using program = await server.spawn(["sh", "-c", "printf ready; exec sleep 30"], {
+          stream: true,
+        });
+        const controller = new AbortController();
+        const cancelled = (async () => {
+          for await (const chunk of program.streamBytes({ signal: controller.signal })) {
+            expect(chunk.byteLength).toBeGreaterThan(0);
+            controller.abort();
+          }
+        })();
+        await expect(cancelled).rejects.toMatchObject({ kind: "cancelled" });
+        const restarted = program.streamBytes();
+        expect((await restarted.next()).done).toBe(false);
+        await restarted.return();
+        expect(await restarted.next()).toEqual({ done: true, value: undefined });
+        expect(program.pane.id).toMatch(/^%/u);
+        expect(
+          await server.cmd("display-message", ["-p", "-t", program.pane.id, "#{pane_dead}"]),
+        ).toEqual(["0"]);
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
     "stream() without stream: true throws at the call",
     async () => {
       await withServer(async (server) => {
         await using program = await server.spawn(["true"]);
         expect(() => program.stream()).toThrow(TypeError);
+        expect(() => program.streamBytes()).toThrow(TypeError);
       });
     },
     40_000,
@@ -1141,11 +1306,13 @@ setInterval(() => undefined, 1000);`,
           const [bystander] = (await replacement.panes()).toArray();
           expect(bystander?.id).toBe(program.pane.id);
           // The first Server reads the new daemon, so a raw id guarded by what it last saw would pass.
-          await server.panes();
+          const current = (await server.panes()).one({ id: program.pane.id });
           await expect(program.output()).rejects.toBeInstanceOf(TmuxServerRestartedError);
+          expect((await current.refreshed()).id).toBe(current.id);
           await expect(program.wait({ timeoutMs: 500 })).rejects.toBeInstanceOf(
             TmuxServerRestartedError,
           );
+          expect((await current.refreshed()).id).toBe(current.id);
           // Past a renewal: none may lease the bystander, whose timer would kill it.
           await new Promise((resolve) => setTimeout(resolve, 1500));
           const [lease = ""] = await replacement.cmd("show-options", [
@@ -1525,6 +1692,41 @@ setInterval(() => undefined, 1000);`,
         let whole = "";
         for await (const chunk of fits.stream()) whole += chunk;
         expect(whole).toBe("12345");
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "maxStreamBytes measures copied bytes before UTF-8 decoding",
+    async () => {
+      await withServer(async (server) => {
+        const cases = [
+          ["caf\\351", 4, "caf\ufffd"],
+          ["caf\\351", 5, "caf\ufffd"],
+          ["caf\\303\\251", 4, "caf"],
+          ["caf\\303\\251", 5, "café"],
+          ["\\357\\273\\277X", 1, ""],
+        ] as const;
+        for (const [format, limit, expected] of cases) {
+          const argv = ["/usr/bin/printf", format] as const;
+          const direct = spawnSync(argv[0], [argv[1]]);
+          expect(direct.status).toBe(0);
+          // eslint-disable-next-line no-await-in-loop -- exercise one byte limit at a time.
+          await using program = await server.spawn(argv, { stream: true, maxStreamBytes: limit });
+          let text = "";
+          const reading = (async () => {
+            for await (const chunk of program.stream()) text += chunk;
+          })();
+          if (direct.stdout.byteLength > limit) {
+            // eslint-disable-next-line no-await-in-loop -- same.
+            await expect(reading).rejects.toBeInstanceOf(StreamLimitError);
+          } else {
+            // eslint-disable-next-line no-await-in-loop -- same.
+            await reading;
+          }
+          expect(text).toBe(expected);
+        }
       });
     },
     40_000,

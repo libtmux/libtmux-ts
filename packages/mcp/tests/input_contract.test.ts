@@ -1,14 +1,23 @@
 import { expect, test } from "bun:test";
-import { link, mkdtemp, readdir, rm, stat, symlink, unlink } from "node:fs/promises";
+import { link, mkdtemp, readdir, rm, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { Server } from "libtmux/server";
-import type { TestServer } from "../../libtmux/src/_internal/test/testkit.js";
+import {
+  deadlineMs,
+  READINESS_DEADLINE_MS,
+  READINESS_POLL_INTERVAL_MS,
+  runWithCleanup,
+  type TestServer,
+} from "../../libtmux/src/_internal/test/testkit.js";
+import { writeTmuxProxy } from "../../libtmux/tests/support/fake_tmux.js";
 import { readCallerEnvironment } from "../src/caller.js";
 import { isPaneInputConflict, reserveFramedCommand } from "../src/command.js";
 import { createContext } from "../src/context.js";
 import { resolvePolicy } from "../src/policy.js";
+import { shellQuote } from "../src/startup.js";
 import { testBuffers } from "./support/buffers.js";
 import { structured, withClient, withServer } from "./support/server_harness.js";
 
@@ -405,15 +414,68 @@ testBuffers(
   15_000,
 );
 
-/**
- * `save-buffer` writes its target however the umask says — world-readable
- * under an ordinary 022 — so the command text a caller runs, secrets
- * included, must never sit somewhere another local user's shell can reach
- * it by name. `deliverFramedScript` writes the script into a fresh
- * `mkdtemp` directory, whose mode is 0700 unconditionally on POSIX —
- * nobody but this user can even traverse into it, which is what has to
- * hold, not the file's own mode.
- */
+async function waitForFramedScript(
+  root: string,
+  previous: ReadonlySet<string>,
+): Promise<{ readonly directory: string; readonly file: string }> {
+  const deadline = performance.now() + deadlineMs(READINESS_DEADLINE_MS);
+  for (;;) {
+    // eslint-disable-next-line no-await-in-loop -- stage the observation before checking for the file.
+    const directories = (await readdir(root)).filter(
+      (name) => name.startsWith("ltx-") && !previous.has(name),
+    );
+    if (directories.length > 0) {
+      expect(directories).toHaveLength(1);
+      const directory = join(root, directories[0]!);
+      // eslint-disable-next-line no-await-in-loop -- the directory can precede save-buffer.
+      const files = await readdir(directory).catch((error: unknown) => {
+        if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
+        throw error;
+      });
+      const [file] = files;
+      if (file !== undefined) {
+        expect(files).toHaveLength(1);
+        return { directory, file: join(directory, file) };
+      }
+    }
+    if (performance.now() >= deadline) throw new Error("the framed script did not reach TMPDIR");
+    // eslint-disable-next-line no-await-in-loop -- pace the staging checks.
+    await delay(READINESS_POLL_INTERVAL_MS);
+  }
+}
+
+async function inspectFramedScript(
+  client: Client,
+  paneId: string,
+  root: string,
+  inspect: (directory: string, file: string) => Promise<void>,
+): Promise<void> {
+  const previous = new Set(await readdir(root));
+  const release = join(root, "inspected");
+  const command = `while [ ! -f ${shellQuote(release)} ]; do sleep 0.05; done`;
+  const run = client.callTool({
+    arguments: { command, paneId, timeoutMs: READINESS_DEADLINE_MS },
+    name: "run_shell_command",
+  });
+  const settled = run.catch(() => undefined);
+  await runWithCleanup(
+    async () => {
+      const { directory, file } = await waitForFramedScript(root, previous);
+      await inspect(directory, file);
+    },
+    async () => {
+      try {
+        await writeFile(release, "");
+      } finally {
+        await settled;
+      }
+    },
+  );
+  const reply = await run;
+  expect(reply.isError, resultText(reply)).not.toBe(true);
+}
+
+// The directory's mode protects staged command text regardless of save-buffer's umask.
 // Uses its own TMPDIR, isolated from the real `os.tmpdir()`: another test
 // file's own legitimate `run_shell_command` dispatch, running concurrently
 // against the shared real temp directory, is indistinguishable here from a
@@ -436,32 +498,15 @@ testBuffers(
             // regardless of that file's own mode.
             expect((await stat(tmpdir())).mode & 0o077).not.toBe(0);
 
-            // Read while the call still runs: the directory goes once it returns.
-            const run = client.callTool({
-              arguments: { command: "sleep 5", paneId: created.paneId, timeoutMs: 3_000 },
-              name: "run_shell_command",
-            });
-            await new Promise((resolve) => setTimeout(resolve, 400));
-
-            const scriptDirs = (await readdir(scratchTmp)).filter((name) =>
-              name.startsWith("ltx-"),
+            await inspectFramedScript(
+              client,
+              created.paneId,
+              scratchTmp,
+              async (directory, file) => {
+                expect((await stat(directory)).mode & 0o077).toBe(0);
+                expect((await stat(file)).isFile()).toBe(true);
+              },
             );
-            expect(scriptDirs).toHaveLength(1);
-            const directory = join(scratchTmp, scriptDirs[0] as string);
-
-            const directoryMode = (await stat(directory)).mode;
-            // The directory is what actually has to be private: nobody outside
-            // this user can even resolve a path through it, whatever mode the
-            // file inside carries.
-            expect(directoryMode & 0o077).toBe(0);
-
-            const files = await readdir(directory);
-            expect(files).toHaveLength(1);
-            const scriptPath = join(directory, files[0] as string);
-            expect(await stat(scriptPath)).toBeDefined();
-
-            await run;
-            await rm(directory, { force: true, recursive: true }).catch(() => undefined);
           },
           { TMPDIR: scratchTmp },
         );
@@ -470,7 +515,7 @@ testBuffers(
       }
     });
   },
-  15_000,
+  40_000,
 );
 
 testBuffers(
@@ -482,6 +527,10 @@ testBuffers(
     const customTmpDir = await mkdtemp(join(tmpdir(), "ltxscratch-"));
     try {
       await withServer(async (fixture) => {
+        const controller = await writeTmuxProxy(join(customTmpDir, "controller"), {
+          tmux: fixture.tmuxExecutable,
+          rules: [{ when: "^(?!.*(?:^| )-C(?: |$)).*", sleepSeconds: 0.25, passThrough: true }],
+        });
         await withClient(
           fixture,
           async (client) => {
@@ -492,24 +541,21 @@ testBuffers(
               }),
             );
 
-            const before = new Set(await readdir(customTmpDir));
-            const run = client.callTool({
-              arguments: { command: "sleep 5", paneId: created.paneId, timeoutMs: 3_000 },
-              name: "run_shell_command",
-            });
-            await new Promise((resolve) => setTimeout(resolve, 400));
-
-            const created_ = (await readdir(customTmpDir)).filter((name) => !before.has(name));
-            expect(created_.filter((name) => name.startsWith("ltx-"))).toHaveLength(1);
-
-            await run;
+            await inspectFramedScript(
+              client,
+              created.paneId,
+              customTmpDir,
+              async (_directory, file) => {
+                expect((await stat(file)).isFile()).toBe(true);
+              },
+            );
           },
-          { TMPDIR: customTmpDir },
+          { LIBTMUX_TMUX_BIN: controller, TMPDIR: customTmpDir },
         );
       });
     } finally {
       await rm(customTmpDir, { force: true, recursive: true }).catch(() => undefined);
     }
   },
-  15_000,
+  40_000,
 );
