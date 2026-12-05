@@ -1,10 +1,11 @@
 // The library's real-tmux fixture harness reaches into its internals, so it is
 // unpublished and an in-repo consumer reaches across packages for it by path.
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { flattenInvocation } from "libtmux/engine";
 import type { TmuxCommandResult, TmuxEngine, TmuxInvocationRequest } from "libtmux/engine";
+import { TmuxTransportError } from "libtmux/errors";
 import { Server } from "libtmux/server";
 import {
   runWithCleanup,
@@ -12,6 +13,7 @@ import {
   TestServer,
   assertOwnedSocketPath,
   makeTestDirectory,
+  readProcessIdentity,
 } from "../../libtmux/src/_internal/test/testkit.js";
 import { applyWorkspace, planWorkspace, WorkspaceApplyError } from "../src/builder.js";
 import { parseWorkspace, parseWorkspaceYaml } from "../src/config.js";
@@ -1077,3 +1079,163 @@ test("an already-aborted signal stops applyWorkspace before any session exists",
     expect(await server.hasSession("aborted-before-build")).toBe(false);
   });
 });
+
+test("cancels a pending rename of an existing window", async () => {
+  await withServer(async (fixture) => {
+    const directory = await makeTestDirectory("ltx-workspace-rename-");
+    const executable = join(directory, "tmux");
+    const pidFile = join(directory, "rename.pid");
+    const name = "renamed-workspace";
+    const controller = new AbortController();
+    let applying: Promise<unknown> | undefined;
+
+    try {
+      // Hold the first guarded rename client open before it reaches tmux.
+      await writeFile(
+        executable,
+        `#!/bin/sh
+for argument do
+  case "$argument" in
+    *rename-window*${name}*)
+      if [ ! -e "$LIBTMUX_RENAME_PID_FILE" ]; then
+        echo "$$" > "$LIBTMUX_RENAME_PID_FILE"
+        exec sleep 30
+      fi
+      ;;
+  esac
+done
+exec "$LIBTMUX_RENAME_TMUX" "$@"
+`,
+        { mode: 0o700 },
+      );
+      const server = new Server({
+        environment: {
+          ...fixture.controllerEnvironment,
+          LIBTMUX_RENAME_PID_FILE: pidFile,
+          LIBTMUX_RENAME_TMUX: fixture.tmuxExecutable,
+        },
+        socketPath: fixture.socketPath,
+        timeoutMs: 5_000,
+        tmuxBin: executable,
+      });
+      const original = (await server.snapshot()).windows.one();
+      const desired = { session_name: fixture.sessionName, windows: [{ window_name: name }] };
+      applying = applyWorkspace(server, desired, {
+        prune: "never",
+        signal: controller.signal,
+      }).catch((error: unknown) => error);
+
+      let [pidText] = await readMarker(pidFile);
+      const deadline = performance.now() + 10_000;
+      while (!pidText && performance.now() < deadline) {
+        // eslint-disable-next-line no-await-in-loop -- The rename client publishes its PID after spawn.
+        await Bun.sleep(20);
+        // eslint-disable-next-line no-await-in-loop -- The client must be running before we abort.
+        [pidText] = await readMarker(pidFile);
+      }
+      const pid = Number(pidText);
+      expect(Number.isSafeInteger(pid) && pid > 0).toBe(true);
+      expect(await readProcessIdentity(pid)).toBeDefined();
+
+      const reason = new Error("stop workspace rename");
+      controller.abort(reason);
+      const outcome = await applying;
+      expect(await readProcessIdentity(pid)).toBeUndefined();
+      if (!(outcome instanceof WorkspaceApplyError)) {
+        throw new Error("expected the apply to fail during the rename", { cause: outcome });
+      }
+      const cause: unknown = outcome.cause;
+      if (!(cause instanceof TmuxTransportError)) {
+        throw new Error("expected the rename transport to fail", { cause });
+      }
+      expect(cause.kind).toBe("cancelled");
+      expect(cause.delivery).toBe("indeterminate");
+      expect(cause.cause).toBe(reason);
+      expect(outcome.completed).toEqual([{ kind: "session", status: "existing" }]);
+      expect(outcome.failed).toEqual({ index: 0, kind: "window" });
+      expect((await server.snapshot()).windows.one({ id: original.id }).name).toBe(original.name);
+
+      const renamed = (await applyWorkspace(server, desired, { prune: "never" })).windows.one();
+      expect([renamed.id, renamed.name]).toEqual([original.id, name]);
+    } finally {
+      controller.abort();
+      await applying;
+      await rm(directory, { force: true, recursive: true });
+    }
+  });
+}, 40_000);
+
+test.each([
+  ["session refresh", "list-panes", "@before-session-refresh", "window"],
+  ["window refresh", "list-panes", "@before-window-refresh", "window"],
+  ["layout", "select-layout", undefined, "window"],
+  ["pane focus", "select-pane", undefined, "focus"],
+  ["window focus", "select-window", undefined, "focus"],
+] as const)(
+  "passes cancellation to %s during apply",
+  async (_, command, marker, stage) => {
+    await withServer(async (fixture) => {
+      const controller = new AbortController();
+      const native = shellEngine(() => undefined);
+      let ready = marker === undefined;
+      const intercepted: TmuxInvocationRequest[] = [];
+      const server = new Server({
+        engine: {
+          async execute(request) {
+            if (
+              ready &&
+              intercepted.length === 0 &&
+              request.commands.some(([name]) => name === command)
+            ) {
+              intercepted.push(request);
+              controller.abort();
+              if (request.signal?.aborted === true) {
+                throw new TmuxTransportError("workspace cancelled", {
+                  kind: "cancelled",
+                  delivery: "not_started",
+                });
+              }
+            }
+            if (
+              marker !== undefined &&
+              request.commands.some(
+                ([name, ...args]) => name === "set-option" && args.includes(marker),
+              )
+            ) {
+              ready = true;
+            }
+            return native.execute(request);
+          },
+        },
+        environment: fixture.controllerEnvironment,
+        socketPath: fixture.socketPath,
+        tmuxBin: fixture.tmuxExecutable,
+      });
+      const result = await applyWorkspace(
+        server,
+        {
+          session_name: "cancel-in-flight",
+          options: { "@before-session-refresh": "1" },
+          windows: [
+            {
+              layout: "tiled",
+              focus: true,
+              options: { "@before-window-refresh": "1" },
+              panes: [{ focus: true }],
+            },
+          ],
+        },
+        { prune: "never", signal: controller.signal },
+      ).catch((error: unknown) => error);
+
+      expect(intercepted).toHaveLength(1);
+      expect(intercepted[0]?.signal?.aborted).toBe(true);
+      expect(result).toBeInstanceOf(WorkspaceApplyError);
+      expect(result).toMatchObject({
+        failed: { kind: stage },
+        cause: { code: "TmuxTransportError", delivery: "not_started", kind: "cancelled" },
+      });
+    });
+  },
+  40_000,
+);

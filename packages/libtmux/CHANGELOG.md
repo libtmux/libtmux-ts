@@ -53,6 +53,13 @@ Entries of that kind from before it existed are listed below.
 immediate new session can reuse the socket. A confirmation timeout after the
 native reply reports `delivery: "replied"`. (#333)
 
+`Session.refreshed` and `Window.refreshed` accept a `signal` to cancel snapshot
+acquisition. `Window.selectLayout`, `Window.select`, and `Pane.select` accept
+command options so callers can cancel layout and focus requests.
+
+`Window.rename` accepts command options to cancel a pending rename or set
+its deadline.
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`

@@ -57,6 +57,7 @@ import type {
   RespawnOptions,
   SetHookOptions,
   SetOptionOptions,
+  SnapshotOptions,
   SplitOptions,
 } from "./types.js";
 
@@ -482,9 +483,10 @@ export class Window {
    * ```
    *
    * Refuses a name the supported servers would not store identically.
+   * An abort can stop the wait after tmux has renamed the window.
    */
-  rename(name: string): Promise<void> {
-    return renameWindow(runtimeForHandle(this), this.id, name);
+  rename(name: string, options?: CommandOptions): Promise<void> {
+    return renameWindow(runtimeForHandle(this), this.id, name, options);
   }
 
   /**
@@ -573,6 +575,8 @@ export class Window {
    * await window.selectLayout("even-horizontal");
    * ```
    *
+   * A `signal` covers both the capability check and the command.
+   *
    * Applying any layout while a pane is zoomed unzooms the window first —
    * tmux's own behavior, not this method's.
    *
@@ -595,19 +599,21 @@ export class Window {
    * @throws VersionTooLowError when `layout` names a mirrored preset or JSON
    * layout the running tmux is too old to apply.
    */
-  selectLayout(layout: string): Promise<void> {
-    return selectLayout(runtimeForHandle(this), this.id, layout);
+  selectLayout(layout: string, options?: CommandOptions): Promise<void> {
+    return selectLayout(runtimeForHandle(this), this.id, layout, options);
   }
 
   /**
    * Make this window active in its session.
    *
+   * An abort can stop waiting after tmux has selected the window.
+   *
    * ```ts
    * await window.select();
    * ```
    */
-  select(): Promise<void> {
-    return selectTarget(runtimeForHandle(this), "select-window", placementTarget(this));
+  select(options?: CommandOptions): Promise<void> {
+    return selectTarget(runtimeForHandle(this), "select-window", placementTarget(this), options);
   }
 
   /**
@@ -616,15 +622,15 @@ export class Window {
    * The placement is kept, not just the window: a window linked into a session
    * at two indexes has two placements, and this one stays the one it was.
    * Refusing rather than silently retargeting is why the index is part of what
-   * is matched.
+   * is matched. Pass `signal` to cancel the read.
    *
    * ```ts
    * const later = await window.refreshed();
    * later.panes.count();
    * ```
    */
-  refreshed(): Promise<Window> {
-    return refreshedHandle(this, runtimeForHandle(this));
+  refreshed(options: SnapshotOptions = {}): Promise<Window> {
+    return refreshedHandle(this, runtimeForHandle(this), options.signal);
   }
 
   /**

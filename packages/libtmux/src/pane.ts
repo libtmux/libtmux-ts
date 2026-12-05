@@ -588,12 +588,14 @@ export class Pane {
   /**
    * Make this pane active in its window.
    *
+   * An abort can stop waiting after tmux has selected the pane.
+   *
    * ```ts
    * await pane.select();
    * ```
    */
-  select(): Promise<void> {
-    return selectTarget(runtimeForHandle(this), "select-pane", this.id);
+  select(options?: CommandOptions): Promise<void> {
+    return selectTarget(runtimeForHandle(this), "select-pane", this.id, options);
   }
 
   /**
