@@ -555,6 +555,25 @@ windows:
     });
   }, 90_000);
 
+  test("selects the last focused pane in each window and the last focused window", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = await applyWorkspace(server, {
+        session_name: "last-focus",
+        windows: ["first", "second"].map((window_name) => ({
+          focus: true,
+          panes: [{ focus: true }, { focus: true }],
+          window_name,
+        })),
+      });
+
+      expect(session.windows.one({ active: true }).name).toBe("second");
+      for (const window of session.windows) {
+        expect(window.activePane?.id).toBe(window.panes.at(-1)?.id);
+      }
+    });
+  }, 60_000);
+
   test("runs shell_command_before ahead of every pane's own commands", async () => {
     await withServer(async (fixture) => {
       const server = serverFor(fixture);
