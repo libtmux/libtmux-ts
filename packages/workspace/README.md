@@ -298,13 +298,14 @@ A workspace that fails the schema throws `ZodError`, and a bad option throws
   [milestones][wsref-workspaceapplymilestone]: the high-level work that
   finished.
 - [`failed`][wsref-workspaceapplyerror-failed] names the
-  [stage][wsref-workspaceapplystage] that stopped. `cause` keeps the original
-  error.
+  [stage][wsref-workspaceapplystage] that stopped. When a pruning batch fails,
+  `cause` contains a `TmuxBatchError` with the number of acknowledged commands.
 - [`requiresReplan`][wsref-workspaceapplyerror-requiresreplan] is always `true`:
   rediscover tmux structure before deciding what to do next.
 
 ```ts
 import { WorkspaceApplyError, applyWorkspace } from "@libtmux/workspace";
+import { TmuxBatchError } from "libtmux";
 
 try {
   await applyWorkspace(server, { session_name: "api", windows: [{ panes: ["vim"] }] });
@@ -312,7 +313,10 @@ try {
   if (!(error instanceof WorkspaceApplyError)) throw error;
   error.completed; // frozen milestones for the work that finished
   error.failed; // the stage that stopped
-  error.cause; // the original error
+  if (error.cause instanceof TmuxBatchError) {
+    error.cause.applied; // how many pruning commands replied successfully
+    error.cause.cause; // the underlying failure
+  }
   error.requiresReplan; // always true: plan again before retrying
 }
 ```

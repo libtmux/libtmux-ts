@@ -21,6 +21,7 @@ export {
 
 export type {
   AbortLike,
+  BatchResults,
   CaptureOptions,
   ConnectOptions,
   ConnectionOptions,
@@ -96,6 +97,7 @@ export {
   NoMatchError,
   ObjectNotFoundError,
   QueryValidationError,
+  TmuxBatchError,
   TmuxCommandError,
   TmuxServerRestartedError,
   TmuxTransportError,
