@@ -139,6 +139,13 @@ linked with `libutempter`. (#313)
   presence or absence check. `PaneCaptureWaitError` carries the cause and
   the last successful sample, when available. (#318)
 
+- `PaneTail.open` follows zero-padded pane IDs and keeps the same pane for the
+  life of its cursor. `PaneTail.changed` accepts zero and rejects invalid
+  active delays. (#316)
+
+- `libtmux/pane-tail` exports `TextFilter` to strip terminal escapes across
+  output chunks. (#316)
+
 `Server.kill()` waits for the original daemon to leave the endpoint. An
 immediate new session can reuse the socket. A confirmation timeout after the
 native reply reports `delivery: "replied"`. (#333)
