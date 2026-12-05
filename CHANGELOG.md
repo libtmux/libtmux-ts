@@ -48,6 +48,10 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+CI installs tmux with `libtmux/setup-tmux`, using prebuilt release binaries
+where available. The contributor guide shows how to install local tmux
+versions with `libtmux/mise-tmux`. (#278)
+
 ## 0.1.4 (2026-11-22)
 
 Versions: `libtmux` 0.1.4, `@libtmux/mcp` 0.1.4, `@libtmux/workspace` 0.1.4 and
