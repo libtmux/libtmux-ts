@@ -1,8 +1,9 @@
 # check-package-analysis
 
 Packs the current package and runs `publint` and `attw` (`--profile esm-only`)
-over the tarball, so an export map or declaration that a consumer's tooling
-would reject fails here and not after the release.
+over the tarball. It also checks that relative paths and Markdown headings in
+the packed README exist for an installed reader. The workspace CLI install
+check uses the same README check.
 
 Run it from a package directory after `bun run build`. The `test:package` script
 of `libtmux`, `@libtmux/mcp` and `@libtmux/workspace` runs it:
