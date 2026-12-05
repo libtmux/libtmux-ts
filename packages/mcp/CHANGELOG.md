@@ -45,6 +45,10 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 
 ## Unreleased
 
+`capture_pane` and `capture_since` stop their pending tmux reads when the
+client cancels a request. This includes the initial screen used to seed a cursor
+and the screen captured when live output is unavailable.
+
 ## 0.1.4 (2026-11-22)
 
 ### `@libtmux/mcp`
