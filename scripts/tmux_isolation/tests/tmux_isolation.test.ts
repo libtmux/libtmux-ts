@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { readFile, rm } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -95,5 +95,43 @@ test("stops a named server and keeps its environment-derived name out of diagnos
     expect(await stopped()).toBe(true);
   } finally {
     await rm(evidence, { force: true, recursive: true });
+  }
+});
+
+test.skipIf(!Bun.which("mise"))("mise gives same-named checkouts separate sockets", async () => {
+  const root = await makeTestDirectory("ltx-mise-");
+  async function socket(cwd: string): Promise<string> {
+    const child = Bun.spawn(["mise", "exec", "--", "printenv", "LIBTMUX_SOCKET"], {
+      cwd,
+      env: {
+        HOME: process.env.HOME,
+        PATH: process.env.PATH,
+        MISE_CONFIG_DIR: join(root, "config"),
+        MISE_DATA_DIR: join(root, "data"),
+        MISE_STATE_DIR: join(root, "state"),
+        MISE_TRUSTED_CONFIG_PATHS: root,
+        MISE_OFFLINE: "1",
+      },
+      stdout: "pipe",
+    });
+    const [status, output] = await Promise.all([child.exited, new Response(child.stdout).text()]);
+    expect(status).toBe(0);
+    return output.trim();
+  }
+  try {
+    const config = new URL("../../../.mise.toml", import.meta.url);
+    const [left, right] = await Promise.all(
+      ["left", "right"].map(async (parent) => {
+        const cwd = join(root, parent, "shared");
+        await mkdir(cwd, { recursive: true });
+        await copyFile(config, join(cwd, ".mise.toml"));
+        return socket(cwd);
+      }),
+    );
+    expect(left).toMatch(/^libtmux-ts-/);
+    expect(right).toMatch(/^libtmux-ts-/);
+    expect(right).not.toBe(left);
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });
