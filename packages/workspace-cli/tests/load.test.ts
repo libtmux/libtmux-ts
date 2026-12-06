@@ -1097,7 +1097,12 @@ test("native load sets environment before commands and preserves existing sessio
           {
             window_name: "editor",
             window_index: 4,
-            panes: [{ shell_command: `printf '%s' "$WORKSPACE_TEST_VALUE" > '${marker}'` }, null],
+            panes: [
+              {
+                shell_command: `printf '%s' "$WORKSPACE_TEST_VALUE" > '${marker}.tmp' && mv '${marker}.tmp' '${marker}'`,
+              },
+              null,
+            ],
           },
           { window_name: "logs", panes: ["blank"] },
         ],
