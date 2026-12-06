@@ -90,6 +90,10 @@ new session. `Server.newSession`, `Server.run` and `Server.spawn` name
 underlying error. A failed streaming probe surfaces its failure. A successful
 probe with no local file raises `ServerNotLocalError`. (#337)
 
+`Pane.pasteBuffer` accepts `{ bracketed: true }` to request paste delimiters
+when the pane's application enables them. It also accepts `timeoutMs` and
+`signal`. (#275)
+
 ### Fixed
 
 - `Server.run` and `Server.spawn` search the program's working directory when

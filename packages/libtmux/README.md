@@ -173,6 +173,7 @@ invocations a snapshot and a hundred queries make.
   - [Handles as targets](#handles-as-targets)
   - [`Window.unlink` and `Window.removePlacement`](#windowunlink-and-windowremoveplacement)
   - [`Pane.sendKeys` and `Pane.capture`: pane input and contents](#panesendkeys-and-panecapture-pane-input-and-contents)
+  - [`Pane.pasteBuffer`: paste multiline text](#panepastebuffer-paste-multiline-text)
   - [`Pane.enterCopyMode`: copy mode needs no client](#paneentercopymode-copy-mode-needs-no-client)
   - [`Pane.displayPopup` and the choosers need a client](#panedisplaypopup-and-the-choosers-need-a-client)
   - [Server-wide commands and paste buffers](#server-wide-commands-and-paste-buffers)
@@ -798,6 +799,52 @@ await pane.displayMessage("#{pane_current_command}");
 
 `Pane.captureBounded` keeps the newest rows of the requested range within the
 row and byte limits.
+
+### [`Pane.pasteBuffer`][ref-pane-pastebuffer]: paste multiline text
+
+Fill a named buffer with [`Server.setBuffer`][ref-server-setbuffer]. The
+terminal reader below enables bracketed paste and prints `one paste: 2 lines`
+after receiving both delimiters.
+
+```ts
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Server } from "libtmux";
+
+const reader = String.raw`
+  process.stdin.setRawMode(true);
+  process.stdin.setEncoding("utf8");
+  let received = "";
+  process.stdin.on("data", (chunk) => {
+    received += chunk;
+    const paste = /^\x1b\[200~(.*)\x1b\[201~$/s.exec(received);
+    if (paste) console.log("one paste:", paste[1].split("\r").length, "lines");
+  });
+  process.stdout.write("\x1b[?2004hready\r\n");
+`;
+
+const directory = await mkdtemp(join(tmpdir(), "ltx-paste-"));
+const socketPath = join(directory, "tmux");
+const server = new Server({ socketPath, configFile: "/dev/null" });
+try {
+  await server.newSession({ name: "work" });
+  await using app = await server.spawn([process.execPath, "-e", reader]);
+  const pane = app.pane;
+  await pane.waitForText(/^ready$/u, { timeoutMs: 5_000 });
+  await server.setBuffer("message", "first line\nsecond line");
+  await pane.pasteBuffer("message", { bracketed: true });
+  console.log(await pane.waitForText(/^one paste: 2 lines$/u, { timeoutMs: 5_000 }));
+} finally {
+  if ((await readdir(directory)).includes("tmux")) await server.kill();
+  await rm(directory, { recursive: true });
+}
+```
+
+This example uses tmux 3.8 or newer for
+[`Pane.waitForText`][ref-pane-waitfortext].
+
+More: [`Pane.pasteBuffer`][ref-pane-pastebuffer].
 
 ### [`Pane.enterCopyMode`][ref-pane-entercopymode]: copy mode needs no client
 
@@ -2325,6 +2372,7 @@ MIT
 [ref-pane-killifwindowunshared]: https://libtmux.org/en/ts/latest/reference/pane-pane-killifwindowunshared/
 [ref-pane-pipeto]: https://libtmux.org/en/ts/latest/reference/pane-pane-pipeto/
 [ref-pane-resize]: https://libtmux.org/en/ts/latest/reference/pane-pane-resize/
+[ref-pane-pastebuffer]: https://libtmux.org/en/ts/latest/reference/pane-pane-pastebuffer/
 [ref-pane-sendkeys]: https://libtmux.org/en/ts/latest/reference/pane-pane-sendkeys/
 [ref-pane-waitforcommand]: https://libtmux.org/en/ts/latest/reference/pane-pane-waitforcommand/
 [ref-pane-waitforexit]: https://libtmux.org/en/ts/latest/reference/pane-pane-waitforexit/
@@ -2369,6 +2417,7 @@ MIT
 [ref-server-runshell]: https://libtmux.org/en/ts/latest/reference/server-server-runshell/
 [ref-server-savebuffer]: https://libtmux.org/en/ts/latest/reference/server-server-savebuffer/
 [ref-server-sessions]: https://libtmux.org/en/ts/latest/reference/server-server-sessions/
+[ref-server-setbuffer]: https://libtmux.org/en/ts/latest/reference/server-server-setbuffer/
 [ref-server-sethook]: https://libtmux.org/en/ts/latest/reference/server-server-sethook/
 [ref-server-showglobaloptions]: https://libtmux.org/en/ts/latest/reference/server-server-showglobaloptions/
 [ref-server-snapshot]: https://libtmux.org/en/ts/latest/reference/server-server-snapshot/
