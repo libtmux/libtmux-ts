@@ -33,8 +33,12 @@ describe("supervisor status and signal semantics", () => {
     workerArgs: readonly string[],
     signal?: "SIGINT" | "SIGTERM",
   ): Promise<{ closed: ClosedChild; parent: string; root: string }> {
-    const parent = await makeTestDirectory("ltx4-supervised-");
-    const root = join(parent, name);
+    const parent = await makeTestDirectory("ltx-run-");
+    // Keep restored fixtures private until the exact reaper accounts for them.
+    const tmp = join(parent, "tmp");
+    await mkdir(tmp, { mode: 0o700 });
+    const env = { ...process.env, TMPDIR: tmp };
+    const root = join(tmp, `ltx-${name}`);
     const marker = join(parent, "ready.json");
     const child = spawn(
       "bun",
@@ -51,7 +55,7 @@ describe("supervisor status and signal semantics", () => {
         "--marker",
         marker,
       ],
-      { cwd: tsRoot, stdio: ["ignore", "pipe", "pipe"] },
+      { cwd: tsRoot, env, stdio: ["ignore", "pipe", "pipe"] },
     );
     if (signal !== undefined) {
       await waitForPathPresent(marker);
@@ -261,7 +265,11 @@ describe("supervisor status and signal semantics", () => {
         };
         await chmod(dirname(backup.recordPath), 0o700);
         await writeFile(backup.recordPath, backup.recordText);
-        expect((await reapStaleRunRoot(result.root)).leaks).toEqual([]);
+        expect(await reapStaleRunRoot(result.root)).toEqual({
+          leaks: [],
+          reservationsFound: 1,
+          rootRemoved: true,
+        });
       } finally {
         await rm(result.parent, { force: true, recursive: true });
       }
