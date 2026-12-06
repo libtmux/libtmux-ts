@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -10,6 +10,7 @@ import {
 } from "../../packages/libtmux/src/_internal/test/testkit.js";
 import { Server } from "../../packages/libtmux/src/server.js";
 import * as proxy from "../../packages/libtmux/tests/support/fake_tmux.js";
+import * as release from "../../packages/libtmux/tests/support/tmux_release.js";
 import { withServer } from "../test-support/with-server.js";
 import {
   collectPaneOutput,
@@ -19,7 +20,7 @@ import {
   watchWithBackpressure,
 } from "./watch.js";
 
-describe("watch", () => {
+release.describeControl("watch", () => {
   test("the watch example observes a window opening", async () => {
     await withServer(async (fixture) => {
       const server = new Server({
