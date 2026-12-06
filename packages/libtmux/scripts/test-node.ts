@@ -95,6 +95,8 @@ import { fileURLToPath } from "node:url";
 import { decodeBackslashReplace } from ${moduleUrl("dist/_internal/codec/backslash_replace.js")};
 import { FormatProtocolError, GuardCodec } from ${moduleUrl("dist/_internal/codec/guard_codec.js")};
 import { adaptRawResult, executeBatch, prepareCommandRequest } from ${moduleUrl("dist/_internal/operations/request.js")};
+import { hasCapability } from ${moduleUrl("dist/_internal/support/capabilities.js")};
+import { VersionTooLowError } from ${moduleUrl("dist/errors.js")};
 import { deriveTmuxCapabilities } from ${moduleUrl("dist/_internal/runtime/capabilities.js")};
 import { FORMAT_FIELD_TOKENS } from ${moduleUrl("dist/_generated/format_fields.js")};
 import { FORMAT_VALUE_TYPES } from ${moduleUrl("dist/_generated/field_types.js")};
@@ -520,6 +522,7 @@ try {
 const task4Root = process.env.LIBTMUX_TEST_RUN_ROOT ?? fileURLToPath(new URL("./node, task4 root", import.meta.url));
 await prepareRunRoot(task4Root);
 let task4Server;
+let programScenario;
 try {
   task4Server = await TestServer.create({ runRoot: task4Root, sessionName: "node-smoke" });
   if (process.env.LIBTMUX_NODE_FAILURE_MARKER) {
@@ -546,15 +549,21 @@ try {
     socketPath: task4Server.socketPath,
     tmuxBin: task4Server.tmuxExecutable,
   });
-  const ran = await programs.run(["sh", "-c", "echo out; exit 3"], { timeoutMs: 10_000 });
-  assert.deepEqual([ran.output, ran.exitCode, ran.lostEnd], ["out", 3, false]);
-  assert.equal((await programs.run(["sleep", "30"], { timeoutMs: 300 })).timedOut, true);
-  const sleeper = await programs.spawn(["sleep", "30"]);
-  await assert.rejects(
-    sleeper.wait({ signal: AbortSignal.timeout(200) }),
-    (error) => error instanceof TmuxTransportError && error.delivery === "replied",
-  );
-  await sleeper.kill();
+  if (hasCapability("program-run", await programs.version())) {
+    const ran = await programs.run(["sh", "-c", "echo out; exit 3"], { timeoutMs: 10_000 });
+    assert.deepEqual([ran.output, ran.exitCode, ran.lostEnd], ["out", 3, false]);
+    assert.equal((await programs.run(["sleep", "30"], { timeoutMs: 300 })).timedOut, true);
+    const sleeper = await programs.spawn(["sleep", "30"]);
+    await assert.rejects(
+      sleeper.wait({ signal: AbortSignal.timeout(200) }),
+      (error) => error instanceof TmuxTransportError && error.delivery === "replied",
+    );
+    await sleeper.kill();
+    programScenario = "program-run";
+  } else {
+    await assert.rejects(programs.run(["true"]), VersionTooLowError);
+    programScenario = "program-run-version-refusal";
+  }
 } finally {
   await task4Server?.dispose();
   assert.equal((await reapOwnedRunRoot(task4Root)).rootRemoved, true);
@@ -856,7 +865,7 @@ console.log(JSON.stringify({
     "supervisor-sigterm",
     "utf8-holdback",
     "invocation-ceiling",
-    "program-run",
+    programScenario,
   ],
   status: "passed",
 }));
