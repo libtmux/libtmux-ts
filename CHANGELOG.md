@@ -83,6 +83,9 @@ its fixture directory. (#342)
 The Linux test suite distinguishes an exited child awaiting collection from a
 live process and verifies its cleanup. (#328)
 
+MCP timing tests keep their elapsed-time bounds when the system clock changes
+during echo or program output. (#326)
+
 ### Examples
 
 `examples/quickstart/quickstart.ts` runs directly on Bun and on Node 22.18 or

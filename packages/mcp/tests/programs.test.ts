@@ -311,10 +311,10 @@ testProgram(
               name: "start_program",
             }),
           );
-          const startedAt = Date.now();
+          const startedAt = performance.now();
           // Ask for far more than the 2 s ceiling.
           const reads = await readAll(call, started.programId, 60_000);
-          expect(Date.now() - startedAt).toBeGreaterThanOrEqual(4000);
+          expect(performance.now() - startedAt).toBeGreaterThanOrEqual(4000);
           // The ceiling forced more than one wait for the silent 5 s.
           expect(reads.length).toBeGreaterThanOrEqual(3);
           expect(reads.map((read) => read.text).join("")).toContain("end");
