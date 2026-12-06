@@ -16,6 +16,7 @@ import {
   type PaneServerIdentity,
 } from "../src/pane_echo.js";
 import { dispatchPaneKeys } from "../src/pane_input.js";
+import { PollingScreen } from "../src/poll_screen.js";
 
 const identity: PaneServerIdentity = {
   pid: "4242",
@@ -38,6 +39,21 @@ test("withoutEcho removes only whole-word occurrences", () => {
 
 test("withoutEchoes removes every distinct echo, each as a whole unit", () => {
   expect(withoutEchoes("echo MARKER\nMARKER\n", ["echo MARKER"])).toBe("\nMARKER\n");
+});
+
+test("polling keeps a quiet submission masked after its record ages out", () => {
+  const screen = new PollingScreen();
+  const rows = ["DRAFT", "_"];
+  const submission = { atMs: 1, text: "DRAFT\n" };
+
+  screen.observe(rows, { pending: "DRAFT", recent: [] });
+  screen.observe(rows, { pending: "", recent: [submission] });
+  screen.observe(rows, { pending: "", recent: [] });
+
+  const changed = screen.observe(["DRAFT", "ACK"], { pending: "", recent: [] });
+  expect(changed.output).toBe("DRAFT\nACK");
+  expect(changed.text).toBe("\nACK");
+  expect(changed.excerpt()).toBe("ACK");
 });
 
 test("noteKeyDispatch tracks literal fallback text and clears on submit", () => {
