@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
+import { splitForExecution } from "../../scripts/doc-examples/example_harness.js";
 
 /**
  * The README is the package's documentation, so it is gated like the rest of
@@ -78,6 +79,25 @@ describe("README coverage", () => {
     const missing = subpaths.filter((name) => !readme.includes(name.replace("./", "libtmux/")));
 
     expect(missing).toEqual([]);
+  });
+});
+
+describe("documentation example imports", () => {
+  test("hoists a wrapped import from a published entrypoint", () => {
+    const code = [
+      "import {",
+      "  flattenInvocation,",
+      "  guardRequest,",
+      "  type TmuxInvocationRequest,",
+      '} from "libtmux/engine";',
+      "const guard = guardRequest;",
+    ].join("\n");
+    const { body, imports } = splitForExecution(code, new Map());
+
+    expect(body).toBe("const guard = guardRequest;");
+    expect(imports).toBe(
+      'import { flattenInvocation, guardRequest, type TmuxInvocationRequest } from "../../src/engine.js";',
+    );
   });
 });
 
