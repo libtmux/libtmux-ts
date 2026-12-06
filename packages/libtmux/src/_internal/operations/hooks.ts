@@ -4,7 +4,10 @@ import type { RuntimeContext } from "../runtime/context.js";
 import { runCommand } from "./command.js";
 import { literalFormat, parseNameValueLine } from "./options.js";
 
-function scopeArguments(scope: HookScope, target: string | null | undefined): readonly string[] {
+export function hookScopeArguments(
+  scope: HookScope,
+  target: string | null | undefined,
+): readonly string[] {
   const flag = HOOK_SCOPE_FLAG_MAP[scope];
   return [...(flag === "" ? [] : [flag]), ...(target == null ? [] : ["-t", target])];
 }
@@ -28,7 +31,7 @@ export async function showHooks(
   scope: HookScope,
   target?: string | null,
 ): Promise<ReadonlyMap<string, readonly string[]>> {
-  const lines = await runCommand(runtime, ["show-hooks", ...scopeArguments(scope, target)]);
+  const lines = await runCommand(runtime, ["show-hooks", ...hookScopeArguments(scope, target)]);
   const indexed = new Map<string, Array<readonly [number, string]>>();
   for (const line of lines) {
     const parsed = parseNameValueLine(line);
@@ -72,7 +75,7 @@ export async function setHook(
     [
       "set-hook",
       ...(options.append === true ? ["-a"] : []),
-      ...scopeArguments(scope, target),
+      ...hookScopeArguments(scope, target),
       // `--` keeps a name or command starting with `-` from being read as
       // one of set-hook's own flags.
       "--",
@@ -94,7 +97,7 @@ export async function unsetHook(
   await runCommand(runtime, [
     "set-hook",
     "-u",
-    ...scopeArguments(scope, target),
+    ...hookScopeArguments(scope, target),
     "--",
     literalFormat(name),
   ]);

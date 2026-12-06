@@ -8,7 +8,7 @@ import { parseTmuxVersion } from "../runtime/tmux_version.js";
 import { executableProbe, executableVersion, requireCoreVersion } from "../support/versions.js";
 import { reachesUnboundedCommand } from "../transport/bounded_transport.js";
 import { carriesTmuxId } from "../transport/daemon_guard.js";
-import type { RawCommandResult } from "../transport/types.js";
+import type { CommandScheduling, RawCommandResult } from "../transport/types.js";
 import { adaptRawResult, prepareCommandRequest, prepareInvocationRequest } from "./request.js";
 
 /**
@@ -135,6 +135,16 @@ export async function runCommands(
   commands: readonly (readonly string[])[],
   options: PinnedCommandOptions = {},
 ): Promise<readonly string[]> {
+  return (await runCommandList(runtime, commands, options)).stdout;
+}
+
+/** Run a tmux command list when the caller needs stderr as well as stdout. */
+export async function runCommandList(
+  runtime: RuntimeContext,
+  commands: readonly (readonly string[])[],
+  options: PinnedCommandOptions,
+  scheduling?: CommandScheduling,
+): Promise<CommandResult> {
   const { timeoutMs, ...rest } = options;
   const deadline = deadlineFor(runtime, commands, timeoutMs);
   const flat = commands.flat();
@@ -147,6 +157,7 @@ export async function runCommands(
         ...(daemon === undefined ? {} : { daemonGuard: daemon }),
         ...(deadline === undefined ? {} : { timeoutMs: deadline }),
       }),
+      scheduling,
     );
   } catch (error) {
     if (error instanceof TmuxServerRestartedError) observeDaemonRefusal(runtime, daemon);
@@ -163,7 +174,7 @@ export async function runCommands(
       ...(target === -1 ? {} : { target: flat[target + 1] }),
     });
   }
-  return result.stdout;
+  return result;
 }
 
 /** The configured executable's own version: the tmux a command on a cold socket starts. */
