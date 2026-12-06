@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { rm } from "node:fs/promises";
@@ -24,7 +24,7 @@ import {
   watchWithBackpressure,
 } from "./watch.js";
 
-describe("watch", () => {
+release.describeControl("watch", () => {
   test("the watch example observes a window opening", async () => {
     await withServer(async (fixture) => {
       const server = new Server({
