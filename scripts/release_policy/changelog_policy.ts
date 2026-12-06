@@ -34,10 +34,15 @@ export const ROOT_CHANGELOG_NAME = "libtmux-ts";
 
 const OPENING = /^Notable changes to `([^`]+)`\.$/mu;
 
-/** Level-two headings outside fenced examples, in document order. */
+/** Level-two headings outside fenced examples and HTML comments, in document order. */
 function* headings(lines: readonly string[]): Generator<{ text: string; index: number }> {
   let fence = "";
+  let comment = false;
   for (const [index, text] of lines.entries()) {
+    if (!fence && (comment || /^ {0,3}<!--/u.test(text))) {
+      comment = !text.includes("-->");
+      continue;
+    }
     const delimiter = /^ {0,3}(`{3,}|~{3,})(.*)$/u.exec(text);
     if (delimiter?.[1]) {
       const marker = delimiter[1];
@@ -70,7 +75,9 @@ export function releaseSection(markdown: string, version: string): string | unde
 /** Tagged announcements and prepublication checks use the same package notes. */
 export function requireReleaseNotes(markdown: string, version: string): string {
   const body = releaseSection(markdown, version);
-  if (!body) throw new Error(`packages/libtmux/CHANGELOG.md has no release notes for ${version}`);
+  if (!body || !body.replace(/<!--.*?(?:-->|$)/gsu, "").trim()) {
+    throw new Error(`packages/libtmux/CHANGELOG.md has no release notes for ${version}`);
+  }
   return body;
 }
 

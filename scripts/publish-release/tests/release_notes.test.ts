@@ -76,14 +76,46 @@ test("a retry edits only the notes of the existing release by id", async () => {
   });
 });
 
-test.each([changelog, "## 2.0.0 (2026-12-01)\n\n## Older"])(
-  "a missing or empty entry stops before contacting the release endpoint",
-  async (input) => {
-    const api = endpoint([]);
-    await expect(syncReleaseNotes("v2.0.0", input, "", {}, api.request)).rejects.toThrow(
-      "release notes",
-    );
-    expect(api.calls).toEqual([]);
+test.each([
+  ["missing", changelog],
+  ["empty", "## 2.0.0 (2026-12-01)\n\n## Older"],
+  ["comment-only", "## 2.0.0 (2026-12-01)\n\n<!-- Add notes here. -->"],
+  ["commented-out", "<!--\n## 2.0.0 (2026-12-01)\nDraft notes.\n-->"],
+])("a %s entry stops before contacting the release endpoint", async (_case, input) => {
+  const api = endpoint([new Response(null, { status: 404 }), new Response(null, { status: 201 })]);
+  await expect(syncReleaseNotes("v2.0.0", input, "", {}, api.request)).rejects.toThrow(
+    "release notes",
+  );
+  expect(api.calls).toEqual([]);
+});
+
+test("uses the visible section and preserves the original Markdown example", async () => {
+  const body = "<!-- For editors. -->\n\n~~~md\n<!-- This line is visible as source code.\n~~~";
+  const input = [
+    "<!-- Leave this draft unpublished.",
+    "## 2.0.0 (2026-12-01)",
+    "Unpublished notes.",
+    "````",
+    "-->",
+    "## 2.0.0 (2026-12-01)",
+    body,
+    "## 1.0.0 (2026-11-15)",
+    "Older notes.",
+  ].join("\n");
+  const api = endpoint([new Response(null, { status: 404 }), new Response(null, { status: 201 })]);
+  await syncReleaseNotes("v2.0.0", input, "https://release.invalid", {}, api.request);
+  expect(api.calls[1]?.body).toMatchObject({ body });
+});
+
+test.each(["`<!-- Literal example. -->`", "![Release diagram](diagram.png)"])(
+  "keeps a release section containing %s",
+  async (body) => {
+    const api = endpoint([
+      new Response(null, { status: 404 }),
+      new Response(null, { status: 201 }),
+    ]);
+    await syncReleaseNotes("v2.0.0", `## 2.0.0 (2026-12-01)\n${body}`, "", {}, api.request);
+    expect(api.calls[1]?.body).toMatchObject({ body });
   },
 );
 
