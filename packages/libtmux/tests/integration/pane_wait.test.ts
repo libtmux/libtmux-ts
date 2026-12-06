@@ -78,6 +78,7 @@ const MARKED_BASH =
 
 const supported = tmuxReaches("3.8");
 const testWait = supported ? test.concurrent : test.skip;
+const testWaitSerial = supported ? test : test.skip;
 const testMarked =
   supported && spawnSync("sh", ["-c", "command -v bash"]).status === 0
     ? test.concurrent
@@ -160,7 +161,7 @@ describe("pane waits", () => {
   }, 10_000);
 
   for (const keepSession of [false, true]) {
-    testWait(
+    testWaitSerial(
       `follows a moving pane while its previous session ${keepSession ? "survives" : "ends"}`,
       async () => {
         await withServer(async (server) => {

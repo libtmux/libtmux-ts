@@ -277,7 +277,7 @@ describe("program runs", () => {
     40_000,
   );
 
-  testProgram(
+  testProgramSerial(
     "an instant program is never missed",
     async () => {
       await withServer(async (server) => {
