@@ -76,6 +76,12 @@ fresh client’s initial tmux version probe. (#311)
 newer. It creates a private server, prints the window rename and cleans up its
 socket. (#336)
 
+### Development
+
+- Run the quickstart, capture, agent, and workspace examples on a tmux server
+  lent by the docs arena. Each artifact reports the daemon PID, socket, and
+  challenge for verification. (#10)
+
 ## 0.1.4 (2026-11-22)
 
 Versions: `libtmux` 0.1.4, `@libtmux/mcp` 0.1.4, `@libtmux/workspace` 0.1.4 and

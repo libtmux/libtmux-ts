@@ -1,36 +1,57 @@
 import { describe, expect, test } from "bun:test";
 import { Server } from "../../packages/libtmux/src/server.js";
+import * as release from "../../packages/libtmux/tests/support/tmux_release.js";
+import { arenaEvidence, arenaReset, arenaRoute, arenaServer } from "../test-support/arena.js";
 import { runsPrograms, withServer } from "../test-support/with-server.js";
 import { buildAndSettle, runAndWait, runMarked, waitForExit } from "./agent.js";
 
+const ARTIFACT = "typescript-agent";
+const SESSION_NAMES = ["agent", "settling"];
+
+async function exerciseAgent(server: Server): Promise<void> {
+  const seen = await runAndWait(server, "printf 'agent-done\\n'", "agent-done");
+  expect(seen).toContain("agent-done");
+
+  const count = await buildAndSettle(server, ["build", "test"]);
+  expect(count).toBeGreaterThanOrEqual(3);
+}
+
 describe("agent", () => {
-  test("the agent example acts and waits on one connection", async () => {
-    await withServer(async (fixture) => {
-      const server = new Server({
-        environment: fixture.controllerEnvironment,
-        socketPath: fixture.socketPath,
-        tmuxBin: fixture.tmuxExecutable,
+  release.testControl(
+    "the agent example acts and waits on one connection",
+    async () => {
+      await withServer(async (fixture) => {
+        const server = new Server({
+          environment: fixture.controllerEnvironment,
+          socketPath: fixture.socketPath,
+          tmuxBin: fixture.tmuxExecutable,
+        });
+
+        const seen = await runAndWait(server, "printf 'agent-done\\n'", "agent-done");
+
+        expect(seen).toContain("agent-done");
       });
+    },
+    60_000,
+  );
 
-      const seen = await runAndWait(server, "printf 'agent-done\\n'", "agent-done");
+  release.testControl(
+    "the settling example waits for the shape it built",
+    async () => {
+      await withServer(async (fixture) => {
+        const server = new Server({
+          environment: fixture.controllerEnvironment,
+          socketPath: fixture.socketPath,
+          tmuxBin: fixture.tmuxExecutable,
+        });
 
-      expect(seen).toContain("agent-done");
-    });
-  }, 60_000);
+        const count = await buildAndSettle(server, ["build", "test"]);
 
-  test("the settling example waits for the shape it built", async () => {
-    await withServer(async (fixture) => {
-      const server = new Server({
-        environment: fixture.controllerEnvironment,
-        socketPath: fixture.socketPath,
-        tmuxBin: fixture.tmuxExecutable,
+        expect(count).toBeGreaterThanOrEqual(3);
       });
-
-      const count = await buildAndSettle(server, ["build", "test"]);
-
-      expect(count).toBeGreaterThanOrEqual(3);
-    });
-  }, 60_000);
+    },
+    60_000,
+  );
 
   test.skipIf(!runsPrograms || Bun.which("bash") === null)(
     "reads a command's status from a shell's OSC 133 marks",
@@ -70,6 +91,35 @@ describe("agent", () => {
         const pane = session.activePane;
         if (pane === undefined) throw new Error("a new session has a pane");
         expect(await waitForExit(pane)).toBe(7);
+      });
+    },
+    60_000,
+  );
+
+  const runArena = Boolean(process.env.LIBTMUX_ARENA_DESCRIPTOR);
+  test.skipIf(!release.controlSupported && !runArena)(
+    "runs end to end against real tmux",
+    async () => {
+      const route = arenaRoute(ARTIFACT);
+      if (route.kind === "arena") {
+        const arena = arenaServer(route, process.env);
+        if (arena === undefined) throw new Error("arena server missing");
+        await arenaReset(arena, SESSION_NAMES);
+        await exerciseAgent(arena);
+        console.log(
+          `LIBTMUX_ARENA_EVIDENCE=${await arenaEvidence(ARTIFACT, arena, route.socketPath)}`,
+        );
+        return;
+      }
+
+      await withServer(async (fixture) => {
+        const server = new Server({
+          environment: fixture.controllerEnvironment,
+          socketPath: fixture.socketPath,
+          tmuxBin: fixture.tmuxExecutable,
+        });
+
+        await exerciseAgent(server);
       });
     },
     60_000,
