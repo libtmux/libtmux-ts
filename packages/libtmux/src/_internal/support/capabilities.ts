@@ -129,6 +129,16 @@ export const CAPABILITIES: readonly CapabilityRecord[] = [
     commands: [{ command: "wait-for", flags: ["-E", "-F", "-v"] }],
   },
   {
+    id: "capture-history-time",
+    name: "Capture history-entry times",
+    summary: "Read each physical pane row with the time it entered tmux scrollback.",
+    since: "3.8",
+    handling: "refuse",
+    error: "errors.VersionTooLowError",
+    apis: ["pane.Pane.captureRows"],
+    commands: [{ command: "capture-pane", flags: ["-I"] }],
+  },
+  {
     id: "clipboard-query",
     name: "Clipboard query",
     summary: "Ask an attached client's terminal for its clipboard with refresh-client -l.",

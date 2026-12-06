@@ -86,6 +86,9 @@ command options so callers can cancel layout and focus requests.
 `Window.rename` accepts command options to cancel a pending rename or set
 its deadline.
 
+`Pane.captureRows` returns physical rows with tmux's history-entry time on
+tmux 3.8 or newer. (#319)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`

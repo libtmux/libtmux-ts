@@ -22,6 +22,7 @@ import {
 } from "./_internal/operations/options.js";
 import {
   capturePane,
+  capturePaneRows,
   clearHistory,
   pipePane,
   sendKeys,
@@ -71,7 +72,9 @@ import type { ShellCommandOptions, ShellCommandResult } from "./shell-command.js
 import type {
   BoundedCaptureOptions,
   BoundedGridCapture,
+  CapturedRow,
   CaptureOptions,
+  CaptureRowsOptions,
   ChooseTreeOptions,
   CmdOptions,
   CommandWaitOptions,
@@ -478,6 +481,32 @@ export class Pane {
       originGraphForHandle(this).capture,
       options,
     );
+  }
+
+  /**
+   * Read physical display rows with the times tmux moved them into scrollback.
+   *
+   * Rows without a recorded time have `historyEnteredAt` set to `null`.
+   * Wrapped segments and blank rows are retained as separate entries. A
+   * program may have printed the text before it entered scrollback.
+   *
+   * Requires tmux 3.8 or newer.
+   *
+   * @throws VersionTooLowError when the daemon predates tmux 3.8.
+   * @throws TmuxCommandError when tmux refuses the capture, including a
+   * missing saved screen.
+   *
+   * @example
+   * ```ts
+   * if (await server.versionAtLeast("3.8")) {
+   *   const rows = await pane.captureRows({ start: -100 });
+   *   const history = rows.filter((row) => row.historyEnteredAt !== null);
+   *   console.log(history.map((row) => row.text));
+   * }
+   * ```
+   */
+  captureRows(options?: CaptureRowsOptions): Promise<readonly CapturedRow[]> {
+    return capturePaneRows(runtimeForHandle(this), this.id, options);
   }
 
   /**
