@@ -1,10 +1,11 @@
 import { expect } from "bun:test";
-import { testControl } from "../../packages/libtmux/tests/support/tmux_release.js";
+import * as release from "../../packages/libtmux/tests/support/tmux_release.js";
 import { withServer } from "../test-support/with-server.js";
 import { connectTournament, playTournament } from "./tournament.js";
 
-testControl(
-  "the stdio tournament reads all 28 boards in ordered batches and follows a moved board",
+release.testControl(
+  "the stdio tournament reads all 28 boards in ordered batches " +
+    "and follows a moved board",
   async () => {
     await withServer(async (fixture) => {
       const client = await connectTournament(fixture.socketPath, {
@@ -12,11 +13,14 @@ testControl(
         LIBTMUX_TMUX_BIN: fixture.tmuxExecutable,
       });
       try {
-        const { batchSizes, delta, matches, scores, standings } = await playTournament(client, 8);
+        const { batchSizes, delta, matches, scores, standings } =
+          await playTournament(client, 8);
         expect(batchSizes).toEqual([16, 12]);
-        expect(new Set(matches.map(({ home, away }) => [home, away].sort().join(" "))).size).toBe(
-          28,
-        );
+        expect(
+          new Set(
+            matches.map(({ home, away }) => [home, away].sort().join(" ")),
+          ).size,
+        ).toBe(28);
         expect(scores.map((score) => score?.id)).toEqual(
           Array.from({ length: 28 }, (_, i) => i + 1),
         );
