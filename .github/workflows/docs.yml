@@ -11,6 +11,14 @@ name: docs
 
 on:
   pull_request:
+    paths-ignore:
+      - "**/tests/**"
+      - "**/*.test.ts"
+      - "scripts/**"
+      - ".github/workflows/typescript.yml"
+      - ".github/workflows/publish.yml"
+      - ".github/workflows/codeql.yml"
+      - ".github/dependabot.yml"
   push:
     branches: [master]
     tags: ["v*"]
@@ -48,6 +56,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: docs-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+
 jobs:
   # A pull request builds `latest` without publishing; this port has no
   # preview role.
@@ -62,13 +74,38 @@ jobs:
       resolves-to: ${{ inputs.resolves-to }}
       publish: ${{ inputs.publish == true }}
 
-  # One publication to this port's prefixes at a time, a tag's two legs
-  # included: both rewrite manifest/ts.json. Only publishing queues; a pull
-  # request's build never waits behind a deploy. `max`, so a queued tag is
-  # never dropped for a newer run.
+  # Tag releases queue behind each other; trunk deploys supersede stale master builds.
+  publish-trunk:
+    needs: build
+    if: needs.build.outputs.should-publish == 'true' && !startsWith(github.ref, 'refs/tags/v')
+    concurrency:
+      group: docs-deploy-${{ github.repository }}
+      cancel-in-progress: true
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: libtmux/docs/.github/workflows/reusable-deploy.yml@6e47aa143726238d3e276161e012073c5d1b08ed
+    with:
+      path-prefix: ts/${{ matrix.version }}
+      artifact: docs-ts-${{ matrix.version }}
+      version-kind: ${{ matrix.kind }}
+      port: ts
+      version: ${{ matrix.version }}
+      label: ${{ matrix.version }}
+      is-default: ${{ matrix.isDefault }}
+      resolves-to: ${{ matrix.resolvesTo }}
+      environment: docs
+    secrets:
+      role-arn: ${{ secrets.LIBTMUX_DOCS_ROLE_ARN }}
+      bucket: ${{ secrets.LIBTMUX_DOCS_BUCKET }}
+      distribution: ${{ secrets.LIBTMUX_DOCS_DISTRIBUTION }}
+
   publish:
     needs: build
-    if: needs.build.outputs.should-publish == 'true'
+    if: needs.build.outputs.should-publish == 'true' && startsWith(github.ref, 'refs/tags/v')
     concurrency:
       group: docs-deploy-${{ github.repository }}
       queue: max

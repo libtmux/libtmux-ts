@@ -1,6 +1,6 @@
 {
   "name": "@libtmux/mcp",
-  "version": "0.1.4",
+  "version": "0.1.5-alpha.12",
   "description": "Model Context Protocol server for tmux, built on libtmux.",
   "keywords": [
     "agent",
@@ -44,7 +44,7 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "build": "test -n \"$LIBTMUX_PREBUILT\" && test -d dist || (rm -rf dist && tsc -p tsconfig.build.json)",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "bun run build && bun scripts/run-tests.ts",
     "test:package": "bun run build && bun ../../scripts/check-source-maps/check-source-maps.ts && bun ../../scripts/check-package-analysis/check-package-analysis.ts",
@@ -52,7 +52,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
-    "libtmux": "0.1.4",
+    "libtmux": "0.1.5-alpha.12",
     "zod": "4.6.7"
   },
   "engines": {

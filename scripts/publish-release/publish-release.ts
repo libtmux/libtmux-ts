@@ -191,9 +191,17 @@ function existingArtifactFailure(
  * npm accepts a publish and reveals it to readers later, and the delay is not
  * bounded by anything npm documents. zod's release workflow records versions
  * that sat unreadable for 16 and 25 minutes, so the wait is minutes-scale.
+ * Probe rapidly at first (2s, 4s, 8s, 15s) before settling to 30s intervals so
+ * typical releases converge without fixed 30s stalls while preserving a ~30m
+ * upper bound across 63 attempts (62 waits).
  */
-const POSTCONDITION_ATTEMPTS = 60;
-const POSTCONDITION_INTERVAL_MS = 30_000;
+export const POSTCONDITION_INITIAL_INTERVALS_MS = [2_000, 4_000, 8_000, 15_000] as const;
+export const POSTCONDITION_STEADY_INTERVAL_MS = 30_000;
+const POSTCONDITION_ATTEMPTS = 63;
+
+export function postconditionDelayMs(attempt: number): number {
+  return POSTCONDITION_INITIAL_INTERVALS_MS[attempt - 1] ?? POSTCONDITION_STEADY_INTERVAL_MS;
+}
 
 interface PostconditionFindings {
   /** The release did not land: a version is absent or is not our tarball. */
@@ -209,10 +217,10 @@ async function verifyPostcondition(
   io: ReleaseIO,
   firstPublication: string | undefined,
 ): Promise<PostconditionFindings> {
-  const packageStates = await queryPackages(manifests, io, firstPublication);
-  const versionStates = await Promise.all(
-    manifests.map(async ({ name, version }) => await io.queryVersion(name, version)),
-  );
+  const [packageStates, versionStates] = await Promise.all([
+    queryPackages(manifests, io, firstPublication),
+    Promise.all(manifests.map(async ({ name, version }) => await io.queryVersion(name, version))),
+  ]);
   const absent: string[] = [];
   const lagging: string[] = [];
   for (const [index, manifest] of manifests.entries()) {
@@ -371,10 +379,10 @@ export async function coordinateRelease(
   }
 
   const firstPublication = options.firstPublication ?? FIRST_PUBLICATION_NAME;
-  const packageStates = await queryPackages(manifests, io, firstPublication);
-  const versionStates = await Promise.all(
-    manifests.map(async ({ name }) => await io.queryVersion(name, version)),
-  );
+  const [packageStates, versionStates] = await Promise.all([
+    queryPackages(manifests, io, firstPublication),
+    Promise.all(manifests.map(async ({ name }) => await io.queryVersion(name, version))),
+  ]);
   const distTag = selectDistTag(
     version,
     packageStates.flatMap((state) => (state === undefined ? [] : [state.distTags.latest])),
@@ -434,7 +442,7 @@ export async function coordinateRelease(
       findings = await verifyPostcondition(manifests, artifacts, distTag, io, firstPublication);
       if (findings.absent.length === 0 && findings.lagging.length === 0) break;
       // eslint-disable-next-line no-await-in-loop -- bound registry convergence between reads.
-      if (attempt < POSTCONDITION_ATTEMPTS) await io.wait(POSTCONDITION_INTERVAL_MS);
+      if (attempt < POSTCONDITION_ATTEMPTS) await io.wait(postconditionDelayMs(attempt));
     }
     if (findings.absent.length > 0) {
       throw new Error(

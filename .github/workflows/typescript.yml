@@ -1,9 +1,10 @@
 name: typescript
 
-# A push, pull request, or publish call runs the oldest and the newest released
-# tmux. A dispatch with scope=full runs the whole table.
-# scripts/ci_plan/plan-ci.ts decides, from .github/ci-matrix.txt, and every tmux
-# lane below takes its matrix from that plan.
+# A push, pull request, or publish call verifies the newest supported tmux
+# across the primary Bun lanes and the oldest supported release in `tmux`.
+# A dispatch with scope=full runs the whole table. scripts/ci_plan/plan-ci.ts
+# decides, from .github/ci-matrix.txt, and every matrix below takes its
+# inputs from that plan.
 on:
   push:
     branches: [master]
@@ -13,13 +14,13 @@ on:
       # Publish runs the boundary releases by default; a caller may still ask
       # for scope=full to exercise the whole table.
       scope:
-        description: edges runs the oldest and newest tmux, full the whole table
+        description: edges runs the boundary tmux releases, full the whole table
         type: string
         default: edges
   workflow_dispatch:
     inputs:
       scope:
-        description: edges runs the oldest and newest tmux, full the whole table, custom the tmux-ref list
+        description: edges runs the boundary tmux releases, full the whole table, custom the tmux-ref list
         type: choice
         options: [edges, full, custom]
         default: edges
@@ -32,10 +33,10 @@ on:
         type: string
         default: ""
       os:
-        description: Runner image for the gates and tmux jobs
+        description: Runner image for the workspace jobs
         type: choice
-        options: [ubuntu-latest, ubuntu-24.04, ubuntu-22.04]
-        default: ubuntu-latest
+        options: [ubuntu-24.04-arm, ubuntu-latest, ubuntu-24.04, ubuntu-22.04]
+        default: ubuntu-24.04-arm
       tmate:
         description: Open a tmate session on the one tmux lane, which needs a single tmux-ref
         type: choice
@@ -53,11 +54,14 @@ concurrency:
 
 jobs:
   plan:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     outputs:
       tmux: ${{ steps.plan.outputs.tmux }}
       bun-versions: ${{ steps.plan.outputs.bun-versions }}
+      primary-bun: ${{ steps.plan.outputs.primary-bun }}
+      compat-bun: ${{ steps.plan.outputs.compat-bun }}
+      latest-tmux: ${{ steps.plan.outputs.latest-tmux }}
       os: ${{ steps.plan.outputs.os }}
       skip: ${{ steps.plan.outputs.skip }}
     steps:
@@ -68,7 +72,7 @@ jobs:
           bun-version: 1.4.5
 
       # Inputs reach the script through the environment, never inline.
-      - name: Plan the tmux lanes
+      - name: Plan the CI lanes
         id: plan
         env:
           INPUT_SCOPE: ${{ inputs.scope }}
@@ -78,55 +82,213 @@ jobs:
           INPUT_TMATE: ${{ inputs.tmate }}
         run: bun scripts/ci_plan/plan-ci.ts
 
-  # One check to require. A job the plan left out of scope may be skipped; every
-  # other job has to have passed. Matrices shrink through the plan, not through
-  # an `if` on a matrix leg, so a skipped leg cannot read as a pass.
-  required:
-    name: required
-    if: ${{ always() }}
-    needs: [plan, gates, tmux]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: 1.4.5
-
-      - name: Require every planned job to have passed
-        env:
-          NEEDS_JSON: ${{ toJSON(needs) }}
-          ALLOW_SKIPPED: ${{ needs.plan.outputs.skip }}
-        run: bun scripts/ci_plan/plan-ci.ts verify
-
-  # Everything that does not depend on which tmux is installed. Split out
-  # because it used to run once per tmux release: a lint rule and a doc link do
-  # not become truer on 3.5 than on 3.3a, and paying for them per version is
-  # what kept the version matrix down to a sample of the range it claims.
-  gates:
-    name: Gates (Bun ${{ matrix.bun-version }})
+  # Fast-fail checks that need neither tmux, Node 22, Corepack, nor Python.
+  static:
+    name: Static (Bun ${{ needs.plan.outputs.primary-bun }})
     needs: plan
     runs-on: ${{ needs.plan.outputs.os }}
-    timeout-minutes: 35
-    # Runtime compatibility crosses every package, example and executed document.
-    # Keep that axis complete while the tmux job below varies only tmux.
-    strategy:
-      fail-fast: false
-      matrix:
-        bun-version: ${{ fromJSON(needs.plan.outputs.bun-versions) }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: ${{ matrix.bun-version }}
+          bun-version: ${{ needs.plan.outputs.primary-bun }}
 
-      # The emitted-Node lane refuses to substitute the runner's default Node,
-      # so the floor is provisioned rather than assumed.
+      - name: Cache Bun packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-bun-
+
+      - run: bun install --frozen-lockfile
+
+      - name: Build all workspace packages once
+        run: |
+          bun run --cwd packages/libtmux build
+          bun run --cwd packages/workspace build
+          bun run --cwd packages/workspace-cli build
+          bun run --cwd packages/mcp build
+          echo "LIBTMUX_PREBUILT=1" >> "$GITHUB_ENV"
+
+      - name: Check formatting (oxfmt)
+        run: bun run format:check
+      - name: Lint (oxlint)
+        run: bun run lint
+      - name: Type-check the tooling (tsc)
+        run: bun run typecheck:tooling
+      - name: Type-check the README examples (tsc)
+        run: bun run typecheck:readme
+      - name: Check doc comments
+        run: bun run docs:comments
+      - name: Check documentation links
+        run: bun run docs:links
+      - name: Check documentation claims
+        run: bun run docs:claims
+      - name: Check runnable documentation
+        run: bun run docs:runnable
+      - name: Check the test namespace
+        run: bun run test:namespace
+      - name: Check the CI configuration
+        run: bun run ci:config
+
+      - name: Check for unused code (knip)
+        working-directory: packages/libtmux
+        run: bun run lint:unused
+      - name: Type-check the library (tsc)
+        working-directory: packages/libtmux
+        run: bun run typecheck
+      - name: Type-check the library's tests (tsc)
+        working-directory: packages/libtmux
+        run: bun run typecheck:tests
+      - name: Type-check the library's README examples (tsc)
+        working-directory: packages/libtmux
+        run: bun run typecheck:readme
+      - name: Type-check the symbol examples (tsc)
+        working-directory: packages/libtmux
+        run: bun run typecheck:symbols
+      - name: Check the generated API reference
+        working-directory: packages/libtmux
+        run: bun run docs:api:check
+      - name: Check the generated criteria reference
+        working-directory: packages/libtmux
+        run: bun run docs:criteria:check
+      - name: Check the generated format tables
+        working-directory: packages/libtmux
+        run: bun run generate:check
+      - name: Check the capability manifest
+        working-directory: packages/libtmux
+        run: bun run capabilities:check
+      - name: Type-check a consumer with no ambient types
+        working-directory: packages/libtmux
+        run: bun run typecheck:ambient-free
+      - name: Type-check the library's tooling (tsc)
+        working-directory: packages/libtmux
+        run: bun run typecheck:tooling
+      - name: Test the library's types
+        working-directory: packages/libtmux
+        run: bun run test:types
+
+      - name: Type-check the MCP server (tsc)
+        working-directory: packages/mcp
+        run: bun run typecheck
+      - name: Type-check the workspace builder (tsc)
+        working-directory: packages/workspace
+        run: bun run typecheck
+      - name: Type-check the workspace CLI (tsc)
+        working-directory: packages/workspace-cli
+        run: bun run typecheck
+      - name: Type-check the examples (tsc)
+        working-directory: examples
+        run: bun run typecheck
+
+  # Primary Bun runtime suites, coverage (parallel), executable docs, and examples.
+  test-bun:
+    name: Test (Bun ${{ needs.plan.outputs.primary-bun }})
+    needs: [plan, static]
+    runs-on: ${{ needs.plan.outputs.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: ${{ needs.plan.outputs.primary-bun }}
+
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
+          package-manager-cache: false
+
+      - name: Point the emitted-Node lane at the provisioned Node 22
+        run: echo "LIBTMUX_NODE22=$(which node)" >> "$GITHUB_ENV"
+
+      - name: Setup tmux ${{ needs.plan.outputs.latest-tmux }}
+        id: tmux
+        uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
+        with:
+          add-to-path: true
+          version: ${{ needs.plan.outputs.latest-tmux }}
+
+      - name: Check that tmux is ${{ needs.plan.outputs.latest-tmux }}
+        env:
+          TMUX_PREFIX: ${{ steps.tmux.outputs.prefix }}
+          TMUX_EXPECT: tmux ${{ needs.plan.outputs.latest-tmux }}
+        run: bun scripts/check_tmux_version/check_tmux_version.ts
+
+      - name: Install test shells
+        uses: libtmux/.github/actions/apt-get@30f81842b1e639ea4e25f93f1f2543504178e228
+        with:
+          args: install -y fish zsh
+
+      - name: Cache Bun packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-bun-
+
+      - name: Cache Bun test timings
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/libtmux/.bun-test-timings.json
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-timings-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-bun-timings-
+
+      - run: bun install --frozen-lockfile
+
+      - name: Build all workspace packages once
+        run: |
+          bun run --cwd packages/libtmux build
+          bun run --cwd packages/workspace build
+          bun run --cwd packages/workspace-cli build
+          bun run --cwd packages/mcp build
+          echo "LIBTMUX_PREBUILT=1" >> "$GITHUB_ENV"
+
+      - name: Test the scripts
+        run: bun scripts/tmux_isolation/check-tmux-isolation.ts bun run test:scripts
+
+      - name: Test the library README examples
+        run: bun scripts/tmux_isolation/check-tmux-isolation.ts bun run --cwd packages/libtmux test:readme
+
+      - name: Test the symbol examples
+        run: bun scripts/tmux_isolation/check-tmux-isolation.ts bun run --cwd packages/libtmux test:symbols
+
+      - name: Test the library with coverage
+        working-directory: packages/libtmux
+        env:
+          LIBTMUX_TEST_TIMINGS: .bun-test-timings.json
+          LIBTMUX_UPDATE_TIMINGS: "1"
+        run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test:coverage
+
+      - name: Test workspace documentation examples
+        run: bun scripts/tmux_isolation/check-tmux-isolation.ts bun run test:docs
+
+      - name: Test the examples
+        working-directory: examples
+        run: bun ../scripts/tmux_isolation/check-tmux-isolation.ts bun run test
+
+  # Consumer packages and tarball package/install canaries.
+  test-consumers:
+    name: Consumers (Bun ${{ needs.plan.outputs.primary-bun }})
+    needs: [plan, static]
+    runs-on: ${{ needs.plan.outputs.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: ${{ needs.plan.outputs.primary-bun }}
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
 
       - name: Point the emitted-Node lane at the provisioned Node 22
         run: echo "LIBTMUX_NODE22=$(which node)" >> "$GITHUB_ENV"
@@ -141,263 +303,258 @@ jobs:
           (cd "$RUNNER_TEMP" && "$RUNNER_TEMP/corepack-bin/pnpm" --version && "$RUNNER_TEMP/corepack-bin/yarn" --version)
           echo "$RUNNER_TEMP/corepack-bin" >> "$GITHUB_PATH"
 
-      # One tmux, because the suites below start servers; which one they start
-      # is the version job's question. 3.8, because the documented examples
-      # drive control mode and `runShell` output, which need 3.7 and 3.5; the
-      # floor and each release between are the version job's.
-      - name: Setup tmux 3.8
-        id: tmux
+      - name: Setup tmux ${{ needs.plan.outputs.latest-tmux }}
         uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
         with:
           add-to-path: true
-          version: "3.8"
+          version: ${{ needs.plan.outputs.latest-tmux }}
 
-      - run: tmux -V
-
-      # fish proves non-POSIX-shell refusal; zsh exercises trap preservation.
       - name: Install test shells
         uses: libtmux/.github/actions/apt-get@30f81842b1e639ea4e25f93f1f2543504178e228
         with:
           args: install -y fish zsh
 
+      - name: Setup uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Cache workspace Python environment
+        id: tmuxp-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/workspace-python
+          key: ${{ runner.os }}-${{ runner.arch }}-tmuxp-1.74.0
+
+      - name: Create the workspace Python environment with tmuxp 1.74.0
+        if: steps.tmuxp-cache.outputs.cache-hit != 'true'
+        run: |
+          uv venv "$RUNNER_TEMP/workspace-python"
+          uv pip install --python "$RUNNER_TEMP/workspace-python/bin/python" tmuxp==1.74.0
+
+      - name: Point tests at the workspace Python
+        run: |
+          echo "LIBTMUX_TEST_PYTHON=$RUNNER_TEMP/workspace-python/bin/python" >> "$GITHUB_ENV"
+          echo "TMUX_WORKSPACE_PYTHON=$RUNNER_TEMP/workspace-python/bin/python" >> "$GITHUB_ENV"
+
+      - name: Cache Bun packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-bun-
+
       - run: bun install --frozen-lockfile
 
-      # The optional workspace Python test runtime: a venv with tmuxp, which the
-      # workspace CLI's Python bridge tests drive.
-      - name: Create the workspace Python environment
-        run: python3 -m venv "$RUNNER_TEMP/workspace-python"
-
-      - name: Install tmuxp 1.74.0 in it
-        run: $RUNNER_TEMP/workspace-python/bin/pip install tmuxp==1.74.0
-
-      - name: Point the library tests at the workspace Python
-        run: echo "LIBTMUX_TEST_PYTHON=$RUNNER_TEMP/workspace-python/bin/python" >> "$GITHUB_ENV"
-
-      - name: Point the workspace CLI at the workspace Python
-        run: echo "TMUX_WORKSPACE_PYTHON=$RUNNER_TEMP/workspace-python/bin/python" >> "$GITHUB_ENV"
-
-      # Formatting, linting and the cross-package READMEs are the workspace's,
-      # not any one package's.
-      - name: Check formatting (oxfmt)
-        run: bun run format:check
-      - name: Lint (oxlint)
-        run: bun run lint
-      # The gates below are themselves TypeScript, and until this ran nothing
-      # compiled them: a gate that crashes on its own type error reports no
-      # failures, which reads exactly like a clean tree.
-      - name: Type-check the tooling (tsc)
-        run: bun run typecheck:tooling
-      # Each script's tests sit beside it under scripts/<name>/tests.
-      - name: Test the scripts
-        run: bun scripts/tmux_isolation/check-tmux-isolation.ts bun run test:scripts
-      - name: Type-check the README examples (tsc)
-        run: bun run typecheck:readme
-      - run: bun run --cwd packages/workspace-cli build
-      # The prose around the compiled snippets: that every doc comment reaches
-      # a symbol, that every link resolves, and that the shell blocks name
-      # paths and packages this workspace has.
-      - name: Check doc comments
-        run: bun run docs:comments
-      - name: Check documentation links
-        run: bun run docs:links
-      - name: Check documentation claims
-        run: bun run docs:claims
-      - name: Check runnable documentation
-        run: bun run docs:runnable
-      # Compiling a snippet proves it typechecks; only running it proves the
-      # target exists and the recipe terminates. This starts real tmux servers,
-      # so it also has to leave none behind, and it says so if it does.
-      - run: bun scripts/tmux_isolation/check-tmux-isolation.ts bun run --cwd packages/libtmux test:readme
-      # Compiling the example on every public symbol proved it typechecks and
-      # never once ran it; a one-liner that reads a property is still a claim
-      # about what that property answers.
-      - run: bun scripts/tmux_isolation/check-tmux-isolation.ts bun run --cwd packages/libtmux test:symbols
-      # Every temporary directory the suites create is named for this
-      # package, so a sweep can never reap another libtmux port's servers.
-      - name: Check the test namespace
-        run: bun run test:namespace
-      # dependabot is the one configuration nothing else here executes, so a
-      # placeholder in it reads exactly like a working one until a dependency
-      # has been stale for a year.
-      - name: Check the CI configuration
-        run: bun run ci:config
-
-      - name: Check for unused code (knip)
-        working-directory: packages/libtmux
-        run: bun run lint:unused
-
-      - name: Type-check the library (tsc)
-        working-directory: packages/libtmux
-        run: bun run typecheck
-
-      - name: Type-check the library's tests (tsc)
-        working-directory: packages/libtmux
-        run: bun run typecheck:tests
-
-      - name: Type-check the library's README examples (tsc)
-        working-directory: packages/libtmux
-        run: bun run typecheck:readme
-
-      - name: Type-check the symbol examples (tsc)
-        working-directory: packages/libtmux
-        run: bun run typecheck:symbols
-
-      - name: Check the generated API reference
-        working-directory: packages/libtmux
-        run: bun run docs:api:check
-
-      - name: Check the generated criteria reference
-        working-directory: packages/libtmux
-        run: bun run docs:criteria:check
-
-      - name: Check the generated format tables
-        working-directory: packages/libtmux
-        run: bun run generate:check
-
-      - name: Check the capability manifest
-        working-directory: packages/libtmux
-        run: bun run capabilities:check
-
-      - name: Build the library
-        working-directory: packages/libtmux
-        run: bun run build
-
-      # Everything below needs the emitted declarations the build just made:
-      # the ambient-free consumer, the fixture that imports the package by
-      # name, and the packaging checks.
-      - name: Type-check a consumer with no ambient types
-        working-directory: packages/libtmux
-        run: bun run typecheck:ambient-free
-
-      - name: Type-check the library's tooling (tsc)
-        working-directory: packages/libtmux
-        run: bun run typecheck:tooling
+      - name: Build all workspace packages once
+        run: |
+          bun run --cwd packages/libtmux build
+          bun run --cwd packages/workspace build
+          bun run --cwd packages/workspace-cli build
+          bun run --cwd packages/mcp build
+          echo "LIBTMUX_PREBUILT=1" >> "$GITHUB_ENV"
 
       - name: Check the packed library
         working-directory: packages/libtmux
         run: bun run test:package
-
-      # Packing and linting the tarball is not installing it. The two
-      # releases this repository shipped broken — one with no dist, one
-      # whose install command 404'd — both packed clean.
       - name: Install the packed library
         working-directory: packages/libtmux
         run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test:install
 
-      - name: Test the library's types
-        working-directory: packages/libtmux
-        run: bun run test:types
+      - name: Test the MCP server
+        working-directory: packages/mcp
+        run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test
+      - name: Check the packed MCP server
+        working-directory: packages/mcp
+        run: bun run test:package
+      - name: Install the packed MCP server
+        working-directory: packages/mcp
+        run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test:install
+
+      - name: Test the workspace builder
+        working-directory: packages/workspace
+        run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test
+      - name: Check the packed workspace builder
+        working-directory: packages/workspace
+        run: bun run test:package
+      - name: Install the packed workspace builder
+        working-directory: packages/workspace
+        run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test:install
+
+      - name: Test the workspace CLI
+        working-directory: packages/workspace-cli
+        run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test
+      - name: Check the packed workspace CLI
+        working-directory: packages/workspace-cli
+        run: bun run test:package
+      - name: Install the packed workspace CLI
+        working-directory: packages/workspace-cli
+        run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test:install
+
+  # Node 22 runs against emitted dist/ once per workflow run.
+  test-node22:
+    name: Node 22
+    needs: [plan, static]
+    runs-on: ${{ needs.plan.outputs.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: ${{ needs.plan.outputs.primary-bun }}
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Point the emitted-Node lane at the provisioned Node 22
+        run: echo "LIBTMUX_NODE22=$(which node)" >> "$GITHUB_ENV"
+
+      - name: Setup tmux ${{ needs.plan.outputs.latest-tmux }}
+        uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
+        with:
+          add-to-path: true
+          version: ${{ needs.plan.outputs.latest-tmux }}
+
+      - name: Install test shells
+        uses: libtmux/.github/actions/apt-get@30f81842b1e639ea4e25f93f1f2543504178e228
+        with:
+          args: install -y fish zsh
+
+      - name: Cache Bun packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-bun-
+
+      - run: bun install --frozen-lockfile
+
+      - name: Build the library once
+        run: |
+          bun run --cwd packages/libtmux build
+          echo "LIBTMUX_PREBUILT=1" >> "$GITHUB_ENV"
 
       - name: Test the library on Node 22
         working-directory: packages/libtmux
         run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test:node
 
-      # Both suites in one run, because they cover different things: a
-      # pane's methods are proven against a real server, so a floor
-      # measured on the unit suite alone would push work towards mocking
-      # one. This runs them, so `test:unit` is not run separately here.
-      - name: Test the library with coverage
-        working-directory: packages/libtmux
-        run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test:coverage
+  # Runtime compatibility on secondary supported Bun versions without repeating static checks, coverage, or packaging.
+  compat-bun:
+    name: Compat (Bun ${{ matrix.bun-version }})
+    needs: [plan, static]
+    if: ${{ needs.plan.outputs.compat-bun != '[]' }}
+    runs-on: ${{ needs.plan.outputs.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        bun-version: ${{ fromJSON(needs.plan.outputs.compat-bun) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      # In-repo consumers prove the published surface is enough to build on.
-      # `test:package` runs here and not only at publish: the packaging
-      # mistakes this repository actually shipped were in the consumers, and a
-      # gate that only runs while releasing finds them after the release.
-      - name: Type-check the MCP server (tsc)
-        working-directory: packages/mcp
-        run: bun run typecheck
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: ${{ matrix.bun-version }}
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Point the emitted-Node lane at the provisioned Node 22
+        run: echo "LIBTMUX_NODE22=$(which node)" >> "$GITHUB_ENV"
+
+      - name: Setup tmux ${{ needs.plan.outputs.latest-tmux }}
+        uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
+        with:
+          add-to-path: true
+          version: ${{ needs.plan.outputs.latest-tmux }}
+
+      - name: Install test shells
+        uses: libtmux/.github/actions/apt-get@30f81842b1e639ea4e25f93f1f2543504178e228
+        with:
+          args: install -y fish zsh
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Cache workspace Python environment
+        id: tmuxp-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/workspace-python
+          key: ${{ runner.os }}-${{ runner.arch }}-tmuxp-1.74.0
+
+      - name: Create the workspace Python environment with tmuxp 1.74.0
+        if: steps.tmuxp-cache.outputs.cache-hit != 'true'
+        run: |
+          uv venv "$RUNNER_TEMP/workspace-python"
+          uv pip install --python "$RUNNER_TEMP/workspace-python/bin/python" tmuxp==1.74.0
+
+      - name: Point tests at the workspace Python
+        run: |
+          echo "LIBTMUX_TEST_PYTHON=$RUNNER_TEMP/workspace-python/bin/python" >> "$GITHUB_ENV"
+          echo "TMUX_WORKSPACE_PYTHON=$RUNNER_TEMP/workspace-python/bin/python" >> "$GITHUB_ENV"
+
+      - name: Cache Bun packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-bun-
+
+      - run: bun install --frozen-lockfile
+
+      - name: Build all workspace packages once
+        run: |
+          bun run --cwd packages/libtmux build
+          bun run --cwd packages/workspace build
+          bun run --cwd packages/workspace-cli build
+          bun run --cwd packages/mcp build
+          echo "LIBTMUX_PREBUILT=1" >> "$GITHUB_ENV"
+
+      - name: Test the scripts
+        run: bun scripts/tmux_isolation/check-tmux-isolation.ts bun run test:scripts
+
+      - name: Test the library unit suites
+        working-directory: packages/libtmux
+        run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test:unit
+
+      - name: Test the library integration suites
+        working-directory: packages/libtmux
+        run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test:integration
 
       - name: Test the MCP server
         working-directory: packages/mcp
         run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test
 
-      - name: Check the packed MCP server
-        working-directory: packages/mcp
-        run: bun run test:package
-
-      - name: Install the packed MCP server
-        working-directory: packages/mcp
-        run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test:install
-
-      - name: Type-check the workspace builder (tsc)
-        working-directory: packages/workspace
-        run: bun run typecheck
-
       - name: Test the workspace builder
         working-directory: packages/workspace
         run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test
-
-      - name: Check the packed workspace builder
-        working-directory: packages/workspace
-        run: bun run test:package
-
-      - name: Install the packed workspace builder
-        working-directory: packages/workspace
-        run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test:install
-
-      - name: Type-check the workspace CLI (tsc)
-        working-directory: packages/workspace-cli
-        run: bun run typecheck
 
       - name: Test the workspace CLI
         working-directory: packages/workspace-cli
         run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test
 
-      - name: Install the packed workspace CLI
-        working-directory: packages/workspace-cli
-        run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test:install
-
-      # The recipes above the library package, reaching across it to the
-      # workspace builder and the MCP server. After those gates because each
-      # runs from inside the package that owns its document, so an import means
-      # what a reader's would — including what those steps just emitted.
-      - run: bun scripts/tmux_isolation/check-tmux-isolation.ts bun run test:docs
-
-      # One step for all of them. Each example is a package of its own now, and
-      # the umbrella typechecks and runs every sibling — so adding an example
-      # does not mean remembering to add a step here.
-      - name: Type-check the examples (tsc)
-        working-directory: examples
-        run: bun run typecheck
-
       - name: Test the examples
         working-directory: examples
         run: bun ../scripts/tmux_isolation/check-tmux-isolation.ts bun run test
 
-  # Every tmux release the package claims to support is proven before it ships:
-  # "3.3a or newer" is a claim about 3.5 and 3.6 as much as about the ends, and
-  # 3.7 already turned out to be the one release that accepts `break-pane -n`
-  # and ignores it. Pushes, pull requests, and releases run the two ends; a
-  # dispatch with scope=full runs every one.
-  #
-  # The CLI also exercises version-sensitive loading, capture and terminal handoff.
+  # Historical tmux compatibility lanes planned by ci-plan.
   tmux:
     name: tmux (${{ matrix.name }})
-    needs: plan
+    needs: [plan, static]
     if: ${{ needs.plan.outputs.tmux != '[]' }}
     runs-on: ${{ needs.plan.outputs.os }}
-    # A tmate session needs longer than a test run does.
     timeout-minutes: ${{ matrix.tmate == 'off' && 15 || 60 }}
-    # Only the master lane: it tracks tmux's own branch, so a commit upstream
-    # must be able to report a regression without failing this repository's
-    # checks. Every tagged version stays blocking.
     continue-on-error: ${{ matrix.advisory }}
     strategy:
       fail-fast: false
       matrix:
-        # The lanes are the plan's. 3.8 is in the table for the layout format:
-        # it emits the v2 JSON window_layout and every earlier release the
-        # classic string, so the version gate deciding between them has a real
-        # binary behind it.
-        #
-        # master reports `next-X.Y`, which the version ranking treats as a
-        # build that has not shipped the release it names -- the one branch of
-        # that logic no tagged binary can exercise. It tracks someone else's
-        # branch, so it reports without blocking; see `continue-on-error`.
-        #
-        # 3.8a has no tag upstream: it is released from the `release_3.8a`
-        # branch, which the build action reads as a branch.
         include: ${{ fromJSON(needs.plan.outputs.tmux) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -409,28 +566,37 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
+          package-manager-cache: false
 
       - name: Point the emitted-Node lane at the provisioned Node 22
         run: echo "LIBTMUX_NODE22=$(which node)" >> "$GITHUB_ENV"
 
-      # The optional workspace Python test runtime: a venv with tmuxp, which the
-      # workspace CLI's Python bridge tests drive.
-      - name: Create the workspace Python environment
-        run: python3 -m venv "$RUNNER_TEMP/workspace-python"
+      - name: Install test shells
+        uses: libtmux/.github/actions/apt-get@30f81842b1e639ea4e25f93f1f2543504178e228
+        with:
+          args: install -y fish zsh
 
-      - name: Install tmuxp 1.74.0 in it
-        run: $RUNNER_TEMP/workspace-python/bin/pip install tmuxp==1.74.0
+      - name: Setup uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
-      - name: Point the library tests at the workspace Python
-        run: echo "LIBTMUX_TEST_PYTHON=$RUNNER_TEMP/workspace-python/bin/python" >> "$GITHUB_ENV"
+      - name: Cache workspace Python environment
+        id: tmuxp-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/workspace-python
+          key: ${{ runner.os }}-${{ runner.arch }}-tmuxp-1.74.0
 
-      - name: Point the workspace CLI at the workspace Python
-        run: echo "TMUX_WORKSPACE_PYTHON=$RUNNER_TEMP/workspace-python/bin/python" >> "$GITHUB_ENV"
+      - name: Create the workspace Python environment with tmuxp 1.74.0
+        if: steps.tmuxp-cache.outputs.cache-hit != 'true'
+        run: |
+          uv venv "$RUNNER_TEMP/workspace-python"
+          uv pip install --python "$RUNNER_TEMP/workspace-python/bin/python" tmuxp==1.74.0
 
-      # A tag resolves to the same commit forever and a branch does not, so the
-      # action keys its cache on the commit rather than the ref. Keyed on the
-      # ref alone, `master` would be built once and then served from the cache
-      # for good, which is the one thing a master lane exists to avoid.
+      - name: Point tests at the workspace Python
+        run: |
+          echo "LIBTMUX_TEST_PYTHON=$RUNNER_TEMP/workspace-python/bin/python" >> "$GITHUB_ENV"
+          echo "TMUX_WORKSPACE_PYTHON=$RUNNER_TEMP/workspace-python/bin/python" >> "$GITHUB_ENV"
+
       - name: Setup tmux ${{ matrix.tmux-version }}
         id: tmux
         uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
@@ -438,13 +604,13 @@ jobs:
           add-to-path: true
           version: ${{ matrix.tmux-version }}
 
-      - name: Build the daemon the supported client must refuse
-        if: ${{ matrix.refused-tmux != '' }}
+      - name: Setup refused tmux ${{ matrix.refused-tmux }}
         id: refused
+        if: ${{ matrix.refused-tmux != '' }}
         uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
         with:
+          add-to-path: false
           version: ${{ matrix.refused-tmux }}
-          add-to-path: "false"
 
       - name: Open a tmate session before the tests
         if: ${{ matrix.tmate == 'before-tests' }}
@@ -452,31 +618,34 @@ jobs:
         with:
           limit-access-to-actor: true
 
-      # The expected version is a glob: master reports next-X.Y.
       - name: Check that tmux is ${{ matrix.tmux-version }}
         env:
           TMUX_PREFIX: ${{ steps.tmux.outputs.prefix }}
           TMUX_EXPECT: ${{ matrix.expect }}
         run: bun scripts/check_tmux_version/check_tmux_version.ts
 
+      - name: Cache Bun packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-bun-
+
       - run: bun install --frozen-lockfile
 
-      - name: Build the library
-        working-directory: packages/libtmux
-        run: bun run build
+      - name: Build required workspace packages once
+        run: |
+          bun run --cwd packages/libtmux build
+          bun run --cwd packages/workspace-cli build
+          echo "LIBTMUX_PREBUILT=1" >> "$GITHUB_ENV"
 
-      # What a tmux release can actually change: the commands and the formats.
       - name: Exercise this tmux
         working-directory: packages/libtmux
         env:
           LIBTMUX_REJECTED_TMUX: ${{ steps.refused.outputs.binary }}
           LIBTMUX_REQUIRE_REJECTED: ${{ matrix.refused-tmux != '' && '1' || '' }}
         run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test:integration
-
-      - name: Install test shells
-        uses: libtmux/.github/actions/apt-get@30f81842b1e639ea4e25f93f1f2543504178e228
-        with:
-          args: install -y fish zsh
 
       - name: Exercise the workspace CLI on this tmux
         working-directory: packages/workspace-cli
@@ -487,3 +656,44 @@ jobs:
         uses: mxschmitt/action-tmate@35b54afac29c97fb54faba5b513f8fbd1882f113 # v3.24
         with:
           limit-access-to-actor: true
+
+  # One check to require. No checkout or Bun setup needed.
+  required:
+    name: required
+    if: ${{ always() }}
+    needs: [plan, static, test-bun, test-consumers, test-node22, compat-bun, tmux]
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Require every planned job to have passed
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          ALLOW_SKIPPED: ${{ needs.plan.outputs.skip }}
+        run: |
+          node -e '
+          const raw = process.env.NEEDS_JSON ?? "";
+          if (raw === "") {
+            console.error("::error::plan-ci: verify needs NEEDS_JSON");
+            process.exit(1);
+          }
+          let needs;
+          try {
+            needs = JSON.parse(raw);
+          } catch {
+            console.error("::error::plan-ci: NEEDS_JSON is not JSON");
+            process.exit(1);
+          }
+          if (typeof needs !== "object" || needs === null || Array.isArray(needs) || Object.keys(needs).length === 0) {
+            console.error("::error::plan-ci: NEEDS_JSON holds no jobs");
+            process.exit(1);
+          }
+          const allowed = new Set((process.env.ALLOW_SKIPPED ?? "").split(/\s+/u).filter(Boolean));
+          const unpassed = Object.entries(needs)
+            .filter(([name, need]) => need?.result !== "success" && !(need?.result === "skipped" && allowed.has(name)))
+            .map(([name, need]) => `${name}: ${typeof need?.result === "string" ? need.result : "null"}`);
+          if (unpassed.length > 0) {
+            console.error(`::error::plan-ci: these jobs did not pass:\n${unpassed.join("\n")}`);
+            process.exit(1);
+          }
+          console.log("required: every planned job passed");
+          '

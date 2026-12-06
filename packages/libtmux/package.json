@@ -1,6 +1,6 @@
 {
   "name": "libtmux",
-  "version": "0.1.4",
+  "version": "0.1.5-alpha.12",
   "description": "Typed control of tmux for Node.js, Bun, and TypeScript: immutable snapshots, declarative queries, and zero runtime dependencies.",
   "keywords": [
     "automation",
@@ -156,7 +156,7 @@
     }
   },
   "scripts": {
-    "build": "bun run generate:check && rm -rf dist && tsc -p tsconfig.build.json",
+    "build": "test -n \"$LIBTMUX_PREBUILT\" && test -d dist || (bun run generate:check && rm -rf dist && tsc -p tsconfig.build.json)",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
     "capabilities": "bun scripts/emit-capabilities/emit-capabilities.ts --write",
