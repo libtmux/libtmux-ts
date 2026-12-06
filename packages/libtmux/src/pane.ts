@@ -20,7 +20,14 @@ import {
   showResolvedOptions,
   unsetOption,
 } from "./_internal/operations/options.js";
-import { capturePane, clearHistory, pipePane, sendKeys } from "./_internal/operations/pane_io.js";
+import {
+  capturePane,
+  clearHistory,
+  pipePane,
+  sendKeys,
+  captureGridBounded,
+} from "./_internal/operations/pane_io.js";
+import { runPaneShell } from "./_internal/operations/pane_shell.js";
 import {
   waitForPaneCommand,
   waitForPaneExit,
@@ -59,7 +66,10 @@ import type { CommandOptions } from "./common.js";
 import type { AliasedFields, PaneAliasMap, RowWithIdentities } from "./field_types.js";
 import type { Server } from "./server.js";
 import type { Session } from "./session.js";
+import type { ShellCommandOptions, ShellCommandResult } from "./shell-command.js";
 import type {
+  BoundedCaptureOptions,
+  BoundedGridCapture,
   CaptureOptions,
   ChooseTreeOptions,
   CmdOptions,
@@ -78,6 +88,8 @@ import type {
   SplitOptions,
 } from "./types.js";
 import type { Window } from "./window.js";
+
+export type { BoundedCaptureOptions, BoundedGridCapture } from "./types.js";
 
 /** What {@link Pane.plan} offers, one entry per mutation it can describe. */
 export interface PanePlans {
@@ -440,6 +452,30 @@ export class Pane {
   }
 
   /**
+   * Read the tail of a pane grid range within native row and UTF-8 byte limits.
+   *
+   * The byte budget reserves space for the widest possible contents of each
+   * row. If one row cannot fit at the current dimensions, the result is
+   * empty. tmux checks the pane dimensions before it reads the grid. One
+   * resize can be retried against the same daemon within the original deadline.
+   *
+   * ```ts
+   * const limits = { byteLimit: 64_000, lineLimit: 12 };
+   * const { lines } = await pane.captureBounded(limits);
+   * ```
+   *
+   * @throws RangeError for invalid row or byte limits or native row offsets.
+   */
+  captureBounded(options: BoundedCaptureOptions): Promise<BoundedGridCapture> {
+    return captureGridBounded(
+      runtimeForHandle(this),
+      this,
+      originGraphForHandle(this).capture,
+      options,
+    );
+  }
+
+  /**
    * Resolve with how this pane's program ended, whoever started it.
    *
    * At once for a pane already dead under `remain-on-exit`; otherwise when
@@ -464,6 +500,35 @@ export class Pane {
    */
   waitForExit(options?: ProgramWaitOptions): Promise<ProgramExit> {
     return waitForPaneExit(runtimeForHandle(this), this.id, options);
+  }
+
+  /**
+   * Run one framed command in this pane's existing POSIX shell.
+   *
+   * The command inherits the shell's directory, variables and functions.
+   * It runs in a subshell, so changes leave the interactive shell where it was.
+   * An exit status requires the command's own frame. A shell's OSC 133
+   * completion is additional evidence while the observation is open.
+   *
+   * Read `outcome` and `outputComplete` before using the bounded output.
+   * Another writer can change shell state or print between the markers.
+   * `foreignOutputSuspected` reports foreign framing when visible. A timeout
+   * or cancellation stops waiting. The shell can still execute input that
+   * tmux already accepted. Check `delivery` before sending another command.
+   *
+   * @throws TypeError for an invalid command or deadline.
+   * @throws LibTmuxError for an unsupported shell or synchronized pane.
+   * @throws TmuxServerRestartedError if the handle's daemon has changed.
+   * @throws TmuxCommandError if tmux refuses the dispatch.
+   *
+   * ```ts
+   * const session = await server.newSession({ shellCommand: "exec sh -i" });
+   * const result = await session.activePane?.runCommand("printf 'hello'");
+   * result?.output; // "hello"
+   * ```
+   */
+  runCommand(command: string, options?: ShellCommandOptions): Promise<ShellCommandResult> {
+    return runPaneShell(this, command, options);
   }
 
   /**

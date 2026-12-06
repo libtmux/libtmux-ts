@@ -390,7 +390,7 @@ export interface CaptureOptions extends CommandOptions {
    * screen" whenever there is nothing on it.
    */
   readonly alternateScreen?: boolean;
-  /** Last line to capture; negative counts back from the visible bottom. */
+  /** Last row to capture. Zero is the top visible row and negative offsets reach into history. */
   readonly end?: number;
   /**
    * Keep the escape sequences that colour and style the text, tmux's `-e`.
@@ -404,6 +404,31 @@ export interface CaptureOptions extends CommandOptions {
   readonly joinWrapped?: boolean;
   /** First line to capture; negative reaches into scrollback history. */
   readonly start?: number;
+}
+
+/** Limits for a plain-text read through {@link Pane.captureBounded}. */
+export interface BoundedCaptureOptions extends Pick<CommandOptions, "signal" | "timeoutMs"> {
+  /** Maximum UTF-8 bytes in the native grid response. */
+  readonly byteLimit: number;
+  /** Last row. Zero is the top visible row and negative offsets reach into history. */
+  readonly end?: number;
+  /** Join wrapped lines, matching tmux's `-J`. */
+  readonly joinWrapped?: boolean;
+  /** Maximum physical rows to read, before joining wrapped lines. */
+  readonly lineLimit: number;
+  /** First row. Zero is the top visible row and negative offsets reach into history. */
+  readonly start?: number;
+}
+
+/** Text and range returned by {@link Pane.captureBounded}. */
+export interface BoundedGridCapture {
+  readonly byteClamped: boolean;
+  readonly lines: readonly string[];
+  readonly range: {
+    readonly clamped: boolean;
+    readonly end: number | undefined;
+    readonly start: number | undefined;
+  };
 }
 
 export interface SaveBufferOptions extends CommandOptions {

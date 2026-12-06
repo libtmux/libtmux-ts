@@ -17,7 +17,6 @@ import {
 import { z } from "zod";
 import { readServerAuthority } from "../caller.js";
 import { requireLiveCursor, type ToolContext } from "../context.js";
-import { captureGridBounded } from "../grid_capture.js";
 import { liveEcho, withoutEchoes, type PaneServerIdentity } from "../pane_echo.js";
 import type { PaneTailEndReason } from "../pane_tail.js";
 import {
@@ -115,11 +114,13 @@ function withoutPendingEcho(
 
 /** What the pane already showed before this wait subscribed. */
 async function screenAtEntry(context: ToolContext, pane: ReadablePane): Promise<string> {
-  const capture = await captureGridBounded(pane, {
-    byteLimit: MAX_RESULT_BYTES,
-    joinWrapped: true,
-    lineLimit: effectiveResultLines(context.policy, undefined),
-  }).catch(() => undefined);
+  const capture = await pane
+    .captureBounded({
+      byteLimit: MAX_RESULT_BYTES,
+      joinWrapped: true,
+      lineLimit: effectiveResultLines(context.policy, undefined),
+    })
+    .catch(() => undefined);
   return capture === undefined ? "" : capture.lines.join("\n");
 }
 
@@ -160,14 +161,16 @@ async function pollForOutput(
     // match straddling the pane's last column is found. A pane that vanished
     // mid-read fails the capture; it ended the wait, so it answers as that.
     // eslint-disable-next-line no-await-in-loop -- each read follows the last.
-    const capture = await captureGridBounded(pane, {
-      byteLimit: MAX_RESULT_BYTES,
-      joinWrapped: true,
-      lineLimit: effectiveResultLines(context.policy, undefined),
-    }).catch(async (error: unknown) => {
-      if (!(await paneExists(context, pane, options.signal))) return undefined;
-      throw error;
-    });
+    const capture = await pane
+      .captureBounded({
+        byteLimit: MAX_RESULT_BYTES,
+        joinWrapped: true,
+        lineLimit: effectiveResultLines(context.policy, undefined),
+      })
+      .catch(async (error: unknown) => {
+        if (!(await paneExists(context, pane, options.signal))) return undefined;
+        throw error;
+      });
     if (capture === undefined) return report("pane_died", null);
     output = capture.lines.join("\n");
     const hit = options.matches(withoutPendingEcho(output, pane.id, identity, recentSoFar));
@@ -397,10 +400,12 @@ async function renderWait(
   const capture =
     report.outcome === "matched" || report.outcome === "cancelled"
       ? undefined
-      : await captureGridBounded(pane, {
-          byteLimit: screenBudget,
-          lineLimit: limit,
-        }).catch(() => undefined);
+      : await pane
+          .captureBounded({
+            byteLimit: screenBudget,
+            lineLimit: limit,
+          })
+          .catch(() => undefined);
   const boundedScreen = boundText(capture?.lines ?? [], limit, screenBudget);
   const screen = boundedScreen.text;
   const screenClamped =

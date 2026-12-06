@@ -10,7 +10,6 @@
 import { z } from "zod";
 import { requireActive } from "../abort.js";
 import { requireLiveCursor, type ToolContext } from "../context.js";
-import { captureGridBounded } from "../grid_capture.js";
 import { effectiveResultLines, MAX_RESULT_BYTES } from "../policy.js";
 import type { ToolRegistrar } from "../register.js";
 import { boundText, fail, ok, renderBoundedText, tailBytes, tailLines } from "../results.js";
@@ -77,7 +76,7 @@ export function registerCapture(mcp: ToolRegistrar, context: ToolContext): void 
       if (isFailure(pane)) return pane;
 
       const limit = effectiveResultLines(context.policy, maxLines);
-      const bounded = await captureGridBounded(pane, {
+      const bounded = await pane.captureBounded({
         signal: extra.signal,
         byteLimit: MAX_RESULT_BYTES,
         ...(end === undefined ? {} : { end }),
@@ -236,7 +235,7 @@ export function registerCapture(mcp: ToolRegistrar, context: ToolContext): void 
       // position it can trust for deltas.
       if (tail === undefined) {
         const limit = effectiveResultLines(context.policy, maxLines);
-        const captured = await captureGridBounded(pane, {
+        const captured = await pane.captureBounded({
           signal: extra.signal,
           byteLimit: MAX_RESULT_BYTES,
           lineLimit: limit,
@@ -269,7 +268,7 @@ export function registerCapture(mcp: ToolRegistrar, context: ToolContext): void 
         // repeated on the next call, but it can never disappear between them.
         const seededCursor = tail.cursor;
         const limit = effectiveResultLines(context.policy, maxLines);
-        const captured = await captureGridBounded(pane, {
+        const captured = await pane.captureBounded({
           signal: extra.signal,
           byteLimit: MAX_RESULT_BYTES,
           lineLimit: limit,

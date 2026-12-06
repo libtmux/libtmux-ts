@@ -181,7 +181,7 @@ const rendered = [
   "not that it is unpublished.",
   "",
   renderDeclarations("Functions", functions),
-  renderDeclarations("Scalar types", types),
+  renderDeclarations("Type aliases", types),
   surface.map((entry) => renderClass(entry)).join("\n"),
 ]
   .join("\n")

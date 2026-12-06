@@ -82,7 +82,7 @@ describe("README coverage", () => {
 });
 
 describe("generated API reference", () => {
-  test("covers root helpers and behavioral scalar types", async () => {
+  test("covers root helpers and public type aliases", async () => {
     const api = await readFile(new URL("../../docs/api.md", import.meta.url), "utf8");
     const rootEntries = [...api.matchAll(/^### (`[^`]+`(?: type)?)$/gmu)].map((match) => match[1]!);
 
@@ -98,6 +98,7 @@ describe("generated API reference", () => {
       "`SplitCellSize` type",
       "`SplitPercentage` type",
       "`SplitSize` type",
+      "`ShellCommandResult` type",
     ]);
   });
 

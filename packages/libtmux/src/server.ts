@@ -1201,8 +1201,8 @@ export class Server {
    * version.major; // 3
    * ```
    */
-  async version(): Promise<TmuxVersion> {
-    return (await runtimeForServer(this).capabilities.bind()).tmuxVersion;
+  async version(options: SnapshotOptions = {}): Promise<TmuxVersion> {
+    return (await runtimeForServer(this).capabilities.bind(options.signal)).tmuxVersion;
   }
 
   /**
@@ -1221,8 +1221,8 @@ export class Server {
    * }
    * ```
    */
-  async versionAtLeast(minimum: string): Promise<boolean> {
-    return tmuxVersionAtLeast(await this.version(), parseTmuxVersion(minimum));
+  async versionAtLeast(minimum: string, options?: SnapshotOptions): Promise<boolean> {
+    return tmuxVersionAtLeast(await this.version(options), parseTmuxVersion(minimum));
   }
 
   /**
@@ -1430,8 +1430,8 @@ export class Server {
    * await server.loadBuffer("payload", new Uint8Array([0x68, 0x69]));
    * ```
    */
-  loadBuffer(name: string, data: string | Uint8Array): Promise<void> {
-    return loadBuffer(runtimeForServer(this), name, data);
+  loadBuffer(name: string, data: string | Uint8Array, options?: CommandOptions): Promise<void> {
+    return loadBuffer(runtimeForServer(this), name, data, options);
   }
 
   /**
@@ -1500,8 +1500,8 @@ export class Server {
    * await server.deleteBuffer("greeting");
    * ```
    */
-  deleteBuffer(name: string): Promise<void> {
-    return deleteBuffer(runtimeForServer(this), name);
+  deleteBuffer(name: string, options?: CommandOptions): Promise<void> {
+    return deleteBuffer(runtimeForServer(this), name, options);
   }
 
   /**

@@ -146,9 +146,9 @@ import { splitSize } from "libtmux";
 const size = splitSize(20);
 ```
 
-## Scalar types
+## Type aliases
 
-[`SafeInteger`](#safeinteger-type) · [`SplitCellSize`](#splitcellsize-type) · [`SplitPercentage`](#splitpercentage-type) · [`SplitSize`](#splitsize-type)
+[`SafeInteger`](#safeinteger-type) · [`SplitCellSize`](#splitcellsize-type) · [`SplitPercentage`](#splitpercentage-type) · [`SplitSize`](#splitsize-type) · [`ShellCommandResult`](#shellcommandresult-type)
 
 ### `SafeInteger` type
 
@@ -206,6 +206,36 @@ An authenticated cell count or canonical percentage for a pane split.
 import type { SplitSize } from "libtmux";
 const size: SplitSize = "30%";
 void size;
+```
+
+### `ShellCommandResult` type
+
+```ts
+type ShellCommandResult = ShellCommandEvidence &
+  (
+    | { readonly exitStatus: number; readonly outcome: "completed" }
+    | {
+        readonly exitStatus: null;
+        readonly outcome: "cancelled" | "pane_died" | "timed_out";
+      }
+  );
+```
+
+The outcome and bounded output of a command run in an existing pane shell.
+
+A completed result carries the exit status from the command's own frame.
+A timeout or cancellation can leave accepted input for the shell to run.
+Check `outputComplete` before using the output as a full transcript.
+
+```ts
+import type { ShellCommandResult } from "libtmux";
+const session = await server.newSession({ shellCommand: "exec sh -i" });
+try {
+  const result: ShellCommandResult = await session.panes.one().runCommand("printf ready");
+  if (result.outcome === "completed" && result.outputComplete) console.log(result.output);
+} finally {
+  await session.kill();
+}
 ```
 
 ## Server
@@ -1026,7 +1056,7 @@ await server.validateLayouts([
 #### `Server.version`
 
 ```ts
-async version(): Promise<TmuxVersion>
+async version(options: SnapshotOptions = {}): Promise<TmuxVersion>
 ```
 
 The tmux version this server is running.
@@ -1042,7 +1072,7 @@ version.major; // 3
 #### `Server.versionAtLeast`
 
 ```ts
-async versionAtLeast(minimum: string): Promise<boolean>
+async versionAtLeast(minimum: string, options?: SnapshotOptions): Promise<boolean>
 ```
 
 Whether this server is at least `minimum`, written the way tmux writes it.
@@ -1268,7 +1298,7 @@ commands.includes("new-window"); // true
 #### `Server.loadBuffer`
 
 ```ts
-loadBuffer(name: string, data: string | Uint8Array): Promise<void>
+loadBuffer(name: string, data: string | Uint8Array, options?: CommandOptions): Promise<void>
 ```
 
 Fill a paste buffer from data fed through tmux's stdin.
@@ -1342,7 +1372,7 @@ names.length;
 #### `Server.deleteBuffer`
 
 ```ts
-deleteBuffer(name: string): Promise<void>
+deleteBuffer(name: string, options?: CommandOptions): Promise<void>
 ```
 
 Discard a named paste buffer.
@@ -2478,7 +2508,7 @@ window.sameTmuxIdAs(other);
 
 ## Pane
 
-[`server`](#paneserver) · [`window`](#panewindow) · [`session`](#panesession) · [`showHooks`](#paneshowhooks) · [`setHook`](#panesethook) · [`unsetHook`](#paneunsethook) · [`showOptions`](#paneshowoptions) · [`showResolvedOptions`](#paneshowresolvedoptions) · [`setOption`](#panesetoption) · [`unsetOption`](#paneunsetoption) · [`split`](#panesplit) · [`kill`](#panekill) · [`killIfWindowUnshared`](#panekillifwindowunshared) · [`plan`](#paneplan) · [`sendKeys`](#panesendkeys) · [`capture`](#panecapture) · [`waitForExit`](#panewaitforexit) · [`waitForCommand`](#panewaitforcommand) · [`waitForText`](#panewaitfortext) · [`clearHistory`](#paneclearhistory) · [`resize`](#paneresize) · [`zoom`](#panezoom) · [`unzoom`](#paneunzoom) · [`swapWith`](#paneswapwith) · [`select`](#paneselect) · [`setTitle`](#panesettitle) · [`pasteBuffer`](#panepastebuffer) · [`refreshed`](#panerefreshed) · [`displayMessage`](#panedisplaymessage) · [`respawn`](#panerespawn) · [`pipeTo`](#panepipeto) · [`breakOut`](#panebreakout) · [`joinTo`](#panejointo) · [`enterCopyMode`](#paneentercopymode) · [`exitCopyMode`](#paneexitcopymode) · [`displayPopup`](#panedisplaypopup) · [`displayMenu`](#panedisplaymenu) · [`chooseTree`](#panechoosetree) · [`chooseBuffer`](#panechoosebuffer) · [`findWindow`](#panefindwindow) · [`sendPrefix`](#panesendprefix) · [`customizeMode`](#panecustomizemode) · [`cmd`](#panecmd) · [`sameTmuxIdAs`](#panesametmuxidas)
+[`server`](#paneserver) · [`window`](#panewindow) · [`session`](#panesession) · [`showHooks`](#paneshowhooks) · [`setHook`](#panesethook) · [`unsetHook`](#paneunsethook) · [`showOptions`](#paneshowoptions) · [`showResolvedOptions`](#paneshowresolvedoptions) · [`setOption`](#panesetoption) · [`unsetOption`](#paneunsetoption) · [`split`](#panesplit) · [`kill`](#panekill) · [`killIfWindowUnshared`](#panekillifwindowunshared) · [`plan`](#paneplan) · [`sendKeys`](#panesendkeys) · [`capture`](#panecapture) · [`captureBounded`](#panecapturebounded) · [`waitForExit`](#panewaitforexit) · [`runCommand`](#paneruncommand) · [`waitForCommand`](#panewaitforcommand) · [`waitForText`](#panewaitfortext) · [`clearHistory`](#paneclearhistory) · [`resize`](#paneresize) · [`zoom`](#panezoom) · [`unzoom`](#paneunzoom) · [`swapWith`](#paneswapwith) · [`select`](#paneselect) · [`setTitle`](#panesettitle) · [`pasteBuffer`](#panepastebuffer) · [`refreshed`](#panerefreshed) · [`displayMessage`](#panedisplaymessage) · [`respawn`](#panerespawn) · [`pipeTo`](#panepipeto) · [`breakOut`](#panebreakout) · [`joinTo`](#panejointo) · [`enterCopyMode`](#paneentercopymode) · [`exitCopyMode`](#paneexitcopymode) · [`displayPopup`](#panedisplaypopup) · [`displayMenu`](#panedisplaymenu) · [`chooseTree`](#panechoosetree) · [`chooseBuffer`](#panechoosebuffer) · [`findWindow`](#panefindwindow) · [`sendPrefix`](#panesendprefix) · [`customizeMode`](#panecustomizemode) · [`cmd`](#panecmd) · [`sameTmuxIdAs`](#panesametmuxidas)
 
 ### Properties
 
@@ -2743,6 +2773,26 @@ try {
 if (failures.length > 0) throw new AggregateError(failures, "Capture failed");
 ```
 
+#### `Pane.captureBounded`
+
+```ts
+captureBounded(options: BoundedCaptureOptions): Promise<BoundedGridCapture>
+```
+
+Read the tail of a pane grid range within native row and UTF-8 byte limits.
+
+The byte budget reserves space for the widest possible contents of each
+row. If one row cannot fit at the current dimensions, the result is
+empty. tmux checks the pane dimensions before it reads the grid. One
+resize can be retried against the same daemon within the original deadline.
+
+@throws RangeError for invalid row or byte limits or native row offsets.
+
+```ts
+const limits = { byteLimit: 64_000, lineLimit: 12 };
+const { lines } = await pane.captureBounded(limits);
+```
+
 #### `Pane.waitForExit`
 
 ```ts
@@ -2769,6 +2819,36 @@ Requires tmux 3.8 or newer.
 const build = await window.split({ shellCommand: "sleep 1; exit 3" });
 const exit = await build.waitForExit({ timeoutMs: 10_000 });
 exit.exitCode; // 3
+```
+
+#### `Pane.runCommand`
+
+```ts
+runCommand(command: string, options?: ShellCommandOptions): Promise<ShellCommandResult>
+```
+
+Run one framed command in this pane's existing POSIX shell.
+
+The command inherits the shell's directory, variables and functions.
+It runs in a subshell, so changes leave the interactive shell where it was.
+An exit status requires the command's own frame. A shell's OSC 133
+completion is additional evidence while the observation is open.
+
+Read `outcome` and `outputComplete` before using the bounded output.
+Another writer can change shell state or print between the markers.
+`foreignOutputSuspected` reports foreign framing when visible. A timeout
+or cancellation stops waiting. The shell can still execute input that
+tmux already accepted. Check `delivery` before sending another command.
+
+@throws TypeError for an invalid command or deadline.
+@throws LibTmuxError for an unsupported shell or synchronized pane.
+@throws TmuxServerRestartedError if the handle's daemon has changed.
+@throws TmuxCommandError if tmux refuses the dispatch.
+
+```ts
+const session = await server.newSession({ shellCommand: "exec sh -i" });
+const result = await session.activePane?.runCommand("printf 'hello'");
+result?.output; // "hello"
 ```
 
 #### `Pane.waitForCommand`

@@ -27,16 +27,15 @@ field against the tool's `outputSchema` whether or not `isError` is set, so a
 failure with its own diagnostic shape is rejected as a protocol violation and
 the model never reads the reason. `fail()` returns text alone for this.
 
-**`run_shell_command`'s framing is POSIX shell and nothing else.** A
-marker-free wrapper prints an exact readiness line before reading the marker as
-terminal input. It suspends Bash and zsh debug traps while the marker exists,
-validates the marker, and restores shell state only after removing it from the
-command subshell. fish, csh, and PowerShell do not share that grammar, so the
-tool refuses them even with `force`. The marker is framing, not confinement:
-code with the tmux socket's authority can inspect the pane.
+**`run_shell_command` uses Core's POSIX shell framing.** The wrapper
+suspends Bash and zsh debug traps while setting up the markers. It removes the
+marker from the command's subshell before restoring traps and running the
+command. fish, csh, and PowerShell have different grammar, so the tool refuses
+them even with `force`. Code with the tmux socket's authority can inspect the
+pane.
 
-The framed script's _content_ is unchanged by delivery: `deliverFramedScript`
-(`command.ts`) writes it to a tmux buffer, `save-buffer`s it into a fresh
+Core stages the framed script in a tmux buffer, writes it with `save-buffer`
+into a fresh
 `mkdtemp` directory on the tmux server's own host, and types only a short
 sourcing line. Typing the whole ~1KB script, one shell input line, made an
 interactive shell's line editor (zsh with syntax-highlighting/autosuggestion
@@ -46,9 +45,9 @@ across the pane and a trivial command could take seconds.
 The tmux server's host is not the pane's host. A pane running `ssh`, a
 container, or another user's `su` has a shell that cannot open that file, and
 nothing such a shell prints resembles a framing marker — so the run would
-spend its whole budget waiting. `sourcingDispatch` (`command_frame.ts`) tests
-for the file and prints a `<id>_N` token when it cannot be read, and
-`runFramedCommand` answers that token by typing the script itself. The test is
+spend its whole budget waiting. The sourcing line tests for the file and
+prints a `<id>_N` token when it cannot be read. Core answers that token by
+typing the script itself. The test is
 `[ -r … ]` rather than the status of `.`: `.` is a POSIX special builtin, and
 dash abandons the whole command line when it fails, so `. path || fallback`
 falls back under bash and zsh and silently does nothing under dash. The token
