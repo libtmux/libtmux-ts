@@ -5,7 +5,14 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { TmuxTransportError, type Pane, type ServerSnapshot } from "libtmux";
+import { fileURLToPath } from "node:url";
+import {
+  TmuxTransportError,
+  type AbortLike,
+  type CommandOptions,
+  type Pane,
+  type ServerSnapshot,
+} from "libtmux";
 import { isPaneInputConflict, reserveFramedCommand, runFramedCommand } from "../src/command.js";
 import type { InputAuthority, ToolContext } from "../src/context.js";
 import { PaneTail, type PaneTailChange } from "../src/pane_tail.js";
@@ -509,6 +516,147 @@ describe("command framing", () => {
       expect(sent).toEqual([]);
       expect(sent).not.toContain("C-c");
     },
+  );
+
+  function isShellClockWorker(name: string): boolean {
+    if (process.env.LIBTMUX_TEST_SHELL_DEADLINE_CHILD === name) return true;
+    const isolated = spawnSync(
+      process.execPath,
+      ["test", fileURLToPath(import.meta.url), "-t", name],
+      {
+        encoding: "utf8",
+        env: { ...process.env, LIBTMUX_TEST_SHELL_DEADLINE_CHILD: name },
+        timeout: 10_000,
+      },
+    );
+    expect(
+      isolated.status,
+      `${isolated.error?.message ?? ""}${isolated.stdout}${isolated.stderr}`,
+    ).toBe(0);
+    return false;
+  }
+
+  const elapsedDeadlineCase = "honours the elapsed shell deadline during a live wait";
+  test(
+    elapsedDeadlineCase,
+    async () => {
+      if (!isShellClockWorker(elapsedDeadlineCase)) return;
+
+      const elapsed = spyOn(performance, "now").mockReturnValue(0);
+      const buffers = fakeBuffers();
+      let runSignal: AbortLike | undefined;
+      let id = "";
+      let waits = 0;
+      const tail = new (class extends PaneTail {
+        override changed(timeoutMs: number, signal?: AbortLike): Promise<PaneTailChange> {
+          if (signal !== runSignal) return super.changed(timeoutMs, signal);
+          waits += 1;
+          if (waits === 1) {
+            elapsed.mockReturnValue(5_100);
+            return Promise.resolve("timed_out");
+          }
+          this.append(`${id}_E 0 ${id}_D\n`);
+          return Promise.resolve("changed");
+        }
+      })("%1");
+      const pane = {
+        dead: false,
+        format: { session_id: "$1" },
+        id: "%1",
+        cmd: async (_command: string, _args: readonly string[], request: CommandOptions) => {
+          runSignal = request.signal;
+          id = dispatchedFrame(buffers.source()).id;
+          tail.append(`${id}_S\nworking\n`);
+        },
+      } as unknown as Pane;
+      const context = {
+        hub: { closed: false, tail: async () => tail },
+        policy: resolvePolicy({}),
+        snapshot: async () => ({ panes: { toArray: () => [pane] } }),
+        tmux: buffers.tmux,
+      } as unknown as ToolContext;
+      try {
+        const result = await runFramedCommand(context, pane, "sleep 3", 5_000);
+        tail.append(`${id}_E 0 ${id}_D\n`);
+        await result.settled;
+        expect(result).toMatchObject({
+          commandStarted: true,
+          exitStatus: null,
+          outcome: "timed_out",
+        });
+        expect(waits).toBe(1);
+      } finally {
+        elapsed.mockRestore();
+      }
+    },
+    15_000,
+  );
+
+  const settlementCadenceCase = "checks an unread staged command for pane death on elapsed time";
+  test(
+    settlementCadenceCase,
+    async () => {
+      if (!isShellClockWorker(settlementCadenceCase)) return;
+
+      const elapsed = spyOn(performance, "now").mockReturnValue(0);
+      const wall = spyOn(Date, "now").mockReturnValue(100_000);
+      const buffers = fakeBuffers();
+      let runSignal: AbortLike | undefined;
+      let id = "";
+      let paneAlive = true;
+      let settlementWaits = 0;
+      const checkedAt: number[] = [];
+      const tail = new (class extends PaneTail {
+        override changed(_timeoutMs: number, signal?: AbortLike): Promise<PaneTailChange> {
+          if (signal === runSignal) {
+            elapsed.mockReturnValue(1_100);
+          } else {
+            settlementWaits += 1;
+            if (settlementWaits === 1) {
+              paneAlive = false;
+              elapsed.mockReturnValue(6_200);
+              wall.mockReturnValue(96_000);
+            } else {
+              // Release a monitor that missed the liveness check without running a shell trailer.
+              this.append(`${id}_E 0 ${id}_D\n`);
+            }
+          }
+          return Promise.resolve("changed");
+        }
+      })("%1");
+      const pane = {
+        dead: false,
+        format: { session_id: "$1" },
+        id: "%1",
+        cmd: async (_command: string, _args: readonly string[], request: CommandOptions) => {
+          runSignal = request.signal;
+          id = dispatchedFrame(buffers.source()).id;
+        },
+      } as unknown as Pane;
+      const context = {
+        hub: { closed: false, tail: async () => tail },
+        policy: resolvePolicy({}),
+        snapshot: async () => {
+          checkedAt.push(performance.now());
+          return { panes: { toArray: () => (paneAlive ? [pane] : []) } };
+        },
+        tmux: buffers.tmux,
+      } as unknown as ToolContext;
+      try {
+        const result = await runFramedCommand(context, pane, "true", 1_000);
+        await result.settled;
+        expect(result).toMatchObject({ commandStarted: true, outcome: "timed_out" });
+        const [directory] = staged;
+        if (directory === undefined) throw new Error("expected a staged command directory");
+        expect(existsSync(directory)).toBe(false);
+        expect(checkedAt).toEqual([1_100, 6_200]);
+        expect(settlementWaits).toBe(1);
+      } finally {
+        wall.mockRestore();
+        elapsed.mockRestore();
+      }
+    },
+    15_000,
   );
 
   test("keeps a cancelled command unsettled after its payload starts", async () => {
