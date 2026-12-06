@@ -31,7 +31,9 @@ slot, and an exit code or an error with a delivery status.
 import { Server } from "libtmux";
 import type { TmuxInvocationReport } from "libtmux";
 
-export async function whatTheLibraryIsDoing(reference: Server): Promise<ObservedRun> {
+export async function whatTheLibraryIsDoing(
+  reference: Server,
+): Promise<ObservedRun> {
   const reports: TmuxInvocationReport[] = [];
   const server = new Server({
     maxInFlight: 1,

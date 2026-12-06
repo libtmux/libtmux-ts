@@ -4,7 +4,7 @@ import { withServer } from "../test-support/with-server.js";
 import { whatTheLibraryIsDoing } from "./observe.js";
 
 describe("observe", () => {
-  test("the observe example counts what the library sent, and what waited", async () => {
+  test("counts what the library sent and what waited", async () => {
     await withServer(async (fixture) => {
       const server = new Server({
         environment: fixture.controllerEnvironment,
@@ -26,9 +26,11 @@ describe("observe", () => {
       expect(run.queued).toBe(3);
 
       // The shape the README describes, asserted rather than restated: the
-      // version read is one command, and every snapshot after it is one invocation
+      // The version read and each snapshot take one invocation.
       // carrying an identity read and four listings.
-      expect(run.reports[0]?.commands.map((command) => command[0])).toEqual(["run-shell"]);
+      expect(run.reports[0]?.commands.map((command) => command[0])).toEqual([
+        "run-shell",
+      ]);
       for (const report of run.reports.slice(1)) {
         expect(report.commands.map((command) => command[0])).toEqual([
           "display-message",

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
+import { splitForExecution } from "../../scripts/doc-examples/example_harness.js";
 
 /**
  * The README is the package's documentation, so it is gated like the rest of
@@ -78,6 +79,48 @@ describe("README coverage", () => {
     const missing = subpaths.filter((name) => !readme.includes(name.replace("./", "libtmux/")));
 
     expect(missing).toEqual([]);
+  });
+});
+
+describe("documentation example imports", () => {
+  test("preserves the two spaces in a quoted export name", () => {
+    const code = 'import { "two  spaces" as value } from "./catalog.mjs";\nvalue;';
+    const { body, imports } = splitForExecution(code, new Map());
+
+    expect(body).toBe("value;");
+    expect(imports).toBe('import { "two  spaces" as value } from "./catalog.mjs";');
+  });
+
+  test("hoists a wrapped import with a line comment between names", () => {
+    const code = [
+      "import {",
+      "  first,",
+      "  // The second export is named by a string literal.",
+      '  "two, names" as second,',
+      '} from "./catalog.mjs";',
+      "first + second;",
+    ].join("\n");
+    const { body, imports } = splitForExecution(code, new Map());
+
+    expect(body).toBe("first + second;");
+    expect(imports).toBe('import { first, "two, names" as second } from "./catalog.mjs";');
+  });
+
+  test("hoists a wrapped import from a published entrypoint", () => {
+    const code = [
+      "import {",
+      "  flattenInvocation,",
+      "  guardRequest,",
+      "  type TmuxInvocationRequest,",
+      '} from "libtmux/engine";',
+      "const guard = guardRequest;",
+    ].join("\n");
+    const { body, imports } = splitForExecution(code, new Map());
+
+    expect(body).toBe("const guard = guardRequest;");
+    expect(imports).toBe(
+      'import { flattenInvocation, guardRequest, type TmuxInvocationRequest } from "../../src/engine.js";',
+    );
   });
 });
 

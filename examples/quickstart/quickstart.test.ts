@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Server } from "../../packages/libtmux/src/server.js";
-import { arenaEvidence, arenaReset, arenaRoute, arenaServer } from "../test-support/arena.js";
+import {
+  arenaEvidence,
+  arenaReset,
+  arenaRoute,
+  arenaServer,
+} from "../test-support/arena.js";
 import { withServer } from "../test-support/with-server.js";
 import { quickstart } from "./quickstart.js";
 
@@ -20,7 +25,7 @@ async function exerciseQuickstart(server: Server): Promise<void> {
 }
 
 describe("quickstart", () => {
-  test("runs the quickstart against a borrowed arena endpoint and records evidence", async () => {
+  test("runs quickstart on an arena and records evidence", async () => {
     await withServer(async (fixture) => {
       const challenge = "quickstart-arena";
       const route = arenaRoute(ARTIFACT, {
@@ -40,11 +45,17 @@ describe("quickstart", () => {
       if (server === undefined) throw new Error("arena server missing");
       expect(server.socketPath).toBe(fixture.socketPath);
       expect(server.tmuxBin).toBe(fixture.tmuxExecutable);
-      await server.setGlobalOption("session", "@libtmux_arena_challenge", challenge);
+      await server.setGlobalOption(
+        "session",
+        "@libtmux_arena_challenge",
+        challenge,
+      );
       await arenaReset(server, SESSION_NAMES);
       await exerciseQuickstart(server);
 
-      const evidence = JSON.parse(await arenaEvidence(ARTIFACT, server, fixture.socketPath)) as {
+      const evidence = JSON.parse(
+        await arenaEvidence(ARTIFACT, server, fixture.socketPath),
+      ) as {
         artifact: string;
         challenge: string;
         schema: number;
@@ -89,9 +100,8 @@ describe("quickstart", () => {
       if (arena === undefined) throw new Error("arena server missing");
       await arenaReset(arena, SESSION_NAMES);
       await exerciseQuickstart(arena);
-      console.log(
-        `LIBTMUX_ARENA_EVIDENCE=${await arenaEvidence(ARTIFACT, arena, route.socketPath)}`,
-      );
+      const evidence = await arenaEvidence(ARTIFACT, arena, route.socketPath);
+      console.log(`LIBTMUX_ARENA_EVIDENCE=${evidence}`);
       return;
     }
 

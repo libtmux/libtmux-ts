@@ -351,7 +351,9 @@ try {
   const snapshot = await server.snapshot();
 
   snapshot.panes.where({ currentCommand: "vim" });
-  snapshot.panes.filter((pane) => pane.currentCommand?.startsWith("v") === true);
+  snapshot.panes.filter(
+    (pane) => pane.currentCommand?.startsWith("v") === true,
+  );
   snapshot.panes.map((pane) => pane.id); // an array, not a Selection
 } finally {
   await server.kill();
@@ -575,13 +577,18 @@ const pids = panes
 
 // Times arrive as Date.
 const created = snapshot.sessions.one({ name: "fields" }).created;
-if (created === null) throw new Error("expected tmux to report a creation time");
+if (created === null)
+  throw new Error("expected tmux to report a creation time");
 const sessionAgeMs = Date.now() - created.getTime();
 
 // The text tmux actually sent is still on the row. Each window has an active
 // pane, so this narrows to one window before asking for one pane.
-const raw = panes.one({ active: true, window: { is: { name: "second" } } }).format.pane_active;
-if (raw !== "1") throw new Error(`expected the raw row to hold "1", saw ${JSON.stringify(raw)}`);
+const raw = panes.one({ active: true, window: { is: { name: "second" } } })
+  .format.pane_active;
+if (raw !== "1")
+  throw new Error(
+    `expected the raw row to hold "1", saw ${JSON.stringify(raw)}`,
+  );
 ```
 
 On tmux 3.8, pane handles also expose history and output generations. Use
@@ -637,7 +644,10 @@ import { Server } from "libtmux";
 
 const server = new Server({ socketName: "libtmux-change" });
 try {
-  const session = await server.newSession({ name: "work", windowName: "editor" });
+  const session = await server.newSession({
+    name: "work",
+    windowName: "editor",
+  });
   const window = session.windows.one({ name: "editor" });
 
   await window.rename("build");
@@ -666,7 +676,10 @@ if (!isTmuxName(requestedName)) throw new TypeError("invalid window name");
 const window = await session.newWindow({ name: requestedName });
 const requestedSize: unknown = "30%";
 if (!isSplitSize(requestedSize)) throw new TypeError("invalid split size");
-const pane = await window.split({ size: requestedSize, startDirectory: "/srv" });
+const pane = await window.split({
+  size: requestedSize,
+  startDirectory: "/srv",
+});
 await pane.split({ size: splitSize(20) });
 
 const active = session.activePane; // the active window's active pane
@@ -702,7 +715,8 @@ await pane.kill();
 set. A boolean cannot express "above" and "left", which tmux reaches with `-b`:
 
 ```ts
-import { PaneDirection, ResizeAdjustmentDirection, WindowDirection } from "libtmux";
+import { PaneDirection, WindowDirection } from "libtmux";
+import { ResizeAdjustmentDirection } from "libtmux";
 
 await pane.split({ direction: PaneDirection.Above });
 await pane.split({ direction: PaneDirection.Left });
@@ -839,7 +853,9 @@ try {
   await pane.waitForText(/^ready$/u, { timeoutMs: 5_000 });
   await server.setBuffer("message", "first line\nsecond line");
   await pane.pasteBuffer("message", { bracketed: true });
-  console.log(await pane.waitForText(/^one paste: 2 lines$/u, { timeoutMs: 5_000 }));
+  console.log(
+    await pane.waitForText(/^one paste: 2 lines$/u, { timeoutMs: 5_000 }),
+  );
 } finally {
   if ((await readdir(directory)).includes("tmux")) await server.kill();
   await rm(directory, { recursive: true });
@@ -869,7 +885,9 @@ only then, so the promise reports that it is over:
 
 ```ts
 await pane.displayPopup("less README.md");
-await pane.displayMenu("Pane", [{ command: "kill-pane", key: "k", name: "Kill" }]);
+await pane.displayMenu("Pane", [
+  { command: "kill-pane", key: "k", name: "Kill" },
+]);
 ```
 
 The choosers, such as [`chooseTree`][ref-pane-choosetree], resolve as soon as
@@ -889,7 +907,8 @@ await pane.customizeMode();
 
 ```ts
 await server.hasSession("work");
-await server.sourceFile(`${process.env["HOME"] ?? "."}/.tmux.conf`); // tmux does not expand `~`
+// tmux does not expand `~`.
+await server.sourceFile(`${process.env["HOME"] ?? "."}/.tmux.conf`);
 await server.listCommands();
 await server.runShell("echo hi");
 await server.ifShell("[ -d /srv ]", "display-message ok");
@@ -1091,7 +1110,15 @@ try {
 <!-- runs: examples/program/program.ts -->
 
 ```ts
-await using vim = await server.spawn(["vim", "-Nu", "NONE", "-i", "NONE", "-n", file]);
+await using vim = await server.spawn([
+  "vim",
+  "-Nu",
+  "NONE",
+  "-i",
+  "NONE",
+  "-n",
+  file,
+]);
 await vim.pane.waitForText(/\S/u, { timeoutMs: 10_000 });
 await vim.pane.sendKeys(`ggO${line}`, { enter: false });
 await vim.pane.sendKeys("Escape", { enter: false });
@@ -1118,7 +1145,10 @@ const { exitCode } = await vim.wait({ timeoutMs: 10_000 });
 <!-- runs: examples/program/program.ts -->
 
 ```ts
-await using program = await server.spawn(argv, { maxStreamBytes: 1_048_576, stream: true });
+await using program = await server.spawn(argv, {
+  maxStreamBytes: 1_048_576,
+  stream: true,
+});
 for await (const chunk of program.stream()) onChunk(chunk);
 ```
 
@@ -1220,7 +1250,8 @@ const result = await server.run(argv, { separateStderr: true });
 
 ```ts
 const outcome = await server.run(argv, { signal }).catch((error: unknown) => {
-  if (!(error instanceof TmuxTransportError) || error.kind !== "cancelled") throw error;
+  if (!(error instanceof TmuxTransportError) || error.kind !== "cancelled")
+    throw error;
   return { cancelled: error.delivery };
 });
 ```
@@ -1239,7 +1270,11 @@ const outcome = await server.run(argv, { signal }).catch((error: unknown) => {
 <!-- runs: examples/program/program.ts -->
 
 ```ts
-const result = await server.run(argv, { from: pane, keep: true, placement: "split" });
+const result = await server.run(argv, {
+  from: pane,
+  keep: true,
+  placement: "split",
+});
 ```
 
 - `placement: "split"` splits `pane` without moving focus, so a person sees
@@ -1346,12 +1381,17 @@ const session = await server.newSession({ name: "agent" });
 
 await using live = await server.connect({ target: session.id });
 
-const pane = (await live.snapshot()).sessions.one({ id: session.id }).panes.one();
+const pane = (await live.snapshot()).sessions
+  .one({ id: session.id })
+  .panes.one();
 
 const printed = live
   .subscribe()
   .find(
-    (event) => event.kind === "output" && event.paneId === pane.id && event.data.includes(marker),
+    (event) =>
+      event.kind === "output" &&
+      event.paneId === pane.id &&
+      event.data.includes(marker),
     { timeoutMs: 30_000 },
   );
 
@@ -1368,7 +1408,8 @@ when a command ends and how, with no marker printed for the wait to read back.
 <!-- runs: examples/agent/agent.ts -->
 
 ```ts
-const status = await pane.waitForCommand({ send: command, timeoutMs: 30_000 });
+const timeoutMs = 30_000;
+const status = await pane.waitForCommand({ send: command, timeoutMs });
 ```
 
 - `send` types the command once the wait is listening, so one that ends at
@@ -1482,7 +1523,8 @@ await using live = await server.connect();
 
 for await (const event of live.subscribe()) {
   if (event.kind !== "window-add") continue;
-  const snapshot = await live.snapshot(); // one atomic identity-plus-four-listings invocation
+  // One atomic invocation: identity plus four listings.
+  const snapshot = await live.snapshot();
   console.log(snapshot.windows.count());
 }
 ```
@@ -1494,11 +1536,16 @@ changes:
 
 ```ts
 await using events = server.watch({
-  subscriptions: [{ format: "#{pane_current_command}", name: "cmd", scope: "all-panes" }],
+  subscriptions: [
+    { format: "#{pane_current_command}", name: "cmd", scope: "all-panes" },
+  ],
 });
 
-const report = await events.find((event) => event.kind === "subscription-changed");
-if (report?.kind === "subscription-changed") console.log(report.name, report.value);
+const report = await events.find(
+  (event) => event.kind === "subscription-changed",
+);
+if (report?.kind === "subscription-changed")
+  console.log(report.name, report.value);
 ```
 
 - tmux expands each subscription at most once per second and reports only when
@@ -1519,7 +1566,9 @@ lands in between is still seen:
 await using live = await server.connect();
 
 await session.newWindow({ name: "build" });
-const settled = await live.waitFor((server) => server.windows.exists({ name: "build" }));
+const settled = await live.waitFor((server) =>
+  server.windows.exists({ name: "build" }),
+);
 ```
 
 To wait for a single event, [`find`][ref-tmuxeventstream] takes the first one
@@ -1529,7 +1578,9 @@ independent view with its own buffer:
 <!-- static: waits for a window the reader opens -->
 
 ```ts
-const opened = await live.subscribe().find((event) => event.kind === "window-add");
+const opened = await live
+  .subscribe()
+  .find((event) => event.kind === "window-add");
 ```
 
 The same wait, asserting what it returned, and `find` with a deadline that
@@ -1539,15 +1590,19 @@ answers `undefined` when the thing does not happen:
 await using connected = await server.connect();
 
 await session.newWindow({ name: "build" });
-const settled = await connected.waitFor((current) => current.windows.exists({ name: "build" }));
+const settled = await connected.waitFor((current) =>
+  current.windows.exists({ name: "build" }),
+);
 
 settled.windows.count({ name: "build" }); // 1
 ```
 
 ```ts
-const opened = await live.subscribe().find((event) => event.kind === "window-add", {
-  timeoutMs: 5_000,
-});
+const opened = await live
+  .subscribe()
+  .find((event) => event.kind === "window-add", {
+    timeoutMs: 5_000,
+  });
 ```
 
 ## Choosing how work is arranged
@@ -1598,7 +1653,8 @@ current server's socket; a remote runner has the same obligations:
 ```ts
 import { Server, TmuxServerRestartedError } from "libtmux";
 import { flattenInvocation, guardRequest } from "libtmux/engine";
-import type { TmuxCommandResult, TmuxEngine, TmuxInvocationRequest } from "libtmux/engine";
+import type { TmuxCommandResult, TmuxEngine } from "libtmux/engine";
+import type { TmuxInvocationRequest } from "libtmux/engine";
 
 /** `run` is yours: execute one complete request and return what tmux wrote. */
 function engineOver(
@@ -1616,7 +1672,9 @@ function engineOver(
       const guarded = guardRequest(request);
       const result = await run(guarded.request);
       if (guarded.refusedBy(result.exitCode, result.stderr)) {
-        throw new TmuxServerRestartedError("the daemon this handle was read from is gone");
+        throw new TmuxServerRestartedError(
+          "the daemon this handle was read from is gone",
+        );
       }
       return result;
     },
@@ -1624,7 +1682,8 @@ function engineOver(
 }
 
 const socketPath = server.socketPath;
-if (socketPath === undefined) throw new Error("this example needs a socket path");
+if (socketPath === undefined)
+  throw new Error("this example needs a socket path");
 const tmuxBin = server.tmuxBin;
 
 const throughEngine = new Server({
@@ -1637,12 +1696,16 @@ const throughEngine = new Server({
 
     try {
       const child = Bun.spawn([tmuxBin, "-S", socketPath, ...argv.slice(1)], {
-        ...(request.environment === undefined ? {} : { env: request.environment }),
+        ...(request.environment === undefined
+          ? {}
+          : { env: request.environment }),
         signal: controller.signal,
         stderr: "pipe",
         stdout: "pipe",
         stdin: request.stdin === undefined ? "ignore" : "pipe",
-        ...(request.timeoutMs === undefined ? {} : { timeout: request.timeoutMs }),
+        ...(request.timeoutMs === undefined
+          ? {}
+          : { timeout: request.timeoutMs }),
       });
       if (request.stdin !== undefined && child.stdin !== undefined) {
         await child.stdin.write(request.stdin);
@@ -1686,7 +1749,9 @@ or throws. Use it where `await using` is not available, since that needs
 ```ts
 const built = await server.withConnection(async (connected) => {
   await session.newWindow({ name: "build" });
-  return connected.waitFor((current) => current.windows.exists({ name: "build" }));
+  return connected.waitFor((current) =>
+    current.windows.exists({ name: "build" }),
+  );
 });
 ```
 
@@ -1778,7 +1843,7 @@ try {
   const pane = session.panes.one();
   await server.setBuffer("captured", "captured text");
 
-  // A pane keeps history-limit lines and a stream reader keeps a bounded buffer,
+  // Pane history and stream buffering use separate limits,
   // so output larger than either is gone before anything asks. tmux can send it
   // somewhere durable instead, and write a buffer out without reading it back.
   await pane.pipeTo("cat >> /tmp/build.log");
@@ -1803,7 +1868,9 @@ try {
 
   // A hook holds a list of commands; a write replaces it unless it appends.
   await server.setHook("after-new-window", "display-message created");
-  await server.setHook("after-new-window", "display-message again", { append: true });
+  await server.setHook("after-new-window", "display-message again", {
+    append: true,
+  });
   await server.showHooks();
   await server.unsetHook("after-new-window");
 } finally {
@@ -1969,7 +2036,11 @@ renaming identifiers:
 try {
   await server.snapshot();
 } catch (error) {
-  if (error instanceof Error && "code" in error && error.code === "TmuxTransportError") {
+  if (
+    error instanceof Error &&
+    "code" in error &&
+    error.code === "TmuxTransportError"
+  ) {
     // the command never got an answer
   }
 }
@@ -2060,11 +2131,16 @@ const server = new Server();
 
 // Once, against real tmux: wrap the engine and keep what it answered.
 const recorder = recordInvocations();
-const recording = new Server({ engine: recorder.engine, socketPath: server.socketPath });
+const recording = new Server({
+  engine: recorder.engine,
+  socketPath: server.socketPath,
+});
 await recording.snapshot();
 
 // Ever after, with no server, no binary and no daemon.
-const replayed = new Server({ engine: replayInvocations(recorder.recording()) });
+const replayed = new Server({
+  engine: replayInvocations(recorder.recording()),
+});
 (await replayed.snapshot()).sessions.count();
 ```
 
@@ -2193,7 +2269,8 @@ version report you already hold, such as the output of `tmux -V`:
 import { assertSupportedTmux, MINIMUM_TMUX } from "libtmux";
 
 MINIMUM_TMUX; // "3.3a"
-assertSupportedTmux("3.4"); // returns; throws VersionTooLowError below the floor
+// Throws VersionTooLowError below the supported floor.
+assertSupportedTmux("3.4");
 ```
 
 ### Features above the floor

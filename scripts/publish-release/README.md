@@ -11,7 +11,8 @@ The publish workflow runs it on a tag, and a maintainer can run it as a dry run,
 which a `workflow_dispatch` event selects:
 
 ```console
-$ GITHUB_EVENT_NAME=workflow_dispatch bun scripts/publish-release/publish-release.ts
+$ GITHUB_EVENT_NAME=workflow_dispatch \
+    bun scripts/publish-release/publish-release.ts
 ```
 
 A dist-tag the registry has not caught up on is a warning, not a failure: the

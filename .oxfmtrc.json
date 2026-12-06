@@ -9,5 +9,13 @@
   "sortImports": {
     "newlinesBetween": false,
     "partitionByComment": true
-  }
+  },
+  "overrides": [
+    {
+      "files": ["examples/**", "**/*.md"],
+      "options": {
+        "printWidth": 80
+      }
+    }
+  ]
 }

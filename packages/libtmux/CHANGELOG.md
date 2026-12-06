@@ -70,6 +70,8 @@ release. (#225)
 scope. `TmuxOptionName` also admits caller-defined `@` options and array
 elements. (#225)
 
+The API reference shows the complete mapped return type of `Server.batch`. (#52)
+
 - `Server.newSession` can resolve a session on a replacement daemon while a
   stopped program's last read is refused. The old read no longer invalidates
   handles from the replacement daemon. (#293)
@@ -827,7 +829,9 @@ seeing anything at the moment backpressure began.
 
 Before:
 
-    if (event.kind === "output" || event.kind === "extended-output") read(event.data);
+    if (event.kind === "output" || event.kind === "extended-output") {
+      read(event.data);
+    }
 
 After:
 

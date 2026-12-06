@@ -1,5 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { format } from "oxfmt";
 import {
   EXEMPT,
   readApiSurface,
@@ -24,6 +25,43 @@ import { packageRoot } from "./package_root.js";
  */
 
 const OUTPUT = "docs/api.md";
+const SIGNATURE_WIDTH = 80;
+const CLASS_INDENT = 2;
+
+type SignatureScope = "member" | "root";
+
+async function wrapSignature(signature: string, scope: SignatureScope): Promise<string> {
+  const inClass = scope === "member";
+  const source = inClass ? `declare class Signature {\n${signature};\n}\n` : signature;
+  const { code, errors } = await format("api-signature.ts", source, {
+    printWidth: SIGNATURE_WIDTH + (inClass ? CLASS_INDENT : 0),
+    tabWidth: CLASS_INDENT,
+  });
+  if (errors.length > 0) {
+    throw new Error(`Cannot format API signature: ${signature}\n${JSON.stringify(errors)}`);
+  }
+  if (!inClass) return code.trimEnd();
+  return code
+    .trimEnd()
+    .split("\n")
+    .slice(1, -1)
+    .map((line) => line.slice(CLASS_INDENT))
+    .join("\n")
+    .replace(/;$/u, "");
+}
+
+async function wrapSignatures(
+  signatures: readonly string[],
+  scope: SignatureScope,
+): Promise<ReadonlyMap<string, string>> {
+  return new Map(
+    await Promise.all(
+      [...new Set(signatures)].map(
+        async (signature) => [signature, await wrapSignature(signature, scope)] as const,
+      ),
+    ),
+  );
+}
 
 /**
  * Turn a TSDoc `{@link}` into a link a reader can follow.
@@ -83,7 +121,7 @@ function groupMembers(members: readonly Member[]): readonly MemberGroup[] {
   return [...grouped].map(([name, overloads]) => ({ members: overloads, name }));
 }
 
-function renderClass(entry: ApiClass): string {
+function renderClass(entry: ApiClass, signatures: ReadonlyMap<string, string>): string {
   const lines: string[] = [`## ${entry.name}`, ""];
   if (entry.prose !== "") lines.push(resolveLinks(entry.prose, entry.name), "");
 
@@ -106,7 +144,7 @@ function renderClass(entry: ApiClass): string {
     for (const memberGroup of group) {
       lines.push(`#### \`${entry.name}.${memberGroup.name}\``, "");
       for (const member of memberGroup.members) {
-        lines.push("```ts", member.signature, "```", "");
+        lines.push("```ts", signatures.get(member.signature) ?? member.signature, "```", "");
         if (member.prose !== "") lines.push(resolveLinks(member.prose, entry.name), "");
         if (member.example !== undefined) {
           lines.push("```ts", member.example, "```", "");
@@ -117,7 +155,11 @@ function renderClass(entry: ApiClass): string {
   return lines.join("\n");
 }
 
-function renderDeclarations(title: string, declarations: readonly ApiDeclaration[]): string {
+function renderDeclarations(
+  title: string,
+  declarations: readonly ApiDeclaration[],
+  signatures: ReadonlyMap<string, string>,
+): string {
   const heading = (entry: ApiDeclaration): string =>
     entry.kind === "type" ? `${entry.name} type` : entry.name;
   const lines = [
@@ -130,7 +172,9 @@ function renderDeclarations(title: string, declarations: readonly ApiDeclaration
   ];
   for (const declaration of declarations) {
     lines.push("### `" + declaration.name + "`" + (declaration.kind === "type" ? " type" : ""), "");
-    for (const signature of declaration.signatures) lines.push("```ts", signature, "```", "");
+    for (const signature of declaration.signatures) {
+      lines.push("```ts", signatures.get(signature) ?? signature, "```", "");
+    }
     if (declaration.prose !== "") lines.push(resolveLinks(declaration.prose), "");
     if (declaration.example !== undefined) {
       lines.push("```ts", declaration.example, "```", "");
@@ -163,6 +207,18 @@ for (const entry of surface) {
     anchors.set(`${entry.name}.${member.name}`, anchorFor(entry.name, member.name));
   }
 }
+const memberSignatures = await wrapSignatures(
+  surface.flatMap(({ members }) =>
+    members.map(({ signature }) => signature).filter((line) => line.length > SIGNATURE_WIDTH),
+  ),
+  "member",
+);
+const rootSignatures = await wrapSignatures(
+  root
+    .flatMap(({ signatures }) => signatures)
+    .filter((signature) => signature.split("\n").some((line) => line.length > SIGNATURE_WIDTH)),
+  "root",
+);
 const rendered = [
   "# API reference",
   "",
@@ -180,9 +236,9 @@ const rendered = [
   "where it is used. Not finding a name here means it lives on one of those,",
   "not that it is unpublished.",
   "",
-  renderDeclarations("Functions", functions),
-  renderDeclarations("Type aliases", types),
-  surface.map((entry) => renderClass(entry)).join("\n"),
+  renderDeclarations("Functions", functions, rootSignatures),
+  renderDeclarations("Type aliases", types, rootSignatures),
+  surface.map((entry) => renderClass(entry, memberSignatures)).join("\n"),
 ]
   .join("\n")
   .replace(/\n{3,}/gu, "\n\n")
