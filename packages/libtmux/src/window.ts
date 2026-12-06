@@ -149,9 +149,9 @@ function placementTarget(window: Window): string {
  * **Splitting and arranging.** A split resolves the pane it created. A layout is
  * a preset name or a layout string checked before it is sent, because two ranges
  * of tmux exit on a layout they cannot read; any layout unzooms the window first.
- * Resizing under tmux's default `window-size` is overwritten the next time an
- * attached client changes, and `plan` describes the same mutations for
- * {@link Server.batch} to run together.
+ * Resizing sets this window's `window-size` to `manual`. Use
+ * {@link Window.unsetOption} to restore the inherited sizing policy.
+ * The `plan` methods describe mutations for {@link Server.batch}.
  *
  * - Add a pane: {@link Window.split}
  * - Layout: {@link Window.selectLayout}, {@link Window.nextLayout},
@@ -423,9 +423,8 @@ export class Window {
   /**
    * Resize this window, by a direction, to a size, or to what its clients allow.
    *
-   * Under tmux's default `window-size` a window tracks its attached clients,
-   * which will overwrite this the next time they change; `window-size manual`
-   * is what makes a size of your own stick.
+   * tmux sets the window's local `window-size` to `manual`. Call
+   * `window.unsetOption("window-size")` to resume its inherited sizing policy.
    *
    * ```ts
    * await window.resize({ height: 30, width: 100 });
