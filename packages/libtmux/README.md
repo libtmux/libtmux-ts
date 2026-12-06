@@ -1490,7 +1490,9 @@ notifications from that pane.
 
 ```ts
 await using events = server.watch({ target: session.id });
-const { matched } = await events.armTextMatch(pane.id, "words 5", { timeoutMs: 5_000 });
+const { matched } = await events.armTextMatch(pane.id, "words 5", {
+  timeoutMs: 5_000,
+});
 await pane.sendKeys("printf 'words %s\\n' 5");
 await matched;
 ```
