@@ -16,6 +16,11 @@ import { carriesTmuxId } from "../transport/daemon_guard.js";
 import type { RawCommandResult } from "../transport/types.js";
 import { adaptRawResult, prepareCommandRequest, prepareInvocationRequest } from "./request.js";
 
+/** Encode a literal for a tmux argument that expands formats. */
+export function literalFormat(value: string): string {
+  return value.replaceAll("#", "##");
+}
+
 /**
  * The deadline one invocation runs under.
  *

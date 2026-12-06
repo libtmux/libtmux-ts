@@ -1,5 +1,5 @@
 import type { RuntimeContext } from "../runtime/context.js";
-import { runCommand } from "./command.js";
+import { literalFormat, runCommand } from "./command.js";
 import { assertName } from "./names.js";
 
 export async function renameSession(
@@ -13,7 +13,7 @@ export async function renameSession(
     // `--` keeps a name starting with `-` from being read as a flag:
     // `assertName` refuses `.`, `:`, and control characters, not a dash.
     "--",
-    assertName("session", name),
+    literalFormat(assertName("session", name)),
   ]);
 }
 
