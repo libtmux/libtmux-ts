@@ -36,6 +36,7 @@ export {
 
 export type {
   AbortLike,
+  ArmedPaneTextMatch,
   CapabilityAvailability,
   CapabilityCommand,
   CapabilityHandling,
@@ -64,6 +65,7 @@ export type {
   PlannedOperation,
   NewSessionOptions,
   NewWindowOptions,
+  PaneTextMatchOptions,
   PopupOptions,
   ProgramExit,
   ProgramPlacement,
