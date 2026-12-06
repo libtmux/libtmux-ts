@@ -353,9 +353,7 @@ function wrapped(
  */
 async function requireShared(runtime: RuntimeContext, directory: string): Promise<void> {
   const probe = join(directory, "shared");
-  await runCommand(runtime, ["run-shell", "--", literalFormat(`: > ${shellQuote(probe)}`)]).catch(
-    () => undefined,
-  );
+  await runCommand(runtime, ["run-shell", "--", literalFormat(`: > ${shellQuote(probe)}`)]);
   if (!(await exists(probe))) {
     throw new ServerNotLocalError(
       "stream, input and separateStderr need a tmux server that shares this process's temporary directory: a file its shell wrote there never arrived",
