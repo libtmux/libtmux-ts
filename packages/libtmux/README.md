@@ -206,6 +206,7 @@ invocations a snapshot and a hundred queries make.
   - [`Pane.waitForExit`: wait for a pane you did not start](#panewaitforexit-wait-for-a-pane-you-did-not-start)
 - [Watch tmux change](#watch-tmux-change)
   - [`Server.watch`: hear changes as they happen](#serverwatch-hear-changes-as-they-happen)
+  - [`armTextMatch`: wait for output after sending input](#armtextmatch-wait-for-output-after-sending-input)
   - [`pauseAfterSeconds`: pace a busy pane](#pauseafterseconds-pace-a-busy-pane)
   - [`Server.connect`: pair commands with the observer](#serverconnect-pair-commands-with-the-observer)
   - [Subscribing to a format](#subscribing-to-a-format)
@@ -1481,6 +1482,22 @@ Set `outputBytes: true` on `watch` or `connect` to receive each output event's
 owned `Uint8Array` in `event.bytes`, including invalid UTF-8 and NUL. `data`
 remains decoded text. `maxBufferedOutputBytes` defaults to 1 MiB per subscriber;
 `droppedOutputBytes` counts discarded raw bytes. A gap cannot be replayed.
+
+### [`armTextMatch`][ref-tmuxeventstream]: wait for output after sending input
+
+Await registration before typing into the pane. The match can span several
+notifications from that pane.
+
+```ts
+await using events = server.watch({ target: session.id });
+const { matched } = await events.armTextMatch(pane.id, "words 5", {
+  timeoutMs: 5_000,
+});
+await pane.sendKeys("printf 'words %s\\n' 5");
+await matched;
+```
+
+A match confirms receipt of decoded text, including terminal echo.
 
 ### [`pauseAfterSeconds`][ref-watchoptions]: pace a busy pane
 
