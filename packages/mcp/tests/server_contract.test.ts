@@ -3,13 +3,15 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { testControl } from "../../libtmux/tests/support/tmux_release.js";
+import { controlSupported } from "../../libtmux/tests/support/tmux_release.js";
 import { buildInstructions } from "../src/instructions.js";
 import { describeStartupFailure } from "../src/server.js";
 import { describeStartup } from "../src/startup.js";
 import { serverFor, structured, withClient, withServer } from "./support/server_harness.js";
 
-test("pane corners follow the visible layout through zoom and restore", async () => {
+const testControlConcurrent = controlSupported ? test.concurrent : test.skip;
+
+test.concurrent("pane corners follow the visible layout through zoom and restore", async () => {
   await withServer(async (fixture) => {
     await withClient(fixture, async (client) => {
       const created = structured<{ paneId: string; windowId: string }>(
@@ -51,7 +53,7 @@ test("pane corners follow the visible layout through zoom and restore", async ()
   });
 });
 
-testControl(
+testControlConcurrent(
   "the stdio server executes the retained capability surface end to end",
   async () => {
     await withServer(async (fixture) => {
@@ -316,7 +318,7 @@ testControl(
   60_000,
 );
 
-test("preserves hashes in MCP window names and inherited split directories", async () => {
+test.concurrent("preserves hashes in MCP window names and inherited split directories", async () => {
   await withServer(async (fixture) => {
     const directory = await mkdtemp(join(tmpdir(), "ltx-mcp-##-"));
     try {
@@ -360,7 +362,7 @@ test("preserves hashes in MCP window names and inherited split directories", asy
 // `tile`/`even-h` are unique preset prefixes tmux's own `select-layout`
 // applies (`layout_set_lookup`), so `select_layout`'s "ignored" heuristic
 // must recognise a prefix form rather than only the full preset names.
-test("select_layout applies a unique preset prefix without reporting it ignored", async () => {
+test.concurrent("select_layout applies a unique preset prefix without reporting it ignored", async () => {
   await withServer(async (fixture) => {
     await withClient(fixture, async (client) => {
       const created = structured<{ paneId: string; windowId: string }>(
@@ -390,7 +392,7 @@ test("select_layout applies a unique preset prefix without reporting it ignored"
 // the reader starts, it re-prints the queue as genuinely new bytes arriving
 // after a wait subscribes. `stty raw -echo; sleep; cat` reproduces that
 // deterministically instead of depending on the caller's own zsh.
-test("wait_for_text does not match its own unsubmitted type-ahead", async () => {
+test.concurrent("wait_for_text does not match its own unsubmitted type-ahead", async () => {
   await withServer(async (fixture) => {
     await fixture.executeText([
       "set-option",
@@ -435,7 +437,7 @@ test("wait_for_text does not match its own unsubmitted type-ahead", async () => 
 // wait's entry screen defeats the retry the tool's own hint recommends: text
 // that printed between two calls reads as already on screen instead of as
 // what the caller asked to be told about.
-testControl(
+testControlConcurrent(
   "wait_for_text matches new output on a cursor continued from a timed-out wait",
   async () => {
     await withServer(async (fixture) => {
@@ -489,7 +491,7 @@ testControl(
 // `attachedClients` is an accurate raw tmux count, but it includes this
 // server's own control-mode observers - a `wait_for_text` in flight opens
 // one. `humanAttachedClients` excludes them.
-testControl(
+testControlConcurrent(
   "list_sessions separates a raw attached count from a human-only one",
   async () => {
     await withServer(async (fixture) => {
@@ -536,7 +538,7 @@ testControl(
 // The trailer that removes the private mkdtemp directory (`command.ts`
 // `deliverFramedScript`) runs only once the sourced script exits, so a call
 // that returns first, or finds its pane killed, removes the directory itself.
-test("a run past its timeout no longer needs its private directory", async () => {
+test.concurrent("a run past its timeout no longer needs its private directory", async () => {
   await withServer(async (fixture) => {
     const scratchTmp = await mkdtemp(join(tmpdir(), "ltxscratch-"));
     try {
@@ -568,7 +570,7 @@ test("a run past its timeout no longer needs its private directory", async () =>
   });
 }, 20_000);
 
-test("a run its shell never read takes its private directory once the pane goes", async () => {
+test.concurrent("a run its shell never read takes its private directory once the pane goes", async () => {
   await withServer(async (fixture) => {
     await fixture.executeText(["set-option", "-g", "default-command", "sh"]);
     const scratchTmp = await mkdtemp(join(tmpdir(), "ltxscratch-"));
@@ -620,7 +622,7 @@ test("a run its shell never read takes its private directory once the pane goes"
   });
 }, 20_000);
 
-test("a pane killed mid-run returns what it printed and takes its private directory", async () => {
+test.concurrent("a pane killed mid-run returns what it printed and takes its private directory", async () => {
   await withServer(async (fixture) => {
     await fixture.executeText(["set-option", "-g", "default-command", "sh"]);
     const scratchTmp = await mkdtemp(join(tmpdir(), "ltxscratch-"));
@@ -665,7 +667,7 @@ test("a pane killed mid-run returns what it printed and takes its private direct
     }
   });
 }, 20_000);
-test.each(["prefix", "mirrored", "uppercase-saved", "pruned-saved"] as const)(
+test.concurrent.each(["prefix", "mirrored", "uppercase-saved", "pruned-saved"] as const)(
   "select_layout reports native readback for %s input",
   async (form) => {
     await withServer(async (fixture) => {
@@ -870,7 +872,7 @@ test("describeStartupFailure falls back to the message for an unrecognized failu
   expect(describeStartupFailure("not an error", {})).toBe("not an error");
 });
 
-test("resize_pane sets zoom state and list_panes reports corresponding geometry", async () => {
+test.concurrent("resize_pane sets zoom state and list_panes reports corresponding geometry", async () => {
   await withServer(async (fixture) => {
     await withClient(fixture, async (client) => {
       const call = async <T>(name: string, args: Record<string, unknown>): Promise<T> => {

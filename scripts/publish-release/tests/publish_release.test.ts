@@ -9,10 +9,13 @@ import {
 } from "../../../packages/libtmux/tests/support/converge.js";
 import { selectDistTag } from "../../release_policy/release_policy.js";
 import {
+  POSTCONDITION_INITIAL_INTERVALS_MS,
+  POSTCONDITION_STEADY_INTERVAL_MS,
   RegistryPackageNotFound,
   coordinateRelease,
   createNpmCommandRunner,
   createReleaseIO,
+  postconditionDelayMs,
   type NpmCommandRunner,
   type RegistryPackageState,
   type RegistryVersionState,
@@ -906,7 +909,10 @@ describe("coordinated release", () => {
         ),
       ).rejects.toThrow("@libtmux/workspace-cli: release state was not read");
       expect(publishes.map((entry) => entry.name)).toEqual(["@libtmux/workspace-cli"]);
-      expect(waits).toEqual(Array.from({ length: 59 }, () => 30_000));
+      expect(waits).toEqual([
+        ...POSTCONDITION_INITIAL_INTERVALS_MS,
+        ...Array.from({ length: 58 }, () => POSTCONDITION_STEADY_INTERVAL_MS),
+      ]);
     } finally {
       await rm(fixture.root, { force: true, recursive: true });
     }
@@ -1012,7 +1018,7 @@ describe("coordinated release", () => {
         io,
       );
 
-      expect(waits).toEqual([30_000]);
+      expect(waits).toEqual([postconditionDelayMs(1)]);
       expect([...queries.values()]).toEqual(packages.map(() => 3));
     } finally {
       await rm(fixture.root, { force: true, recursive: true });

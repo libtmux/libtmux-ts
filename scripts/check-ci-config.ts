@@ -399,34 +399,28 @@ const setupNodeStep = (step: WorkflowStep, version: string): boolean =>
   typeof step.uses === "string" &&
   step.uses.startsWith("actions/setup-node@") &&
   step.with?.["node-version"] === version;
-const node22 = publishSteps.findIndex((step) => setupNodeStep(step, "22"));
-const node22Path = publishSteps.findIndex(
-  (step) => typeof step.run === "string" && step.run.includes("LIBTMUX_NODE22=$(which node)"),
-);
 const node24 = publishSteps.findIndex(
   (step) =>
     setupNodeStep(step, "24") && step.with?.["registry-url"] === "https://registry.npmjs.org",
 );
-if (node22 < 0 || node22Path <= node22 || node24 <= node22Path) {
-  failures.push(
-    ".github/workflows/publish.yml: must capture an authenticated Node 22 path before configuring Node 24 for npm trusted publishing",
-  );
+if (node24 < 0) {
+  failures.push(".github/workflows/publish.yml: must configure Node 24 for npm trusted publishing");
 }
 
-// Each release package is checked and then installed from its own directory, in
-// that order, as two steps.
+// Each release package must be built before Coordinate release packs it;
+// package and install canaries already ran inside `verify`.
 const releasePackages = ["libtmux", "mcp", "workspace", "workspace-cli"] as const;
-const packageStep = (name: string, command: string): number =>
-  publishSteps.findIndex(
-    (step) => step["working-directory"] === `packages/${name}` && step.run === command,
+const coordinateIndex = publishSteps.findIndex((step) => step.name === "Coordinate release");
+const packagesBuiltBeforeRelease = releasePackages.every((name) => {
+  const stepIndex = publishSteps.findIndex(
+    (step) =>
+      typeof step.run === "string" && step.run.includes(`bun run --cwd packages/${name} build`),
   );
-const packageCheckOrdered = releasePackages.every((name) => {
-  const check = packageStep(name, "bun run test:package");
-  return check >= 0 && packageStep(name, "bun run test:install") > check;
+  return stepIndex >= 0 && stepIndex < coordinateIndex;
 });
-if (!packageCheckOrdered) {
+if (!packagesBuiltBeforeRelease) {
   failures.push(
-    ".github/workflows/publish.yml: must run test:install after test:package for libtmux, mcp, workspace, and workspace-cli",
+    ".github/workflows/publish.yml: must build libtmux, mcp, workspace, and workspace-cli before Coordinate release",
   );
 }
 
