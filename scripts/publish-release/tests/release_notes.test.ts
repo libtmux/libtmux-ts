@@ -52,13 +52,27 @@ test("an unpublished stable tag creates the release with its exact changelog sec
   });
 });
 
-test("a retry edits the existing prerelease by id", async () => {
-  const api = endpoint([Response.json({ id: 57 }), new Response()]);
+test("a new prerelease is marked before it is published", async () => {
+  const api = endpoint([new Response(null, { status: 404 }), new Response(null, { status: 201 })]);
   await syncReleaseNotes("v1.1.0-rc.1", changelog, "https://release.invalid", {}, api.request);
-  expect(api.calls[1]).toMatchObject({
+  expect(api.calls[1]?.body).toEqual({
+    tag_name: "v1.1.0-rc.1",
+    name: "v1.1.0-rc.1",
+    prerelease: true,
+    body: "Candidate notes.",
+  });
+});
+
+test("a retry edits only the notes of the existing release by id", async () => {
+  const api = endpoint([
+    Response.json({ id: 57, name: "Maintainer's release title" }),
+    new Response(),
+  ]);
+  await syncReleaseNotes("v1.1.0-rc.1", changelog, "https://release.invalid", {}, api.request);
+  expect(api.calls[1]).toEqual({
     method: "PATCH",
     url: "https://release.invalid/57",
-    body: { prerelease: true, body: "Candidate notes." },
+    body: { body: "Candidate notes." },
   });
 });
 
