@@ -67,6 +67,9 @@ packed tarballs. (#274)
 The Linux Bun checks now allow 35 minutes for runner setup and package tests.
 (#309)
 
+- The documentation check covers the workspace CLI’s Bun floor and platform
+  statement and the nested control-mode benchmark. (#310)
+
 The Linux and Node test suites now verify command deadlines independently of a
 fresh client’s initial tmux version probe. (#311)
 
