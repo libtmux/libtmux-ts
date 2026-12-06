@@ -516,6 +516,9 @@ export class Pane {
    */
   waitForStable(options: PaneStabilityOptions): Promise<PaneStability> {
     return waitForPaneStability(this, options);
+  }
+
+  /**
    * Locate a literal in one retained capture, including overlapping matches.
    *
    * Offsets count UTF-16 code units in capture lines joined with LF, without
