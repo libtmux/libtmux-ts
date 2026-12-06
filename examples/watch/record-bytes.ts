@@ -8,14 +8,26 @@ export async function* rawOutputRecords(events: TmuxEventStream) {
   let lastEpoch: number | undefined;
   for await (const event of events) {
     if (event.kind === "output") {
-      const { bytes, outputEpoch: epoch, outputSequence: sequence, paneId } = event;
-      if (!bytes || epoch === undefined || sequence === undefined)
-        throw new TypeError("enable outputBytes on the watcher to record pane bytes");
+      const { bytes, paneId } = event;
+      const epoch = event.outputEpoch;
+      const sequence = event.outputSequence;
+      if (!bytes || epoch === undefined || sequence === undefined) {
+        const hint = "enable outputBytes on the watcher to record pane bytes";
+        throw new TypeError(hint);
+      }
       if (lastEpoch !== undefined && epoch !== lastEpoch) {
-        yield { kind: "attachment-changed", from: lastEpoch, to: epoch } as const;
+        yield {
+          kind: "attachment-changed",
+          from: lastEpoch,
+          to: epoch,
+        } as const;
       }
       if (lastSequence !== undefined && sequence > lastSequence + 1) {
-        yield { kind: "missed-output", first: lastSequence + 1, last: sequence - 1 } as const;
+        yield {
+          kind: "missed-output",
+          first: lastSequence + 1,
+          last: sequence - 1,
+        } as const;
       }
       yield {
         kind: "output",
@@ -39,7 +51,8 @@ export async function* rawOutputRecords(events: TmuxEventStream) {
   } as const;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+const script = process.argv[1];
+if (script && import.meta.url === pathToFileURL(script).href) {
   const target = process.argv[2];
   if (!target) throw new Error("pass the session name or ID to observe");
   const events = new Server().watch({

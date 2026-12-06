@@ -110,10 +110,11 @@ test("records pane bytes and drops on a private client", async () => {
       socketPath: fixture.socketPath,
       tmuxBin: fixture.tmuxExecutable,
     });
+    const prepare = "stty -echo; printf 'ready\\n'; read -r key; ";
+    const emit = "printf '\\377\\000Z'; read -r hold";
     const session = await server.newSession({
       name: "recording",
-      shellCommand:
-        "stty -echo; printf 'ready\\n'; read -r key; " + "printf '\\377\\000Z'; read -r hold",
+      shellCommand: prepare + emit,
     });
     const pane = session.activePane!;
     const before = performance.now() + 3000;
@@ -137,7 +138,8 @@ test("records pane bytes and drops on a private client", async () => {
         let matched = false;
         for await (const record of records) {
           if (record.kind === "output") {
-            received = Buffer.concat([received, Buffer.from(record.base64, "base64")]);
+            const bytes = Buffer.from(record.base64, "base64");
+            received = Buffer.concat([received, bytes]);
             if (!received.includes(wanted)) continue;
             expect(record.paneId).toBe(pane.id);
             expect(record.sequence).toBeGreaterThan(0);
@@ -188,13 +190,16 @@ test("Ctrl-C releases the recorder with an unread output pipe", async () => {
     const deadline = setTimeout(() => child.kill("SIGKILL"), 15_000);
     try {
       const started = performance.now();
-      const attached = async () =>
-        (await server.cmd("list-clients", ["-F", "#{client_flags}"])).some((flags) =>
-          flags.includes("pause-after"),
-        );
+      const attached = async () => {
+        const format = "#{client_flags}";
+        const clients = await server.cmd("list-clients", ["-F", format]);
+        return clients.some((flags) => flags.includes("pause-after"));
+      };
       /* eslint-disable no-await-in-loop -- Wait for attachment and output. */
       while (!(await attached())) {
-        if (performance.now() - started > 8_000) throw new Error("recorder did not attach");
+        if (performance.now() - started > 8_000) {
+          throw new Error("recorder did not attach");
+        }
         await delay(25);
       }
       await pane.sendKeys("emit", { literal: true });
@@ -210,7 +215,9 @@ test("Ctrl-C releases the recorder with an unread output pipe", async () => {
       expect(await server.hasSession(name)).toBe(true);
     } finally {
       clearTimeout(deadline);
-      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill("SIGKILL");
+      }
       await exited;
       child.stdout.destroy();
     }
