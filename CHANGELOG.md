@@ -29,6 +29,7 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 <!-- toc -->
 
 - [Unreleased](#unreleased)
+- [0.1.5-alpha.13 (2026-12-06)](#015-alpha13-2026-12-06)
 - [0.1.4 (2026-11-22)](#014-2026-11-22)
 - [0.1.3 (2026-11-22)](#013-2026-11-22)
 - [0.1.2 (2026-10-31)](#012-2026-10-31)
@@ -47,6 +48,10 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 <!-- /toc -->
 
 ## Unreleased
+
+## 0.1.5-alpha.13 (2026-12-06)
+
+Disposable prerelease verification cut for CI publish latency benchmarking (#414).
 
 Linux test fixtures now finish cleanup when another worker has already
 removed the same run’s empty owner escrow. (#412)
