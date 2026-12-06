@@ -750,7 +750,7 @@ describe("program runs", () => {
         const server = new Server({
           environment: fixture.controllerEnvironment,
           onInvocation: ({ commands: [command] }) => {
-            if (command[0] === "new-session") attempts.push(command);
+            if (command?.[0] === "new-session") attempts.push(command);
           },
           socketPath: fixture.socketPath,
           tmuxBin,
