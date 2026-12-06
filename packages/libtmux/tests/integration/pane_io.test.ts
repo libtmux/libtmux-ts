@@ -616,7 +616,8 @@ describe("pane input and capture", () => {
         return;
       }
 
-      const rows = await pane.captureRows({ start: -100 });
+      const captureOptions = { start: -100, joinWrapped: true };
+      const rows = await pane.captureRows(captureOptions);
       expect(rows.map(({ text }) => text)).toEqual([
         "4",
         "5",

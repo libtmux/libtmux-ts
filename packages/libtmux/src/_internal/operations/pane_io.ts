@@ -71,7 +71,11 @@ export async function sendKeysWithResult(
   return runCommandsResult(runtime, [text, ["send-keys", ...at, "Enter"]], options);
 }
 
-function captureArguments(paneId: string | null, options: CaptureOptions = {}): string[] {
+function captureArguments(
+  paneId: string | null,
+  options: CaptureOptions = {},
+  joinWrapped = options.joinWrapped === true,
+): string[] {
   return [
     "capture-pane",
     "-p",
@@ -80,7 +84,7 @@ function captureArguments(paneId: string | null, options: CaptureOptions = {}): 
     ...(options.escapeSequences === true ? ["-e"] : []),
     ...(options.start === undefined ? [] : ["-S", String(options.start)]),
     ...(options.end === undefined ? [] : ["-E", String(options.end)]),
-    ...(options.joinWrapped === true ? ["-J"] : []),
+    ...(joinWrapped ? ["-J"] : []),
   ];
 }
 
@@ -121,7 +125,7 @@ export async function capturePaneRows(
       since,
     });
   }
-  const rows = await runCommand(runtime, [...captureArguments(paneId, options), "-I"], {
+  const rows = await runCommand(runtime, [...captureArguments(paneId, options, false), "-I"], {
     ...options,
     daemon,
   });
