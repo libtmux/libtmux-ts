@@ -3596,8 +3596,11 @@ or aborting closes that reader, and the program runs on.
 @throws `TmuxTransportError` of kind `cancelled` if aborted.
 
 ```ts
-await using program = await server.spawn(["printf", "hello"], { stream: true });
-for await (const chunk of program.streamBytes()) console.log(chunk.byteLength);
+const argv = ["printf", "hello"];
+await using program = await server.spawn(argv, { stream: true });
+for await (const chunk of program.streamBytes()) {
+  console.log(chunk.byteLength);
+}
 ```
 
 #### `Program.kill`
