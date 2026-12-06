@@ -16,8 +16,8 @@ TypeScript.
 
 [![libtmux](https://img.shields.io/npm/v/libtmux?label=libtmux)](https://www.npmjs.com/package/libtmux)
 [![typescript](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml/badge.svg)](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml)
-[![tmux](https://img.shields.io/badge/tmux-3.3a%E2%80%933.8-1bb91f)](../../.github/workflows/typescript.yml)
-[![dependencies](https://img.shields.io/badge/dependencies-0-1bb91f)](tests/unit/package_contract.test.ts)
+[![tmux](https://img.shields.io/badge/tmux-3.3a%E2%80%933.8-1bb91f)](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml)
+[![dependencies](https://img.shields.io/badge/dependencies-0-1bb91f)](https://github.com/libtmux/libtmux-ts/blob/master/packages/libtmux/tests/unit/package_contract.test.ts)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/en/ts/latest/core/)
 
@@ -116,7 +116,7 @@ try {
   the path wins. A `socketName` or `socketPath` in
   [`ServerOptions`][ref-serveroptions] is never overridden by them.
 
-More: [`examples/`](../../examples) are runnable programs.
+More: [`examples/`](https://github.com/libtmux/libtmux-ts/tree/master/examples) are runnable programs.
 
 ## Start here
 
@@ -137,7 +137,7 @@ each one uses the last:
 A snapshot answers _what is true now_; a watch answers _what changed_. Most
 programs need the first, and reach for the second when they have to react.
 
-More: [`examples/observe/`](../../examples/observe/README.md) counts the tmux
+More: [`examples/observe/`](https://github.com/libtmux/libtmux-ts/blob/master/examples/observe/README.md) counts the tmux
 invocations a snapshot and a hundred queries make.
 
 <details>
@@ -548,7 +548,7 @@ snapshot.windows.where({ index: { contains: fromConfig } });
 ```
 
 Together, on a server with two windows. This is a literal excerpt of
-[`examples/fields/fields.ts`](../../examples/fields/fields.ts), which the
+[`examples/fields/fields.ts`](https://github.com/libtmux/libtmux-ts/blob/master/examples/fields/fields.ts), which the
 integration suite runs against a real tmux server:
 
 <!-- runs: examples/fields/fields.ts -->
@@ -993,7 +993,7 @@ shell.name; // "shell"
 Use `run` when the result is all you need, and `spawn` when the program needs
 keys, a live stream of its output, or a lifetime of your choosing. The later
 recipes are excerpts of
-[`examples/program/program.ts`](../../examples/program/program.ts).
+[`examples/program/program.ts`](https://github.com/libtmux/libtmux-ts/blob/master/examples/program/program.ts).
 
 ### [`Server.run`][ref-server-run]: one call, only the output
 
@@ -1225,7 +1225,7 @@ const service = await server.spawn(argv, {
 ## Type into a pane and wait
 
 The last three recipes are literal excerpts of
-[`examples/agent/agent.ts`](../../examples/agent/agent.ts), which the
+[`examples/agent/agent.ts`](https://github.com/libtmux/libtmux-ts/blob/master/examples/agent/agent.ts), which the
 integration suite runs against a real tmux server.
 
 ### [`Pane.sendKeys`][ref-pane-sendkeys]: type, then read what it said
@@ -1675,7 +1675,7 @@ reports[0]?.durationMs;
 - An observer cannot change what a command does. Anything it throws is
   swallowed, and an `async` observer is never awaited.
 
-[`examples/observe/`](../../examples/observe/README.md) runs this against a
+[`examples/observe/`](https://github.com/libtmux/libtmux-ts/blob/master/examples/observe/README.md) runs this against a
 real server, and counts its own reports to check the two costs above.
 
 ### Deadlines and cancellation: `timeoutMs` and `signal`
@@ -2134,10 +2134,10 @@ written. More: [which commands are refused, and where](docs/contracts.md#refused
 
 Built on this library, in this repository:
 
-- [`packages/mcp`](../mcp): an MCP server exposing tmux to agents.
-- [`packages/workspace`](../workspace): a tmuxp-shaped workspace builder.
+- [`packages/mcp`](https://github.com/libtmux/libtmux-ts/tree/master/packages/mcp): an MCP server exposing tmux to agents.
+- [`packages/workspace`](https://github.com/libtmux/libtmux-ts/tree/master/packages/workspace): a tmuxp-shaped workspace builder.
   Applying a workspace twice converges the session instead of duplicating it.
-- [`packages/workspace-cli`](../workspace-cli): the
+- [`packages/workspace-cli`](https://github.com/libtmux/libtmux-ts/tree/master/packages/workspace-cli): the
   [`tmux-workspace`](https://libtmux.org/en/ts/latest/workspace/cli/) command.
 
 ## Packages
@@ -2272,16 +2272,16 @@ constant surface. Each model is also its own subpath:
 
 ## Documentation
 
-|                                                             |                                                                    |
-| ----------------------------------------------------------- | ------------------------------------------------------------------ |
-| [API reference][ref-reference]                              | Every public symbol, one page each, on libtmux.org                 |
-| [Guides][guides], [topics][topics] and [concepts][concepts] | Walkthroughs, behaviour by subject, and how the pieces relate      |
-| [`docs/api.md`](docs/api.md)                                | The same reference, generated from the doc comments                |
-| [`docs/contracts.md`](docs/contracts.md)                    | The contract detail this page links to                             |
-| [`docs/criteria.md`](docs/criteria.md)                      | Every field and operator [`.where()`][ref-selection-where] accepts |
-| [`docs/benchmarks.md`](docs/benchmarks.md)                  | What each way of running commands costs                            |
-| [`examples/`](../../examples)                               | Runnable programs, each run by the integration suite               |
-| [`CHANGELOG.md`](CHANGELOG.md)                              | What each release changed                                          |
+|                                                                           |                                                                    |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| [API reference][ref-reference]                                            | Every public symbol, one page each, on libtmux.org                 |
+| [Guides][guides], [topics][topics] and [concepts][concepts]               | Walkthroughs, behaviour by subject, and how the pieces relate      |
+| [`docs/api.md`](docs/api.md)                                              | The same reference, generated from the doc comments                |
+| [`docs/contracts.md`](docs/contracts.md)                                  | The contract detail this page links to                             |
+| [`docs/criteria.md`](docs/criteria.md)                                    | Every field and operator [`.where()`][ref-selection-where] accepts |
+| [`docs/benchmarks.md`](docs/benchmarks.md)                                | What each way of running commands costs                            |
+| [`examples/`](https://github.com/libtmux/libtmux-ts/tree/master/examples) | Runnable programs, each run by the integration suite               |
+| [`CHANGELOG.md`](CHANGELOG.md)                                            | What each release changed                                          |
 
 ## License
 

@@ -85,6 +85,7 @@ if (process.argv.some((argument) => argument.includes("publint"))) {
       })}\n`,
     );
     await Promise.all([
+      writeFile(join(packageRoot, "README.md"), "# Analysis fixture\n"),
       writeFile(join(packageRoot, "index.d.ts"), "export declare const value: number;\n"),
       writeFile(join(packageRoot, "index.js"), "export const value = 1;\n"),
     ]);

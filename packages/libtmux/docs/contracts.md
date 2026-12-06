@@ -312,7 +312,7 @@ not bytes still queued for
 so a program that exits right after writing can lose the end of its output: 8 to
 16 of 15000 runs did without the wrapper, as measured below.
 
-[`scripts/measure-program-end.ts`](../scripts/measure-program-end.ts) measures
+[`scripts/measure-program-end.ts`](https://github.com/libtmux/libtmux-ts/blob/master/packages/libtmux/scripts/measure-program-end.ts) measures
 the loss and the mark with the wrapper as it ships, three probes in parallel,
 over rounds. Run as
 `bun scripts/measure-program-end.ts 1000 5` on Linux 6.18 under WSL2, with
@@ -657,7 +657,7 @@ swallowed: a command must not fail on account of the code watching it. An
 decided, so waiting would only delay it — and a rejection is swallowed on the
 same grounds rather than left to the host's unhandled rejection policy.
 
-[`examples/observe/`](../../../examples/observe/README.md) runs this against a
+[`examples/observe/`](https://github.com/libtmux/libtmux-ts/blob/master/examples/observe/README.md) runs this against a
 real server, and counts its own reports to check the two costs above rather
 than restate them.
 

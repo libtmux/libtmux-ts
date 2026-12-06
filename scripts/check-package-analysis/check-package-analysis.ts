@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runBoundedCommand } from "../bounded_process/bounded_process.js";
 import { npmPack } from "../npm_pack/npm_pack.js";
+import { assertPackedReadmeLinks } from "../npm_pack/packed_readme.js";
 
 const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 const packageRoot = process.cwd();
@@ -41,6 +42,7 @@ async function run(command: readonly string[]): Promise<void> {
 const directory = await mkdtemp(join(tmpdir(), "ltx-package-analysis-"));
 try {
   const artifact = await npmPack(packageRoot, directory);
+  await assertPackedReadmeLinks(artifact);
   await run([binary("publint"), "run", artifact.tarballPath]);
   await run([binary("attw"), artifact.tarballPath, "--profile", "esm-only"]);
   const manifest = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8")) as {
