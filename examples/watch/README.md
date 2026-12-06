@@ -42,3 +42,23 @@ Four situations, because they fail differently:
 
 [`../agent/`](../agent/README.md) combines this observer with commands from the
 same server — act, then wait for the result.
+
+## Record pane bytes
+
+Pass the name or ID of a session on the selected tmux endpoint. The recorder
+writes JSON lines to standard output. Press Ctrl-C to close its control client
+and print the final queue-loss counters. The client asks tmux to pause pane
+output when it falls more than a second behind. If the output pipe is full and
+its reader stops, Ctrl-C exits even when the final counters cannot be written.
+
+```console
+$ bun examples/watch/record-bytes.ts work
+```
+
+Each output record names its pane, the connection-wide sequence, the attachment
+epoch, and the payload in Base64. Decode `base64` to recover the original
+bytes, including invalid UTF-8. Two consecutive records may belong to different
+panes. A sequence gap identifies missing output between them. A new epoch
+marks time without a connection even if the sequence is consecutive. Pause and
+resume records name the affected pane. The final counters also cover output
+dropped after the last retained notification.

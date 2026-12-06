@@ -75,6 +75,11 @@ release. (#225)
 scope. `TmuxOptionName` also admits caller-defined `@` options and array
 elements. (#225)
 
+Raw pane output carries the original bytes on an opt-in control stream. The
+connection numbers output notifications before buffering them. Subscribers can
+identify missing data after their buffers fill. `outputEpoch` changes on
+reattachment even when the sequence stays consecutive. (#171)
+
 - `Server.newSession` can resolve a session on a replacement daemon while a
   stopped program's last read is refused. The old read no longer invalidates
   handles from the replacement daemon. (#293)

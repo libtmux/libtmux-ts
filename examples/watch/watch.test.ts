@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import { Server } from "../../packages/libtmux/src/server.js";
+import * as release from "../../packages/libtmux/tests/support/tmux_release.js";
 import { withServer } from "../test-support/with-server.js";
+import { rawOutputRecords } from "./record-bytes.js";
 import {
   collectPaneOutput,
   readOutputUnderBackpressure,
@@ -97,3 +103,132 @@ describe("watch", () => {
     });
   }, 60_000);
 });
+
+release.testControl(
+  "records pane bytes and drops on a private client",
+  async () => {
+    await withServer(async (fixture) => {
+      const server = new Server({
+        environment: fixture.controllerEnvironment,
+        socketPath: fixture.socketPath,
+        tmuxBin: fixture.tmuxExecutable,
+      });
+      const prepare = "stty -echo; printf 'ready\\n'; read -r key; ";
+      const emit = "printf '\\377\\000Z'; read -r hold";
+      const session = await server.newSession({
+        name: "recording",
+        shellCommand: prepare + emit,
+      });
+      const pane = session.activePane!;
+      const before = performance.now() + 3000;
+      // The control client can attach before the shell has disabled echo.
+      /* eslint-disable no-await-in-loop -- Wait for echo setup. */
+      while (!(await pane.capture()).includes("ready")) {
+        if (performance.now() >= before)
+          throw new Error("the raw output fixture did not become ready");
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      }
+      /* eslint-enable no-await-in-loop */
+      const stream = server.watch({ target: session.id, outputBytes: true });
+      try {
+        await stream.ready();
+        const records = rawOutputRecords(stream);
+        const wanted = Buffer.from([255, 0, 90]);
+        let received = Buffer.alloc(0);
+        await pane.sendKeys("Enter", { enter: false });
+        const timeout = setTimeout(() => void stream.close(), 3000);
+        try {
+          let matched = false;
+          for await (const record of records) {
+            if (record.kind === "output") {
+              const bytes = Buffer.from(record.base64, "base64");
+              received = Buffer.concat([received, bytes]);
+              if (!received.includes(wanted)) continue;
+              expect(record.paneId).toBe(pane.id);
+              expect(record.sequence).toBeGreaterThan(0);
+              matched = true;
+              await stream.close();
+            }
+            if (record.kind === "end") expect(record.droppedBytes).toBe(0);
+          }
+          expect(matched).toBe(true);
+        } finally {
+          clearTimeout(timeout);
+        }
+      } finally {
+        await stream.close();
+      }
+    });
+  },
+  10_000,
+);
+
+release.testControl(
+  "Ctrl-C releases the recorder with an unread output pipe",
+  async () => {
+    await withServer(async (fixture) => {
+      const server = new Server({
+        socketPath: fixture.socketPath,
+        tmuxBin: fixture.tmuxExecutable,
+        environment: fixture.controllerEnvironment,
+      });
+      const name = "blocked-recorder";
+      const session = await server.newSession({
+        name,
+        shellCommand:
+          String.raw`read -r line; head -c 1048576 /dev/zero | tr '\000' x; ` +
+          String.raw`printf '\nfilled\n'; read -r hold`,
+      });
+      const pane = session.activePane!;
+      const child = spawn(
+        process.execPath,
+        [fileURLToPath(new URL("./record-bytes.ts", import.meta.url)), name],
+        {
+          env: {
+            ...process.env,
+            ...fixture.controllerEnvironment,
+            LIBTMUX_SOCKET_PATH: fixture.socketPath,
+          },
+          stdio: ["ignore", "pipe", "inherit"],
+        },
+      );
+      child.stdout.pause();
+      const exited = once(child, "exit");
+      const deadline = setTimeout(() => child.kill("SIGKILL"), 15_000);
+      try {
+        const started = performance.now();
+        const attached = async () => {
+          const format = "#{client_flags}";
+          const clients = await server.cmd("list-clients", ["-F", format]);
+          return clients.some((flags) => flags.includes("pause-after"));
+        };
+        /* eslint-disable no-await-in-loop -- Wait for attachment and output. */
+        while (!(await attached())) {
+          if (performance.now() - started > 8_000) {
+            throw new Error("recorder did not attach");
+          }
+          await delay(25);
+        }
+        await pane.sendKeys("emit", { literal: true });
+        while (!(await pane.capture()).includes("filled")) {
+          if (performance.now() - started > 12_000)
+            throw new Error("fixture did not fill the output pipe");
+          await delay(25);
+        }
+        /* eslint-enable no-await-in-loop */
+        child.kill("SIGINT");
+        expect(await exited).toEqual([0, null]);
+        expect(await attached()).toBe(false);
+        expect(await server.hasSession(name)).toBe(true);
+      } finally {
+        clearTimeout(deadline);
+        if (child.exitCode === null && child.signalCode === null) {
+          child.kill("SIGKILL");
+        }
+        await exited;
+        child.stdout.destroy();
+      }
+    });
+  },
+  20_000,
+);

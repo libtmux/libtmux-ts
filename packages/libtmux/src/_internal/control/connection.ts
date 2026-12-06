@@ -21,7 +21,12 @@ import { BlockTracker } from "./blocks.js";
 import { ControlChildLifecycle, type ControlChild } from "./child.js";
 import { completeUtf8Length, parseControlLine } from "./events.js";
 import { LineFramer, MAX_CARRY_BYTES } from "./framing.js";
-import { createEventStream, DEFAULT_BUFFER_SIZE, type EventSink } from "./stream.js";
+import {
+  createEventStream,
+  DEFAULT_BUFFER_SIZE,
+  DEFAULT_OUTPUT_BYTES,
+  type EventSink,
+} from "./stream.js";
 
 /**
  * Bounds on what one connection may hold in memory.
@@ -143,6 +148,8 @@ export class ControlConnection {
   readonly #streamEndsConnection: boolean;
   readonly #sinks = new Set<EventSink>();
   readonly #bufferSize: number;
+  readonly #outputBytes: boolean;
+  readonly #maxOutputBytes: number;
   readonly #framer: LineFramer;
   /**
    * The tail of a character split across two `%output` notifications, per pane.
@@ -158,6 +165,8 @@ export class ControlConnection {
   #reason: string | undefined;
   /** Initial retries share an attachment; each post-attach reconnect creates a new one. */
   #attachment: AttachmentState = { kind: "pending" };
+  #outputEpoch = 1;
+  #outputSequence = 0;
   #closed = false;
   #closePromise: Promise<void> | undefined;
   readonly #lifetimeAbort = new AbortController();
@@ -220,6 +229,17 @@ export class ControlConnection {
     if (!Number.isInteger(bufferSize) || bufferSize < 1) {
       throw new TypeError("bufferSize must be a positive integer");
     }
+    const outputBytes = options.outputBytes ?? false;
+    if (typeof outputBytes !== "boolean") throw new TypeError("outputBytes must be a boolean");
+    const maxOutputBytes = options.maxBufferedOutputBytes ?? DEFAULT_OUTPUT_BYTES;
+    if (!Number.isSafeInteger(maxOutputBytes) || maxOutputBytes < 1) {
+      throw new TypeError("maxBufferedOutputBytes must be a positive safe integer");
+    }
+    if (!outputBytes && options.maxBufferedOutputBytes !== undefined) {
+      throw new TypeError("maxBufferedOutputBytes requires outputBytes");
+    }
+    this.#outputBytes = outputBytes;
+    this.#maxOutputBytes = outputBytes ? maxOutputBytes : Infinity;
     const pauseAfterSeconds = options.pauseAfterSeconds;
     const reconnect = options.reconnect;
     if (
@@ -369,6 +389,7 @@ export class ControlConnection {
       },
       this.#bufferSize,
       () => this.ready(),
+      this.#maxOutputBytes,
     );
     this.#sinks.add(sink);
     if (this.#closed) sink.finish(undefined);
@@ -471,7 +492,7 @@ export class ControlConnection {
     // A body can forge `%output`; do not let it mutate a pane's UTF-8 carry.
     const parsed = this.#blocks.inBlock
       ? parseControlLine(line)
-      : parseControlLine(line, this.#decodeOutput);
+      : parseControlLine(line, this.#decodeOutput, this.#outputBytes);
     const position = this.#blocks.position(parsed);
     switch (position.kind) {
       case "begin":
@@ -487,7 +508,12 @@ export class ControlConnection {
           this.#routeFlowControl(position.event);
           return;
         }
-        for (const sink of this.#sinks) sink.push(position.event);
+        const event = position.event;
+        const delivery =
+          event.kind === "output" && event.bytes !== undefined
+            ? { ...event, outputEpoch: this.#outputEpoch, outputSequence: ++this.#outputSequence }
+            : event;
+        for (const sink of this.#sinks) sink.push(delivery);
         break;
       default:
         break;
@@ -586,7 +612,10 @@ export class ControlConnection {
     if (this.#attempt >= policy.attempts) return false;
     this.#attempt += 1;
     const attempt = this.#attempt;
-    if (this.#attachment.kind === "attached") this.#attachment = { kind: "pending" };
+    if (this.#attachment.kind === "attached") {
+      this.#attachment = { kind: "pending" };
+      this.#outputEpoch += 1;
+    }
     this.#reconnectingAttempt = attempt;
     for (const sink of this.#sinks) sink.push({ attempts: attempt, kind: "reconnecting" });
     this.#reconnectTimer = setTimeout(
