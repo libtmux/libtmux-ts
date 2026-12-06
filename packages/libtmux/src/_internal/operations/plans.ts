@@ -12,6 +12,12 @@ import {
 import type { Window } from "../../window.js";
 import { quoteCommand } from "../transport/lexer.js";
 import { uniqueUnknownCommand } from "../transport/refusal.js";
+import { isServerGone } from "./command.js";
+import {
+  DETACHED_SESSION_FORMAT,
+  detachedServerError,
+  detachedSessionError,
+} from "./detached_session.js";
 import { assertName } from "./names.js";
 
 function requireIdentity(lines: readonly string[], command: string): string {
@@ -36,7 +42,7 @@ function newSessionArgs(options: NewSessionOptions): readonly string[] {
     "-d",
     "-P",
     "-F",
-    "#{session_id}",
+    DETACHED_SESSION_FORMAT,
     ...(options.name === undefined ? [] : ["-s", assertName("session", options.name)]),
     ...(options.groupWith === undefined ? [] : ["-t", options.groupWith]),
     ...(options.windowName === undefined ? [] : ["-n", assertName("window", options.windowName)]),
@@ -115,12 +121,28 @@ function splitWindowArgs(target: string | null, options: SplitOptions): readonly
   ];
 }
 
-export function planNewSession(options: NewSessionOptions = {}): PlannedOperation<Session> {
+export interface SessionPlan extends PlannedOperation<Session> {
+  explainSnapshotFailure(cause: unknown, lines: readonly string[]): unknown;
+}
+
+export function planNewSession(options: NewSessionOptions = {}): SessionPlan {
   return {
     argv: newSessionArgs(options),
+    explainSnapshotFailure: (cause, lines) => {
+      if (!isServerGone(cause)) return cause;
+      const creation = lines[0] ?? "";
+      const exitUnattached = creation.split("\t")[3] ?? "";
+      return detachedSessionError(creation, cause) ?? detachedServerError(exitUnattached, cause);
+    },
     resolve: (snapshot, lines) => {
-      const identity = requireIdentity(lines, "new-session");
-      return found(snapshot.sessions.first({ id: identity }), "new-session", identity);
+      const creation = requireIdentity(lines, "new-session");
+      const [identity = ""] = creation.split("\t");
+      const session = snapshot.sessions.first({ id: identity });
+      if (session === undefined) {
+        const error = detachedSessionError(creation);
+        if (error !== undefined) throw error;
+      }
+      return found(session, "new-session", identity);
     },
   };
 }

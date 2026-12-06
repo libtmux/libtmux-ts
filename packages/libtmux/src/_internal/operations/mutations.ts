@@ -42,11 +42,18 @@ import { buildServerSnapshot } from "./snapshot.js";
 async function runPlan<T>(
   server: Server,
   runtime: RuntimeContext,
-  plan: PlannedOperation<T>,
+  plan: PlannedOperation<T> & {
+    explainSnapshotFailure?: (cause: unknown, lines: readonly string[]) => unknown;
+  },
   options: CommandOptions = {},
 ): Promise<T> {
   const lines = await runCommand(runtime, plan.argv, options);
-  return plan.resolve(await buildServerSnapshot(server, runtime, options.signal), lines);
+  const snapshot = await buildServerSnapshot(server, runtime, options.signal).catch(
+    (error: unknown) => {
+      throw plan.explainSnapshotFailure?.(error, lines) ?? error;
+    },
+  );
+  return plan.resolve(snapshot, lines);
 }
 
 export function newSession(

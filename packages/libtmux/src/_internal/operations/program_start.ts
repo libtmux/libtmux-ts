@@ -26,7 +26,14 @@ import { lastObservedDaemon, type RuntimeContext } from "../runtime/context.js";
 import { requireOnServer } from "../runtime/live_handle.js";
 import { capabilitySince, hasCapability } from "../support/capabilities.js";
 import { acquireServerGraph } from "./acquire.js";
-import { executableTmuxVersion, isColdEndpoint, runCommand, runCommands } from "./command.js";
+import {
+  executableTmuxVersion,
+  isColdEndpoint,
+  isServerGone,
+  runCommand,
+  runCommands,
+} from "./command.js";
+import { detachedServerError, EXIT_UNATTACHED_FORMAT } from "./detached_session.js";
 import {
   cancelled,
   drainChannel,
@@ -191,13 +198,18 @@ function arming(
   ];
 }
 
+interface CreatedSession {
+  readonly paneId: string;
+  readonly exitUnattached: string;
+}
+
 /** Create the session whose dead placeholder pane the program will be respawned into. */
 async function createSession(
   runtime: RuntimeContext,
   sessionName: string,
   spawn: SpawnOptions,
   arm: (target: string, owned: Owned) => string[][],
-): Promise<string> {
+): Promise<CreatedSession> {
   const target = `=${sessionName}:`;
   const [line = ""] = await runCommands(runtime, [
     [
@@ -205,7 +217,7 @@ async function createSession(
       "-d",
       "-P",
       "-F",
-      "#{pane_id} #{pid} #{start_time}",
+      `#{pane_id} #{pid} #{start_time} ${EXIT_UNATTACHED_FORMAT}`,
       "-s",
       sessionName,
       ...(spawn.width === undefined ? [] : ["-x", String(spawn.width)]),
@@ -229,13 +241,15 @@ async function createSession(
     ],
     ...arm(target, { kind: "session", target: `=${sessionName}` }),
   ]);
-  const [paneId = "", pid = "", startTime = ""] = line.split(" ");
+  const [paneId = "", pid = "", startTime = "", exitUnattached = ""] = line.split(" ");
   const seen = lastObservedDaemon(runtime);
   // new-session started a server where the last one exited; the ids sent next are its.
   if (seen !== undefined && (seen.pid !== pid || seen.startTime !== startTime)) {
-    await acquireServerGraph(runtime);
+    await acquireServerGraph(runtime).catch((error: unknown) => {
+      throw detachedServerError(exitUnattached, error);
+    });
   }
-  return paneId;
+  return { exitUnattached, paneId };
 }
 
 /** The placeholder's pane beside `from`, in its session and directory, and what to remove. */
@@ -343,11 +357,7 @@ function wrapped(
  */
 async function requireShared(runtime: RuntimeContext, directory: string): Promise<void> {
   const probe = join(directory, "shared");
-  await runCommand(runtime, [
-    "run-shell",
-    "--",
-    literalDirectory(`: > ${shellQuote(probe)}`),
-  ]).catch(() => undefined);
+  await runCommand(runtime, ["run-shell", "--", literalDirectory(`: > ${shellQuote(probe)}`)]);
   if (!(await exists(probe))) {
     throw new ServerNotLocalError(
       "stream, input and separateStderr need a tmux server that shares this process's temporary directory: a file its shell wrote there never arrived",
@@ -464,14 +474,6 @@ async function confirmStarted(
   if (timedOut) throw new LibTmuxError(`tmux did not start the program in ${paneId}`);
 }
 
-/** Whether a command failed because the server exited under it, or had already. */
-function serverWentAway(error: unknown): boolean {
-  return (
-    isColdEndpoint(error) ||
-    (error instanceof TmuxTransportError && error.message.endsWith("server exited unexpectedly"))
-  );
-}
-
 /** Refuse a tmux below 3.8; on a cold socket, the executable that will start the server answers. */
 async function requireProgramRun(runtime: RuntimeContext, mayStart: boolean): Promise<void> {
   const tmuxVersion = await runtime.capabilities.bind().then(
@@ -544,6 +546,7 @@ export async function spawnProgram(
   let lease: Lease | undefined;
   let owned: Owned | undefined;
   let paneId: string | undefined;
+  let exitUnattached = "";
   try {
     files = await runFiles(spawn);
     const orphanAfterMs =
@@ -563,12 +566,15 @@ export async function spawnProgram(
       owned = { kind: "session", target: `=${sessionName}` };
       // A run that removed its server's last session leaves the server exiting, and this
       // new-session can meet it on the way out; nothing it made survives that, so try again.
-      paneId = await createSession(runtime, sessionName, spawn, arm).catch(
-        async (error: unknown) => {
-          if (!serverWentAway(error)) throw error;
-          return createSession(runtime, sessionName, spawn, arm);
-        },
-      );
+      ({ paneId, exitUnattached } = await createSession(
+        runtime,
+        sessionName,
+        spawn,
+        arm,
+      ).catch<CreatedSession>(async (error: unknown) => {
+        if (!isServerGone(error)) throw error;
+        return createSession(runtime, sessionName, spawn, arm);
+      }));
     } else {
       ({ owned, paneId, sessionName } = await createBeside(
         runtime,
@@ -647,7 +653,7 @@ export async function spawnProgram(
     if (files !== undefined) {
       await rm(files.directory, { force: true, recursive: true }).catch(() => undefined);
     }
-    throw error;
+    throw detachedServerError(exitUnattached, error);
   }
 }
 
