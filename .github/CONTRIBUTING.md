@@ -75,9 +75,10 @@ $ just nuke
 
 ### Select a socket for development commands
 
-In a trusted checkout, `mise exec -- <command>` supplies a socket name based
-on that worktree’s directory. A shell-supplied `LIBTMUX_SOCKET` overrides the
-default. Set `LIBTMUX_SOCKET_PATH` to select an absolute socket path. A path
+In a trusted checkout, `mise exec -- <command>` selects a socket from a hash
+of the worktree’s full path. Checkouts with the same directory name get
+different sockets. Run `mise exec -- printenv LIBTMUX_SOCKET` to read the
+name. A shell-supplied `LIBTMUX_SOCKET` overrides the default. Set `LIBTMUX_SOCKET_PATH` to select an absolute socket path. A path
 takes precedence over a name. Put per-machine values in the root `.env` or
 `.env.local`.
 
