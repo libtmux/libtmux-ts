@@ -195,7 +195,9 @@ async function waitForSettlement(
     }
     if (tail === undefined) {
       // eslint-disable-next-line no-await-in-loop -- streamless settlement polls after each sample.
-      await delay(SETTLEMENT_POLL_MS, undefined, { ref: false, signal }).catch(() => undefined);
+      await delay<void>(SETTLEMENT_POLL_MS, undefined, { ref: false, signal }).catch(
+        () => undefined,
+      );
     } else {
       try {
         // eslint-disable-next-line no-await-in-loop -- each wait follows the last read.
