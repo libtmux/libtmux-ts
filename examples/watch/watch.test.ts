@@ -1,5 +1,16 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import {
+  deadlineMs,
+  makeTestDirectory,
+  READINESS_DEADLINE_MS,
+  READINESS_POLL_INTERVAL_MS,
+} from "../../packages/libtmux/src/_internal/test/testkit.js";
 import { Server } from "../../packages/libtmux/src/server.js";
+import * as proxy from "../../packages/libtmux/tests/support/fake_tmux.js";
+import * as release from "../../packages/libtmux/tests/support/tmux_release.js";
 import { withServer } from "../test-support/with-server.js";
 import {
   collectPaneOutput,
@@ -9,7 +20,7 @@ import {
   watchWithBackpressure,
 } from "./watch.js";
 
-describe("watch", () => {
+release.describeControl("watch", () => {
   test("the watch example observes a window opening", async () => {
     await withServer(async (fixture) => {
       const server = new Server({
@@ -25,25 +36,49 @@ describe("watch", () => {
   }, 60_000);
 
   test("follows a pane until its marker arrives", async () => {
-    await withServer(async (fixture) => {
-      const server = new Server({
-        environment: fixture.controllerEnvironment,
-        socketPath: fixture.socketPath,
-        tmuxBin: fixture.tmuxExecutable,
+    const tools = await makeTestDirectory("ltx-watch-attach-");
+    try {
+      await withServer(async (fixture) => {
+        const tmuxBin = await proxy.writeTmuxProxy(join(tools, "tmux"), {
+          tmux: fixture.tmuxExecutable,
+          rules: [
+            {
+              when: "(?:^| )-C attach-session(?: |$)",
+              sleepSeconds: 0.8,
+              passThrough: true,
+            },
+          ],
+        });
+        const server = new Server({
+          environment: fixture.controllerEnvironment,
+          socketPath: fixture.socketPath,
+          tmuxBin,
+        });
+        const session = (await server.sessions()).one({
+          id: fixture.sessionId,
+        });
+        const collected = collectPaneOutput(server, "example-marker");
+        void collected.catch(() => undefined);
+
+        const deadline = performance.now() + deadlineMs(READINESS_DEADLINE_MS);
+        for (;;) {
+          // eslint-disable-next-line no-await-in-loop -- Wait for attachment.
+          if ((await server.clients()).exists({ controlMode: true })) break;
+          if (performance.now() >= deadline) {
+            throw new Error("the example's control client did not attach");
+          }
+          // eslint-disable-next-line no-await-in-loop -- Pace client checks.
+          await delay(READINESS_POLL_INTERVAL_MS);
+        }
+
+        await session.newWindow({
+          shellCommand: "printf 'example-marker\\n'; sleep 5",
+        });
+        expect(await collected).toContain("example-marker");
       });
-
-      const collected = collectPaneOutput(server, "example-marker");
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      await fixture.executeText([
-        "new-window",
-        "-d",
-        "-t",
-        "examples:",
-        "printf 'example-marker\\n'; sleep 5",
-      ]);
-
-      expect(await collected).toContain("example-marker");
-    });
+    } finally {
+      await rm(tools, { force: true, recursive: true });
+    }
   }, 60_000);
 
   test("the pause-after example reports a pause and its resume", async () => {

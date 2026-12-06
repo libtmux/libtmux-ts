@@ -68,6 +68,9 @@ The four release archives contain the local documents targeted by their README
 links. Package checks verify those links and Markdown anchors directly in the
 packed tarballs. (#274)
 
+The pane-output example test waits for its control client to attach before the
+writer emits the marker. (#291)
+
 The Linux Bun checks now allow 35 minutes for runner setup and package tests.
 (#309)
 
