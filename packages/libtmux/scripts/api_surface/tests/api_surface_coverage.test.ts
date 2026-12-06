@@ -164,14 +164,21 @@ describe("api surface coverage", () => {
     expect(handles.filter((name) => !parsed.has(name))).toEqual([]);
   });
 
-  test("retains the mapped return type of a member with a body", async () => {
-    const server = (await readApiSurface()).find((entry) => entry.name === "Server");
-    const batch = server?.members.find(({ name }) => name === "batch");
-
-    expect(batch?.signature).toContain(
-      "-readonly [K in keyof T]: T[K] extends PlannedOperation<infer R> ? R : never;",
+  test("retains the mapped return type of a member with a body", () => {
+    const [entry] = classesOf(
+      `export class Planner {
+  results<T>(): Promise<{
+    -readonly [K in keyof T]: T[K];
+  }> {
+    throw new Error("fixture");
+  }
+}`,
+      "src/planner.ts",
     );
-    expect(batch?.signature).toEndWith("}>");
+
+    expect(entry?.members[0]?.signature).toBe(
+      "results<T>(): Promise<{ -readonly [K in keyof T]: T[K]; }>",
+    );
   });
 
   test("keeps every root overload and omits its implementation", async () => {
