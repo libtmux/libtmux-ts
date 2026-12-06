@@ -44,18 +44,21 @@ const refusal = (run: () => unknown): string => {
 };
 
 describe("the events", () => {
-  test("a branch push, a tag push, and a pull request run only the first and last release", () => {
+  test("a branch push, a tag push, and a pull request run the floor tmux lane and newest tmux on primary Bun", () => {
     for (const input of [
       push,
       { event: "push", ref: "refs/tags/v0.1.3" },
       { event: "pull_request", ref: "refs/pull/7/merge" },
     ]) {
       const plan = planCi(matrix, input);
-      expect(plan.lanes.map((lane) => lane["tmux-version"])).toEqual(["3.3a", "3.8"]);
+      expect(plan.lanes.map((lane) => lane["tmux-version"])).toEqual(["3.3a"]);
+      expect(plan.latestTmux).toBe("3.8");
       expect(plan.scope).toBe("edges");
       expect(plan.skip).toEqual([]);
       expect(plan.bun).toEqual(["1.3.14", "1.4.0", "1.4.2"]);
-      expect(plan.os).toBe("ubuntu-latest");
+      expect(plan.primaryBun).toBe("1.4.0");
+      expect(plan.compatBun).toEqual(["1.3.14", "1.4.2"]);
+      expect(plan.os).toBe("ubuntu-24.04-arm");
     }
   });
 
@@ -116,12 +119,12 @@ describe("the events", () => {
       tmate: "before-tests",
       tmuxRef: "3.4",
     });
-    expect(plan.lanes.map((lane) => lane["tmux-version"])).toEqual(["3.3a", "3.8"]);
+    expect(plan.lanes.map((lane) => lane["tmux-version"])).toEqual(["3.3a"]);
     expect(
       plan.lanes.every((lane) => lane.tmate === "off" && lane["bun-version"] === "1.4.0"),
     ).toBe(true);
     expect(plan.bun).toEqual(["1.3.14", "1.4.0", "1.4.2"]);
-    expect(plan.os).toBe("ubuntu-latest");
+    expect(plan.os).toBe("ubuntu-24.04-arm");
   });
 
   test("a caller may widen a run but not choose custom", () => {
@@ -134,9 +137,13 @@ describe("the events", () => {
     );
   });
 
-  test("one supported release is its own first and last", () => {
+  test("one supported release skips the duplicate tmux job and single-bun skips compat-bun", () => {
     const single = parseCiMatrix("refused 3.2a\nsupported 3.8\nbun 1.4.0\nlane-bun 1.4.0\n");
-    expect(planCi(single, push).lanes.map((lane) => lane["tmux-version"])).toEqual(["3.8"]);
+    const plan = planCi(single, push);
+    expect(plan.lanes.map((lane) => lane["tmux-version"])).toEqual([]);
+    expect(plan.latestTmux).toBe("3.8");
+    expect(plan.compatBun).toEqual([]);
+    expect(plan.skip).toEqual(["compat-bun", "tmux"]);
   });
 
   test("every event plans at least one tmux job", () => {
@@ -235,8 +242,13 @@ describe("what it refuses", () => {
 
 describe("tmate", () => {
   test("goes to the one lane that runs", () => {
-    const plan = planCi(matrix, dispatch({ scope: "custom", tmate: "on-failure", tmuxRef: "3.8" }));
-    expect(plan.lanes.map((lane) => lane.tmate)).toEqual(["on-failure"]);
+    const customPlan = planCi(
+      matrix,
+      dispatch({ scope: "custom", tmate: "on-failure", tmuxRef: "3.8" }),
+    );
+    expect(customPlan.lanes.map((lane) => lane.tmate)).toEqual(["on-failure"]);
+    const edgesPlan = planCi(matrix, dispatch({ scope: "edges", tmate: "on-failure" }));
+    expect(edgesPlan.lanes.map((lane) => lane.tmate)).toEqual(["on-failure"]);
   });
 
   test.each([
@@ -245,7 +257,6 @@ describe("tmate", () => {
       "two Bun versions",
       dispatch({ bun: "1.4.0,1.4.2", scope: "custom", tmate: "on-failure", tmuxRef: "3.8" }),
     ],
-    ["the edges", dispatch({ scope: "edges", tmate: "on-failure" })],
     ["the whole table", dispatch({ scope: "full", tmate: "on-failure" })],
   ] as const)("is refused for %s", (_name, input) => {
     expect(refusal(() => planCi(matrix, input))).toContain("tmate needs exactly one tmux lane");
@@ -253,11 +264,11 @@ describe("tmate", () => {
 });
 
 describe("the real manifest", () => {
-  test("a pull request runs its first and last supported release", () => {
+  test("a pull request runs its floor tmux lane and newest supported release in Bun lanes", () => {
     const real = parseCiMatrix(readFileSync(join(repositoryRoot, ".github/ci-matrix.txt"), "utf8"));
     const plan = planCi(real, { event: "pull_request" });
-    const edges = real.supported.filter((_, index, all) => index === 0 || index === all.length - 1);
-    expect(plan.lanes.map((lane) => lane["tmux-version"])).toEqual(edges);
+    expect(plan.lanes.map((lane) => lane["tmux-version"])).toEqual(real.supported.slice(0, 1));
+    expect(plan.latestTmux).toBe(real.supported.at(-1) ?? "");
   });
 });
 
@@ -337,8 +348,11 @@ describe("the command", () => {
     );
     expect(outputs.scope).toBe("edges");
     expect(outputs.skip).toBe("");
-    expect(outputs.jobs).toBe("2");
-    expect((JSON.parse(outputs.tmux ?? "[]") as unknown[]).length).toBe(2);
+    expect(outputs.jobs).toBe("1");
+    expect(outputs["primary-bun"]).toBe("1.4.5");
+    expect(JSON.parse(outputs["compat-bun"] ?? "[]")).toEqual(["1.3.14"]);
+    expect(outputs["latest-tmux"]).toBe("3.8");
+    expect((JSON.parse(outputs.tmux ?? "[]") as unknown[]).length).toBe(1);
   });
 
   test("reads its inputs from the environment and refuses a bad one", () => {

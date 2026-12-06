@@ -15,7 +15,7 @@ import { TMUX_REF, fail, validRef, validToolchain, type CiMatrix } from "../ci_m
 
 const COMMIT = /^[0-9a-f]{40}$/u;
 const RELEASE = /^[0-9]+\.[0-9]+[a-z]?$/u;
-const RUNNERS = ["ubuntu-latest", "ubuntu-24.04", "ubuntu-22.04"] as const;
+const RUNNERS = ["ubuntu-24.04-arm", "ubuntu-latest", "ubuntu-24.04", "ubuntu-22.04"] as const;
 const TMATE_MODES = ["off", "before-tests", "on-failure"] as const;
 const SCOPES = ["edges", "full", "custom"] as const;
 
@@ -46,9 +46,12 @@ export interface Lane {
 
 export interface CiPlan {
   readonly bun: readonly string[];
+  readonly compatBun: readonly string[];
   /** The `tmux` legs. */
   readonly lanes: readonly Lane[];
+  readonly latestTmux: string;
   readonly os: string;
+  readonly primaryBun: string;
   readonly scope: Scope;
   /** Jobs the plan leaves out of scope, which may be skipped. */
   readonly skip: readonly string[];
@@ -101,7 +104,7 @@ export function planCi(matrix: CiMatrix, input: PlanInput): CiPlan {
     if (oneOf(["edges", "full"], input.scope, "scope") === "full") scope = "full";
   }
 
-  let os = "ubuntu-latest";
+  let os = "ubuntu-24.04-arm";
   let tmate = "off";
   let bun: readonly string[] = matrix.bun;
   let laneBun: readonly string[] = [matrix.laneBun];
@@ -119,13 +122,15 @@ export function planCi(matrix: CiMatrix, input: PlanInput): CiPlan {
     }
   }
 
+  const primaryBun = bun.includes(matrix.laneBun) ? matrix.laneBun : (bun[0] ?? matrix.laneBun);
+  const compatBun = bun.filter((version) => version !== primaryBun);
+  const latestTmux = matrix.supported.at(-1) ?? "";
+
   let refs: readonly string[] = [];
   switch (scope) {
     case "edges": {
       const first = matrix.supported[0];
-      const last = matrix.supported.at(-1);
-      refs =
-        first === last || first === undefined || last === undefined ? [last ?? ""] : [first, last];
+      refs = matrix.supported.length > 1 && first !== undefined ? [first] : [];
       break;
     }
     case "full":
@@ -168,8 +173,9 @@ export function planCi(matrix: CiMatrix, input: PlanInput): CiPlan {
   }
 
   const skip: string[] = [];
+  if (compatBun.length === 0) skip.push("compat-bun");
   if (lanes.length === 0) skip.push("tmux");
-  return { bun, lanes, os, scope, skip };
+  return { bun, compatBun, lanes, latestTmux, os, primaryBun, scope, skip };
 }
 
 interface NeedResult {

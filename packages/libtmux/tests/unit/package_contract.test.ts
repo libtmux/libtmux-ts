@@ -39,7 +39,8 @@ interface TypeScriptConfig {
 }
 
 const expectedScripts = {
-  build: "bun run generate:check && rm -rf dist && tsc -p tsconfig.build.json",
+  build:
+    'test -n "$LIBTMUX_PREBUILT" && test -d dist || (bun run generate:check && rm -rf dist && tsc -p tsconfig.build.json)',
   capabilities: "bun scripts/emit-capabilities/emit-capabilities.ts --write",
   "capabilities:catalogue": "bun scripts/emit-capabilities/generate-catalogue.ts",
   "capabilities:check": "bun scripts/emit-capabilities/emit-capabilities.ts --check",

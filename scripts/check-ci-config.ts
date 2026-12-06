@@ -320,7 +320,7 @@ if (callScope !== "edges" || verifyJob?.with?.scope !== "edges") {
 // The tmux lanes and the Bun versions come from the plan, which reads
 // .github/ci-matrix.txt: a list written here would be a second one.
 for (const [job, key, output] of [
-  ["gates", "bun-version", "bun-versions"],
+  ["compat-bun", "bun-version", "compat-bun"],
   ["tmux", "include", "tmux"],
 ] as const) {
   const taken = typescriptJobs[job]?.strategy?.matrix?.[key];
