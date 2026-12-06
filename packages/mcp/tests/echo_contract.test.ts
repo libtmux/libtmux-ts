@@ -19,6 +19,7 @@ interface Created {
 
 interface Waited {
   readonly alreadyOnScreen: boolean;
+  readonly cursor: string | null;
   readonly matched: string | null;
   readonly outcome: string;
   readonly output: string;
@@ -133,23 +134,19 @@ for (const waitFirst of [true, false]) {
         const lines = waited.output.trim().split("\n");
         const outputIndex = lines.indexOf(marker);
         expect(outputIndex).toBeGreaterThanOrEqual(0);
-        // A wait started before the send sees the command's own echo in its
-        // stream too; the real output row must come strictly after it in the
-        // captured order — a content check, not a timing one, so it holds up
-        // under parallel-test scheduling jitter that a wall-clock assertion
-        // would not. A wait started after the send never sees that echo at
-        // all (it printed before the wait subscribed), so timing is the only
-        // available discriminator there: the real output is gated behind the
-        // pane's own `sleep 1`, which an instant match on a buffered echo
-        // could not be.
-        const echoIndex = lines.indexOf(`sleep 1; echo ${marker}`);
-        if (waitFirst) {
+        // Polling returns the grid, including the prompt and echoed command.
+        // The live stream sees the echo only when it subscribed before the send.
+        const command = `sleep 1; echo ${marker}`;
+        const echoIndex = lines.findIndex((line) =>
+          waited.cursor === null ? line.endsWith(command) : line === command,
+        );
+        if (waitFirst || waited.cursor === null) {
           expect(echoIndex).toBeGreaterThanOrEqual(0);
           expect(outputIndex).toBeGreaterThan(echoIndex);
         } else {
           expect(echoIndex).toBe(-1);
-          expect(elapsedMs).toBeGreaterThanOrEqual(700);
         }
+        if (!waitFirst) expect(elapsedMs).toBeGreaterThanOrEqual(700);
       });
     });
   }, 15_000);
