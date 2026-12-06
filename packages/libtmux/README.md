@@ -1691,9 +1691,14 @@ Use one deadline and keep each pane's matching line or typed failure. The
 helpers preserve input order, including duplicate panes.
 
 ```ts
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Server, waitForAllPaneText, waitForAnyPaneText } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-group-wait" });
+const directory = await mkdtemp(join(tmpdir(), "ltx-group-wait-"));
+const socketPath = join(directory, "tmux");
+const server = new Server({ socketPath });
 try {
   const work = await server.newSession({
     shellCommand: "printf 'ready\\n'; sleep 30",
@@ -1704,7 +1709,8 @@ try {
   if (first.outcome === "matched") first.match.observation; // "ready"
   all.outcomes[0]?.status; // "complete"
 } finally {
-  await server.kill();
+  if ((await readdir(directory)).includes("tmux")) await server.kill();
+  await rm(directory, { recursive: true });
 }
 ```
 
