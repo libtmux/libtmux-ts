@@ -47,7 +47,6 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 <!-- /toc -->
 
 ## Unreleased
-
 Linux test fixtures now finish cleanup when another worker has already
 removed the same run’s empty owner escrow. (#412)
 
@@ -105,6 +104,9 @@ still starting. (#300)
 - Run the quickstart, capture, agent, and workspace examples on a tmux server
   lent by the docs arena. Each artifact reports the daemon PID, socket, and
   challenge for verification. (#10)
+
+The workspace CLI editor fixture publishes its complete PID before the test
+interrupts the CLI and checks that the editor exits on Linux. (#344)
 
 ## 0.1.4 (2026-11-22)
 
