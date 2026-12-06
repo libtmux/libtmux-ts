@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Server } from "../../packages/libtmux/src/server.js";
+import { writeTmuxProxy } from "../../packages/libtmux/tests/support/fake_tmux.js";
+import { tmuxAtLeast } from "../../packages/libtmux/tests/support/tmux_release.js";
 import { withServer } from "../test-support/with-server.js";
 import {
   collectPaneOutput,
@@ -10,6 +16,77 @@ import {
 } from "./watch.js";
 
 describe("watch", () => {
+  test.skipIf(!tmuxAtLeast("3.7"))(
+    "the README recipe sees the worker open and removes its private directory",
+    async () => {
+      const directory = await mkdtemp(join(tmpdir(), "ltx-watch-example-test-"));
+      try {
+        const source = fileURLToPath(new URL("./watch-window.ts", import.meta.url));
+        const child = await Bun.$`${process.execPath} ${source}`
+          .env({ ...process.env, TMPDIR: directory })
+          .quiet()
+          .nothrow();
+
+        expect(child.exitCode, child.stderr.toString()).toBe(0);
+        expect(child.text().trim()).toBe("window-add\nREADY");
+        expect(await readdir(directory)).toEqual([]);
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    },
+    30_000,
+  );
+
+  test.skipIf(!tmuxAtLeast("3.7"))(
+    "the README recipe preserves its socket when tmux refuses shutdown",
+    async () => {
+      const tmux = Bun.which("tmux");
+      if (tmux === null) throw new Error("tmux is required to test shutdown");
+      const directory = await mkdtemp(join(tmpdir(), "ltx-watch-refusal-test-"));
+      const recovery = join(directory, "r");
+      try {
+        // A daemon guard can put kill-server inside one serialized argument.
+        await writeTmuxProxy(join(directory, "tmux"), {
+          tmux,
+          rules: [
+            {
+              when: "\\bkill-server\\b",
+              exit: 1,
+              stderr: "test refused watch shutdown",
+              linkSocketTo: recovery,
+            },
+          ],
+        });
+        const source = fileURLToPath(new URL("./watch-window.ts", import.meta.url));
+        const child = await Bun.$`${process.execPath} ${source}`
+          .env({
+            ...process.env,
+            PATH: `${directory}:${process.env["PATH"] ?? ""}`,
+            TMPDIR: directory,
+          })
+          .quiet()
+          .nothrow();
+
+        expect(child.exitCode).toBe(1);
+        expect(child.text().trim()).toBe("window-add\nREADY");
+        expect(child.stderr.toString()).toContain("test refused watch shutdown");
+        const retained = (await readdir(directory)).find((entry) =>
+          entry.startsWith("ltx-watch-example-"),
+        );
+        if (retained === undefined) throw new Error("the example removed its socket");
+        const socketPath = join(directory, retained, "s");
+        const server = new Server({ socketPath, tmuxBin: tmux });
+        expect((await server.snapshot()).sessions.one().name).toBe("work");
+      } finally {
+        if ((await readdir(directory)).includes("r")) {
+          await Bun.$`${tmux} -S ${recovery} kill-server`.quiet();
+        }
+        await rm(directory, { recursive: true, force: true });
+      }
+    },
+    30_000,
+  );
+
   test("the watch example observes a window opening", async () => {
     await withServer(async (fixture) => {
       const server = new Server({
