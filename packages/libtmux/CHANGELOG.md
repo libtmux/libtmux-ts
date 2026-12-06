@@ -54,6 +54,10 @@ Entries of that kind from before it existed are listed below.
   titles. `startDirectory` preserves `#` when creating a session, window or
   pane and when respawning a window or pane. (#288)
 
+`PaneSet` captures text or sends keys across an ordered collection of panes.
+Each input slot receives an outcome, including duplicate targets. Bounded
+concurrent work retains completed outcomes on cancellation. (#172)
+
 ### `libtmux`
 
 `Pane.historyAdded`, `Pane.historyCollected`, `Pane.historyGeneration`,
@@ -134,6 +138,10 @@ when the pane's application enables them. It also accepts `timeoutMs` and
 
 `Window.resize` documents the switch to manual sizing and how to restore the
 inherited policy. (#345)
+
+`PaneSet` outcomes narrow by status. A complete capture provides its lines
+and native reply. A complete send provides its reply and an `undefined`
+value. (#172)
 
 ### Fixed
 

@@ -807,6 +807,29 @@ await pane.displayMessage("#{pane_current_command}");
 `Pane.captureBounded` keeps the newest rows of the requested range within the
 row and byte limits.
 
+Use `PaneSet` when every requested slot needs its own result, including
+duplicate panes and panes that disappear:
+
+```ts
+import { PaneSet } from "libtmux";
+
+const group = new PaneSet([pane, pane], { concurrency: 2 });
+const captures = await group.capture({ start: -100 });
+const text = captures.map((slot) =>
+  slot.status === "complete" ? slot.value.join("\n") : undefined,
+);
+const submissions = await group.sendKeys("go", { literal: true });
+```
+
+Captures are separate samples. A `complete` slot carries the tmux reply and
+its value. For `capture`, the value is the captured lines. For `sendKeys`,
+the value is `undefined` and the reply acknowledges submission.
+
+Unsuccessful slots report a reason and retain the original error when
+available. An interrupted submission can be `unknown`. The group never
+retries it.
+See [group limits and cancellation](docs/contracts.md#pane-groups).
+
 ### [`Pane.pasteBuffer`][ref-pane-pastebuffer]: paste multiline text
 
 Fill a named buffer with [`Server.setBuffer`][ref-server-setbuffer]. The
@@ -2378,7 +2401,7 @@ $ npx -y @libtmux/workspace-cli@0.1.4 load ./workspace.yaml \
 The root export carries the everyday handle, query, operation, error, and
 constant surface. Each model is also its own subpath:
 
-- `libtmux/server`, `libtmux/session`, `libtmux/window`, `libtmux/pane`,
+- `libtmux/server`, `libtmux/session`, `libtmux/window`, `libtmux/pane`, `libtmux/pane-set`,
   `libtmux/program`, `libtmux/client` and `libtmux/selection`.
 - `libtmux/constants`, `libtmux/common` and `libtmux/errors`, as supporting
   subpaths.
