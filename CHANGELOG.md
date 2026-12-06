@@ -60,6 +60,12 @@ The Linux Bun checks now allow 35 minutes for runner setup and package tests.
 The Linux and Node test suites now verify command deadlines independently of a
 fresh client’s initial tmux version probe. (#311)
 
+### Examples
+
+`examples/quickstart/quickstart.ts` runs directly on Bun and on Node 22.18 or
+newer. It creates a private server, prints the window rename and cleans up its
+socket. (#336)
+
 ## 0.1.4 (2026-11-22)
 
 Versions: `libtmux` 0.1.4, `@libtmux/mcp` 0.1.4, `@libtmux/workspace` 0.1.4 and
