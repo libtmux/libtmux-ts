@@ -142,18 +142,15 @@ export async function showResolvedOptions(
   commandOptions: CommandOptions = {},
 ): Promise<ReadonlyMap<string, string>> {
   const targetArgs = target == null ? [] : ["-t", target];
-  const own = ["show-options", "-A", ...scopeArguments(scope), ...targetArgs];
   // A bare dash cannot be an option record, which starts with a name.
   const boundary = "-";
-  const commands =
-    scope === "server"
-      ? [own]
-      : [
-          ["show-options", "-g", ...scopeArguments(scope === "session" ? "session" : "window")],
-          ...(scope === "pane" ? [["show-options", "-w", ...targetArgs]] : []),
-          ["display-message", "-p", "--", boundary],
-          own,
-        ];
+  const commands: (readonly string[])[] = [];
+  if (scope !== "server") {
+    commands.push(["show-options", "-g", ...scopeArguments(scope === "pane" ? "window" : scope)]);
+    if (scope === "pane") commands.push(["show-options", "-w", ...targetArgs]);
+    commands.push(["display-message", "-p", "--", boundary]);
+  }
+  commands.push(["show-options", "-A", ...scopeArguments(scope), ...targetArgs]);
   const lines = await runCommands(runtime, commands, commandOptions);
 
   const options = new Map<string, string>();
