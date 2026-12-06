@@ -67,6 +67,9 @@ bootstrap client now preserves the UTF-8 launch frame. (#348)
   lent by the docs arena. Each artifact reports the daemon PID, socket, and
   challenge for verification. (#10)
 
+Linux test fixtures now finish cleanup when another worker has already
+removed the same run’s empty owner escrow. (#412)
+
 The Linux workflow runs its test commands beside an outer private tmux server
 and checks that they leave its socket and sessions alone. (#143)
 
