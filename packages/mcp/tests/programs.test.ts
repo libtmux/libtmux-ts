@@ -26,7 +26,7 @@ interface Read {
   readonly text: string;
 }
 
-const testProgram = tmuxReaches("3.8") ? test : test.skip;
+const testProgram = tmuxReaches("3.8") ? test.concurrent : test.skip;
 type Call = (request: { name: string; arguments: Record<string, unknown> }) => Promise<unknown>;
 
 async function programSessions(call: Call): Promise<string[]> {

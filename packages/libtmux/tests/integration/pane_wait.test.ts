@@ -77,9 +77,11 @@ const MARKED_BASH =
   "bash --norc --noprofile -i";
 
 const supported = tmuxReaches("3.8");
-const testWait = supported ? test : test.skip;
+const testWait = supported ? test.concurrent : test.skip;
 const testMarked =
-  supported && spawnSync("sh", ["-c", "command -v bash"]).status === 0 ? test : test.skip;
+  supported && spawnSync("sh", ["-c", "command -v bash"]).status === 0
+    ? test.concurrent
+    : test.skip;
 
 async function withDelayedTextPane(
   command: string,
@@ -110,7 +112,7 @@ async function withDelayedTextPane(
 }
 
 describe("pane waits", () => {
-  test("times an unchanged visible sample and reports which state was compared", async () => {
+  test.concurrent("times an unchanged visible sample and reports which state was compared", async () => {
     await withServer(async (server) => {
       const pane = await paneRunning(
         server,
@@ -140,7 +142,7 @@ describe("pane waits", () => {
     });
   }, 40_000);
 
-  test("a pane moved to another session keeps a working stability wait on its original handle", async () => {
+  test.concurrent("a pane moved to another session keeps a working stability wait on its original handle", async () => {
     await withServer(async (server) => {
       const pane = await paneRunning(server, "from", "printf 'constant\n'; read -r hold");
       const to = await server.newSession({ name: "to", shellCommand: "cat" });
@@ -199,7 +201,7 @@ describe("pane waits", () => {
     );
   }
 
-  test("stops a stability wait without changing the pane", async () => {
+  test.concurrent("stops a stability wait without changing the pane", async () => {
     await withServer(async (server) => {
       const pane = await paneRunning(server, "cancel-stability", "cat");
       const caller = new AbortController();
@@ -219,7 +221,7 @@ describe("pane waits", () => {
     });
   }, 40_000);
 
-  test("refuses exit and command waits below tmux 3.8", async () => {
+  test.concurrent("refuses exit and command waits below tmux 3.8", async () => {
     await withServer(async (server) => {
       if (supported) return;
       const pane = await paneRunning(server, "old", "sleep 30");
@@ -446,7 +448,7 @@ describe("pane waits", () => {
     40_000,
   );
 
-  test("finds visible, future and wrapped text on supported tmux releases", async () => {
+  test.concurrent("finds visible, future and wrapped text on supported tmux releases", async () => {
     await withServer(async (server) => {
       const wide = `${"a".repeat(30)}${"b".repeat(30)}tail`;
       const session = await server.newSession({
@@ -505,7 +507,7 @@ describe("pane waits", () => {
     40_000,
   );
 
-  test("a text wait gives up, is cancelled, and stops at a dead pane", async () => {
+  test.concurrent("a text wait gives up, is cancelled, and stops at a dead pane", async () => {
     await withServer(async (server) => {
       const pane = await paneRunning(server, "quiet", "sleep 30");
       await expect(pane.waitForText("never", { timeoutMs: 300 })).rejects.toBeInstanceOf(
