@@ -9,10 +9,12 @@ import {
   TestServer,
   makeTestDirectory,
 } from "../../src/_internal/test/testkit.js";
+import type { TmuxInvocationObserver } from "../../src/common.js";
 import {
   LibTmuxError,
   ObjectNotFoundError,
   TmuxTransportError,
+  TmuxServerRestartedError,
   VersionTooLowError,
   WaitTimeoutError,
 } from "../../src/errors.js";
@@ -20,7 +22,10 @@ import type { Pane } from "../../src/pane.js";
 import { Server } from "../../src/server.js";
 import { tmuxReaches } from "../support/tmux_release.js";
 
-async function withServer(body: (server: Server) => Promise<void>): Promise<void> {
+async function withServer(
+  body: (server: Server, fixture: TestServer) => Promise<void>,
+  onInvocation?: TmuxInvocationObserver,
+): Promise<void> {
   const parent = await makeTestDirectory("ltx-pane-wait-");
   const published = process.env.LIBTMUX_TEST_RUN_ROOT;
   const runRoot = published ?? join(parent, "run-root");
@@ -32,11 +37,12 @@ async function withServer(body: (server: Server) => Promise<void>): Promise<void
         const fixture = await TestServer.create({ runRoot, sessionName: "pane-wait" });
         const server = new Server({
           environment: fixture.controllerEnvironment,
+          ...(onInvocation === undefined ? {} : { onInvocation }),
           socketPath: fixture.socketPath,
           tmuxBin: fixture.tmuxExecutable,
         });
         await runWithCleanup(
-          () => body(server),
+          () => body(server, fixture),
           () => fixture.dispose(),
         );
       },
@@ -81,6 +87,100 @@ const testMarked =
   supported && spawnSync("sh", ["-c", "command -v bash"]).status === 0 ? test : test.skip;
 
 describe("pane waits", () => {
+  test("returns the captured screen that satisfies presence or absence", async () => {
+    await withServer(async (server) => {
+      const pane = await paneRunning(
+        server,
+        "observed",
+        "stty -echo; printf 'region west\\n'; read -r redraw; printf '\\033[2J\\033[Hregion east\\n'; read -r keep",
+      );
+      const west = await pane.waitForCapture(
+        { present: "region west" },
+        { capture: { joinWrapped: true }, timeoutMs: 5_000 },
+      );
+      expect(west).toMatchObject({
+        paneId: pane.id,
+        lines: ["region west"],
+        capture: { joinWrapped: true },
+      });
+      expect(west.startedAt).toBeLessThanOrEqual(west.observedAt);
+      expect(Object.isFrozen(west.lines)).toBe(true);
+
+      await pane.resize({ width: 30 });
+      await pane.sendKeys("redraw", { literal: true });
+      const east = await pane.waitForCapture({ present: "region east" }, { timeoutMs: 5_000 });
+      const cleared = await pane.waitForCapture({ absent: "region west" }, { timeoutMs: 5_000 });
+      expect(cleared.lines).toEqual(east.lines);
+      expect(cleared.observedAt).toBeGreaterThanOrEqual(west.observedAt);
+    });
+  }, 40_000);
+
+  test("retains capture observations on timeout and cancellation", async () => {
+    await withServer(async (server) => {
+      const pane = await paneRunning(server, "diagnostic", "cat");
+      await pane.sendKeys("type-ahead", { enter: false, literal: true });
+      await pane.waitForCapture({ present: "type-ahead" }, { timeoutMs: 5_000 });
+
+      const deadline = pane.waitForCapture(
+        { absent: "type-ahead" },
+        { capture: { joinWrapped: true }, timeoutMs: 350 },
+      );
+      await expect(deadline).rejects.toMatchObject({
+        cause: expect.any(WaitTimeoutError),
+        code: "PaneCaptureWaitError",
+        lastObservation: {
+          capture: { joinWrapped: true },
+          lines: ["type-ahead"],
+          paneId: pane.id,
+        },
+      });
+
+      await expect(
+        pane.waitForCapture({ present: "missing" }, { signal: AbortSignal.timeout(350) }),
+      ).rejects.toMatchObject({
+        cause: { kind: "cancelled" },
+        lastObservation: { lines: ["type-ahead"], paneId: pane.id },
+      });
+      await pane.kill();
+      await expect(
+        pane.waitForCapture({ absent: "type-ahead" }, { timeoutMs: 5_000 }),
+      ).rejects.toMatchObject({ cause: expect.any(ObjectNotFoundError) });
+    });
+  }, 40_000);
+
+  test("rejects a replacement daemon while retaining the original sample", async () => {
+    const captured = Promise.withResolvers<void>();
+    await withServer(
+      async (server, fixture) => {
+        const pane = (await server.snapshot()).panes.one();
+        const waiting = pane
+          .waitForCapture(
+            { present: "replacement screen" },
+            { pollIntervalMs: 1_200, timeoutMs: 10_000 },
+          )
+          .catch((error: unknown) => error);
+        const deadline = setTimeout(() => captured.reject(new Error("no initial capture")), 5_000);
+        try {
+          await captured.promise;
+        } finally {
+          clearTimeout(deadline);
+        }
+        await fixture.replace("observation-replacement");
+        const replacement = (await server.snapshot()).panes.one();
+        expect(replacement.id).toBe(pane.id);
+        await replacement.sendKeys("printf 'replacement screen\\n'", { literal: true });
+
+        expect(await waiting).toMatchObject({
+          cause: expect.any(TmuxServerRestartedError),
+          lastObservation: { paneId: pane.id },
+        });
+      },
+      ({ commands }) => {
+        if (commands.some(([name]) => name === "capture-pane")) captured.resolve();
+      },
+    );
+  }, 40_000);
+
   test("refuse below tmux 3.8", async () => {
     await withServer(async (server) => {
       if (supported) return;

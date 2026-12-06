@@ -75,6 +75,10 @@ elements. (#225)
   ranges and history offsets. The method replaces the bounded capture
   helpers from `libtmux/shell-command`. (#289)
 
+- `Pane.waitForCapture` returns the screen sample that matched a literal
+  presence or absence check. `PaneCaptureWaitError` carries the cause and
+  the last successful sample, when available. (#318)
+
 `Server.kill()` waits for the original daemon to leave the endpoint. An
 immediate new session can reuse the socket. A confirmation timeout after the
 native reply reports `delivery: "replied"`. (#333)

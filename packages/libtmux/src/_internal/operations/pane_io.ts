@@ -10,7 +10,7 @@ import type { RuntimeContext } from "../runtime/context.js";
 import { timerDuration } from "../timing.js";
 import { quoteCommand } from "../transport/lexer.js";
 import { uniqueUnknownCommand } from "../transport/refusal.js";
-import { runCommand, runCommands } from "./command.js";
+import { runCommand, runCommands, type PinnedCommandOptions } from "./command.js";
 
 /**
  * Send keys to a pane.
@@ -68,7 +68,7 @@ function captureLines(lines: readonly string[]): readonly string[] {
 export async function capturePane(
   runtime: RuntimeContext,
   paneId: string | null,
-  options: CaptureOptions = {},
+  options: CaptureOptions & Pick<PinnedCommandOptions, "daemon"> = {},
 ): Promise<readonly string[]> {
   return captureLines(await runCommand(runtime, captureArguments(paneId, options), options));
 }
