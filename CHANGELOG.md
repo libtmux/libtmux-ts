@@ -97,6 +97,9 @@ CI installs tmux with `libtmux/setup-tmux`, using prebuilt release binaries
 where available. The contributor guide shows how to install local tmux
 versions with `libtmux/mise-tmux`. (#278)
 
+The CLI tests cover a successful workspace load that warns while its shell is
+still starting. (#300)
+
 ### Development
 
 - Run the quickstart, capture, agent, and workspace examples on a tmux server
