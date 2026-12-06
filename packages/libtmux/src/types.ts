@@ -1051,7 +1051,8 @@ export type HookBindingName<Scope extends HookScope = HookScope> =
  * import { hookNames } from "libtmux";
  * const paneHooks = hookNames("pane", await server.version());
  * if (paneHooks.includes("pane-title-changed")) {
- *   await pane.setHook("pane-title-changed", "display-message 'title changed'");
+ *   const command = "display-message 'title changed'";
+ *   await pane.setHook("pane-title-changed", command);
  * }
  * ```
  */
