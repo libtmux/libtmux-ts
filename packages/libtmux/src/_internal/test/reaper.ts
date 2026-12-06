@@ -12,6 +12,7 @@ import {
   deadlineMs,
 } from "./deadlines.js";
 import {
+  EmptyDaemonEvidenceError,
   assertExactProcessLaunch,
   controllerEnvironment,
   preflightReservation,
@@ -422,7 +423,7 @@ async function discoverLaunchingDaemon(
   return preflightReservation(capability);
 }
 
-/** A missing `/proc` entry only settles cleanup after the recorded process exits. */
+/** Confirm the recorded process exited when its proc evidence disappears or reads empty. */
 async function checkDaemonEvidence(
   daemon: DaemonIdentity,
   check: () => Promise<unknown>,
@@ -431,13 +432,14 @@ async function checkDaemonEvidence(
     await check();
     return true;
   } catch (error) {
-    if (
-      (!isErrno(error, "ENOENT") && !isErrno(error, "ESRCH")) ||
-      !(await awaitProcessExit(daemon, deadlineMs(DAEMON_REAPED_DEADLINE_MS)))
-    ) {
-      throw error;
+    const unavailable =
+      error instanceof EmptyDaemonEvidenceError ||
+      isErrno(error, "ENOENT") ||
+      isErrno(error, "ESRCH");
+    if (unavailable && (await awaitProcessExit(daemon, deadlineMs(DAEMON_REAPED_DEADLINE_MS)))) {
+      return false;
     }
-    return false;
+    throw error;
   }
 }
 

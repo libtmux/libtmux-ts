@@ -213,17 +213,39 @@ describe("TestServer cleanup", () => {
   }
 
   test.each([
-    ["releases the fixture if tmux exits during launch authentication", 1, true],
-    ["releases the fixture if tmux exits during socket authentication", 2, true],
-    ["retains the fixture if launch evidence is missing while tmux is live", 1, false],
+    [
+      "releases the fixture if tmux exits during launch authentication",
+      "environ",
+      1,
+      "missing",
+      true,
+    ],
+    [
+      "releases the fixture if tmux exits during socket authentication",
+      "environ",
+      2,
+      "missing",
+      true,
+    ],
+    [
+      "retains the fixture if launch evidence is missing while tmux is live",
+      "environ",
+      1,
+      "missing",
+      false,
+    ],
+    ["releases an exited fixture with an empty command line", "cmdline", 1, "empty", true],
+    ["releases an exited fixture with an empty environment", "environ", 2, "empty", true],
+    ["retains a live fixture with an empty command line", "cmdline", 1, "empty", false],
+    ["rejects a truncated command line after the fixture exits", "cmdline", 1, "truncated", true],
   ] as const)(
     "%s",
-    async (_description, failingRead, exits) => {
+    async (_description, entry, failingRead, result, exits) => {
       const { parent, root } = await createIsolatedRunRoot("proc-exit");
       try {
         const server = await TestServer.create({ runRoot: root });
         const pid = server.daemonIdentity.pid;
-        const evidence = `/proc/${String(pid)}/environ`;
+        const evidence = `/proc/${String(pid)}/${entry}`;
         const before = await readProcessIdentity(pid);
         expect(before).toBeDefined();
         const record = await readFile(server.recordPath, "utf8");
@@ -233,11 +255,15 @@ describe("TestServer cleanup", () => {
         let missing = false;
         const observeRead = async (...args: Parameters<typeof readFile>) => {
           if (args[0] !== evidence || ++reads !== failingRead) return read(...args);
+          if (exits) {
+            await server.executeRaw(["kill-server"]);
+            await waitForPathAbsent(evidence);
+          }
+          if (result === "empty") return Buffer.alloc(0);
+          if (result === "truncated") return Buffer.from("tmux");
           if (!exits) {
             throw Object.assign(new Error("unavailable fixture environment"), { code: "ENOENT" });
           }
-          await server.executeRaw(["kill-server"]);
-          await waitForPathAbsent(evidence);
           try {
             return await read(...args);
           } catch (error) {
@@ -251,16 +277,26 @@ describe("TestServer cleanup", () => {
         );
         try {
           syncBuiltinESMExports();
-          if (exits) {
+          if (result === "truncated") {
+            await expect(server.dispose()).rejects.toThrow(
+              "daemon command line has invalid NUL framing",
+            );
+            expect(await readFile(server.recordPath, "utf8")).toBe(record);
+          } else if (exits) {
             await server.dispose();
-            expect(missing).toBe(true);
+            if (result === "missing") expect(missing).toBe(true);
             await expect(access(server.reservationPath)).rejects.toMatchObject({ code: "ENOENT" });
           } else {
-            await expect(server.dispose()).rejects.toThrow("unavailable fixture environment");
+            const reason =
+              result === "empty"
+                ? "daemon command line is empty"
+                : "unavailable fixture environment";
+            await expect(server.dispose()).rejects.toThrow(reason);
             expect(await readProcessIdentity(pid)).toEqual(before);
             expect(await readFile(server.recordPath, "utf8")).toBe(record);
             expect((await stat(server.socketPath)).isSocket()).toBe(true);
           }
+          expect(reads).toBeGreaterThanOrEqual(failingRead);
         } finally {
           intercept.mockRestore();
           syncBuiltinESMExports();
