@@ -184,6 +184,9 @@ packed tarballs. (#274)
   Packing requires a nonempty core changelog section for the tagged version.
   (#306)
 
+The MCP agent example follows a pane cursor across separate output chunks
+when a shell prompt arrives before the command's output. (#402)
+
 ## 0.1.4 (2026-11-22)
 
 Versions: `libtmux` 0.1.4, `@libtmux/mcp` 0.1.4, `@libtmux/workspace` 0.1.4 and
