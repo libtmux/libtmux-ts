@@ -1168,14 +1168,17 @@ setInterval(() => undefined, 1000);`,
         await new Promise((resolve) => setTimeout(resolve, 1500));
         expect(await server.hasSession(session)).toBe(true);
         await caller.kill();
+        // tmux can remove the session before the signalled process has exited.
         expect(
           await eventually(
-            () => server.hasSession(session),
-            (has) => !has,
+            async () => ({
+              sessionExists: await server.hasSession(session),
+              processRunning: processExists(pid),
+            }),
+            ({ sessionExists, processRunning }) => !sessionExists && !processRunning,
             5000,
           ),
-        ).toBe(false);
-        expect(processExists(pid)).toBe(false);
+        ).toEqual({ sessionExists: false, processRunning: false });
         expect(
           await eventually(
             () => gone(files),
@@ -1382,8 +1385,13 @@ setInterval(() => undefined, 1000);`,
           (await server.cmd("list-windows", ["-t", "=person", "-F", "#{window_id}"])).length;
         expect(await windows()).toBe(2);
         await caller.kill();
-        expect(await eventually(windows, (count) => count === 1, 5000)).toBe(1);
-        expect(processExists(pid)).toBe(false);
+        expect(
+          await eventually(
+            async () => ({ windows: await windows(), processRunning: processExists(pid) }),
+            ({ windows: count, processRunning }) => count === 1 && !processRunning,
+            5000,
+          ),
+        ).toEqual({ windows: 1, processRunning: false });
         expect(await server.hasSession("person")).toBe(true);
       });
     },
