@@ -390,7 +390,7 @@ async function discoverLaunchingDaemon(
     ],
     environment,
     executable: current.record.controller.executablePath,
-    globalArgs: ["-N", "-S", current.record.socketPath],
+    globalArgs: ["-u", "-N", "-S", current.record.socketPath],
     timeoutMs: deadlineMs(FIXTURE_PROBE_DEADLINE_MS),
   });
   const output = new TextDecoder("utf-8", { fatal: true }).decode(result.stdout);
