@@ -1,17 +1,33 @@
-import { describe, expect, test } from "bun:test";
-import { access, readFile, readdir, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { describe, expect, spyOn, test } from "bun:test";
+import fileOperations, {
+  access,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  stat,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import {
   prepareRunRoot,
   readFixtureRecord,
+  readProcessIdentity,
   reapOwnedRunRoot,
   resolveControllerIdentity,
   TestServer,
   makeTestDirectory,
 } from "../../src/_internal/test/testkit.js";
-import { waitForProcessExit } from "../support/converge.js";
+import { waitForPathAbsent, waitForProcessExit } from "../support/converge.js";
 import { writeProbe, writeTmuxProxy } from "../support/fake_tmux.js";
-import { waitForOwnReservations, withTemporaryRunRoot } from "../support/run_root_harness.js";
+import {
+  createIsolatedRunRoot,
+  removeIsolatedRunRoot,
+  waitForOwnReservations,
+  withTemporaryRunRoot,
+} from "../support/run_root_harness.js";
 import { reapRedLaunch } from "../support/tmux_cleanup.js";
 
 async function writeExitStatusWrapper(parent: string, status: number): Promise<string> {
@@ -195,6 +211,102 @@ describe("TestServer cleanup", () => {
       }
     });
   }
+
+  test.each([
+    [
+      "releases the fixture if tmux exits during launch authentication",
+      "environ",
+      1,
+      "missing",
+      true,
+    ],
+    [
+      "releases the fixture if tmux exits during socket authentication",
+      "environ",
+      2,
+      "missing",
+      true,
+    ],
+    [
+      "retains the fixture if launch evidence is missing while tmux is live",
+      "environ",
+      1,
+      "missing",
+      false,
+    ],
+    ["releases an exited fixture with an empty command line", "cmdline", 1, "empty", true],
+    ["releases an exited fixture with an empty environment", "environ", 2, "empty", true],
+    ["retains a live fixture with an empty command line", "cmdline", 1, "empty", false],
+    ["rejects a truncated command line after the fixture exits", "cmdline", 1, "truncated", true],
+  ] as const)(
+    "%s",
+    async (_description, entry, failingRead, result, exits) => {
+      const { parent, root } = await createIsolatedRunRoot("proc-exit");
+      try {
+        const server = await TestServer.create({ runRoot: root });
+        const pid = server.daemonIdentity.pid;
+        const evidence = `/proc/${String(pid)}/${entry}`;
+        const before = await readProcessIdentity(pid);
+        expect(before).toBeDefined();
+        const record = await readFile(server.recordPath, "utf8");
+        const read = readFile;
+        const files = process.versions.bun ? await import("node:fs/promises") : fileOperations;
+        let reads = 0;
+        let missing = false;
+        const observeRead = async (...args: Parameters<typeof readFile>) => {
+          if (args[0] !== evidence || ++reads !== failingRead) return read(...args);
+          if (exits) {
+            await server.executeRaw(["kill-server"]);
+            await waitForPathAbsent(evidence);
+          }
+          if (result === "empty") return Buffer.alloc(0);
+          if (result === "truncated") return Buffer.from("tmux");
+          if (!exits) {
+            throw Object.assign(new Error("unavailable fixture environment"), { code: "ENOENT" });
+          }
+          try {
+            return await read(...args);
+          } catch (error) {
+            missing = (error as NodeJS.ErrnoException).code === "ENOENT";
+            throw error;
+          }
+        };
+        // Forward every overload unchanged once the process transition is observed.
+        const intercept = spyOn(files, "readFile").mockImplementation(
+          observeRead as typeof readFile,
+        );
+        try {
+          syncBuiltinESMExports();
+          if (result === "truncated") {
+            await expect(server.dispose()).rejects.toThrow(
+              "daemon command line has invalid NUL framing",
+            );
+            expect(await readFile(server.recordPath, "utf8")).toBe(record);
+          } else if (exits) {
+            await server.dispose();
+            if (result === "missing") expect(missing).toBe(true);
+            await expect(access(server.reservationPath)).rejects.toMatchObject({ code: "ENOENT" });
+          } else {
+            const reason =
+              result === "empty"
+                ? "daemon command line is empty"
+                : "unavailable fixture environment";
+            await expect(server.dispose()).rejects.toThrow(reason);
+            expect(await readProcessIdentity(pid)).toEqual(before);
+            expect(await readFile(server.recordPath, "utf8")).toBe(record);
+            expect((await stat(server.socketPath)).isSocket()).toBe(true);
+          }
+          expect(reads).toBeGreaterThanOrEqual(failingRead);
+        } finally {
+          intercept.mockRestore();
+          syncBuiltinESMExports();
+        }
+      } finally {
+        await removeIsolatedRunRoot(parent, root);
+      }
+    },
+    30_000,
+  );
 
   test("accepts authenticated socket disappearance after the daemon exits", async () => {
     const parent = await makeTestDirectory("ltx4-cleanup-socket-move-");

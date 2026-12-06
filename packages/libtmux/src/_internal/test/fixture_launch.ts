@@ -209,8 +209,16 @@ function assertLaunchAttempt(attempt: LaunchAttemptCapability): {
   return { capability, snapshot };
 }
 
+/** Linux can return an empty proc file while the recorded daemon is exiting. */
+export class EmptyDaemonEvidenceError extends Error {}
+
+function assertNulTerminated(bytes: Uint8Array, label: string): void {
+  if (bytes.length === 0) throw new EmptyDaemonEvidenceError(`${label} is empty`);
+  if (bytes.at(-1) !== 0) throw new Error(`${label} has invalid NUL framing`);
+}
+
 function readNulFrames(bytes: Uint8Array, label: string): readonly string[] {
-  if (bytes.length === 0 || bytes.at(-1) !== 0) throw new Error(`${label} has invalid NUL framing`);
+  assertNulTerminated(bytes, label);
   let values: string[];
   try {
     values = new TextDecoder("utf-8", { fatal: true }).decode(bytes).split("\0");
@@ -223,9 +231,7 @@ function readNulFrames(bytes: Uint8Array, label: string): readonly string[] {
 }
 
 function assertExactGenerationEntry(bytes: Uint8Array, generation: LaunchGeneration): void {
-  if (bytes.length === 0 || bytes.at(-1) !== 0) {
-    throw new Error("daemon environment has invalid NUL framing");
-  }
+  assertNulTerminated(bytes, "daemon environment");
   const expected = Buffer.from(`${generation.name}=${generation.value}`, "ascii");
   const prefix = Buffer.from(`${generation.name}=`, "ascii");
   const matches: Buffer[] = [];
