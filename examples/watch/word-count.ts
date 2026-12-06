@@ -14,20 +14,26 @@ const server = new Server({
 });
 
 try {
-  const session = await server.newSession({ name: "work", shellCommand: "cat" });
+  const session = await server.newSession({
+    name: "work",
+    shellCommand: "cat",
+  });
   const live = await server.connect({ target: session.id });
   try {
-    // Subscribe before creating the window. The stream buffers events until find reads them.
+    // Subscribe before opening the window so the stream buffers its event.
     const windows = live.subscribe();
     const worker = await session.newWindow({
       name: "counter",
-      shellCommand: `awk '$0 == "count" { $0 = ENVIRON["WORD_COUNT_TEXT"]; print "words", NF; fflush() }'`,
+      shellCommand:
+        `awk '$0 == "count" { $0 = ENVIRON["WORD_COUNT_TEXT"]; ` +
+        `print "words", NF; fflush() }'`,
     });
     const opened = await windows.find(
       (event) => event.kind === "window-add" && event.windowId === worker.id,
       { timeoutMs: 5_000 },
     );
-    if (opened === undefined) throw new Error("No window-add event for the counter");
+    if (opened === undefined)
+      throw new Error("No window-add event for the counter");
     console.log(opened.kind, worker.id, "counter");
 
     const pane = worker.panes.one();
@@ -40,13 +46,14 @@ try {
       (event) => {
         if (event.kind !== "output" || event.paneId !== pane.id) return false;
         output += event.data;
-        // A line can span notifications. Match the reply line after the echoed request.
+        // A reply line may span notifications and follows the echoed request.
         reply = /^words \d+(?=\r?\n)/mu.exec(output)?.[0];
         return reply !== undefined;
       },
       { timeoutMs: 5_000 },
     );
-    if (reply === undefined) throw new Error("The counter did not print a word count");
+    if (reply === undefined)
+      throw new Error("The counter did not print a word count");
     console.log("output", pane.id, reply);
   } finally {
     await live.close();

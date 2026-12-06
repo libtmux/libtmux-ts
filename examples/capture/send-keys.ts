@@ -14,7 +14,8 @@ const server = new Server({
 try {
   const session = await server.newSession({
     name: "keys",
-    shellCommand: `while IFS= read -r line; do printf 'received %s\\n' "$line"; done`,
+    shellCommand:
+      `while IFS= read -r line; do ` + `printf 'received %s\\n' "$line"; done`,
   });
   const pane = session.panes.one();
   await pane.sendKeys("build", { literal: true });
@@ -22,9 +23,9 @@ try {
   const deadline = Date.now() + 5_000;
   let reply: string | undefined;
   while (reply === undefined && Date.now() < deadline) {
-    // eslint-disable-next-line no-await-in-loop -- Read after the shell has handled the keys.
+    // eslint-disable-next-line no-await-in-loop -- Poll the pane for its reply.
     reply = (await pane.capture()).find((line) => line.startsWith("received "));
-    // eslint-disable-next-line no-await-in-loop -- Poll until the reply reaches the pane.
+    // eslint-disable-next-line no-await-in-loop -- Pace the polling.
     if (reply === undefined) await delay(25);
   }
   if (reply === undefined) throw new Error("The pane did not reply");

@@ -18,7 +18,9 @@ try {
   const snapshot = await server.snapshot();
   const work = snapshot.sessions.one({ name: "work" });
   const window = work.windows.one({ name: "editor" });
-  console.log(`${work.name} / ${window.name} / ${String(window.panes.length)} panes`);
+  console.log(
+    `${work.name} / ${window.name} / ${String(window.panes.length)} panes`,
+  );
 } finally {
   try {
     if (await server.isAlive()) await server.kill();

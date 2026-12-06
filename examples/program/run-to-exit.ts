@@ -12,10 +12,14 @@ const server = new Server({
 
 try {
   // Running a program requires tmux 3.8 or newer.
-  const result = await server.run(["/bin/printf", "%s\\n", "program finished"], {
-    timeoutMs: 5_000,
-  });
-  if (!result.success) throw new Error(`The program did not finish: ${result.output}`);
+  const result = await server.run(
+    ["/bin/printf", "%s\\n", "program finished"],
+    {
+      timeoutMs: 5_000,
+    },
+  );
+  if (!result.success)
+    throw new Error(`The program did not finish: ${result.output}`);
   console.log(result.output);
 } finally {
   try {

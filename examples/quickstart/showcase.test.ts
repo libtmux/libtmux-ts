@@ -31,7 +31,11 @@ async function verifyExample(file: string, expected: string): Promise<void> {
   }
 }
 
-test.each(examples)("%s runs on a private server and prints its result", verifyExample, 30_000);
+test.each(examples)(
+  "%s runs on a private server and prints its result",
+  verifyExample,
+  30_000,
+);
 
 test.skipIf(!runsPrograms)(
   "run-to-exit.ts prints the completed program's output",
