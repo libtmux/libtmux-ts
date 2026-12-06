@@ -1,5 +1,5 @@
 import { killProgram, programOutput, waitProgram } from "./_internal/operations/program.js";
-import { streamProgram } from "./_internal/operations/program_stream.js";
+import { streamProgram, streamProgramBytes } from "./_internal/operations/program_stream.js";
 import type { Pane } from "./pane.js";
 import type { ProgramExit, ProgramStreamOptions, ProgramWaitOptions } from "./types.js";
 
@@ -106,6 +106,34 @@ export class Program implements AsyncDisposable {
    */
   stream(options?: ProgramStreamOptions): AsyncGenerator<string, void, undefined> {
     return streamProgram(this, options?.signal);
+  }
+
+  /**
+   * Read the copied terminal bytes in order, including the program's final write.
+   *
+   * Needs `stream: true` at spawn. Chunks have their own buffers and can be
+   * kept or modified. Terminal processing can change writes, for example by
+   * adding CR to a line ending. Each call reads from the start. Leaving early
+   * or aborting closes that reader, and the program runs on.
+   *
+   * @throws `TypeError` if spawned without `stream: true`.
+   * @throws {@link StreamLimitError} after yielding the prefix if output exceeds `maxStreamBytes`.
+   * @throws {@link OutputLostError} if the end of the output cannot be verified.
+   * @throws {@link ProgramStartError} if the program never started.
+   * @throws {@link ObjectNotFoundError} if the pane is removed.
+   * @throws {@link LibTmuxError} if the program is killed through its handle.
+   * @throws {@link TmuxTransportError} of kind `cancelled` if aborted.
+   *
+   * ```ts
+   * const argv = ["printf", "hello"];
+   * await using program = await server.spawn(argv, { stream: true });
+   * for await (const chunk of program.streamBytes()) {
+   *   console.log(chunk.byteLength);
+   * }
+   * ```
+   */
+  streamBytes(options?: ProgramStreamOptions): AsyncGenerator<Uint8Array, void, undefined> {
+    return streamProgramBytes(this, options?.signal);
   }
 
   /**

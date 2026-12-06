@@ -86,10 +86,19 @@ command options so callers can cancel layout and focus requests.
 `Window.rename` accepts command options to cancel a pending rename or set
 its deadline.
 
+### Added
+
+- `Program.streamBytes` yields owned byte chunks from the terminal copy, with
+  invalid UTF-8 and NUL intact. (#299)
+
 ### Fixed
 
 - `Server.run` preserves a leading U+FEFF in `stderr` when
   `separateStderr` is set. (#334)
+
+- `Program.stream` applies `maxStreamBytes` to copied output before UTF-8
+  decoding, so a byte-order mark and invalid UTF-8 count at their original size.
+  (#299)
 
 ## 0.1.4 (2026-11-22)
 

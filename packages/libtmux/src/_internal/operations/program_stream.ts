@@ -1,4 +1,5 @@
-// A program's stream: the copy pipe-pane writes, read as text with the run's end mark taken out.
+// A program's stream reads the pipe-pane copy with the run's end mark taken out.
+import { Buffer } from "node:buffer";
 import { open } from "node:fs/promises";
 import { LibTmuxError, OutputLostError, StreamLimitError } from "../../errors.js";
 import type { Program } from "../../program.js";
@@ -24,47 +25,25 @@ function markSequence(mark: string): string {
 }
 
 /** Each sequence the wrapper may end with: the mark, or the mark and why the program never ran. */
-export function markSequences(mark: string): readonly string[] {
+export function markSequences(mark: string): readonly Buffer[] {
   return [mark, `${mark}:not-found`, `${mark}:not-executable`, `${mark}:start-directory`].map(
-    markSequence,
+    (value) => Buffer.from(markSequence(value)),
   );
 }
 
-/** The UTF-8 length of `text`. */
-function utf8Length(text: string): number {
-  let length = 0;
-  for (const character of text) {
-    const point = character.codePointAt(0) ?? 0;
-    length += point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
-  }
-  return length;
-}
-
-/** The longest start of `text`, in whole characters, that fits `room` bytes of UTF-8. */
-function within(text: string, room: number): string {
-  if (room === Infinity) return text;
-  let used = 0;
-  let end = 0;
-  for (const character of text) {
-    const size = utf8Length(character);
-    if (used + size > room) break;
-    used += size;
-    end += character.length;
-  }
-  return text.slice(0, end);
-}
+const EMPTY = Buffer.alloc(0);
 
 /**
- * Drops the first of `marks` from text that arrives in pieces, holding back
+ * Drops the first of `marks` from bytes that arrive in pieces, holding back
  * only a tail that could start one, so a prompt passes at once.
  */
 export class MarkFilter {
-  #held = "";
+  #held: Buffer = EMPTY;
   #seen = false;
-  readonly #marks: readonly string[];
+  readonly #marks: readonly Buffer[];
   readonly #longest: number;
 
-  constructor(marks: readonly string[]) {
+  constructor(marks: readonly Buffer[]) {
     this.#marks = marks;
     this.#longest = Math.max(...marks.map((mark) => mark.length));
   }
@@ -74,32 +53,34 @@ export class MarkFilter {
     return this.#seen;
   }
 
-  push(text: string): string {
-    const pending = this.#held + text;
-    this.#held = "";
-    if (!this.#seen) {
-      for (const mark of this.#marks) {
-        const at = pending.indexOf(mark);
-        if (at !== -1) {
-          this.#seen = true;
-          return pending.slice(0, at) + pending.slice(at + mark.length);
-        }
+  push(bytes: Buffer): Buffer {
+    if (this.#seen) return bytes;
+    const pending = this.#held.length === 0 ? bytes : Buffer.concat([this.#held, bytes]);
+    this.#held = EMPTY;
+    for (const mark of this.#marks) {
+      const at = pending.indexOf(mark);
+      if (at !== -1) {
+        this.#seen = true;
+        return Buffer.concat([pending.subarray(0, at), pending.subarray(at + mark.length)]);
       }
-      for (let length = Math.min(this.#longest - 1, pending.length); length > 0; length -= 1) {
-        const tail = pending.slice(-length);
-        if (this.#marks.some((mark) => mark.length > length && mark.startsWith(tail))) {
-          this.#held = tail;
-          return pending.slice(0, -length);
-        }
+    }
+    for (let length = Math.min(this.#longest - 1, pending.length); length > 0; length -= 1) {
+      const tail = pending.subarray(-length);
+      if (
+        this.#marks.some((mark) => mark.length > length && mark.subarray(0, length).equals(tail))
+      ) {
+        // The next file read reuses the buffer.
+        this.#held = Buffer.from(tail);
+        return pending.subarray(0, -length);
       }
     }
     return pending;
   }
 
   /** What is still held once nothing more will arrive. */
-  end(): string {
+  end(): Buffer {
     const held = this.#held;
-    this.#held = "";
+    this.#held = EMPTY;
     return held;
   }
 }
@@ -109,13 +90,34 @@ export function streamProgram(
   program: Program,
   signal?: AbortLike,
 ): AsyncGenerator<string, void, undefined> {
+  const decoder = new TextDecoder();
+  return openStream<string>(program, signal, (bytes, streaming) => {
+    const text = decoder.decode(bytes, { stream: streaming });
+    return text === "" ? undefined : text;
+  });
+}
+
+export function streamProgramBytes(
+  program: Program,
+  signal?: AbortLike,
+): AsyncGenerator<Uint8Array, void, undefined> {
+  return openStream<Uint8Array>(program, signal, (bytes) =>
+    bytes.length === 0 ? undefined : new Uint8Array(bytes),
+  );
+}
+
+function openStream<Chunk>(
+  program: Program,
+  signal: AbortLike | undefined,
+  chunkOf: (bytes: Buffer, streaming: boolean) => Chunk | undefined,
+): AsyncGenerator<Chunk, void, undefined> {
   const state = stateOf(program);
   const files = state.files?.stream;
   if (files === undefined) {
     throw new TypeError("spawn the program with { stream: true } to stream its output");
   }
   const copy: Copy = { stop: new AbortController() };
-  const stream = readStream(program, state, files, signal, copy);
+  const stream = readStream(program, state, files, signal, copy, chunkOf);
   // Keyed on the generator, which only its reader holds: the exit wait keeps the
   // generator's own scope alive for as long as the program runs.
   abandoned.register(stream, copy, copy);
@@ -137,13 +139,14 @@ const abandoned = new FinalizationRegistry<Copy>((copy) => {
   void copy.handle?.close().catch(() => undefined);
 });
 
-async function* readStream(
+async function* readStream<Chunk>(
   program: Program,
   state: ProgramState,
   files: StreamFiles,
   signal: AbortLike | undefined,
   copy: Copy,
-): AsyncGenerator<string, void, undefined> {
+  chunkOf: (bytes: Buffer, streaming: boolean) => Chunk | undefined,
+): AsyncGenerator<Chunk, void, undefined> {
   if (state.killing !== undefined) {
     throw new LibTmuxError("the program was killed, and its copied output with it");
   }
@@ -173,7 +176,6 @@ async function* readStream(
       lost = error;
     },
   );
-  const decoder = new TextDecoder();
   const marks = new MarkFilter(markSequences(state.mark));
   // The limit counts the program's bytes, with the mark already taken out.
   let allowance = files.limit ?? Infinity;
@@ -182,7 +184,7 @@ async function* readStream(
       `the program wrote more than maxStreamBytes (${String(files.limit)}); the copy stopped there`,
     );
   try {
-    const buffer = new Uint8Array(64 * 1024);
+    const buffer = Buffer.alloc(64 * 1024);
     let offset = 0;
     let drainUntil = Infinity;
     for (;;) {
@@ -199,11 +201,12 @@ async function* readStream(
         ({ bytesRead: read } = await handle.read(buffer, 0, buffer.length, offset));
         offset += read;
         if (read > 0) {
-          const text = marks.push(decoder.decode(buffer.subarray(0, read), { stream: true }));
-          const kept = within(text, allowance);
-          allowance -= utf8Length(kept);
-          if (kept !== "") yield kept;
-          if (kept.length < text.length) throw limited();
+          const bytes = marks.push(buffer.subarray(0, read));
+          const kept = bytes.subarray(0, allowance);
+          allowance -= kept.byteLength;
+          const chunk = chunkOf(kept, true);
+          if (chunk !== undefined) yield chunk;
+          if (kept.byteLength < bytes.byteLength) throw limited();
         }
       } while (read > 0);
       if (state.killing !== undefined) {
@@ -215,10 +218,11 @@ async function* readStream(
       // eslint-disable-next-line no-await-in-loop -- wait for more output or the exit.
       await sleep(ended ? 5 : STREAM_POLL_MS, stop.signal);
     }
-    const tail = marks.push(decoder.decode()) + marks.end();
-    const kept = within(tail, allowance);
-    if (kept !== "") yield kept;
-    if (kept.length < tail.length) throw limited();
+    const tail = marks.end();
+    const exceeded = tail.byteLength > allowance;
+    const chunk = chunkOf(tail.subarray(0, allowance), exceeded);
+    if (chunk !== undefined) yield chunk;
+    if (exceeded) throw limited();
     // A pane removed from outside ends the copy too; say so after what arrived.
     if (lost !== undefined) throw lost;
     if (!marks.seen && state.exit !== undefined) {
