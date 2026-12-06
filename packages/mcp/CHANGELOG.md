@@ -87,6 +87,9 @@ window. (#338)
 `resize_window` now describes how resizing sets the window’s sizing policy to
 `manual` and how to restore its inherited policy. (#345)
 
+`wait_for_text` can match repeated output when polling the pane. It recognizes
+newly visible text and discounts each tracked command echo. (#403)
+
 ## 0.1.4 (2026-11-22)
 
 ### `@libtmux/mcp`
