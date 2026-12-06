@@ -8,12 +8,15 @@ import { VersionTooLowError, WaitTimeoutError } from "libtmux/exc";
 const shell = "env PS1='observe$ ' PROMPT_COMMAND= bash --noprofile --norc -i";
 const markedShell =
   "env PS1='observe$ ' " +
-  `PROMPT_COMMAND='s=$?; [ -n "$r" ] && printf "\\033]133;D;%s\\007" "$s"; r=1' ` +
+  `PROMPT_COMMAND='s=$?; [ -n "$r" ] && ` +
+  `printf "\\033]133;D;%s\\007" "$s"; r=1' ` +
   "bash --noprofile --norc -i";
 const deadline = 5_000;
 
-/** Observe owned panes on a private socket and remove the server when the last sample finishes. */
-export async function qualifyPaneObservations(tmuxBin = process.env.LIBTMUX_TEST_TMUX ?? "tmux") {
+/** Observe owned panes and remove the private server after the last sample. */
+export async function qualifyPaneObservations(
+  tmuxBin = process.env.LIBTMUX_TEST_TMUX ?? "tmux",
+) {
   const directory = await mkdtemp(join(tmpdir(), "ltx-pane-observe-"));
   const server = new Server({
     socketPath: join(directory, "tmux"),
@@ -28,7 +31,9 @@ export async function qualifyPaneObservations(tmuxBin = process.env.LIBTMUX_TEST
     const before = await server.snapshot();
     const version = (await server.version()).raw;
     const host = {
-      runtime: process.versions.bun ? `Bun ${process.versions.bun}` : `Node ${process.version}`,
+      runtime: process.versions.bun
+        ? `Bun ${process.versions.bun}`
+        : `Node ${process.version}`,
       platform: process.platform,
       arch: process.arch,
       locale: process.env.LC_ALL ?? process.env.LANG,
@@ -36,8 +41,14 @@ export async function qualifyPaneObservations(tmuxBin = process.env.LIBTMUX_TEST
       transport: "local tmux",
       tmux: version,
       daemon: before.daemonIdentity,
-      inputPolicy: "Bash prompt, literal input for the echo check; Enter submits a command",
-      evidence: { screen: "capture-pane", output: "decoded control mode", completion: "OSC 133 D" },
+      inputPolicy:
+        "Bash prompt, literal input for the echo check; " +
+        "Enter submits a command",
+      evidence: {
+        screen: "capture-pane",
+        output: "decoded control mode",
+        completion: "OSC 133 D",
+      },
       shell: "bash --noprofile --norc -i",
       timeoutMs: deadline,
     };
@@ -45,10 +56,13 @@ export async function qualifyPaneObservations(tmuxBin = process.env.LIBTMUX_TEST
       try {
         await pane.waitForCommand({ send: "true", timeoutMs: deadline });
       } catch (error) {
-        if (error instanceof VersionTooLowError) return { ...host, refusal: error.name };
+        if (error instanceof VersionTooLowError)
+          return { ...host, refusal: error.name };
         throw error;
       }
-      throw new Error("this daemon unexpectedly accepted a command-completion wait");
+      throw new Error(
+        "this daemon unexpectedly accepted a command-completion wait",
+      );
     }
 
     await pane.waitForText("observe$", { timeoutMs: deadline });
@@ -63,13 +77,23 @@ export async function qualifyPaneObservations(tmuxBin = process.env.LIBTMUX_TEST
     })();
     try {
       await stream.ready();
-      await pane.sendKeys("printf EchoBeforeEnter", { enter: false, literal: true });
-      const echoed = await pane.waitForText("printf EchoBeforeEnter", { timeoutMs: deadline });
+      await pane.sendKeys("printf EchoBeforeEnter", {
+        enter: false,
+        literal: true,
+      });
+      const echoed = await pane.waitForText("printf EchoBeforeEnter", {
+        timeoutMs: deadline,
+      });
       await pane.sendKeys("C-u", { enter: false });
-      await pane.sendKeys("printf '\\033[2J\\033[HOBS-%s\\r\\033[K%s\\n' ERASED after-clear");
+      await pane.sendKeys(
+        "printf '\\033[2J\\033[HOBS-%s\\r\\033[K%s\\n' ERASED after-clear",
+      );
       await pane.waitForText(/^after-clear$/u, { timeoutMs: deadline });
       const afterErase = await pane.capture();
-      const markedExitCode = await pane.waitForCommand({ send: "(exit 7)", timeoutMs: deadline });
+      const markedExitCode = await pane.waitForCommand({
+        send: "(exit 7)",
+        timeoutMs: deadline,
+      });
 
       await window.setOption("window-size", "manual");
       await window.resize({ height: 14, width: 32 });
@@ -79,12 +103,17 @@ export async function qualifyPaneObservations(tmuxBin = process.env.LIBTMUX_TEST
       await window.resize({ height: 14, width: 72 });
       await pane.waitForText(/^0{49}7$/u, { timeoutMs: deadline });
 
-      const unmarked = (await session.newWindow({ name: "plain", shellCommand: shell })).activePane;
+      const unmarked = (
+        await session.newWindow({ name: "plain", shellCommand: shell })
+      ).activePane;
       if (!unmarked) throw new Error("missing plain shell");
       await unmarked.waitForText("observe$", { timeoutMs: deadline });
       let unmarkedTimedOut = false;
       try {
-        await unmarked.waitForCommand({ send: "printf 'plain-%s\\n' output", timeoutMs: 500 });
+        await unmarked.waitForCommand({
+          send: "printf 'plain-%s\\n' output",
+          timeoutMs: 500,
+        });
       } catch (error) {
         if (!(error instanceof WaitTimeoutError)) throw error;
         unmarkedTimedOut = true;
@@ -95,7 +124,8 @@ export async function qualifyPaneObservations(tmuxBin = process.env.LIBTMUX_TEST
         await session.newWindow({
           name: "redraw",
           shellCommand:
-            "printf '\\033[?1049h\\033[Hframe-one'; IFS= read -r key; printf '\\033[2J\\033[Hframe-two'; IFS= read -r key",
+            "printf '\\033[?1049h\\033[Hframe-one'; IFS= read -r key; " +
+            "printf '\\033[2J\\033[Hframe-two'; IFS= read -r key",
         })
       ).activePane;
       if (!screen) throw new Error("missing full-screen fixture");
@@ -119,7 +149,9 @@ export async function qualifyPaneObservations(tmuxBin = process.env.LIBTMUX_TEST
         dropped: stream.dropped,
         cases: {
           echoBeforeEnter: echoed.includes("printf EchoBeforeEnter"),
-          erasedOnScreen: !afterErase.some((line) => line.includes("OBS-ERASED")),
+          erasedOnScreen: !afterErase.some((line) =>
+            line.includes("OBS-ERASED"),
+          ),
           erasedInStream: received.includes("OBS-ERASED"),
           markedExitCode,
           unmarkedTimedOut,
@@ -142,6 +174,9 @@ export async function qualifyPaneObservations(tmuxBin = process.env.LIBTMUX_TEST
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
   console.log(JSON.stringify(await qualifyPaneObservations(), null, 2));
 }
