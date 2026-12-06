@@ -437,7 +437,14 @@ export async function waitForPaneCapture(
   }
 }
 
-type StabilityRead = Omit<PaneStabilitySample, "target"> & { readonly process: string };
+interface StabilityRead {
+  readonly completedMonotonicMs: number;
+  readonly height: number;
+  readonly lines: readonly string[];
+  readonly process: string;
+  readonly startedMonotonicMs: number;
+  readonly width: number;
+}
 
 /** Accumulate a span only while adjacent reads agree and remain on schedule. */
 export class SampledStability {
