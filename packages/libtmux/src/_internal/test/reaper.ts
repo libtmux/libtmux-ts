@@ -422,12 +422,36 @@ async function discoverLaunchingDaemon(
   return preflightReservation(capability);
 }
 
+/** A missing `/proc` entry only settles cleanup after the recorded process exits. */
+async function checkDaemonEvidence(
+  daemon: DaemonIdentity,
+  check: () => Promise<unknown>,
+): Promise<boolean> {
+  try {
+    await check();
+    return true;
+  } catch (error) {
+    if (
+      (!isErrno(error, "ENOENT") && !isErrno(error, "ESRCH")) ||
+      !(await awaitProcessExit(daemon, deadlineMs(DAEMON_REAPED_DEADLINE_MS)))
+    ) {
+      throw error;
+    }
+    return false;
+  }
+}
+
 async function connectedGenerationKill(
   capability: ReservationCapability,
   record: Extract<FixtureRecord, { readonly phase: "running" }>,
-): Promise<"killed" | "foreign" | "unavailable"> {
+): Promise<"killed" | "gone" | "foreign" | "unavailable"> {
   try {
-    await validateGenerationAuthority(capability, record, record.daemon.pid);
+    if (
+      !(await checkDaemonEvidence(record.daemon, () =>
+        validateGenerationAuthority(capability, record, record.daemon.pid),
+      ))
+    )
+      return "gone";
   } catch (error) {
     if (error instanceof ForeignSocketEvidenceError) return "foreign";
     throw error;
@@ -485,13 +509,17 @@ export async function retireFixtureGeneration(
 
     await assertControllerCurrent(record.controller);
     const observed = await readDaemonIdentity(record.daemon.pid);
-    if (observed !== undefined) {
-      await assertExactProcessLaunch(record, record.daemon);
+    if (
+      observed !== undefined &&
+      (await checkDaemonEvidence(record.daemon, () =>
+        assertExactProcessLaunch(record, record.daemon),
+      ))
+    ) {
       if (initialSocketState !== "authenticated") {
         throw new Error("live fixture daemon has no authenticated socket");
       }
       const outcome = await connectedGenerationKill(capability, record);
-      if (outcome !== "killed") {
+      if (outcome !== "killed" && outcome !== "gone") {
         throw new Error(`fixture generation could not be retired: ${outcome}`);
       }
     }
@@ -560,8 +588,12 @@ async function reapReservation(capability: ReservationCapability): Promise<ReapR
     const initialSocketState = classifySocketEvidence(preflight, record.socketIdentity);
     await assertControllerCurrent(record.controller);
     const observed = await readDaemonIdentity(record.daemon.pid);
-    if (observed !== undefined) {
-      await assertExactProcessLaunch(record, record.daemon);
+    if (
+      observed !== undefined &&
+      (await checkDaemonEvidence(record.daemon, () =>
+        assertExactProcessLaunch(record, record.daemon),
+      ))
+    ) {
       if (initialSocketState === "authenticated") {
         const outcome = await connectedGenerationKill(capability, record);
         if (outcome === "foreign") {
