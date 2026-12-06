@@ -17,6 +17,10 @@ on:
         description: edges runs the boundary tmux releases, full the whole table
         type: string
         default: edges
+      upload-tarballs:
+        description: Pack and upload verified release tarballs from test-consumers for publish.yml reuse
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       scope:
@@ -389,6 +393,21 @@ jobs:
       - name: Install the packed workspace CLI
         working-directory: packages/workspace-cli
         run: bun ../../scripts/tmux_isolation/check-tmux-isolation.ts bun run test:install
+
+      - name: Pack verified release tarballs
+        if: ${{ inputs.upload-tarballs == true }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/release-tarballs"
+          bun scripts/publish-release/publish-release.ts --pack-only "$RUNNER_TEMP/release-tarballs"
+
+      - name: Upload verified release tarballs
+        if: ${{ inputs.upload-tarballs == true }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-tarballs
+          path: ${{ runner.temp }}/release-tarballs
+          if-no-files-found: error
+          retention-days: 1
 
   # Node 22 runs against emitted dist/ once per workflow run.
   test-node22:

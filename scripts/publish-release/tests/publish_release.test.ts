@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import {
@@ -9,11 +10,17 @@ import {
 } from "../../../packages/libtmux/tests/support/converge.js";
 import { selectDistTag } from "../../release_policy/release_policy.js";
 import {
+  POSTCONDITION_BACKOFF_MS,
+  RELEASE_MANIFEST_FILENAME,
   RegistryPackageNotFound,
   coordinateRelease,
   createNpmCommandRunner,
   createReleaseIO,
+  packReleaseArtifacts,
+  postconditionDelayMs,
   type NpmCommandRunner,
+  type PackedArtifact,
+  type RegistryFetch,
   type RegistryPackageState,
   type RegistryVersionState,
   type ReleaseIO,
@@ -906,7 +913,13 @@ describe("coordinated release", () => {
         ),
       ).rejects.toThrow("@libtmux/workspace-cli: release state was not read");
       expect(publishes.map((entry) => entry.name)).toEqual(["@libtmux/workspace-cli"]);
-      expect(waits).toEqual(Array.from({ length: 59 }, () => 30_000));
+      expect(waits).toEqual([
+        ...POSTCONDITION_BACKOFF_MS.slice(0, -1),
+        ...Array.from(
+          { length: 58 },
+          () => POSTCONDITION_BACKOFF_MS[POSTCONDITION_BACKOFF_MS.length - 1]!,
+        ),
+      ]);
     } finally {
       await rm(fixture.root, { force: true, recursive: true });
     }
@@ -1012,73 +1025,57 @@ describe("coordinated release", () => {
         io,
       );
 
-      expect(waits).toEqual([30_000]);
+      expect(waits).toEqual([postconditionDelayMs(1)]);
       expect([...queries.values()]).toEqual(packages.map(() => 3));
     } finally {
       await rm(fixture.root, { force: true, recursive: true });
     }
   });
 
-  test("treats only a structured version E404 as an unpublished version", async () => {
-    const runner: NpmCommandRunner = async () => ({
-      exitCode: 1,
-      stderr: JSON.stringify({ error: { code: "E404", detail: "missing", summary: "missing" } }),
-      stdout: "",
+  test("treats only an HTTP 404 version response as unpublished and bypasses caches", async () => {
+    const requests: { readonly headers: Headers; readonly url: string }[] = [];
+    const fetchMock: RegistryFetch = async (input, init) => {
+      requests.push({ headers: new Headers(init?.headers), url: String(input) });
+      return new Response(null, { status: 404 });
+    };
+    const io = createReleaseIO(async () => ({ exitCode: 0, stderr: "", stdout: "" }), {
+      fetch: fetchMock,
     });
-    const io = createReleaseIO(runner);
 
-    expect(await io.queryVersion("libtmux", "9.9.9")).toBeUndefined();
+    expect(await io.queryVersion("@libtmux/mcp", "9.9.9")).toBeUndefined();
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.url).toBe("https://registry.npmjs.org/%40libtmux%2Fmcp/9.9.9");
+    expect(requests[0]?.headers.get("Cache-Control")).toBe("no-cache");
+    expect(requests[0]?.headers.get("Pragma")).toBe("no-cache");
   });
 
-  test("fails closed on E404 from an abnormally terminated command", async () => {
-    const prefix = `process.stdout.write(JSON.stringify({ error: { code: "E404" } })); `;
-    await Promise.all(
-      (
-        [
-          [
-            'process.stderr.write("x".repeat(65)); await Bun.sleep(60_000);',
-            1_000,
-            64,
-            "64 output bytes",
-          ],
-          ["await Bun.sleep(60_000);", 20, 1_024, "20ms"],
-          ['process.kill(process.pid, "SIGKILL");', 1_000, 1_024, "SIGKILL"],
-        ] as const
-      ).map(async ([suffix, timeoutMilliseconds, maxOutputBytes, diagnostic]) => {
-        const runner = createNpmCommandRunner(
-          [process.execPath, "-e", `${prefix}${suffix}`],
-          timeoutMilliseconds,
-          maxOutputBytes,
-        );
-        const io = createReleaseIO(runner);
-
-        await expect(io.queryVersion("libtmux", "9.9.9")).rejects.toThrow(diagnostic);
-      }),
-    );
-  });
-
-  test("fails closed on a package-level E404", async () => {
-    const runner: NpmCommandRunner = async () => ({
-      exitCode: 1,
-      stderr: JSON.stringify({ error: { code: "E404", detail: "missing", summary: "missing" } }),
-      stdout: "",
+  test("fails closed on a non-404 registry status even when its body mentions E404", async () => {
+    const fetchMock: RegistryFetch = async () =>
+      new Response("gateway failed after an E404 response", { status: 502 });
+    const io = createReleaseIO(async () => ({ exitCode: 0, stderr: "", stdout: "" }), {
+      fetch: fetchMock,
     });
-    const io = createReleaseIO(runner);
-
-    await expect(io.queryPackage("libtmux")).rejects.toBeInstanceOf(RegistryPackageNotFound);
-  });
-
-  test("does not mistake registry failure text containing E404 for absence", async () => {
-    const runner: NpmCommandRunner = async () => ({
-      exitCode: 1,
-      stderr: "gateway failed after an E404 response",
-      stdout: "",
-    });
-    const io = createReleaseIO(runner);
 
     await expect(io.queryVersion("libtmux", "9.9.9")).rejects.toThrow(
-      "gateway failed after an E404 response",
+      "HTTP 502: gateway failed after an E404 response",
     );
+  });
+
+  test("maps a package-level HTTP 404 to RegistryPackageNotFound and parses dist-tags", async () => {
+    const missingIo = createReleaseIO(async () => ({ exitCode: 0, stderr: "", stdout: "" }), {
+      fetch: async () => new Response(null, { status: 404 }),
+    });
+    await expect(missingIo.queryPackage("libtmux")).rejects.toBeInstanceOf(RegistryPackageNotFound);
+
+    const presentIo = createReleaseIO(async () => ({ exitCode: 0, stderr: "", stdout: "" }), {
+      fetch: async () =>
+        new Response(JSON.stringify({ "dist-tags": { alpha: "0.1.5-alpha.1", latest: "0.1.4" } }), {
+          status: 200,
+        }),
+    });
+    expect(await presentIo.queryPackage("@libtmux/mcp")).toEqual({
+      distTags: { alpha: "0.1.5-alpha.1", latest: "0.1.4" },
+    });
   });
 
   test("passes the packed tarball and explicit tag to npm publish", async () => {
@@ -1099,30 +1096,136 @@ describe("coordinated release", () => {
     ]);
   });
 
-  test("rejects non-version dist-tag values from npm", async () => {
-    const runner: NpmCommandRunner = async () => ({
-      exitCode: 0,
-      stderr: "",
-      stdout: JSON.stringify({ latest: "not-a-version" }),
+  test("rejects non-version dist-tag values and invalid JSON from the registry", async () => {
+    const invalidTagIo = createReleaseIO(async () => ({ exitCode: 0, stderr: "", stdout: "" }), {
+      fetch: async () =>
+        new Response(JSON.stringify({ "dist-tags": { latest: "not-a-version" } }), {
+          status: 200,
+        }),
     });
-    const io = createReleaseIO(runner);
+    await expect(invalidTagIo.queryPackage("libtmux")).rejects.toThrow(
+      "registry returned an invalid latest dist-tag",
+    );
 
-    await expect(io.queryPackage("libtmux")).rejects.toThrow(
-      "npm returned an invalid latest dist-tag",
+    const badJsonIo = createReleaseIO(async () => ({ exitCode: 0, stderr: "", stdout: "" }), {
+      fetch: async () => new Response("{not-json", { status: 200 }),
+    });
+    await expect(badJsonIo.queryPackage("libtmux")).rejects.toThrow(
+      "registry returned invalid JSON",
     );
   });
 
   test("rejects malformed registry integrity", async () => {
-    const runner: NpmCommandRunner = async () => ({
-      exitCode: 0,
-      stderr: "",
-      stdout: JSON.stringify("sha1-not-the-published-sha512"),
+    const io = createReleaseIO(async () => ({ exitCode: 0, stderr: "", stdout: "" }), {
+      fetch: async () =>
+        new Response(JSON.stringify({ dist: { integrity: "sha1-not-the-published-sha512" } }), {
+          status: 200,
+        }),
     });
-    const io = createReleaseIO(runner);
 
     await expect(io.queryVersion("libtmux", "1.0.0")).rejects.toThrow(
-      "npm returned invalid integrity",
+      "registry returned invalid integrity",
     );
+  });
+
+  test("reuses prebuilt verified tarballs without re-packing and rejects tampered tarballs", async () => {
+    const fixture = await makeReleaseFixture("1.0.0");
+    const prebuiltDir = join(fixture.root, "prebuilt");
+    await mkdir(prebuiltDir, { recursive: true });
+    const registry = makeRegistry("0.9.0");
+    const publishes: RecordedPublish[] = [];
+    try {
+      const fakePack: ReleaseIO["pack"] = async (
+        packageRoot,
+        destination,
+      ): Promise<PackedArtifact> => {
+        const manifest = (await Bun.file(join(packageRoot, "package.json")).json()) as {
+          name: string;
+          version: string;
+        };
+        const filename = `${basename(packageRoot)}.tgz`;
+        const tarballPath = join(destination, filename);
+        const contents = Buffer.from(`tarball:${manifest.name}:${manifest.version}`);
+        await writeFile(tarballPath, contents);
+        return {
+          entries: ["CHANGELOG.md", "dist/index.js", "package.json"],
+          filename,
+          integrity: `sha512-${createHash("sha512").update(contents).digest("base64")}`,
+          name: manifest.name,
+          tarballPath,
+          version: manifest.version,
+        };
+      };
+      const packed = await packReleaseArtifacts(
+        { artifactDirectory: prebuiltDir, repositoryRoot: fixture.root },
+        fakePack,
+      );
+      expect(packed).toHaveLength(packages.length);
+      const savedManifest = JSON.parse(
+        await readFile(join(prebuiltDir, RELEASE_MANIFEST_FILENAME), "utf8"),
+      ) as {
+        readonly version: string;
+        readonly artifacts: readonly { readonly integrity: string }[];
+      };
+      expect(savedManifest.version).toBe("1.0.0");
+      expect(savedManifest.artifacts).toHaveLength(packages.length);
+
+      let packCalls = 0;
+      const io: ReleaseIO = {
+        npmVersion: async () => "11.5.1",
+        pack: async () => {
+          packCalls += 1;
+          throw new Error("should not re-pack when prebuiltArtifactDirectory is supplied");
+        },
+        publish: async (tarballPath, tag, dryRun) => {
+          const filename = basename(tarballPath);
+          const match = packed.find((item) => item.filename === filename);
+          if (match === undefined) throw new Error(`unexpected tarball ${tarballPath}`);
+          publishes.push({ dryRun, name: match.name, tag, tarballPath });
+          const target = registry.get(match.name)!;
+          target.distTags[tag] = match.version;
+          target.versions.set(match.version, match.integrity);
+        },
+        queryPackage: async (name) => ({ distTags: { ...registry.get(name)!.distTags } }),
+        queryVersion: async (name, version) => {
+          const integrity = registry.get(name)?.versions.get(version);
+          return integrity === undefined ? undefined : { integrity };
+        },
+        wait: async () => {},
+      };
+
+      const report = await coordinateRelease(
+        {
+          artifactDirectory: fixture.artifacts,
+          dryRun: false,
+          eventName: "push",
+          prebuiltArtifactDirectory: prebuiltDir,
+          refName: "v1.0.0",
+          repositoryRoot: fixture.root,
+        },
+        io,
+      );
+      expect(packCalls).toBe(0);
+      expect(report.published).toEqual(packages.map(([, name]) => name));
+      expect(publishes).toHaveLength(packages.length);
+
+      // Tampering with a prebuilt tarball on disk must fail before publishing anything.
+      await writeFile(join(prebuiltDir, packed[0]!.filename), "tampered");
+      await expect(
+        coordinateRelease(
+          {
+            artifactDirectory: fixture.artifacts,
+            dryRun: true,
+            eventName: "workflow_dispatch",
+            prebuiltArtifactDirectory: prebuiltDir,
+            repositoryRoot: fixture.root,
+          },
+          io,
+        ),
+      ).rejects.toThrow("integrity mismatch");
+    } finally {
+      await rm(fixture.root, { force: true, recursive: true });
+    }
   });
 
   test("terminates an npm command that exceeds its deadline", async () => {

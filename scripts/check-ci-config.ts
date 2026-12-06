@@ -48,6 +48,7 @@ interface UpdateEntry {
 
 interface WorkflowStep {
   readonly "continue-on-error"?: unknown;
+  readonly env?: Readonly<Record<string, unknown>>;
   readonly if?: unknown;
   readonly name?: unknown;
   readonly run?: unknown;
@@ -316,6 +317,11 @@ if (callScope !== "edges" || verifyJob?.with?.scope !== "edges") {
     ".github/workflows/publish.yml: publication must call the reusable workflow with scope edges, which is also its default",
   );
 }
+if (verifyJob?.with?.["upload-tarballs"] !== true) {
+  failures.push(
+    ".github/workflows/publish.yml: verify must set upload-tarballs: true so publish reuses verified tarballs",
+  );
+}
 
 // The tmux lanes and the Bun versions come from the plan, which reads
 // .github/ci-matrix.txt: a list written here would be a second one.
@@ -399,35 +405,67 @@ const setupNodeStep = (step: WorkflowStep, version: string): boolean =>
   typeof step.uses === "string" &&
   step.uses.startsWith("actions/setup-node@") &&
   step.with?.["node-version"] === version;
-const node22 = publishSteps.findIndex((step) => setupNodeStep(step, "22"));
-const node22Path = publishSteps.findIndex(
+const consumersSteps = Array.isArray(typescriptJobs["test-consumers"]?.steps)
+  ? (typescriptJobs["test-consumers"]?.steps as WorkflowStep[])
+  : [];
+const node22 = consumersSteps.findIndex((step) => setupNodeStep(step, "22"));
+const node22Path = consumersSteps.findIndex(
   (step) => typeof step.run === "string" && step.run.includes("LIBTMUX_NODE22=$(which node)"),
 );
+if (node22 < 0 || node22Path <= node22) {
+  failures.push(
+    ".github/workflows/typescript.yml: test-consumers must capture Node 22 in LIBTMUX_NODE22 for install canaries",
+  );
+}
+
+// Each release package is checked and then installed from its own directory in
+// test-consumers, then packed and uploaded once when upload-tarballs is set.
+const releasePackages = ["libtmux", "mcp", "workspace", "workspace-cli"] as const;
+const consumerStepIndex = (name: string, matcher: (run: string) => boolean): number =>
+  consumersSteps.findIndex(
+    (step) =>
+      step["working-directory"] === `packages/${name}` &&
+      typeof step.run === "string" &&
+      matcher(step.run),
+  );
+const packageCheckOrdered = releasePackages.every((name) => {
+  const check = consumerStepIndex(name, (run) => run === "bun run test:package");
+  return (
+    check >= 0 && consumerStepIndex(name, (run) => run.includes("bun run test:install")) > check
+  );
+});
+if (!packageCheckOrdered) {
+  failures.push(
+    ".github/workflows/typescript.yml: test-consumers must run test:install after test:package for libtmux, mcp, workspace, and workspace-cli",
+  );
+}
+const packTarballsStep = consumersSteps.findIndex(
+  (step) => typeof step.run === "string" && step.run.includes("publish-release.ts --pack-only"),
+);
+const uploadTarballsStep = consumersSteps.findIndex(
+  (step) =>
+    typeof step.uses === "string" &&
+    step.uses.startsWith("actions/upload-artifact@") &&
+    step.with?.name === "release-tarballs",
+);
+if (packTarballsStep < 0 || uploadTarballsStep <= packTarballsStep) {
+  failures.push(
+    ".github/workflows/typescript.yml: test-consumers must pack and upload release-tarballs when requested",
+  );
+}
+
 const node24 = publishSteps.findIndex(
   (step) =>
     setupNodeStep(step, "24") && step.with?.["registry-url"] === "https://registry.npmjs.org",
 );
-if (node22 < 0 || node22Path <= node22 || node24 <= node22Path) {
-  failures.push(
-    ".github/workflows/publish.yml: must capture an authenticated Node 22 path before configuring Node 24 for npm trusted publishing",
-  );
-}
-
-// Each release package is checked and then installed from its own directory, in
-// that order, as two steps.
-const releasePackages = ["libtmux", "mcp", "workspace", "workspace-cli"] as const;
-const packageStep = (name: string, command: string): number =>
-  publishSteps.findIndex(
-    (step) => step["working-directory"] === `packages/${name}` && step.run === command,
-  );
-const packageCheckOrdered = releasePackages.every((name) => {
-  const check = packageStep(name, "bun run test:package");
-  return check >= 0 && packageStep(name, "bun run test:install") > check;
-});
-if (!packageCheckOrdered) {
-  failures.push(
-    ".github/workflows/publish.yml: must run test:install after test:package for libtmux, mcp, workspace, and workspace-cli",
-  );
+const downloadTarballsStep = publishSteps.findIndex(
+  (step) =>
+    typeof step.uses === "string" &&
+    step.uses.startsWith("actions/download-artifact@") &&
+    step.with?.name === "release-tarballs",
+);
+if (node24 < 0) {
+  failures.push(".github/workflows/publish.yml: must configure Node 24 for npm trusted publishing");
 }
 
 const publishTriggers = publishDocument.on ?? {};
@@ -443,10 +481,20 @@ if (
   );
 }
 
-const releaseCoordinator = publishSteps.find((step) => step.name === "Coordinate release")?.run;
-if (releaseCoordinator !== "bun scripts/publish-release/publish-release.ts") {
+const releaseCoordinatorIndex = publishSteps.findIndex(
+  (step) => step.name === "Coordinate release",
+);
+const releaseCoordinatorStep =
+  releaseCoordinatorIndex >= 0 ? publishSteps[releaseCoordinatorIndex] : undefined;
+if (
+  releaseCoordinatorStep?.run !== "bun scripts/publish-release/publish-release.ts" ||
+  downloadTarballsStep < 0 ||
+  releaseCoordinatorIndex <= downloadTarballsStep ||
+  typeof releaseCoordinatorStep.env?.LIBTMUX_RELEASE_ARTIFACT_DIR !== "string" ||
+  releaseCoordinatorStep.env.LIBTMUX_RELEASE_ARTIFACT_DIR === ""
+) {
   failures.push(
-    ".github/workflows/publish.yml: must delegate tag publishing to scripts/publish-release/publish-release.ts",
+    ".github/workflows/publish.yml: must download release-tarballs and delegate to scripts/publish-release/publish-release.ts with LIBTMUX_RELEASE_ARTIFACT_DIR",
   );
 }
 

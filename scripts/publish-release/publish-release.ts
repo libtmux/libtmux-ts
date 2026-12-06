@@ -1,6 +1,7 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   runBoundedCommand,
@@ -26,13 +27,21 @@ export interface RegistryVersionState {
   readonly integrity: string;
 }
 
-interface PackedArtifact {
+export interface PackedArtifact {
   readonly entries: readonly string[];
   readonly filename: string;
   readonly integrity: string;
   readonly name: string;
   readonly tarballPath: string;
   readonly version: string;
+}
+
+export type RegistryFetch = (input: string | URL, init?: RequestInit) => Promise<Response>;
+
+export interface ReleaseIOOptions {
+  readonly fetch?: RegistryFetch;
+  readonly registryOrigin?: string;
+  readonly timeoutMilliseconds?: number;
 }
 
 export interface ReleaseIO {
@@ -53,6 +62,7 @@ export interface CoordinateReleaseOptions {
    * release policy's `firstPublication` package, if one is declared.
    */
   readonly firstPublication?: string;
+  readonly prebuiltArtifactDirectory?: string;
   readonly refName?: string;
   readonly repositoryRoot: string;
 }
@@ -191,9 +201,17 @@ function existingArtifactFailure(
  * npm accepts a publish and reveals it to readers later, and the delay is not
  * bounded by anything npm documents. zod's release workflow records versions
  * that sat unreadable for 16 and 25 minutes, so the wait is minutes-scale.
+ * Probe rapidly at first (3s, 5s, 10s, 20s) before settling on 30s intervals
+ * while preserving an ~30m upper bound across 63 attempts (62 waits).
  */
-const POSTCONDITION_ATTEMPTS = 60;
-const POSTCONDITION_INTERVAL_MS = 30_000;
+export const DEFAULT_REGISTRY_ORIGIN = "https://registry.npmjs.org";
+export const RELEASE_MANIFEST_FILENAME = "manifest.json";
+export const POSTCONDITION_BACKOFF_MS = [3_000, 5_000, 10_000, 20_000, 30_000] as const;
+const POSTCONDITION_ATTEMPTS = 63;
+
+export function postconditionDelayMs(attempt: number): number {
+  return POSTCONDITION_BACKOFF_MS[attempt - 1] ?? 30_000;
+}
 
 interface PostconditionFindings {
   /** The release did not land: a version is absent or is not our tarball. */
@@ -209,10 +227,10 @@ async function verifyPostcondition(
   io: ReleaseIO,
   firstPublication: string | undefined,
 ): Promise<PostconditionFindings> {
-  const packageStates = await queryPackages(manifests, io, firstPublication);
-  const versionStates = await Promise.all(
-    manifests.map(async ({ name, version }) => await io.queryVersion(name, version)),
-  );
+  const [packageStates, versionStates] = await Promise.all([
+    queryPackages(manifests, io, firstPublication),
+    Promise.all(manifests.map(async ({ name, version }) => await io.queryVersion(name, version))),
+  ]);
   const absent: string[] = [];
   const lagging: string[] = [];
   for (const [index, manifest] of manifests.entries()) {
@@ -235,19 +253,6 @@ async function verifyPostcondition(
   return { absent, lagging };
 }
 
-function npmErrorCode(result: NpmCommandResult): string | undefined {
-  if (result.termination !== undefined || result.signalCode !== undefined) return undefined;
-  for (const source of [result.stderr, result.stdout]) {
-    try {
-      const document = JSON.parse(source) as { readonly error?: { readonly code?: unknown } };
-      if (typeof document.error?.code === "string") return document.error.code;
-    } catch {
-      // npm emits ordinary text for some local failures.
-    }
-  }
-  return undefined;
-}
-
 function npmFailure(arguments_: readonly string[], result: NpmCommandResult): Error {
   const detail = result.stderr.trim() || result.stdout.trim() || "no diagnostic";
   return new Error(
@@ -255,15 +260,49 @@ function npmFailure(arguments_: readonly string[], result: NpmCommandResult): Er
   );
 }
 
-function parseNpmJson(value: string, description: string): unknown {
+function registryHeaders(accept: string): Record<string, string> {
+  return {
+    Accept: accept,
+    "Cache-Control": "no-cache",
+    Pragma: "no-cache",
+  };
+}
+
+async function fetchRegistryJson(
+  fetchImpl: RegistryFetch,
+  url: string,
+  accept: string,
+  description: string,
+  timeoutMilliseconds: number,
+  treat404AsUndefined: boolean,
+): Promise<unknown> {
+  const response = await fetchImpl(url, {
+    headers: registryHeaders(accept),
+    signal: AbortSignal.timeout(timeoutMilliseconds),
+  });
+  if (response.status === 404 && treat404AsUndefined) return undefined;
+  if (!response.ok) {
+    const body = (await response.text().catch(() => "")).trim().slice(0, 512);
+    throw new Error(
+      `registry GET ${description} returned HTTP ${String(response.status)}${body === "" ? "" : `: ${body}`}`,
+    );
+  }
+  const text = await response.text();
   try {
-    return JSON.parse(value);
+    return JSON.parse(text);
   } catch {
-    throw new Error(`npm returned invalid JSON for ${description}: ${value}`);
+    throw new Error(`registry returned invalid JSON for ${description}: ${text.slice(0, 512)}`);
   }
 }
 
-export function createReleaseIO(runner: NpmCommandRunner): ReleaseIO {
+export function createReleaseIO(
+  runner: NpmCommandRunner,
+  options: ReleaseIOOptions = {},
+): ReleaseIO {
+  const fetchImpl = options.fetch ?? fetch;
+  const origin = (options.registryOrigin ?? DEFAULT_REGISTRY_ORIGIN).replace(/\/+$/u, "");
+  const timeoutMilliseconds = options.timeoutMilliseconds ?? 30_000;
+
   return {
     npmVersion: async () => {
       const arguments_ = ["--version"];
@@ -281,25 +320,32 @@ export function createReleaseIO(runner: NpmCommandRunner): ReleaseIO {
       if (result.exitCode !== 0) throw npmFailure(arguments_, result);
     },
     queryPackage: async (name) => {
-      const arguments_ = ["view", name, "dist-tags", "--json", "--loglevel=silent"];
-      const result = await runner(arguments_);
-      if (result.exitCode !== 0) {
-        if (npmErrorCode(result) === "E404") throw new RegistryPackageNotFound(name);
-        throw npmFailure(arguments_, result);
-      }
-      const document = parseNpmJson(result.stdout, `${name} dist-tags`);
-      if (typeof document !== "object" || document === null || Array.isArray(document)) {
-        throw new Error(`npm returned invalid dist-tags for ${name}`);
+      const url = `${origin}/${encodeURIComponent(name)}`;
+      const document = await fetchRegistryJson(
+        fetchImpl,
+        url,
+        "application/vnd.npm.install-v1+json",
+        name,
+        timeoutMilliseconds,
+        true,
+      );
+      if (document === undefined) throw new RegistryPackageNotFound(name);
+      const rawDistTags =
+        typeof document === "object" && document !== null && !Array.isArray(document)
+          ? (document as { readonly "dist-tags"?: unknown })["dist-tags"]
+          : undefined;
+      if (typeof rawDistTags !== "object" || rawDistTags === null || Array.isArray(rawDistTags)) {
+        throw new Error(`registry returned invalid dist-tags for ${name}`);
       }
       const distTags: Record<string, string> = {};
-      for (const [tag, version] of Object.entries(document)) {
+      for (const [tag, version] of Object.entries(rawDistTags)) {
         if (typeof version !== "string") {
-          throw new Error(`npm returned an invalid ${tag} dist-tag for ${name}`);
+          throw new Error(`registry returned an invalid ${tag} dist-tag for ${name}`);
         }
         try {
           assertSemanticVersion(version);
         } catch {
-          throw new Error(`npm returned an invalid ${tag} dist-tag for ${name}`);
+          throw new Error(`registry returned an invalid ${tag} dist-tag for ${name}`);
         }
         distTags[tag] = version;
       }
@@ -307,20 +353,187 @@ export function createReleaseIO(runner: NpmCommandRunner): ReleaseIO {
     },
     queryVersion: async (name, version) => {
       const specifier = `${name}@${version}`;
-      const arguments_ = ["view", specifier, "dist.integrity", "--json", "--loglevel=silent"];
-      const result = await runner(arguments_);
-      if (result.exitCode !== 0) {
-        if (npmErrorCode(result) === "E404") return undefined;
-        throw npmFailure(arguments_, result);
-      }
-      const integrity = parseNpmJson(result.stdout, `${specifier} integrity`);
+      const url = `${origin}/${encodeURIComponent(name)}/${encodeURIComponent(version)}`;
+      const document = await fetchRegistryJson(
+        fetchImpl,
+        url,
+        "application/json",
+        specifier,
+        timeoutMilliseconds,
+        true,
+      );
+      if (document === undefined) return undefined;
+      const integrity =
+        typeof document === "object" && document !== null && !Array.isArray(document)
+          ? (document as { readonly dist?: { readonly integrity?: unknown } }).dist?.integrity
+          : undefined;
       if (typeof integrity !== "string" || !/^sha512-[A-Za-z0-9+/]+={0,2}$/u.test(integrity)) {
-        throw new Error(`npm returned invalid integrity for ${specifier}`);
+        throw new Error(`registry returned invalid integrity for ${specifier}`);
       }
       return { integrity };
     },
     wait: async (milliseconds) => await Bun.sleep(milliseconds),
   };
+}
+
+interface StoredArtifactRecord {
+  readonly entries: readonly string[];
+  readonly filename: string;
+  readonly integrity: string;
+  readonly name: string;
+  readonly version: string;
+}
+
+interface StoredReleaseManifest {
+  readonly artifacts: readonly StoredArtifactRecord[];
+  readonly version: string;
+}
+
+function validatePackedArtifact(artifact: PackedArtifact, manifest: ReleaseManifest): void {
+  if (artifact.name !== manifest.name || artifact.version !== manifest.version) {
+    throw new Error(
+      `${artifact.filename} is ${artifact.name}@${artifact.version}; expected ${manifest.name}@${manifest.version}`,
+    );
+  }
+  if (!artifact.entries.some((entry) => entry.startsWith("dist/"))) {
+    throw new Error(`${artifact.name}@${artifact.version} tarball has no dist output`);
+  }
+  if (!artifact.entries.includes("CHANGELOG.md")) {
+    throw new Error(`${artifact.name}@${artifact.version} tarball has no CHANGELOG.md`);
+  }
+}
+
+export async function packReleaseArtifacts(
+  options: { readonly artifactDirectory: string; readonly repositoryRoot: string },
+  pack: ReleaseIO["pack"] = npmPack,
+): Promise<readonly PackedArtifact[]> {
+  const manifests = await readReleaseManifests(options.repositoryRoot);
+  const version = manifests[0]?.version;
+  if (version === undefined) throw new Error("no release packages are configured");
+  const headingFailure = releaseHeadingFailure(
+    await readRootChangelog(options.repositoryRoot),
+    version,
+  );
+  if (headingFailure !== undefined) throw new Error(headingFailure);
+
+  const artifacts = await Promise.all(
+    manifests.map(
+      async ({ directory }) =>
+        await pack(`${options.repositoryRoot}/packages/${directory}`, options.artifactDirectory),
+    ),
+  );
+  for (const [index, artifact] of artifacts.entries()) {
+    const manifest = manifests[index];
+    if (manifest === undefined) throw new Error("packed an unknown release package");
+    validatePackedArtifact(artifact, manifest);
+  }
+  const stored: StoredReleaseManifest = {
+    artifacts: artifacts.map(
+      ({ entries, filename, integrity, name, version: artifactVersion }) => ({
+        entries,
+        filename,
+        integrity,
+        name,
+        version: artifactVersion,
+      }),
+    ),
+    version,
+  };
+  await writeFile(
+    join(options.artifactDirectory, RELEASE_MANIFEST_FILENAME),
+    `${JSON.stringify(stored, null, 2)}\n`,
+  );
+  return artifacts;
+}
+
+async function loadPrebuiltReleaseArtifacts(
+  prebuiltDirectory: string,
+  manifests: readonly ReleaseManifest[],
+): Promise<readonly PackedArtifact[]> {
+  const version = manifests[0]?.version;
+  if (version === undefined) throw new Error("no release packages are configured");
+  const manifestPath = join(prebuiltDirectory, RELEASE_MANIFEST_FILENAME);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(await readFile(manifestPath, "utf8"));
+  } catch (error) {
+    throw new Error(`prebuilt release manifest at ${manifestPath} could not be read`, {
+      cause: error,
+    });
+  }
+  if (
+    typeof raw !== "object" ||
+    raw === null ||
+    Array.isArray(raw) ||
+    typeof (raw as { version?: unknown }).version !== "string" ||
+    !Array.isArray((raw as { artifacts?: unknown }).artifacts)
+  ) {
+    throw new Error(`prebuilt release manifest at ${manifestPath} is malformed`);
+  }
+  const stored = raw as StoredReleaseManifest;
+  if (stored.version !== version) {
+    throw new Error(
+      `prebuilt release manifest version ${stored.version} does not match expected ${version}`,
+    );
+  }
+  if (stored.artifacts.length !== manifests.length) {
+    throw new Error(
+      `prebuilt release manifest has ${String(stored.artifacts.length)} artifacts; expected ${String(manifests.length)}`,
+    );
+  }
+  const byName = new Map<string, StoredArtifactRecord>();
+  for (const entry of stored.artifacts) {
+    if (
+      typeof entry.name !== "string" ||
+      typeof entry.version !== "string" ||
+      typeof entry.filename !== "string" ||
+      typeof entry.integrity !== "string" ||
+      !Array.isArray(entry.entries) ||
+      !entry.entries.every((item) => typeof item === "string")
+    ) {
+      throw new Error(`prebuilt release manifest at ${manifestPath} has an invalid artifact entry`);
+    }
+    byName.set(entry.name, entry);
+  }
+
+  return await Promise.all(
+    manifests.map(async (manifest) => {
+      const entry = byName.get(manifest.name);
+      if (entry === undefined) {
+        throw new Error(`prebuilt release manifest is missing ${manifest.name}`);
+      }
+      if (
+        entry.filename === "" ||
+        entry.filename === "." ||
+        entry.filename === ".." ||
+        entry.filename.includes("/") ||
+        entry.filename.includes("\\") ||
+        basename(entry.filename) !== entry.filename
+      ) {
+        throw new Error(
+          `prebuilt artifact filename ${entry.filename} must be a single path segment`,
+        );
+      }
+      const tarballPath = join(prebuiltDirectory, entry.filename);
+      const tarballBytes = await readFile(tarballPath);
+      const actualIntegrity = `sha512-${createHash("sha512").update(tarballBytes).digest("base64")}`;
+      if (actualIntegrity !== entry.integrity) {
+        throw new Error(
+          `prebuilt tarball ${entry.filename} integrity mismatch: expected ${entry.integrity}, got ${actualIntegrity}`,
+        );
+      }
+      const artifact: PackedArtifact = {
+        entries: entry.entries,
+        filename: entry.filename,
+        integrity: actualIntegrity,
+        name: entry.name,
+        tarballPath,
+        version: entry.version,
+      };
+      validatePackedArtifact(artifact, manifest);
+      return artifact;
+    }),
+  );
 }
 
 export async function coordinateRelease(
@@ -348,33 +561,31 @@ export async function coordinateRelease(
     version,
   );
   if (headingFailure !== undefined) throw new Error(headingFailure);
-  const artifacts = await Promise.all(
-    manifests.map(
-      async ({ directory }) =>
-        await io.pack(`${options.repositoryRoot}/packages/${directory}`, options.artifactDirectory),
-    ),
-  );
-  for (const [index, artifact] of artifacts.entries()) {
-    const manifest = manifests[index];
-    if (manifest === undefined) throw new Error("packed an unknown release package");
-    if (artifact.name !== manifest.name || artifact.version !== manifest.version) {
-      throw new Error(
-        `${artifact.filename} is ${artifact.name}@${artifact.version}; expected ${manifest.name}@${manifest.version}`,
-      );
-    }
-    if (!artifact.entries.some((entry) => entry.startsWith("dist/"))) {
-      throw new Error(`${artifact.name}@${artifact.version} tarball has no dist output`);
-    }
-    if (!artifact.entries.includes("CHANGELOG.md")) {
-      throw new Error(`${artifact.name}@${artifact.version} tarball has no CHANGELOG.md`);
+  const artifacts =
+    options.prebuiltArtifactDirectory !== undefined
+      ? await loadPrebuiltReleaseArtifacts(options.prebuiltArtifactDirectory, manifests)
+      : await Promise.all(
+          manifests.map(
+            async ({ directory }) =>
+              await io.pack(
+                `${options.repositoryRoot}/packages/${directory}`,
+                options.artifactDirectory,
+              ),
+          ),
+        );
+  if (options.prebuiltArtifactDirectory === undefined) {
+    for (const [index, artifact] of artifacts.entries()) {
+      const manifest = manifests[index];
+      if (manifest === undefined) throw new Error("packed an unknown release package");
+      validatePackedArtifact(artifact, manifest);
     }
   }
 
   const firstPublication = options.firstPublication ?? FIRST_PUBLICATION_NAME;
-  const packageStates = await queryPackages(manifests, io, firstPublication);
-  const versionStates = await Promise.all(
-    manifests.map(async ({ name }) => await io.queryVersion(name, version)),
-  );
+  const [packageStates, versionStates] = await Promise.all([
+    queryPackages(manifests, io, firstPublication),
+    Promise.all(manifests.map(async ({ name }) => await io.queryVersion(name, version))),
+  ]);
   const distTag = selectDistTag(
     version,
     packageStates.flatMap((state) => (state === undefined ? [] : [state.distTags.latest])),
@@ -434,7 +645,7 @@ export async function coordinateRelease(
       findings = await verifyPostcondition(manifests, artifacts, distTag, io, firstPublication);
       if (findings.absent.length === 0 && findings.lagging.length === 0) break;
       // eslint-disable-next-line no-await-in-loop -- bound registry convergence between reads.
-      if (attempt < POSTCONDITION_ATTEMPTS) await io.wait(POSTCONDITION_INTERVAL_MS);
+      if (attempt < POSTCONDITION_ATTEMPTS) await io.wait(postconditionDelayMs(attempt));
     }
     if (findings.absent.length > 0) {
       throw new Error(
@@ -447,8 +658,32 @@ export async function coordinateRelease(
 }
 
 async function main(): Promise<void> {
+  const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
+  const cliArgs = Bun.argv.slice(2);
+  if (cliArgs[0] === "--pack-only") {
+    const outputDirectory = cliArgs[1];
+    if (cliArgs.length !== 2 || outputDirectory === undefined || outputDirectory.trim() === "") {
+      throw new Error("usage: publish-release.ts --pack-only <directory>");
+    }
+    const packed = await packReleaseArtifacts({
+      artifactDirectory: outputDirectory,
+      repositoryRoot,
+    });
+    const version = packed[0]?.version ?? "unknown";
+    process.stdout.write(
+      `packed ${String(packed.length)} tarballs (${version}) into ${outputDirectory}\n`,
+    );
+    return;
+  }
+  if (cliArgs.length > 0) {
+    throw new Error(`unexpected arguments: ${cliArgs.join(" ")}`);
+  }
+
   const eventName = process.env.GITHUB_EVENT_NAME ?? "";
   const refName = process.env.GITHUB_REF_NAME;
+  const prebuiltEnv = process.env.LIBTMUX_RELEASE_ARTIFACT_DIR?.trim();
+  const prebuiltArtifactDirectory =
+    prebuiltEnv !== undefined && prebuiltEnv !== "" ? prebuiltEnv : undefined;
   const artifactDirectory = await mkdtemp(join(tmpdir(), "ltx-release-"));
   try {
     const report = await coordinateRelease(
@@ -456,7 +691,8 @@ async function main(): Promise<void> {
         artifactDirectory,
         dryRun: eventName === "workflow_dispatch",
         eventName,
-        repositoryRoot: fileURLToPath(new URL("../..", import.meta.url)),
+        repositoryRoot,
+        ...(prebuiltArtifactDirectory === undefined ? {} : { prebuiltArtifactDirectory }),
         ...(refName === undefined ? {} : { refName }),
       },
       createReleaseIO(createNpmCommandRunner()),
