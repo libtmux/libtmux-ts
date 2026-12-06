@@ -83,6 +83,10 @@ its fixture directory. (#342)
 The Linux test suite distinguishes an exited child awaiting collection from a
 live process and verifies its cleanup. (#328)
 
+The Linux integration fixtures now start with `LANG` and `LC_*` unset.
+The bootstrap client requests UTF-8 so tmux preserves the separators in
+its launch response.
+
 ### Examples
 
 `examples/quickstart/quickstart.ts` runs directly on Bun and on Node 22.18 or
