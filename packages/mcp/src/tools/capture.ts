@@ -302,9 +302,11 @@ export function registerCapture(mcp: ToolRegistrar, context: ToolContext): void 
       // Waits on the stream itself rather than re-reading it on a timer, so a
       // pane that stays quiet costs nothing and one that speaks is answered as
       // soon as tmux says so.
-      while (delta.text === "" && Date.now() < deadline && extra.signal.aborted !== true) {
+      while (delta.text === "" && extra.signal.aborted !== true) {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) break;
         // eslint-disable-next-line no-await-in-loop -- each read follows its wait.
-        const change = await tail.changed(deadline - Date.now(), extra.signal);
+        const change = await tail.changed(remaining, extra.signal);
         if (change === "closed") {
           return requireLiveCursor(tail, cursor, paneId) ?? fail({ reason: "Live stream ended." });
         }

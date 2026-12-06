@@ -119,6 +119,15 @@ export type {
 export { isSplitSize, isTmuxName, splitSize } from "./types.js";
 
 export {
+  PaneTail,
+  type PaneCursorProblem,
+  type PaneTailChange,
+  type PaneTailEndReason,
+  type PaneTailOptions,
+  type PaneTailRead,
+} from "./pane_tail.js";
+
+export {
   LibTmuxError,
   type LibTmuxErrorCode,
   MultipleMatchesError,

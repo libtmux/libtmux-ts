@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { Pane, ServerSnapshot } from "libtmux";
+import { PaneTail } from "libtmux/pane-tail";
 import type { CallerIdentity } from "../src/caller.js";
 import {
   activeFramedCommand,
@@ -10,7 +11,6 @@ import {
   reservePaneRecovery,
 } from "../src/command.js";
 import type { InputAuthority, ToolContext } from "../src/context.js";
-import { PaneTail } from "../src/pane_tail.js";
 import { resolvePolicy } from "../src/policy.js";
 import type { ToolRegistrar } from "../src/register.js";
 import { registerInput } from "../src/tools/input.js";
