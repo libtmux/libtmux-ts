@@ -876,6 +876,9 @@ terminal reader below enables bracketed paste and prints `one paste: 2 lines`
 after receiving both delimiters.
 
 ```ts
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Server } from "libtmux";
 
 const reader = String.raw`
@@ -890,10 +893,9 @@ const reader = String.raw`
   process.stdout.write("\x1b[?2004hready\r\n");
 `;
 
-const server = new Server({
-  socketName: "libtmux-paste",
-  configFile: "/dev/null",
-});
+const directory = await mkdtemp(join(tmpdir(), "ltx-paste-"));
+const socketPath = join(directory, "tmux");
+const server = new Server({ socketPath, configFile: "/dev/null" });
 try {
   await server.newSession({ name: "work" });
   await using app = await server.spawn([process.execPath, "-e", reader]);
@@ -905,7 +907,8 @@ try {
     await pane.waitForText(/^one paste: 2 lines$/u, { timeoutMs: 5_000 }),
   );
 } finally {
-  await server.kill();
+  if ((await readdir(directory)).includes("tmux")) await server.kill();
+  await rm(directory, { recursive: true });
 }
 ```
 
