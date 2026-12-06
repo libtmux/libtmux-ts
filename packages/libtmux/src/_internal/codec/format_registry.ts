@@ -320,7 +320,7 @@ function renderFormatFieldNamesSource(fields: readonly GeneratedFormatField[]): 
 function renderFormatFieldsSource(fields: readonly GeneratedFormatField[]): string {
   const records = fields.map(
     ({ scope, since, token }) =>
-      `  Object.freeze({ scope: ${JSON.stringify(scope)}, since: ${JSON.stringify(since)}, token: ${JSON.stringify(token)} }),`,
+      `  { scope: ${JSON.stringify(scope)}, since: ${JSON.stringify(since)}, token: ${JSON.stringify(token)} },`,
   );
   return [
     'import type { FormatFieldName, FormatScope } from "./format_field_names.js";',
@@ -331,11 +331,13 @@ function renderFormatFieldsSource(fields: readonly GeneratedFormatField[]): stri
     "  readonly token: FormatFieldName;",
     "}",
     "",
-    "const generatedFormatFields: readonly GeneratedFormatField[] = Object.freeze([",
+    "const generatedFormatFields: readonly GeneratedFormatField[] = [",
     ...records,
-    "]);",
+    "];",
+    "for (const field of generatedFormatFields) Object.freeze(field);",
     "",
-    "export const GENERATED_FORMAT_FIELDS: readonly GeneratedFormatField[] = generatedFormatFields;",
+    "export const GENERATED_FORMAT_FIELDS: readonly GeneratedFormatField[] =",
+    "  Object.freeze(generatedFormatFields);",
     "",
     "export const FORMAT_FIELD_TOKENS: readonly FormatFieldName[] = Object.freeze(",
     "  generatedFormatFields.map(({ token }) => token),",
