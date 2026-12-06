@@ -103,7 +103,7 @@ describe("watch", () => {
   }, 60_000);
 });
 
-test("records independent bytes and the final drop count on a private control client", async () => {
+test("records pane bytes and drops on a private client", async () => {
   await withServer(async (fixture) => {
     const server = new Server({
       environment: fixture.controllerEnvironment,
@@ -113,12 +113,12 @@ test("records independent bytes and the final drop count on a private control cl
     const session = await server.newSession({
       name: "recording",
       shellCommand:
-        "stty -echo; printf 'ready\\n'; read -r key; printf '\\377\\000Z'; read -r hold",
+        "stty -echo; printf 'ready\\n'; read -r key; " + "printf '\\377\\000Z'; read -r hold",
     });
     const pane = session.activePane!;
     const before = performance.now() + 3000;
     // The control client can attach before the shell has disabled echo.
-    /* eslint-disable no-await-in-loop -- Wait for the shell to disable echo before sending Enter. */
+    /* eslint-disable no-await-in-loop -- Wait for echo setup. */
     while (!(await pane.capture()).includes("ready")) {
       if (performance.now() >= before)
         throw new Error("the raw output fixture did not become ready");
@@ -166,7 +166,9 @@ test("Ctrl-C releases the recorder with an unread output pipe", async () => {
     const name = "blocked-recorder";
     const session = await server.newSession({
       name,
-      shellCommand: String.raw`read -r line; head -c 1048576 /dev/zero | tr '\000' x; printf '\nfilled\n'; read -r hold`,
+      shellCommand:
+        String.raw`read -r line; head -c 1048576 /dev/zero | tr '\000' x; ` +
+        String.raw`printf '\nfilled\n'; read -r hold`,
     });
     const pane = session.activePane!;
     const child = spawn(
@@ -190,7 +192,7 @@ test("Ctrl-C releases the recorder with an unread output pipe", async () => {
         (await server.cmd("list-clients", ["-F", "#{client_flags}"])).some((flags) =>
           flags.includes("pause-after"),
         );
-      /* eslint-disable no-await-in-loop -- Fill the pipe after attachment and interrupt after the write. */
+      /* eslint-disable no-await-in-loop -- Wait for attachment and output. */
       while (!(await attached())) {
         if (performance.now() - started > 8_000) throw new Error("recorder did not attach");
         await delay(25);

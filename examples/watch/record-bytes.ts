@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { pathToFileURL } from "node:url";
 import { Server, type TmuxEventStream } from "libtmux";
 
-/** Yield the original bytes and their order across every pane on this subscription. */
+/** Yield original output bytes in order across panes on this subscription. */
 export async function* rawOutputRecords(events: TmuxEventStream) {
   let lastSequence: number | undefined;
   let lastEpoch: number | undefined;
