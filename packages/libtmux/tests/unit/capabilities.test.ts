@@ -108,6 +108,22 @@ describe("public capability discovery", () => {
     expect(probes).toHaveLength(2);
   });
 
+  test("format support shares fresh capability discovery without listing topology", async () => {
+    const { server, state, requests, probes } = discoveryFixture("3.3a");
+    const first = await server.formatSupport("pane_output_generation");
+    expect(first).toEqual({ scope: "pane", since: "3.8", supported: false, version: "3.3a" });
+
+    state.version = "3.8";
+    state.identity = { pid: "303", startTime: "404" };
+    const next = await server.formatSupport("pane_output_generation");
+    expect(next).toEqual({ scope: "pane", since: "3.8", supported: true, version: "3.8" });
+    const capabilities = await server.capabilities();
+    expect(capabilities.version).toBe(next.version);
+    expect(capabilities.daemonIdentity).toEqual(state.identity);
+    expect(probes).toHaveLength(2);
+    expect(requests).toHaveLength(4);
+  });
+
   test("freezes nested metadata without exposing mutable admission rules", async () => {
     const { server } = discoveryFixture("3.3a");
     const report = await server.capabilities();

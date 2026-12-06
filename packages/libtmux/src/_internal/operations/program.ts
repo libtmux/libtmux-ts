@@ -13,6 +13,7 @@ import {
 } from "../../errors.js";
 import type { Program } from "../../program.js";
 import type { AbortLike, ProgramExit, ProgramWaitOptions } from "../../types.js";
+import { decodeFormatValue } from "../codec/format_values.js";
 import type { RuntimeContext } from "../runtime/context.js";
 import { isServerGone, runCommand, runCommands, type PinnedCommandOptions } from "./command.js";
 import type { Lease } from "./program_lease.js";
@@ -345,10 +346,17 @@ export async function programOutput(
   program: Program,
 ): Promise<{ readonly lostEnd: boolean; readonly lostStart: boolean; readonly text: string }> {
   const { mark, paneId, pin, runtime } = stateOf(program);
+  const historyCollectedField = "history_collected";
   const [read = "", ...lines] = await runCommands(
     runtime,
     [
-      ["display-message", "-p", "-t", paneId, "#{history_collected}\t#{pane_dead}\t#{pane_path}"],
+      [
+        "display-message",
+        "-p",
+        "-t",
+        paneId,
+        `#{${historyCollectedField}}\t#{pane_dead}\t#{pane_path}`,
+      ],
       ["capture-pane", "-p", "-J", "-S", "-", "-E", "-", "-t", paneId],
     ],
     { daemon: pin.daemon },
@@ -359,10 +367,11 @@ export async function programOutput(
   });
   let end = lines.length;
   while (end > 0 && lines[end - 1] === "") end -= 1;
-  const [collected = "", dead = "", path = ""] = read.split("\t");
+  const [rawCollected = "", dead = "", path = ""] = read.split("\t");
+  const collected = decodeFormatValue(historyCollectedField, rawCollected);
   return {
     lostEnd: dead === "1" && path !== mark && !path.startsWith(`${mark}:`),
-    lostStart: Number(collected) > 0,
+    lostStart: typeof collected === "number" && collected > 0,
     text: lines.slice(0, end).join("\n"),
   };
 }

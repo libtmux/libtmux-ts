@@ -10,7 +10,8 @@ import {
   TestServer,
   makeTestDirectory,
 } from "../../src/_internal/test/testkit.js";
-import { VersionTooLowError } from "../../src/errors.js";
+import { NodeSpawnTransport } from "../../src/_internal/transport/node_spawn_transport.js";
+import { TmuxServerRestartedError, VersionTooLowError } from "../../src/errors.js";
 import { Server } from "../../src/server.js";
 
 /**
@@ -39,6 +40,7 @@ function criterionFor(domain: WhereField["domain"]): string {
   switch (domain) {
     case "boolean":
     case "number":
+    case "uint64":
       return "0";
     case "time":
       return "1";
@@ -79,6 +81,91 @@ async function withServer(body: (fixture: TestServer) => Promise<void>): Promise
 }
 
 describe("querying a field the server predates", () => {
+  test("reports observation format availability for the connected release", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const snapshot = await server.snapshot();
+      const actual = await server.version();
+      const supported = compareTmuxVersions(actual, parseTmuxVersion("3.8")) >= 0;
+      const pane = snapshot.panes.one();
+      const window = snapshot.windows.one();
+      const fields = [
+        ["history_added", pane, "historyAdded"],
+        ["history_collected", pane, "historyCollected"],
+        ["history_generation", pane, "historyGeneration"],
+        ["pane_output_generation", pane, "outputGeneration"],
+        ["pane_last_output_time", pane, "lastOutputTime"],
+        ["pane_modal_flag", pane, "modalFlag"],
+        ["window_modal_pane", window, "modalPane"],
+      ] as const;
+      const reports = await Promise.all(fields.map(([token]) => server.formatSupport(token)));
+
+      for (const [index, [token, handle, alias]] of fields.entries()) {
+        const scope = token === "window_modal_pane" ? "window" : "pane";
+        expect(reports[index], token).toEqual({
+          scope,
+          since: "3.8",
+          supported,
+          version: actual.raw,
+        });
+        if (supported) {
+          expect(handle.format[token], token).not.toBeNull();
+        } else {
+          expect(handle.format[token], token).toBeNull();
+          const selection = token === "window_modal_pane" ? snapshot.windows : snapshot.panes;
+          expect(() => selection.where({ [alias]: null })).toThrow(VersionTooLowError);
+        }
+      }
+      if (!supported) {
+        expect(pane.historyAdded).toBeNull();
+        expect(pane.historyCollected).toBeNull();
+        expect(pane.historyGeneration).toBeNull();
+        expect(pane.outputGeneration).toBeNull();
+        expect(pane.lastOutputTime).toBeNull();
+        expect(pane.modalFlag).toBeNull();
+        expect(window.modalPane).toBeNull();
+      }
+    });
+  }, 40_000);
+
+  test("rebinds after one daemon replacement and fails on repeated churn", async () => {
+    await withServer(async (fixture) => {
+      const native = new NodeSpawnTransport();
+      let skew = false;
+      let skewedObservations = 0;
+      const server = new Server({
+        environment: fixture.controllerEnvironment,
+        socketPath: fixture.socketPath,
+        tmuxBin: fixture.tmuxExecutable,
+        engine: {
+          async execute(request) {
+            const result = await native.execute(request);
+            if (!skew) return result;
+            const stdout = new TextDecoder().decode(result.stdout);
+            if (!stdout.startsWith("ltxI")) return result;
+            // A different reply identity invalidates each of the two attempts.
+            const pid = 10 + (skewedObservations++ % 2);
+            const changed = stdout.replace(/^ltxI[1-9]\d*;/u, `ltxI${String(pid)};`);
+            return { ...result, stdout: new TextEncoder().encode(changed) };
+          },
+        },
+      });
+      const before = await server.formatSupport("pane_output_generation");
+      const stale = (await server.snapshot()).panes.one();
+
+      await fixture.replace("replacement");
+      expect(await server.formatSupport("pane_output_generation")).toEqual(before);
+      expect((await server.snapshot()).daemonIdentity.pid).toBe(String(fixture.daemonIdentity.pid));
+      expect(() => stale.refreshed()).toThrow(TmuxServerRestartedError);
+
+      skew = true;
+      await expect(server.formatSupport("pane_output_generation")).rejects.toThrow(
+        "daemon changed repeatedly during acquisition",
+      );
+      expect(skewedObservations).toBe(2);
+    });
+  }, 40_000);
+
   test("refuses it by name, and answers every field the server does have", async () => {
     await withServer(async (fixture) => {
       const server = serverFor(fixture);

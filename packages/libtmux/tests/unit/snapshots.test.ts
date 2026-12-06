@@ -82,7 +82,7 @@ describe("graph snapshot identities", () => {
 });
 
 describe("frozen normalized snapshots", () => {
-  test("copies all 178 fields and preserves null separately from empty text", () => {
+  test("copies all format fields and preserves null separately from empty text", () => {
     const row = completeFormatRow({
       session_group: "",
       session_id: "$1",

@@ -3,6 +3,7 @@
 import type { FormatFieldName, FormatScope } from "./format_field_names.js";
 
 export interface GeneratedFormatField {
+  readonly ownScopeOnly?: true;
   readonly scope: FormatScope;
   readonly since: string;
   readonly token: FormatFieldName;
@@ -59,8 +60,11 @@ const generatedFormatFields: readonly GeneratedFormatField[] = [
   { scope: "pane", since: "3.6", token: "cursor_very_visible" },
   { scope: "pane", since: "3.3a", token: "cursor_x" },
   { scope: "pane", since: "3.3a", token: "cursor_y" },
+  { ownScopeOnly: true, scope: "pane", since: "3.8", token: "history_added" },
   { scope: "pane", since: "3.3a", token: "history_all_bytes" },
   { scope: "pane", since: "3.3a", token: "history_bytes" },
+  { ownScopeOnly: true, scope: "pane", since: "3.8", token: "history_collected" },
+  { ownScopeOnly: true, scope: "pane", since: "3.8", token: "history_generation" },
   { scope: "pane", since: "3.3a", token: "history_limit" },
   { scope: "pane", since: "3.3a", token: "history_size" },
   { scope: "pane", since: "3.3a", token: "insert_flag" },
@@ -99,10 +103,13 @@ const generatedFormatFields: readonly GeneratedFormatField[] = [
   { scope: "pane", since: "3.3a", token: "pane_input_off" },
   { scope: "pane", since: "3.5", token: "pane_key_mode" },
   { scope: "pane", since: "3.3a", token: "pane_last" },
+  { ownScopeOnly: true, scope: "pane", since: "3.8", token: "pane_last_output_time" },
   { scope: "pane", since: "3.3a", token: "pane_left" },
   { scope: "pane", since: "3.3a", token: "pane_marked" },
   { scope: "pane", since: "3.3a", token: "pane_marked_set" },
+  { ownScopeOnly: true, scope: "pane", since: "3.8", token: "pane_modal_flag" },
   { scope: "pane", since: "3.3a", token: "pane_mode" },
+  { ownScopeOnly: true, scope: "pane", since: "3.8", token: "pane_output_generation" },
   { scope: "pane", since: "3.3a", token: "pane_path" },
   { scope: "pane", since: "3.7", token: "pane_pb_progress" },
   { scope: "pane", since: "3.7", token: "pane_pb_state" },
@@ -188,6 +195,7 @@ const generatedFormatFields: readonly GeneratedFormatField[] = [
   { scope: "window", since: "3.3a", token: "window_linked_sessions" },
   { scope: "window", since: "3.3a", token: "window_linked_sessions_list" },
   { scope: "window", since: "3.3a", token: "window_marked_flag" },
+  { ownScopeOnly: true, scope: "window", since: "3.8", token: "window_modal_pane" },
   { scope: "window", since: "3.3a", token: "window_name" },
   { scope: "window", since: "3.3a", token: "window_offset_x" },
   { scope: "window", since: "3.3a", token: "window_offset_y" },

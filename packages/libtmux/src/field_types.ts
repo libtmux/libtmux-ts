@@ -5,8 +5,8 @@ import type { PaneId, SafeInteger, SessionId, WindowId } from "./common.js";
 /**
  * Which kind of object a format field describes.
  *
- * A field belongs to exactly one scope, and asking a pane for a session's
- * field is what `#{}` silently answers as empty rather than as an error.
+ * A field's scope names the object it describes. A row can also carry
+ * fields from objects in the listing's tmux context.
  */
 export type FormatScope =
   | "buffer"
@@ -75,8 +75,11 @@ export type FormatFieldName =
   | "cursor_very_visible"
   | "cursor_x"
   | "cursor_y"
+  | "history_added"
   | "history_all_bytes"
   | "history_bytes"
+  | "history_collected"
+  | "history_generation"
   | "history_limit"
   | "history_size"
   | "insert_flag"
@@ -115,10 +118,13 @@ export type FormatFieldName =
   | "pane_input_off"
   | "pane_key_mode"
   | "pane_last"
+  | "pane_last_output_time"
   | "pane_left"
   | "pane_marked"
   | "pane_marked_set"
+  | "pane_modal_flag"
   | "pane_mode"
+  | "pane_output_generation"
   | "pane_path"
   | "pane_pb_progress"
   | "pane_pb_state"
@@ -204,6 +210,7 @@ export type FormatFieldName =
   | "window_linked_sessions"
   | "window_linked_sessions_list"
   | "window_marked_flag"
+  | "window_modal_pane"
   | "window_name"
   | "window_offset_x"
   | "window_offset_y"
@@ -217,19 +224,20 @@ export type FormatFieldName =
   | "window_zoomed_flag"
   | "wrap_flag";
 
-/** The shapes tmux writes that are not simply text. */
+/** The decoded shapes for formats with a declared type. */
 export type FormatValueType =
   | "boolean"
   | "number"
   | "pane-id"
   | "session-id"
   | "time"
+  | "uint64"
   | "window-id";
 /**
  * The three shapes that name a tmux object rather than describe one.
  *
- * A field of one of these types carries an id a handle can be rebuilt from,
- * which is why the row types refuse to report them as empty.
+ * A populated value carries an ID a handle can be rebuilt from.
+ * References such as a window's modal pane can be empty.
  */
 export type FormatIdentityType = "pane-id" | "session-id" | "window-id";
 
@@ -269,7 +277,10 @@ export type FormatValueTypes = {
   readonly cursor_very_visible: "boolean";
   readonly cursor_x: "number";
   readonly cursor_y: "number";
+  readonly history_added: "number";
   readonly history_bytes: "number";
+  readonly history_collected: "number";
+  readonly history_generation: "number";
   readonly history_limit: "number";
   readonly history_size: "number";
   readonly insert_flag: "boolean";
@@ -301,9 +312,12 @@ export type FormatValueTypes = {
   readonly pane_index: "number";
   readonly pane_input_off: "boolean";
   readonly pane_last: "boolean";
+  readonly pane_last_output_time: "time";
   readonly pane_left: "number";
   readonly pane_marked: "boolean";
   readonly pane_marked_set: "boolean";
+  readonly pane_modal_flag: "boolean";
+  readonly pane_output_generation: "uint64";
   readonly pane_pb_progress: "number";
   readonly pane_pid: "number";
   readonly pane_pipe: "boolean";
@@ -363,6 +377,7 @@ export type FormatValueTypes = {
   readonly window_linked: "boolean";
   readonly window_linked_sessions: "number";
   readonly window_marked_flag: "boolean";
+  readonly window_modal_pane: "pane-id";
   readonly window_offset_x: "number";
   readonly window_offset_y: "number";
   readonly window_panes: "number";
@@ -374,30 +389,32 @@ export type FormatValueTypes = {
   readonly wrap_flag: "boolean";
 };
 
+type RawFormatIdentities = {
+  readonly next_session_id: SessionId | "";
+  readonly pane_id: PaneId | "";
+  readonly session_id: SessionId | "";
+  readonly window_id: WindowId | "";
+  readonly window_modal_pane: PaneId | "";
+};
+
 /** The raw text tmux writes, authenticated where it carries an identity. */
-export type RawFormatValue<Token extends FormatFieldName> = Token extends keyof FormatValueTypes
-  ? FormatValueTypes[Token] extends "pane-id"
-    ? PaneId | ""
-    : FormatValueTypes[Token] extends "session-id"
-      ? SessionId | ""
-      : FormatValueTypes[Token] extends "window-id"
-        ? WindowId | ""
-        : string
+export type RawFormatValue<Token extends FormatFieldName> = Token extends keyof RawFormatIdentities
+  ? RawFormatIdentities[Token]
   : string;
+
+type DecodedFormatTypes = {
+  readonly boolean: boolean;
+  readonly number: SafeInteger;
+  readonly "pane-id": PaneId;
+  readonly "session-id": SessionId;
+  readonly time: Date;
+  readonly uint64: bigint;
+  readonly "window-id": WindowId;
+};
 
 /** What a caller reads for one field, once the text has been decoded. */
 export type DecodedFormatValue<Token extends FormatFieldName> = Token extends keyof FormatValueTypes
-  ? FormatValueTypes[Token] extends "pane-id"
-    ? PaneId
-    : FormatValueTypes[Token] extends "session-id"
-      ? SessionId
-      : FormatValueTypes[Token] extends "window-id"
-        ? WindowId
-        : FormatValueTypes[Token] extends "number"
-          ? SafeInteger
-          : FormatValueTypes[Token] extends "boolean"
-            ? boolean
-            : Date
+  ? DecodedFormatTypes[FormatValueTypes[Token]]
   : string;
 
 /** Idiomatic property names layered over a row, carrying decoded values. */
@@ -503,6 +520,7 @@ export type WindowAliasMap = {
   readonly windowLinkedSessions: "window_linked_sessions";
   readonly linkedSessionsList: "window_linked_sessions_list";
   readonly markedFlag: "window_marked_flag";
+  readonly modalPane: "window_modal_pane";
   readonly name: "window_name";
   readonly offsetX: "window_offset_x";
   readonly offsetY: "window_offset_y";
@@ -537,8 +555,11 @@ export type PaneAliasMap = {
   readonly cursorVeryVisible: "cursor_very_visible";
   readonly cursorX: "cursor_x";
   readonly cursorY: "cursor_y";
+  readonly historyAdded: "history_added";
   readonly historyAllBytes: "history_all_bytes";
   readonly historyBytes: "history_bytes";
+  readonly historyCollected: "history_collected";
+  readonly historyGeneration: "history_generation";
   readonly historyLimit: "history_limit";
   readonly historySize: "history_size";
   readonly insertFlag: "insert_flag";
@@ -576,10 +597,13 @@ export type PaneAliasMap = {
   readonly inputOff: "pane_input_off";
   readonly keyMode: "pane_key_mode";
   readonly last: "pane_last";
+  readonly lastOutputTime: "pane_last_output_time";
   readonly left: "pane_left";
   readonly marked: "pane_marked";
   readonly markedSet: "pane_marked_set";
+  readonly modalFlag: "pane_modal_flag";
   readonly mode: "pane_mode";
+  readonly outputGeneration: "pane_output_generation";
   readonly path: "pane_path";
   readonly pbProgress: "pane_pb_progress";
   readonly pbState: "pane_pb_state";

@@ -584,6 +584,10 @@ const raw = panes.one({ active: true, window: { is: { name: "second" } } }).form
 if (raw !== "1") throw new Error(`expected the raw row to hold "1", saw ${JSON.stringify(raw)}`);
 ```
 
+On tmux 3.8, pane handles also expose history and output generations. Use
+`Server.formatSupport` to check the connected daemon. The output generation is
+a `bigint`, and it advances even for output without a newline.
+
 ### [`encodeWhereDocument`][ref-encodewheredocument]: store a query
 
 Criteria are camelCase too. WHERE documents use tmux's stable spellings so a

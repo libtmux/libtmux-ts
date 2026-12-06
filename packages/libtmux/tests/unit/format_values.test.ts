@@ -37,8 +37,8 @@ describe("decoding what tmux sends", () => {
 
   test("leaves string and identity fields exactly as tmux sent them", () => {
     expect(decodeFormatValue("pane_current_command", "zsh")).toBe("zsh");
-    expect(decodeFormatValue("pane_id", "%0")).toBe("%0");
-    expect(decodeFormatValue("session_id", "$0")).toBe("$0");
+    expect(String(decodeFormatValue("pane_id", "%0"))).toBe("%0");
+    expect(String(decodeFormatValue("session_id", "$0"))).toBe("$0");
   });
 
   test("keeps an empty string field empty rather than absent", () => {
@@ -62,6 +62,29 @@ describe("decoding what tmux sends", () => {
 
   test("refuses a number too large to be exact", () => {
     expect(decodeFormatValue("pane_pid", "9007199254740993")).toBeNull();
+  });
+
+  test("reads history counters through their unsigned C int range", () => {
+    expect(decodeFormatValue("history_added", "4294967295")).toBe(safeInteger(4_294_967_295));
+    expect(decodeFormatValue("history_collected", "0")).toBe(safeInteger(0));
+    expect(decodeFormatValue("history_generation", null)).toBeNull();
+  });
+
+  test("keeps pane output generations exact throughout the unsigned 64-bit range", () => {
+    for (const value of [0n, 9_007_199_254_740_993n, 18_446_744_073_709_551_615n]) {
+      const wire = String(value);
+      expect(decodeFormatValue("pane_output_generation", wire)).toBe(value);
+      expect(isFormatCriterionValue("pane_output_generation", value)).toBe(true);
+      expect(isFormatCriterionValue("pane_output_generation", wire)).toBe(true);
+      expect(encodeFormatValue("pane_output_generation", value)).toBe(wire);
+    }
+    for (const value of ["", "01", "-0", "-1", "0x1", " 1", "1\n", "18446744073709551616"]) {
+      expect(decodeFormatValue("pane_output_generation", value)).toBeNull();
+      expect(isFormatCriterionValue("pane_output_generation", value)).toBe(false);
+    }
+    for (const value of [0, -1n, 18_446_744_073_709_551_616n]) {
+      expect(isFormatCriterionValue("pane_output_generation", value)).toBe(false);
+    }
   });
 
   test("refuses noncanonical integer text for numbers and times", () => {
@@ -129,39 +152,29 @@ describe("encoding what a caller writes", () => {
    * spelling. An encoder value outside the lexical type breaks the contract.
    */
   test("emits only the text the where types admit, for every declared field", () => {
-    const flag = /^[01]$/u;
-    // What `${bigint}` accepts: signed integer text, which is what `String` of
-    // a safe integer produces.
-    const numeric = /^-?\d+$/u;
+    const samples = {
+      boolean: { shape: /^[01]$/u, values: [true, false] },
+      number: { shape: /^-?\d+$/u, values: [0, -1, 1, 2_334_787, Number.MAX_SAFE_INTEGER] },
+      "pane-id": { shape: /^%\d+$/u, values: ["%0", "%42"] },
+      "session-id": { shape: /^\$\d+$/u, values: ["$0", "$42"] },
+      time: {
+        shape: /^\d+$/u,
+        values: [new Date(0), new Date(1_700_000_000_000), new Date(2_000_000_000_000)],
+      },
+      uint64: {
+        shape: /^\d+$/u,
+        values: [0n, 9_007_199_254_740_993n, 18_446_744_073_709_551_615n],
+      },
+      "window-id": { shape: /^@\d+$/u, values: ["@0", "@42"] },
+    };
 
     const offenders: string[] = [];
     for (const [token, type] of Object.entries(FORMAT_VALUE_TYPES)) {
-      const samples =
-        type === "boolean"
-          ? [true, false]
-          : type === "time"
-            ? [new Date(0), new Date(1_700_000_000_000), new Date(2_000_000_000_000)]
-            : type === "number"
-              ? [0, -1, 1, 2_334_787, Number.MAX_SAFE_INTEGER, -Number.MAX_SAFE_INTEGER]
-              : type === "pane-id"
-                ? ["%0", "%42"]
-                : type === "session-id"
-                  ? ["$0", "$42"]
-                  : ["@0", "@42"];
-      for (const sample of samples) {
+      const { shape, values } = samples[type];
+      for (const sample of values) {
         const encoded = encodeFormatValue(token, sample);
-        const shape =
-          type === "boolean"
-            ? flag
-            : type === "number" || type === "time"
-              ? numeric
-              : type === "pane-id"
-                ? /^%\d+$/u
-                : type === "session-id"
-                  ? /^\$\d+$/u
-                  : /^@\d+$/u;
         if (typeof encoded !== "string" || !shape.test(encoded)) {
-          offenders.push(`${token} (${type}): ${String(sample)} -> ${JSON.stringify(encoded)}`);
+          offenders.push(`${token} (${type}): ${String(sample)} -> ${String(encoded)}`);
         }
       }
     }
@@ -176,6 +189,7 @@ describe("encoding what a caller writes", () => {
       "pane-id": "%42",
       "session-id": "$42",
       time: "1786878571",
+      uint64: "9007199254740993",
       "window-id": "@42",
     };
     for (const [token, type] of Object.entries(FORMAT_VALUE_TYPES)) {

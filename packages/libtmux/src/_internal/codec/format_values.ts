@@ -13,9 +13,11 @@ import { isPaneId, isSessionId, isWindowId } from "../runtime/ids.js";
  */
 
 /** A decoded field value. `null` covers both "tmux said nothing" and "unparseable". */
-export type DecodedValue = boolean | SafeInteger | string | Date | null;
+export type DecodedValue = boolean | SafeInteger | bigint | string | Date | null;
 
 const integer = /^-?\d+$/u;
+const uint64 = /^(?:0|[1-9][0-9]{0,19})$/u;
+const MAX_UINT64 = 18_446_744_073_709_551_615n;
 const IntrinsicDate = Date;
 const isDateObject = nodeTypes.isDate.bind(nodeTypes);
 // Capture the intrinsic before caller code can replace the prototype method.
@@ -28,6 +30,12 @@ function canonicalSafeIntegerText(value: unknown): value is string {
   if (typeof value !== "string" || !integer.test(value)) return false;
   const parsed = Number(value);
   return isSafeInteger(parsed) && String(parsed) === value;
+}
+
+function parseUint64(value: string): bigint | null {
+  if (!uint64.test(value)) return null;
+  const parsed = BigInt(value);
+  return parsed <= MAX_UINT64 ? parsed : null;
 }
 
 function intrinsicDateMilliseconds(value: unknown): number | undefined {
@@ -49,6 +57,11 @@ export function isFormatCriterionValue(token: string, value: unknown): boolean {
   if (type === "number") {
     return isSafeInteger(value) || canonicalSafeIntegerText(value);
   }
+  if (type === "uint64") {
+    return typeof value === "bigint"
+      ? value >= 0n && value <= MAX_UINT64
+      : typeof value === "string" && parseUint64(value) !== null;
+  }
   if (type === "time") {
     const milliseconds = intrinsicDateMilliseconds(value);
     return (
@@ -68,6 +81,7 @@ export function formatCriterionExpectation(token: string): string {
   if (type === "boolean") return 'expected a boolean, "0", or "1"';
   if (type === "number") return "expected a safe integer or its canonical text";
   if (type === "time") return "expected a valid Date or canonical epoch seconds in Date range";
+  if (type === "uint64") return "expected an unsigned 64-bit bigint or its canonical text";
   if (type === "pane-id") return "expected a pane id";
   if (type === "session-id") return "expected a session id";
   return "expected a window id";
@@ -101,6 +115,8 @@ export function decodeFormatValue(token: string, value: string | null): DecodedV
       const decoded = new IntrinsicDate(seconds * 1000);
       return Number.isFinite(intrinsicGetTime(decoded)) ? decoded : null;
     }
+    case "uint64":
+      return parseUint64(value);
     case "window-id":
       return isWindowId(value) ? value : null;
   }
@@ -116,6 +132,7 @@ export function decodeFormatValue(token: string, value: string | null): DecodedV
 export function encodeFormatValue(token: string, value: unknown): unknown {
   const type = formatValueType(token);
   if (type === undefined) return value;
+  if (type === "uint64") return typeof value === "bigint" ? String(value) : value;
   if (type === "pane-id" || type === "session-id" || type === "window-id") return value;
   if (typeof value === "boolean") return value ? "1" : "0";
   if (typeof value === "number") {
