@@ -90,6 +90,7 @@ process.exitCode = await runSupervisor({
     "bun",
     "test",
     `--parallel=${String(testParallelism())}`,
+    "--max-concurrency=2",
     "--no-orphans",
     // Bun's default bound is sized for a unit test, not for one that starts a
     // tmux server, waits for a shell, and reaps it again. A liveness bound for

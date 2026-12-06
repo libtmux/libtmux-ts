@@ -82,7 +82,7 @@ export async function runSupervisor(options: SupervisorOptions): Promise<number>
   const [executable, ...args] = options.command;
   const child = spawn(executable, args, {
     ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
-    env: { ...process.env, [RUN_ROOT_ENV]: runRoot },
+    env: { ...process.env, FORCE_COLOR: "0", NO_COLOR: "1", [RUN_ROOT_ENV]: runRoot },
     shell: false,
     stdio: "inherit",
   });

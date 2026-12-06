@@ -132,11 +132,12 @@ async function programSessions(server: Server): Promise<number> {
 
 /** Program runs need tmux 3.8, candidates refused; below it the first test checks the refusal. */
 const supported = tmuxReaches("3.8");
-const testProgram = supported ? test : test.skip;
-const testWithVim = supported && onPath("vim") ? test : test.skip;
+const testProgram = supported ? test.concurrent : test.skip;
+const testProgramSerial = supported ? test : test.skip;
+const testWithVim = supported && onPath("vim") ? test.concurrent : test.skip;
 
 describe("program runs", () => {
-  test("refuses below tmux 3.8 and creates nothing", async () => {
+  test.concurrent("refuses below tmux 3.8 and creates nothing", async () => {
     await withServer(async (server) => {
       if (supported) return;
       await expect(server.run(["true"])).rejects.toBeInstanceOf(VersionTooLowError);
@@ -276,7 +277,7 @@ describe("program runs", () => {
     40_000,
   );
 
-  testProgram(
+  testProgramSerial(
     "an instant program is never missed",
     async () => {
       await withServer(async (server) => {
@@ -767,7 +768,8 @@ describe("program runs", () => {
     40_000,
   );
 
-  testProgram(
+  // Serial: 30 rapid server restarts contend with sibling concurrent servers under Bun 1.3.14.
+  testProgramSerial(
     "back-to-back runs each start the server the last one took down",
     async () => {
       await withServer(async (_server, directory, fixture) => {
@@ -964,7 +966,7 @@ describe("program runs", () => {
     40_000,
   );
 
-  testProgram(
+  testProgramSerial(
     "a stream copy lands in a temporary directory whose name tmux would expand",
     async () => {
       await withServer(async (server, directory) => {
@@ -1821,7 +1823,7 @@ setInterval(() => undefined, 1000);`,
     40_000,
   );
 
-  test("refuses placements and limits its options do not fit", async () => {
+  test.concurrent("refuses placements and limits its options do not fit", async () => {
     await withServer(async (server) => {
       const pane = (await server.panes()).toArray()[0];
       if (pane === undefined) throw new Error("the fixture has a pane");
@@ -1866,7 +1868,7 @@ setInterval(() => undefined, 1000);`,
     40_000,
   );
 
-  test("refuses an argv[0] that a shell's exec would read as its own option", async () => {
+  test.concurrent("refuses an argv[0] that a shell's exec would read as its own option", async () => {
     await withServer(async (server) => {
       await expect(server.run(["-l"])).rejects.toBeInstanceOf(TypeError);
     });

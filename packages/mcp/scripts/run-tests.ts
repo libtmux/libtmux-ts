@@ -41,6 +41,7 @@ process.exitCode = await runSupervisor({
     "bun",
     "test",
     `--parallel=${String(testParallelism())}`,
+    "--max-concurrency=4",
     "--no-orphans",
     ...(selectsFiles ? forwarded : ["tests", ...forwarded]),
   ],

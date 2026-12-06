@@ -99,6 +99,7 @@ const run = Bun.spawnSync({
     "bun",
     "test",
     `--parallel=${String(testParallelism())}`,
+    "--max-concurrency=2",
     "--coverage",
     "--coverage-reporter=lcov",
     `--coverage-dir=${coverageDirectory}`,
