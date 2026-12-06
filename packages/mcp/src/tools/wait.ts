@@ -18,13 +18,14 @@ import { z } from "zod";
 import { readServerAuthority } from "../caller.js";
 import { requireLiveCursor, type ToolContext } from "../context.js";
 import type { LiveTailEndReason } from "../live_tail.js";
-import { liveEcho, withoutEchoes, type PaneServerIdentity } from "../pane_echo.js";
+import { liveEcho, liveEchoRecords, withoutEchoes, type PaneServerIdentity } from "../pane_echo.js";
 import {
   DEFAULT_BLOCKING_WAIT_MS,
   effectiveResultLines,
   effectiveWaitMs,
   MAX_RESULT_BYTES,
 } from "../policy.js";
+import { PollingScreen, type ScreenChange } from "../poll_screen.js";
 import type { ToolRegistrar } from "../register.js";
 import { boundText, fail, ok, renderBoundedText } from "../results.js";
 import { paneCursorSchema, paneIdSchema, requestTextArray } from "../schemas.js";
@@ -48,6 +49,8 @@ interface WaitReport {
   readonly output: string;
   readonly streamFailure: LiveTailEndReason | null;
 }
+
+type MatchOutput = (text: string, change?: ScreenChange) => string | undefined;
 
 /** How long a quiet stream is left alone before the loop looks again. */
 const IDLE_WAKE_MS = 500;
@@ -88,7 +91,7 @@ async function paneExists(
 }
 
 /**
- * Remove this server's own typed-but-not-real-output text from candidate output.
+ * Get this server's typed text to remove from candidate output.
  *
  * `pending` (the line still being edited) is read fresh every call: a key this
  * server cannot model invalidates it immediately (`pane_echo.ts`), and a wait
@@ -100,51 +103,58 @@ async function paneExists(
  * reading them must keep discounting a line it once saw, even past the TTL
  * that bounds how long a *new* wait would still discount it.
  */
-function withoutPendingEcho(
-  text: string,
+function waitEchoes(
   paneId: string,
   identity: PaneServerIdentity,
   recentSoFar: Set<string>,
-): string {
+): Iterable<string> {
   const echo = liveEcho(paneId, identity);
   for (const line of echo.recent) recentSoFar.add(line);
-  if (echo.pending === "" && recentSoFar.size === 0) return text;
-  return withoutEchoes(text, echo.pending === "" ? recentSoFar : [echo.pending, ...recentSoFar]);
+  return echo.pending === "" ? recentSoFar : [echo.pending, ...recentSoFar];
 }
 
-/** What the pane already showed before this wait subscribed. */
-async function screenAtEntry(context: ToolContext, pane: ReadablePane): Promise<string> {
-  const capture = await pane
-    .captureBounded({
-      byteLimit: MAX_RESULT_BYTES,
-      joinWrapped: true,
-      lineLimit: effectiveResultLines(context.policy, undefined),
-    })
-    .catch(() => undefined);
-  return capture === undefined ? "" : capture.lines.join("\n");
+function captureWaitScreen(context: ToolContext, pane: ReadablePane, signal?: AbortSignal) {
+  return pane.captureBounded({
+    byteLimit: MAX_RESULT_BYTES,
+    joinWrapped: true,
+    lineLimit: effectiveResultLines(context.policy, undefined),
+    ...(signal === undefined ? {} : { signal }),
+  });
 }
 
 const POLL_MS = 100;
 
+function hasNewLiteralMatch(text: string, pattern: string, change: ScreenChange): boolean {
+  for (let start = text.indexOf(pattern); start !== -1; start = text.indexOf(pattern, start + 1)) {
+    if (change.includes(start, start + pattern.length)) return true;
+  }
+  return false;
+}
+
+function hasNewRegexMatch(text: string, expression: RegExp, change: ScreenChange): boolean {
+  for (const { 0: match, index } of text.matchAll(expression)) {
+    if (index !== undefined && change.includes(index, index + match.length)) return true;
+  }
+  return false;
+}
+
 /**
  * Wait by reading the screen, for a daemon that cannot be watched.
  *
- * A match counts only when it is not text the screen already showed on entry,
- * and the cursor is null because a screen read has no stream position to resume.
+ * A match requires a new occurrence between captures. An unchanged grid gives
+ * no evidence of another write and has no stream position to resume.
  */
 async function pollForOutput(
   context: ToolContext,
   pane: ReadablePane,
-  entryScreen: string,
+  entryScreen: readonly string[],
   options: {
-    readonly matches: (text: string) => string | undefined;
+    readonly matches: MatchOutput;
     readonly signal?: AbortSignal;
     readonly timeoutMs: number;
   },
 ): Promise<WaitReport> {
-  const identity = await readServerAuthority(context.tmux, options.signal);
-  const recentSoFar = new Set<string>();
-  const deadline = Date.now() + options.timeoutMs;
+  const deadline = performance.now() + options.timeoutMs;
   let output = "";
   const report = (outcome: WaitReport["outcome"], matched: string | null): WaitReport => ({
     cursor: null,
@@ -155,34 +165,42 @@ async function pollForOutput(
     output,
     streamFailure: null,
   });
+  const identity = await readServerAuthority(context.tmux, options.signal).catch(
+    (error: unknown) => {
+      if (isCancelled(options.signal)) return undefined;
+      throw error;
+    },
+  );
+  if (identity === undefined) return report("cancelled", null);
+  const screen = new PollingScreen();
+  screen.observe(entryScreen, liveEchoRecords(pane.id, identity));
   for (;;) {
     if (isCancelled(options.signal)) return report("cancelled", null);
     // Rows joined on the wrap flag, as the control stream presents them, so a
     // match straddling the pane's last column is found. A pane that vanished
     // mid-read fails the capture; it ended the wait, so it answers as that.
     // eslint-disable-next-line no-await-in-loop -- each read follows the last.
-    const capture = await pane
-      .captureBounded({
-        byteLimit: MAX_RESULT_BYTES,
-        joinWrapped: true,
-        lineLimit: effectiveResultLines(context.policy, undefined),
-      })
-      .catch(async (error: unknown) => {
+    const capture = await captureWaitScreen(context, pane, options.signal).catch(
+      async (error: unknown) => {
+        if (isCancelled(options.signal)) return undefined;
         if (!(await paneExists(context, pane, options.signal))) return undefined;
         throw error;
-      });
+      },
+    );
+    if (isCancelled(options.signal)) return report("cancelled", null);
     if (capture === undefined) return report("pane_died", null);
-    output = capture.lines.join("\n");
-    const hit = options.matches(withoutPendingEcho(output, pane.id, identity, recentSoFar));
-    if (hit !== undefined && !entryScreen.includes(hit)) return report("matched", hit);
-    if (Date.now() >= deadline) {
+    const change = screen.observe(capture.lines, liveEchoRecords(pane.id, identity));
+    output = change.output;
+    const hit = change.text === "" ? undefined : options.matches(change.text, change);
+    if (hit !== undefined) return report("matched", hit);
+    if (performance.now() >= deadline) {
       // eslint-disable-next-line no-await-in-loop -- reached once, on the way out.
       const alive = await paneExists(context, pane, options.signal);
       return report(alive ? "timed_out" : "pane_died", null);
     }
     // eslint-disable-next-line no-await-in-loop -- the poll follows its read.
     await delay(
-      Math.min(POLL_MS, Math.max(1, deadline - Date.now())),
+      Math.min(POLL_MS, Math.max(1, deadline - performance.now())),
       undefined,
       options.signal === undefined ? undefined : { signal: options.signal },
     ).catch(() => undefined);
@@ -211,16 +229,23 @@ async function waitForOutput(
   pane: ReadablePane,
   options: {
     readonly cursor?: string;
-    readonly matches: (text: string) => string | undefined;
+    readonly matches: MatchOutput;
     readonly signal?: AbortSignal;
     readonly timeoutMs: number;
   },
 ): Promise<WaitReport> {
   const sessionId = pane.format.session_id;
-  const entryScreen = options.cursor === undefined ? await screenAtEntry(context, pane) : "";
+  const entryRows =
+    options.cursor === undefined
+      ? ((await captureWaitScreen(context, pane, options.signal).catch(() => undefined))?.lines ??
+        [])
+      : [];
   // Control is chosen before it is attempted: below 3.7 no client attaches and
   // the wait polls the pane, as it does when live observation is switched off.
-  const controlAllowed = context.policy.liveEnabled && (await context.tmux.versionAtLeast("3.7"));
+  const controlAllowed =
+    !isCancelled(options.signal) &&
+    context.policy.liveEnabled &&
+    (await context.tmux.versionAtLeast("3.7"));
   const tail = controlAllowed
     ? await context.hub.tail(sessionId, pane.id, options.signal)
     : undefined;
@@ -235,7 +260,8 @@ async function waitForOutput(
       streamFailure: null,
     };
   }
-  if (tail === undefined) return pollForOutput(context, pane, entryScreen, options);
+  if (tail === undefined) return pollForOutput(context, pane, entryRows, options);
+  const entryScreen = entryRows.join("\n");
 
   // Fetched once, not per loop iteration: the pane-input paths that record an
   // echo already have their own authenticated authority on hand, and a wait
@@ -251,7 +277,7 @@ async function waitForOutput(
   let freshOutputSeen = false;
   for (;;) {
     const seen = tail.read(from);
-    const candidate = withoutPendingEcho(seen.text, pane.id, identity, recentSoFar);
+    const candidate = withoutEchoes(seen.text, waitEchoes(pane.id, identity, recentSoFar));
     const hit = options.matches(candidate);
     // A hit that is only ever a replay of what the entry screen already showed
     // is not counted until real output has been observed at least once. Moot
@@ -375,7 +401,8 @@ async function renderWait(
   report: WaitReport,
   maxLines: number | undefined,
   describe: string,
-  matches: (text: string) => string | undefined,
+  matches: MatchOutput,
+  signal?: AbortSignal,
 ): Promise<CallToolResult> {
   const paneId = pane.id;
   if (report.outcome === "no_stream") {
@@ -404,6 +431,7 @@ async function renderWait(
           .captureBounded({
             byteLimit: screenBudget,
             lineLimit: limit,
+            ...(signal === undefined ? {} : { signal }),
           })
           .catch(() => undefined);
   const boundedScreen = boundText(capture?.lines ?? [], limit, screenBudget);
@@ -554,16 +582,27 @@ export function registerWait(mcp: ToolRegistrar, context: ToolContext): void {
     "Whatever happens you get back what the pane printed and why the wait ended — " +
     "a timeout is never an empty answer.";
 
-  function buildMatcher(
-    patterns: readonly string[] | undefined,
-    regex: boolean,
-  ): (text: string) => string | undefined {
+  function buildMatcher(patterns: readonly string[] | undefined, regex: boolean): MatchOutput {
     if (patterns === undefined || patterns.length === 0) {
-      return (text) => (text === "" ? undefined : text.slice(-80));
+      return (text, change) =>
+        change === undefined ? text.slice(-80) || undefined : change.excerpt();
     }
-    if (!regex) return (text) => patterns.find((pattern) => text.includes(pattern));
-    const compiled = patterns.map((pattern) => compileBoundedRegex(pattern));
-    return (text) => patterns.find((_, index) => compiled[index]?.test(text) === true);
+    if (!regex) {
+      return (text, change) =>
+        patterns.find((pattern) =>
+          change === undefined ? text.includes(pattern) : hasNewLiteralMatch(text, pattern, change),
+        );
+    }
+    const compiled = patterns.map((pattern) => {
+      const checked = compileBoundedRegex(pattern);
+      return { expression: new RegExp(checked.source, `${checked.flags}g`), pattern };
+    });
+    return (text, change) => {
+      if (change === undefined) {
+        return compiled.find(({ expression }) => text.search(expression) !== -1)?.pattern;
+      }
+      return compiled.find(({ expression }) => hasNewRegexMatch(text, expression, change))?.pattern;
+    };
   }
 
   async function run(
@@ -579,7 +618,7 @@ export function registerWait(mcp: ToolRegistrar, context: ToolContext): void {
   ): Promise<CallToolResult> {
     const matcher = buildMatcher(args.patterns, args.regex === true);
 
-    const snapshot = await context.snapshot();
+    const snapshot = await context.snapshot(signal);
     const pane = requirePane(snapshot, args.paneId);
     if (isFailure(pane)) return pane;
 
@@ -605,6 +644,7 @@ export function registerWait(mcp: ToolRegistrar, context: ToolContext): void {
         ? "new output"
         : args.patterns.join(" or "),
       matcher,
+      signal,
     );
   }
 
