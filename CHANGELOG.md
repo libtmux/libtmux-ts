@@ -87,6 +87,9 @@ The Linux integration fixtures now start with `LANG` and `LC_*` unset.
 The bootstrap client requests UTF-8 so tmux preserves the separators in
 its launch response.
 
+The Node control-mode fixture uses a shorter socket path and reports child
+startup errors while waiting for its readiness marker. (#329)
+
 ### Examples
 
 `examples/quickstart/quickstart.ts` runs directly on Bun and on Node 22.18 or
