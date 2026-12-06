@@ -617,8 +617,11 @@ Check `outputComplete` before using the output as a full transcript.
 import type { ShellCommandResult } from "libtmux";
 const session = await server.newSession({ shellCommand: "exec sh -i" });
 try {
-  const result: ShellCommandResult = await session.panes.one().runCommand("printf ready");
-  if (result.outcome === "completed" && result.outputComplete) console.log(result.output);
+  const pane = session.panes.one();
+  const result: ShellCommandResult = await pane.runCommand("printf ready");
+  if (result.outcome === "completed" && result.outputComplete) {
+    console.log(result.output);
+  }
 } finally {
   await session.kill();
 }
