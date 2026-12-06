@@ -14,7 +14,7 @@ import { testControl } from "../support/tmux_release.js";
  * that must execute them sets `LIBTMUX_REQUIRE_REJECTED` so a missing binary
  * fails instead of skipping.
  */
-const rejected = process.env.LIBTMUX_REJECTED_TMUX;
+const rejected = process.env.LIBTMUX_REJECTED_TMUX || undefined;
 const required = process.env.LIBTMUX_REQUIRE_REJECTED === "1";
 const refusal = rejected === undefined && !required ? test.skip : test;
 

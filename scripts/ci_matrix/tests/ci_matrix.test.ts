@@ -16,9 +16,11 @@ const refusal = (run: () => unknown): string => {
 };
 
 describe("the manifest", () => {
-  const valid = "supported 3.3a\nsupported 3.8\nbun 1.4.0\nlane-bun 1.4.0\n";
+  const valid = "refused 3.2a\nsupported 3.3a\nsupported 3.8\nbun 1.4.0\nlane-bun 1.4.0\n";
 
   test.each([
+    ["no refused release", valid.replace("refused 3.2a\n", ""), "one refused tmux release"],
+    ["two refused releases", `${valid}refused 3.1c\n`, "one refused tmux release"],
     ["no supported release", "bun 1.4.0\nlane-bun 1.4.0\n", "no supported tmux release"],
     ["no Bun version", "supported 3.3a\n", "no Bun version"],
     ["no lane Bun", "supported 3.3a\nbun 1.4.0\n", "one Bun version for the tmux lanes"],
@@ -26,11 +28,7 @@ describe("the manifest", () => {
     ["a lane Bun outside the matrix", "supported 3.3a\nbun 1.4.0\nlane-bun 1.3.14\n", "does not"],
     ["an unknown kind", `${valid}beta 3.9\n`, "unknown kind"],
     ["a repeated release", `${valid}preview 3.3a\n`, "repeats tmux 3.3a"],
-    [
-      "a refused release, which CI no longer starts",
-      `${valid}refused 3.2a\n`,
-      "unknown kind: refused",
-    ],
+    ["a repeated refused release", `${valid}refused 3.2a\n`, "repeats tmux 3.2a"],
     ["a repeated Bun", `${valid}bun 1.4.0\n`, "repeats bun 1.4.0"],
     ["a line without a value", `${valid}preview\n`, "malformed"],
     ["a line with extra words", `${valid}preview 3.2a 3.1c\n`, "malformed"],
