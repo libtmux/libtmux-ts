@@ -16,7 +16,7 @@ not that it is unpublished.
 
 ## Functions
 
-[`encodeWhereDocument`](#encodewheredocument) · [`decodeWhereDocument`](#decodewheredocument) · [`isSafeInteger`](#issafeinteger) · [`safeInteger`](#safeinteger) · [`isTmuxName`](#istmuxname) · [`isSplitSize`](#issplitsize) · [`splitSize`](#splitsize)
+[`encodeWhereDocument`](#encodewheredocument) · [`decodeWhereDocument`](#decodewheredocument) · [`isSafeInteger`](#issafeinteger) · [`safeInteger`](#safeinteger) · [`isTmuxName`](#istmuxname) · [`isSplitSize`](#issplitsize) · [`splitSize`](#splitsize) · [`ownSession`](#ownsession) · [`ownWindow`](#ownwindow) · [`ownPane`](#ownpane) · [`adoptSession`](#adoptsession) · [`adoptWindow`](#adoptwindow) · [`adoptPane`](#adoptpane) · [`withOwned`](#withowned) · [`findOrCreateSession`](#findorcreatesession) · [`findOrCreateWindow`](#findorcreatewindow) · [`findOrCreatePane`](#findorcreatepane)
 
 ### `encodeWhereDocument`
 
@@ -144,6 +144,212 @@ Authenticate tmux split geometry or throw.
 ```ts
 import { splitSize } from "libtmux";
 const size = splitSize(20);
+```
+
+### `ownSession`
+
+```ts
+async function ownSession(
+  server: Server,
+  options: NewSessionOptions = {},
+): Promise<Owned<Session>>;
+```
+
+Create a session and destroy it at scope exit, including its windows and panes.
+Readback or cancellation after receiving an ID rolls back that ID on its creating daemon.
+
+```ts
+import { Server, ownSession } from "libtmux";
+const name = `work-${crypto.randomUUID()}`;
+await using owned = await ownSession(new Server(), { name });
+console.log(owned.value.id);
+```
+
+### `ownWindow`
+
+```ts
+async function ownWindow(
+  session: Session,
+  options: NewWindowOptions = {},
+): Promise<Owned<Window>>;
+```
+
+Create a window owned until disposal, which destroys all of its links and panes.
+
+```ts
+import { Server, ownSession, ownWindow } from "libtmux";
+await using session = await ownSession(new Server());
+await using window = await ownWindow(session.value, { name: "build" });
+console.log(window.value.id);
+```
+
+### `ownPane`
+
+```ts
+async function ownPane(
+  parent: Pane | Window,
+  options: SplitOptions = {},
+): Promise<Owned<Pane>>;
+```
+
+Split a pane or window, owning the new pane until disposal.
+
+```ts
+import { Server, ownSession, ownPane } from "libtmux";
+await using session = await ownSession(new Server());
+await using pane = await ownPane(session.value.windows.one());
+console.log(pane.value.id);
+```
+
+### `adoptSession`
+
+```ts
+function adoptSession(
+  server: Server,
+  id: string,
+  options: CommandOptions = {},
+): Promise<Owned<Session>>;
+```
+
+Accept destruction of the current endpoint's exact session ID, including its windows and panes.
+The ID selects the object at adoption time; passing an old handle's ID does not prove it is
+still the old object. Use the returned receipt for subsequent cleanup.
+
+```ts
+import { Server, adoptSession } from "libtmux";
+const server = new Server();
+const existing = await server.newSession();
+await using owned = await adoptSession(server, existing.id);
+console.log(owned.value.name);
+```
+
+### `adoptWindow`
+
+```ts
+function adoptWindow(
+  server: Server,
+  id: string,
+  options: CommandOptions = {},
+): Promise<Owned<Window>>;
+```
+
+Accept destruction of this endpoint's exact window ID, all links, and all its panes.
+
+```ts
+import { Server, ownSession, adoptWindow } from "libtmux";
+await using session = await ownSession(new Server());
+const existing = await session.value.newWindow({ name: "adopted" });
+await using window = await adoptWindow(session.value.server, existing.id);
+console.log(window.value.name);
+```
+
+### `adoptPane`
+
+```ts
+function adoptPane(
+  server: Server,
+  id: string,
+  options: CommandOptions = {},
+): Promise<Owned<Pane>>;
+```
+
+Accept destruction of this endpoint's exact pane ID even if it later moves to another window.
+
+```ts
+import { Server, ownSession, adoptPane } from "libtmux";
+await using session = await ownSession(new Server());
+const pane = await session.value.windows.one().split();
+await using owned = await adoptPane(session.value.server, pane.id);
+console.log(owned.value.id);
+```
+
+### `withOwned`
+
+```ts
+async function withOwned<T, R>(owned: Owned<T>, body: (value: T) => Promise<R>): Promise<R>;
+```
+
+Run a body and dispose on return or throw. A combined failure raises AggregateError with the
+body first and cleanup second. This block idiom also works without native await-using syntax.
+
+```ts
+import { Server, ownSession, withOwned } from "libtmux";
+const owner = await ownSession(new Server());
+await withOwned(owner, async (session) => console.log(session.id));
+```
+
+### `findOrCreateSession`
+
+```ts
+async function findOrCreateSession(
+  server: Server,
+  name: string,
+  options: Omit<NewSessionOptions, "name"> = {},
+): Promise<FindOrCreateResult<Session>>;
+```
+
+Match one exact session name, creating that name when absent. Calls sharing this Server
+serialize; another client can win tmux's native duplicate-name check, which remains an error.
+
+```ts
+import { Server, findOrCreateSession } from "libtmux";
+const name = `work-${crypto.randomUUID()}`;
+const result = await findOrCreateSession(new Server(), name);
+if (result.created) {
+  await using owner = result.owner;
+  console.log(true, owner.value.id);
+} else console.log(false, result.value.id);
+```
+
+### `findOrCreateWindow`
+
+```ts
+async function findOrCreateWindow(
+  session: Session,
+  name: string,
+  options: Omit<NewWindowOptions, "name"> = {},
+): Promise<FindOrCreateResult<Window>>;
+```
+
+Match a window's exact name within this session. Duplicate names raise MultipleMatchesError.
+Calls sharing this Session object serialize; other handles and external clients can race.
+
+```ts
+import { Server, ownSession, findOrCreateWindow } from "libtmux";
+await using session = await ownSession(new Server());
+const result = await findOrCreateWindow(session.value, "build");
+if (result.created) {
+  await using owner = result.owner;
+  console.log(true, owner.value.id);
+} else console.log(false, result.value.id);
+```
+
+### `findOrCreatePane`
+
+```ts
+async function findOrCreatePane(
+  window: Window,
+  identity: PaneIdentity,
+  options: SplitOptions = {},
+): Promise<FindOrCreateResult<Pane>>;
+```
+
+Match a pane user-option value inside this window. Creation writes that identity before
+returning; write/readback failures roll back the known pane. Duplicate matches raise
+MultipleMatchesError. Calls sharing this Window object serialize, but another client can
+observe the pane before its identity write or create a duplicate concurrently.
+
+```ts
+import { Server, ownSession, findOrCreatePane } from "libtmux";
+await using session = await ownSession(new Server());
+const result = await findOrCreatePane(session.value.windows.one(), {
+  option: "@app_role",
+  value: "worker",
+});
+if (result.created) {
+  await using owner = result.owner;
+  console.log(true, owner.value.id);
+} else console.log(false, result.value.id);
 ```
 
 ## Type aliases

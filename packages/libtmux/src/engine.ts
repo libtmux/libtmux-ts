@@ -55,6 +55,8 @@ import type { AbortLike } from "./types.js";
 export type DaemonGuard = {
   readonly pid: string;
   readonly startTime: string;
+  /** The ownership generation recorded on this daemon, when a scope holds one. */
+  readonly generation?: string;
 };
 
 /** One nonempty tmux command, before command-list separators are inserted. */

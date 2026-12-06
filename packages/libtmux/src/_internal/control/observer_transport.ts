@@ -272,12 +272,13 @@ export function observerBoundTransport(options: ObserverTransportOptions): Comma
       const budget = new RequestBudget(request);
       try {
         const { daemon } = binding(budget);
-        if (request.daemonGuard !== undefined && !sameDaemon(request.daemonGuard, daemon)) {
+        const requestGuard = request.daemonGuard;
+        if (requestGuard !== undefined && !sameDaemon(requestGuard, daemon)) {
           throw restarted("the command's ids belong to another daemon", request.commands[0][0]);
         }
         return await withMaterializedStdin(
           request,
-          daemon,
+          requestGuard ?? daemon,
           budget,
           (guarded) => options.commands.execute(guarded),
           staging,
