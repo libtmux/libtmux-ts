@@ -63,6 +63,9 @@ Entries of that kind from before it existed are listed below.
   ranges and history offsets. The method replaces the bounded capture
   helpers from `libtmux/shell-command`. (#289)
 
+- The feature table identifies which calls raise `VersionTooLowError` and
+  which refuse a command with `TmuxTransportError`. (#312)
+
 `Server.kill()` waits for the original daemon to leave the endpoint. An
 immediate new session can reuse the socket. A confirmation timeout after the
 native reply reports `delivery: "replied"`. (#333)
