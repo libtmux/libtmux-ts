@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { Server } from "../../packages/libtmux/src/server.js";
 import * as release from "../../packages/libtmux/tests/support/tmux_release.js";
-import { arenaEvidence, arenaReset, arenaRoute, arenaServer } from "../test-support/arena.js";
+import {
+  arenaEvidence,
+  arenaReset,
+  arenaRoute,
+  arenaServer,
+} from "../test-support/arena.js";
 import { runsPrograms, withServer } from "../test-support/with-server.js";
 import { buildAndSettle, runAndWait, runMarked, waitForExit } from "./agent.js";
 
@@ -27,7 +32,11 @@ describe("agent", () => {
           tmuxBin: fixture.tmuxExecutable,
         });
 
-        const seen = await runAndWait(server, "printf 'agent-done\\n'", "agent-done");
+        const seen = await runAndWait(
+          server,
+          "printf 'agent-done\\n'",
+          "agent-done",
+        );
 
         expect(seen).toContain("agent-done");
       });
@@ -62,12 +71,14 @@ describe("agent", () => {
           socketPath: fixture.socketPath,
           tmuxBin: fixture.tmuxExecutable,
         });
-        // A prompt hook that marks each command's end with its status, from the second
-        // prompt on, so a command sent before bash is ready is still the first end.
-        const hook = String.raw`s=$?; [ -n "$r" ] && printf "\033]133;D;%s\007" "$s"; r=1`;
+        // Marks each command's end with its status from the second prompt on,
+        // so a command sent before bash is ready is still the first end.
+        const mark = String.raw`\033]133;D;%s\007`;
+        const hook = `s=$?; [ -n "$r" ] && printf "${mark}" "$s"; r=1`;
+        const shell = `env PROMPT_COMMAND='${hook}' bash --norc --noprofile -i`;
         const session = await server.newSession({
           name: "marked",
-          shellCommand: `env PROMPT_COMMAND='${hook}' bash --norc --noprofile -i`,
+          shellCommand: shell,
         });
         const pane = session.activePane;
         if (pane === undefined) throw new Error("a new session has a pane");
@@ -87,7 +98,10 @@ describe("agent", () => {
           socketPath: fixture.socketPath,
           tmuxBin: fixture.tmuxExecutable,
         });
-        const session = await server.newSession({ name: "build", shellCommand: "sleep 1; exit 7" });
+        const session = await server.newSession({
+          name: "build",
+          shellCommand: "sleep 1; exit 7",
+        });
         const pane = session.activePane;
         if (pane === undefined) throw new Error("a new session has a pane");
         expect(await waitForExit(pane)).toBe(7);
@@ -106,9 +120,8 @@ describe("agent", () => {
         if (arena === undefined) throw new Error("arena server missing");
         await arenaReset(arena, SESSION_NAMES);
         await exerciseAgent(arena);
-        console.log(
-          `LIBTMUX_ARENA_EVIDENCE=${await arenaEvidence(ARTIFACT, arena, route.socketPath)}`,
-        );
+        const evidence = await arenaEvidence(ARTIFACT, arena, route.socketPath);
+        console.log(`LIBTMUX_ARENA_EVIDENCE=${evidence}`);
         return;
       }
 

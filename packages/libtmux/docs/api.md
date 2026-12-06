@@ -460,13 +460,19 @@ try {
   failures.push(error);
 } finally {
   try {
-    if ((await readdir(directory)).includes("tmux.sock")) await server.kill();
+    if ((await readdir(directory)).includes("tmux.sock")) {
+      await server.kill();
+    }
     await rm(directory, { recursive: true });
   } catch (error) {
-    failures.push(new Error(`Cleanup failed; inspect ${directory}`, { cause: error }));
+    failures.push(
+      new Error(`Cleanup failed; inspect ${directory}`, { cause: error }),
+    );
   }
 }
-if (failures.length > 0) throw new AggregateError(failures, "Example failed");
+if (failures.length > 0) {
+  throw new AggregateError(failures, "Example failed");
+}
 ```
 
 @throws TypeError if both `socketName` and `socketPath` are given.
@@ -556,7 +562,10 @@ new Server().tmuxBin; // "tmux"
 #### `Server.withConnection`
 
 ```ts
-async withConnection<T>( body: (live: ConnectedServer) => Promise<T>, options?: ConnectOptions, ): Promise<T>
+async withConnection<T>(
+  body: (live: ConnectedServer) => Promise<T>,
+  options?: ConnectOptions,
+): Promise<T>
 ```
 
 Run `body` against a connected server, closing it afterwards.
@@ -569,7 +578,7 @@ whether `body` returns or throws.
 ```ts
 const opened = await server.withConnection(async (live) => {
   await session.newWindow({ name: "build" });
-  return live.waitFor((current) => current.windows.exists({ name: "build" }));
+  return live.waitFor((state) => state.windows.exists({ name: "build" }));
 });
 opened.windows.count({ name: "build" }); // 1
 ```
@@ -640,7 +649,9 @@ snapshot also follows the observer authentication and version probes.
 ```ts
 await using live = await server.connect();
 for await (const event of live.subscribe()) {
-  if (event.kind === "window-add") console.log((await live.snapshot()).windows.count());
+  if (event.kind === "window-add") {
+    console.log((await live.snapshot()).windows.count());
+  }
 }
 ```
 
@@ -709,9 +720,9 @@ try {
       .sort()
       .join(", "),
   );
-  const production = sessions.where({ name: { startsWith: "prod-" } }).one();
-  assert.equal(production.name, "prod-api");
-  console.log("production:", production.name);
+  const prod = sessions.where({ name: { startsWith: "prod-" } }).one();
+  assert.equal(prod.name, "prod-api");
+  console.log("production:", prod.name);
   assert.equal(sessions.oneOrUndefined({ name: "missing" }), undefined);
   try {
     sessions.one({ name: "missing" });
@@ -724,13 +735,19 @@ try {
   failures.push(error);
 } finally {
   try {
-    if ((await readdir(directory)).includes("tmux.sock")) await server.kill();
+    if ((await readdir(directory)).includes("tmux.sock")) {
+      await server.kill();
+    }
     await rm(directory, { recursive: true });
   } catch (error) {
-    failures.push(new Error(`Cleanup failed; inspect ${directory}`, { cause: error }));
+    failures.push(
+      new Error(`Cleanup failed; inspect ${directory}`, { cause: error }),
+    );
   }
 }
-if (failures.length > 0) throw new AggregateError(failures, "Example failed");
+if (failures.length > 0) {
+  throw new AggregateError(failures, "Example failed");
+}
 ```
 
 #### `Server.windows`
@@ -771,7 +788,10 @@ try {
     windowName: "shell",
     shellCommand: "cat",
   });
-  const window = await session.newWindow({ name: "logs", shellCommand: "cat" });
+  const window = await session.newWindow({
+    name: "logs",
+    shellCommand: "cat",
+  });
   await window.link({ session: guest });
   const windows = await server.windows();
   const logs = windows.where({ name: "logs" });
@@ -798,13 +818,19 @@ try {
   failures.push(error);
 } finally {
   try {
-    if ((await readdir(directory)).includes("tmux.sock")) await server.kill();
+    if ((await readdir(directory)).includes("tmux.sock")) {
+      await server.kill();
+    }
     await rm(directory, { recursive: true });
   } catch (error) {
-    failures.push(new Error(`Cleanup failed; inspect ${directory}`, { cause: error }));
+    failures.push(
+      new Error(`Cleanup failed; inspect ${directory}`, { cause: error }),
+    );
   }
 }
-if (failures.length > 0) throw new AggregateError(failures, "Example failed");
+if (failures.length > 0) {
+  throw new AggregateError(failures, "Example failed");
+}
 ```
 
 #### `Server.panes`
@@ -841,7 +867,10 @@ try {
     shellCommand: "cat",
   });
   const pane = session.panes.one();
-  await pane.split({ direction: PaneDirection.Below, shellCommand: "cat" });
+  await pane.split({
+    direction: PaneDirection.Below,
+    shellCommand: "cat",
+  });
   const panes = await server.panes();
   assert.equal(panes.count(), 2);
   const active = panes.where({ active: true });
@@ -856,13 +885,19 @@ try {
   failures.push(error);
 } finally {
   try {
-    if ((await readdir(directory)).includes("tmux.sock")) await server.kill();
+    if ((await readdir(directory)).includes("tmux.sock")) {
+      await server.kill();
+    }
     await rm(directory, { recursive: true });
   } catch (error) {
-    failures.push(new Error(`Cleanup failed; inspect ${directory}`, { cause: error }));
+    failures.push(
+      new Error(`Cleanup failed; inspect ${directory}`, { cause: error }),
+    );
   }
 }
-if (failures.length > 0) throw new AggregateError(failures, "Example failed");
+if (failures.length > 0) {
+  throw new AggregateError(failures, "Example failed");
+}
 ```
 
 #### `Server.daemonIdentity`
@@ -933,7 +968,11 @@ answer wherever it was actually set.
 #### `Server.setOption`
 
 ```ts
-setOption( name: TmuxOptionInput<"server">, value: string, options?: SetOptionOptions, ): Promise<void>
+setOption(
+  name: TmuxOptionInput<"server">,
+  value: string,
+  options?: SetOptionOptions,
+): Promise<void>
 ```
 
 Set a server-scope option.
@@ -957,7 +996,11 @@ await server.unsetOption("escape-time");
 #### `Server.saveBuffer`
 
 ```ts
-saveBuffer(name: string, path: string, options?: SaveBufferOptions): Promise<void>
+saveBuffer(
+  name: string,
+  path: string,
+  options?: SaveBufferOptions,
+): Promise<void>
 ```
 
 Write a paste buffer to a file instead of reading it back.
@@ -981,7 +1024,10 @@ await server.saveBuffer("captured", "/tmp/build.log");
 #### `Server.showGlobalOptions`
 
 ```ts
-showGlobalOptions<Scope extends "session" | "window">( scope: Scope, options?: CommandOptions, ): Promise<TmuxOptionMap<Scope>>
+showGlobalOptions<Scope extends "session" | "window">(
+  scope: Scope,
+  options?: CommandOptions,
+): Promise<TmuxOptionMap<Scope>>
 ```
 
 Read the defaults every session or window inherits.
@@ -1000,7 +1046,12 @@ defaults.get("default-shell");
 #### `Server.setGlobalOption`
 
 ```ts
-setGlobalOption<Scope extends "session" | "window">( scope: Scope, name: TmuxOptionInput<Scope>, value: string, options?: SetOptionOptions, ): Promise<void>
+setGlobalOption<Scope extends "session" | "window">(
+  scope: Scope,
+  name: TmuxOptionInput<Scope>,
+  value: string,
+  options?: SetOptionOptions,
+): Promise<void>
 ```
 
 Set a default every session or window inherits.
@@ -1012,7 +1063,10 @@ await server.setGlobalOption("session", "history-limit", "50000");
 #### `Server.unsetGlobalOption`
 
 ```ts
-unsetGlobalOption<Scope extends "session" | "window">( scope: Scope, name: TmuxOptionInput<Scope>, ): Promise<void>
+unsetGlobalOption<Scope extends "session" | "window">(
+  scope: Scope,
+  name: TmuxOptionInput<Scope>,
+): Promise<void>
 ```
 
 Remove a default, so tmux falls back to its own built-in value.
@@ -1051,7 +1105,9 @@ list, so it replaces whatever the hook already ran.
 
 ```ts
 await server.setHook("session-created", "display-message 'hello'");
-await server.setHook("session-created", "display-message 'and this'", { append: true });
+await server.setHook("session-created", "display-message 'and this'", {
+  append: true,
+});
 ```
 
 #### `Server.unsetHook`
@@ -1069,7 +1125,10 @@ await server.unsetHook("session-created");
 #### `Server.validateLayouts`
 
 ```ts
-validateLayouts( layouts: readonly { readonly layout: string; readonly panes: number }[], options?: CommandOptions, ): Promise<void>
+validateLayouts(
+  layouts: readonly { readonly layout: string; readonly panes: number }[],
+  options?: CommandOptions,
+): Promise<void>
 ```
 
 Check every planned window layout before setup scripts or mutations.
@@ -1134,7 +1193,10 @@ version.major; // 3
 #### `Server.versionAtLeast`
 
 ```ts
-async versionAtLeast(minimum: string, options?: SnapshotOptions): Promise<boolean>
+async versionAtLeast(
+  minimum: string,
+  options?: SnapshotOptions,
+): Promise<boolean>
 ```
 
 Whether this server is at least `minimum`, written the way tmux writes it.
@@ -1148,7 +1210,8 @@ form tmux prints, such as `3.7a`, or the call throws a `TypeError`.
 
 ```ts
 if (await server.versionAtLeast("3.5")) {
-  await server.setHook("command-error", "display-message 'a command failed'");
+  const command = "display-message 'a command failed'";
+  await server.setHook("command-error", command);
 }
 ```
 
@@ -1207,7 +1270,11 @@ await server.getEnvironment("EDITOR"); // "vim", null, or undefined
 #### `Server.setEnvironment`
 
 ```ts
-setEnvironment(name: string, value: string, options?: SetEnvironmentOptions): Promise<void>
+setEnvironment(
+  name: string,
+  value: string,
+  options?: SetEnvironmentOptions,
+): Promise<void>
 ```
 
 Set a variable in the server's global environment.
@@ -1298,13 +1365,19 @@ try {
   failures.push(error);
 } finally {
   try {
-    if ((await readdir(directory)).includes("tmux.sock")) await server.kill();
+    if ((await readdir(directory)).includes("tmux.sock")) {
+      await server.kill();
+    }
     await rm(directory, { recursive: true });
   } catch (error) {
-    failures.push(new Error(`Cleanup failed; inspect ${directory}`, { cause: error }));
+    failures.push(
+      new Error(`Cleanup failed; inspect ${directory}`, { cause: error }),
+    );
   }
 }
-if (failures.length > 0) throw new AggregateError(failures, "Example failed");
+if (failures.length > 0) {
+  throw new AggregateError(failures, "Example failed");
+}
 ```
 
 #### `Server.kill`
@@ -1384,7 +1457,11 @@ commands.includes("new-window"); // true
 #### `Server.loadBuffer`
 
 ```ts
-loadBuffer(name: string, data: string | Uint8Array, options?: CommandOptions): Promise<void>
+loadBuffer(
+  name: string,
+  data: string | Uint8Array,
+  options?: CommandOptions,
+): Promise<void>
 ```
 
 Fill a paste buffer from data fed through tmux's stdin.
@@ -1571,7 +1648,11 @@ result.output.startsWith("git version"); // true
 #### `Server.ifShell`
 
 ```ts
-ifShell(condition: string, command: string, options?: IfShellOptions): Promise<void>
+ifShell(
+  condition: string,
+  command: string,
+  options?: IfShellOptions,
+): Promise<void>
 ```
 
 Run one command or another depending on a condition.
@@ -1632,7 +1713,11 @@ await server.raiseIfDead(); // throws when no tmux server is listening
 #### `Server.cmd`
 
 ```ts
-cmd( command: string, args: readonly string[] = [], options?: CmdOptions, ): Promise<readonly string[]>
+cmd(
+  command: string,
+  args: readonly string[] = [],
+  options?: CmdOptions,
+): Promise<readonly string[]>
 ```
 
 Run a tmux command this package does not model.
@@ -1652,7 +1737,10 @@ await server.cmd("list-keys", ["-T", "copy-mode"]);
 #### `Server.pipeline`
 
 ```ts
-pipeline( commands: readonly (readonly string[])[], options?: CommandOptions, ): Promise<readonly (readonly string[])[]>
+pipeline(
+  commands: readonly (readonly string[])[],
+  options?: CommandOptions,
+): Promise<readonly (readonly string[])[]>
 ```
 
 Run several tmux commands in order.
@@ -1677,7 +1765,12 @@ const [[first], [second]] = await server.pipeline([
 #### `Server.batch`
 
 ```ts
-async batch<const T extends readonly PlannedOperation<unknown>[]>( operations: T, options?: CommandOptions, ): Promise<
+async batch<const T extends readonly PlannedOperation<unknown>[]>(
+  operations: T,
+  options?: CommandOptions,
+): Promise<{
+  -readonly [K in keyof T]: T[K] extends PlannedOperation<infer R> ? R : never;
+}>
 ```
 
 Run planned mutations in order, resolving each to what it made.
@@ -1828,7 +1921,11 @@ answer wherever it was actually set.
 #### `Session.setOption`
 
 ```ts
-setOption( name: TmuxOptionInput<"session">, value: string, options?: SetOptionOptions, ): Promise<void>
+setOption(
+  name: TmuxOptionInput<"session">,
+  value: string,
+  options?: SetOptionOptions,
+): Promise<void>
 ```
 
 Set an option on this session.
@@ -1879,7 +1976,9 @@ list, so it replaces whatever the hook already ran.
 
 ```ts
 await session.setHook("window-linked", "display-message 'linked'");
-await session.setHook("window-linked", "display-message 'twice'", { append: true });
+await session.setHook("window-linked", "display-message 'twice'", {
+  append: true,
+});
 ```
 
 #### `Session.unsetHook`
@@ -1925,7 +2024,11 @@ await session.getEnvironment("EDITOR"); // "vim", null, or undefined
 #### `Session.setEnvironment`
 
 ```ts
-setEnvironment(name: string, value: string, options?: SetEnvironmentOptions): Promise<void>
+setEnvironment(
+  name: string,
+  value: string,
+  options?: SetEnvironmentOptions,
+): Promise<void>
 ```
 
 Set a variable in this session's environment.
@@ -2042,7 +2145,9 @@ await session.selectWindow("next");
 #### `Session.fromEnv`
 
 ```ts
-static async fromEnv( environment: Readonly<Record<string, string | undefined>> = process.env, ): Promise<Session>
+static async fromEnv(
+  environment: Readonly<Record<string, string | undefined>> = process.env,
+): Promise<Session>
 ```
 
 Resolve the session this process is running inside.
@@ -2070,7 +2175,11 @@ await session.detach();
 #### `Session.cmd`
 
 ```ts
-cmd( command: string, args: readonly string[] = [], options?: CmdOptions, ): Promise<readonly string[]>
+cmd(
+  command: string,
+  args: readonly string[] = [],
+  options?: CmdOptions,
+): Promise<readonly string[]>
 ```
 
 Run a tmux command this package does not model, addressed at this session.
@@ -2262,7 +2371,11 @@ answer wherever it was actually set.
 #### `Window.setOption`
 
 ```ts
-setOption( name: TmuxOptionInput<"window">, value: string, options?: SetOptionOptions, ): Promise<void>
+setOption(
+  name: TmuxOptionInput<"window">,
+  value: string,
+  options?: SetOptionOptions,
+): Promise<void>
 ```
 
 Set an option on this window.
@@ -2566,7 +2679,11 @@ later.panes.count();
 #### `Window.cmd`
 
 ```ts
-cmd( command: string, args: readonly string[] = [], options?: CmdOptions, ): Promise<readonly string[]>
+cmd(
+  command: string,
+  args: readonly string[] = [],
+  options?: CmdOptions,
+): Promise<readonly string[]>
 ```
 
 Run a tmux command this package does not model, addressed at this window.
@@ -2673,7 +2790,8 @@ setHook(name: string, command: string, options?: SetHookOptions): Promise<void>
 Bind a tmux command to a pane-scoped hook.
 
 ```ts
-await pane.setHook("pane-title-changed", "display-message 'title changed'");
+const command = "display-message 'title changed'";
+await pane.setHook("pane-title-changed", command);
 ```
 
 #### `Pane.unsetHook`
@@ -2724,7 +2842,11 @@ answer wherever it was actually set.
 #### `Pane.setOption`
 
 ```ts
-setOption( name: TmuxOptionInput<"pane">, value: string, options?: SetOptionOptions, ): Promise<void>
+setOption(
+  name: TmuxOptionInput<"pane">,
+  value: string,
+  options?: SetOptionOptions,
+): Promise<void>
 ```
 
 Set an option on this pane.
@@ -2849,13 +2971,19 @@ try {
   failures.push(error);
 } finally {
   try {
-    if ((await readdir(directory)).includes("tmux.sock")) await server.kill();
+    if ((await readdir(directory)).includes("tmux.sock")) {
+      await server.kill();
+    }
     await rm(directory, { recursive: true });
   } catch (error) {
-    failures.push(new Error(`Cleanup failed; inspect ${directory}`, { cause: error }));
+    failures.push(
+      new Error(`Cleanup failed; inspect ${directory}`, { cause: error }),
+    );
   }
 }
-if (failures.length > 0) throw new AggregateError(failures, "Capture failed");
+if (failures.length > 0) {
+  throw new AggregateError(failures, "Capture failed");
+}
 ```
 
 #### `Pane.captureBounded`
@@ -2909,7 +3037,10 @@ exit.exitCode; // 3
 #### `Pane.runCommand`
 
 ```ts
-runCommand(command: string, options?: ShellCommandOptions): Promise<ShellCommandResult>
+runCommand(
+  command: string,
+  options?: ShellCommandOptions,
+): Promise<ShellCommandResult>
 ```
 
 Run one framed command in this pane's existing POSIX shell.
@@ -2959,14 +3090,20 @@ the command printed is on the pane, for [`Pane.capture`](#panecapture).
 Requires tmux 3.8 or newer.
 
 ```ts
-const status = await pane.waitForCommand({ send: "make test", timeoutMs: 600_000 });
+const status = await pane.waitForCommand({
+  send: "make test",
+  timeoutMs: 600_000,
+});
 status; // 0 when the tests passed
 ```
 
 #### `Pane.waitForText`
 
 ```ts
-waitForText(pattern: string | RegExp, options?: ProgramWaitOptions): Promise<string>
+waitForText(
+  pattern: string | RegExp,
+  options?: ProgramWaitOptions,
+): Promise<string>
 ```
 
 Resolve with the first line of this pane's screen that `pattern` matches:
@@ -2985,11 +3122,14 @@ rejects with `LibTmuxError`, and a pane that is gone, or goes during
 the wait, with `ObjectNotFoundError`.
 
 ```ts
-const worker = await server.newSession({ shellCommand: "echo ready; exec cat" });
+const worker = await server.newSession({
+  shellCommand: "echo ready; exec cat",
+});
 try {
   const pane = worker.activePane;
   if (pane === undefined) throw new Error("The worker has no active pane");
-  console.log(await pane.waitForText("ready", { timeoutMs: 10_000 })); // ready
+  const matched = await pane.waitForText("ready", { timeoutMs: 10_000 });
+  console.log(matched); // ready
 } finally {
   await worker.kill();
 }
@@ -3251,7 +3391,9 @@ displayMenu(title: string, items: readonly MenuItem[]): Promise<void>
 Show a menu over the client showing this pane.
 
 ```ts
-await pane.displayMenu("Actions", [{ command: "kill-pane", key: "k", name: "Kill" }]);
+await pane.displayMenu("Actions", [
+  { command: "kill-pane", key: "k", name: "Kill" },
+]);
 ```
 
 #### `Pane.chooseTree`
@@ -3348,7 +3490,11 @@ await pane.customizeMode();
 #### `Pane.cmd`
 
 ```ts
-cmd( command: string, args: readonly string[] = [], options?: CmdOptions, ): Promise<readonly string[]>
+cmd(
+  command: string,
+  args: readonly string[] = [],
+  options?: CmdOptions,
+): Promise<readonly string[]>
 ```
 
 Run a tmux command this package does not model, addressed at this pane.
@@ -3481,7 +3627,8 @@ and so does `signal`, with `TmuxTransportError` of kind `cancelled`.
 Either way the program runs on.
 
 ```ts
-await using program = await server.spawn(["seq", "1", "3"], { stream: true });
+const argv = ["seq", "1", "3"];
+await using program = await server.spawn(argv, { stream: true });
 let text = "";
 for await (const chunk of program.stream()) text += chunk;
 text; // "1\r\n2\r\n3\r\n"
@@ -3696,7 +3843,10 @@ ordered.slice(0, 2).map((entry) => entry.id);
 #### `Selection.map`
 
 ```ts
-map<Result>( transform: (value: Model, index: number, values: readonly Model[]) => Result, thisArg?: unknown, ): Result[]
+map<Result>(
+  transform: (value: Model, index: number, values: readonly Model[]) => Result,
+  thisArg?: unknown,
+): Result[]
 ```
 
 Apply `transform` to each member, in order.
@@ -3711,7 +3861,14 @@ snapshot.windows.map((entry) => entry.name); // string[]
 #### `Selection.filter`
 
 ```ts
-filter<Narrowed extends Model>( predicate: (value: Model, index: number, values: readonly Model[]) => value is Narrowed, thisArg?: unknown, ): Selection<Narrowed>
+filter<Narrowed extends Model>(
+  predicate: (
+    value: Model,
+    index: number,
+    values: readonly Model[],
+  ) => value is Narrowed,
+  thisArg?: unknown,
+): Selection<Narrowed>
 ```
 
 Keep the members `predicate` accepts.
@@ -3721,11 +3878,16 @@ criteria, `where` says the same thing as data — which can be logged, sent
 to another process, or stored.
 
 ```ts
-snapshot.panes.filter((entry) => entry.currentCommand?.startsWith("v") === true);
+snapshot.panes.filter(
+  (entry) => entry.currentCommand?.startsWith("v") === true,
+);
 ```
 
 ```ts
-filter( predicate: (value: Model, index: number, values: readonly Model[]) => unknown, thisArg?: unknown, ): Selection<Model>
+filter(
+  predicate: (value: Model, index: number, values: readonly Model[]) => unknown,
+  thisArg?: unknown,
+): Selection<Model>
 ```
 
 Keep the members an ordinary predicate accepts without changing their type.

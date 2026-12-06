@@ -853,7 +853,9 @@ try {
   await pane.waitForText(/^ready$/u, { timeoutMs: 5_000 });
   await server.setBuffer("message", "first line\nsecond line");
   await pane.pasteBuffer("message", { bracketed: true });
-  console.log(await pane.waitForText(/^one paste: 2 lines$/u, { timeoutMs: 5_000 }));
+  console.log(
+    await pane.waitForText(/^one paste: 2 lines$/u, { timeoutMs: 5_000 }),
+  );
 } finally {
   if ((await readdir(directory)).includes("tmux")) await server.kill();
   await rm(directory, { recursive: true });

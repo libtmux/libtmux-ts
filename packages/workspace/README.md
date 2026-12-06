@@ -323,7 +323,10 @@ import { WorkspaceApplyError, applyWorkspace } from "@libtmux/workspace";
 import { Server } from "libtmux";
 
 const directory = await mkdtemp(join(tmpdir(), "workspace-input-"));
-const server = new Server({ socketPath: join(directory, "tmux"), configFile: "/dev/null" });
+const server = new Server({
+  socketPath: join(directory, "tmux"),
+  configFile: "/dev/null",
+});
 const marker = join(directory, "ready");
 const quotedMarker = "'" + marker.replaceAll("'", "'\\''") + "'";
 const input = `echo recovered > ${quotedMarker}`;
@@ -342,7 +345,8 @@ try {
 
     const session = await applyWorkspace(server, workspace);
     const pane = session.windows.one().panes.one();
-    if (error.paneInputDelivery[pane.id]?.[0]?.inputs[0] !== "unsent") throw error;
+    if (error.paneInputDelivery[pane.id]?.[0]?.inputs[0] !== "unsent")
+      throw error;
     await applyWorkspace(server, workspace, { commands: "always" });
 
     for (let i = 0; i < 100; i += 1) {
