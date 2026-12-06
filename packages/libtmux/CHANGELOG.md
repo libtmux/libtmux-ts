@@ -90,6 +90,9 @@ command options so callers can cancel layout and focus requests.
 `Window.rename` accepts command options to cancel a pending rename or set
 its deadline.
 
+`Pane.watchScreen` yields immutable visible text frames and starts a new
+observation epoch after a resize, process change or connection gap. (#320)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+import { rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -470,4 +470,100 @@ describe("pane input and capture", () => {
       await pane.pipeTo();
     });
   }, 15_000);
+});
+
+describe("sampled pane screens", () => {
+  test("yields immutable frames and resets with newer epochs", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = await server.newSession({
+        name: "screen",
+        width: 30,
+        height: 6,
+        shellCommand: "stty -echo; printf 'READY\\n'; exec cat",
+      });
+      const pane = session.activePane;
+      if (pane === undefined) throw new Error("a new session has one pane");
+      await captureUntil(pane, (lines) => lines.includes("READY"));
+      await using stream = pane.watchScreen({ intervalMs: 30 });
+
+      const first = (await stream.next()).value;
+      expect(first).toMatchObject({
+        height: 6,
+        width: 30,
+        paneId: pane.id,
+        reset: "initial",
+        epoch: 1,
+        revision: 1,
+      });
+      expect(first?.lines).toEqual(["READY", "", "", "", "", ""]);
+      expect(Object.isFrozen(first) && Object.isFrozen(first?.lines)).toBe(true);
+
+      await pane.sendKeys("one", { literal: true });
+      await pane.sendKeys("two", { literal: true });
+      await captureUntil(pane, (lines) => lines.includes("two"));
+      const change = (await stream.next()).value;
+      expect(change?.lines).toContain("one");
+      expect(change?.lines).toContain("two");
+      expect(change).toMatchObject({ epoch: 1, revision: 2 });
+      expect(change?.reset).toBeUndefined();
+
+      await pane.window?.resize({ width: 28, height: 7 });
+      const resized = (await stream.next()).value;
+      expect(resized).toMatchObject({
+        reset: "geometry",
+        width: 28,
+        height: 7,
+        epoch: 2,
+        revision: 3,
+      });
+
+      await pane.respawn("printf 'REPLACED\\n'; exec cat", { kill: true });
+      await captureUntil(pane, (lines) => lines.includes("REPLACED"));
+      expect((await stream.next()).value).toMatchObject({
+        reset: "pane-process",
+        epoch: 3,
+        revision: 4,
+      });
+    });
+  }, 40_000);
+
+  test("recaptures after a temporary socket loss and interrupts a pending next on return", async () => {
+    await withServer(async (fixture) => {
+      const pane = (await serverFor(fixture).snapshot()).panes.one();
+      await using stream = pane.watchScreen({ intervalMs: 60, reconnectAttempts: 10 });
+      const first = (await stream.next()).value;
+      const backup = `${fixture.socketPath}.hold`;
+      await rename(fixture.socketPath, backup);
+      const recovering = stream.next();
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 180));
+      } finally {
+        await rename(backup, fixture.socketPath);
+      }
+      const after = (await recovering).value;
+      expect(after).toMatchObject({
+        reset: "reconnect",
+        epoch: 2,
+        revision: 2,
+        daemon: first?.daemon,
+      });
+
+      const pending = stream.next();
+      expect(await stream.return()).toMatchObject({ done: true });
+      expect(await pending).toMatchObject({ done: true });
+    });
+  }, 40_000);
+
+  test("reports a pane removed during observation", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const pane = (await server.newSession({ name: "removed", shellCommand: "cat" })).activePane;
+      if (pane === undefined) throw new Error("a new session has one pane");
+      await using stream = pane.watchScreen();
+      expect((await stream.next()).done).toBe(false);
+      await pane.kill();
+      await expect(stream.next()).rejects.toThrow(/cannot find pane|can't find pane/u);
+    });
+  }, 40_000);
 });
