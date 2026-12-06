@@ -33,8 +33,9 @@ export async function syncReleaseNotes(
   } else if (current.status !== 404) {
     throw new Error(`release lookup for ${tag} returned HTTP ${String(current.status)}`);
   }
+  const payload = method === "PATCH" ? { body } : { tag_name: tag, name: tag, prerelease, body };
   const result = await request(url, {
-    body: JSON.stringify({ tag_name: tag, name: tag, prerelease, body }),
+    body: JSON.stringify(payload),
     headers,
     method,
   });
