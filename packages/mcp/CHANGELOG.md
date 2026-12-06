@@ -51,6 +51,10 @@ and batched reads advertise the same strict input schemas. (#302)
 `search_panes` documents its session filter and how to read a pane in a
 particular window. (#314)
 
+`run_shell_command` honors its elapsed timeout when the system clock moves
+backward. If the pane dies while a timed-out command still owns a staged
+script, cleanup checks pane liveness on its usual cadence. (#327)
+
 `find_pane_by_position` returns the visible pane for every corner of a zoomed
 window. (#338)
 
