@@ -12,7 +12,7 @@ import {
   READINESS_POLL_INTERVAL_MS,
 } from "../../packages/libtmux/src/_internal/test/testkit.js";
 import { Server } from "../../packages/libtmux/src/server.js";
-import { writeTmuxProxy } from "../../packages/libtmux/tests/support/fake_tmux.js";
+import * as proxy from "../../packages/libtmux/tests/support/fake_tmux.js";
 import * as release from "../../packages/libtmux/tests/support/tmux_release.js";
 import { withServer } from "../test-support/with-server.js";
 import { rawOutputRecords } from "./record-bytes.js";
@@ -43,10 +43,14 @@ describe("watch", () => {
     const tools = await makeTestDirectory("ltx-watch-attach-");
     try {
       await withServer(async (fixture) => {
-        const tmuxBin = await writeTmuxProxy(join(tools, "tmux"), {
+        const tmuxBin = await proxy.writeTmuxProxy(join(tools, "tmux"), {
           tmux: fixture.tmuxExecutable,
           rules: [
-            { when: "(?:^| )-C attach-session(?: |$)", sleepSeconds: 0.8, passThrough: true },
+            {
+              when: "(?:^| )-C attach-session(?: |$)",
+              sleepSeconds: 0.8,
+              passThrough: true,
+            },
           ],
         });
         const server = new Server({
@@ -54,22 +58,26 @@ describe("watch", () => {
           socketPath: fixture.socketPath,
           tmuxBin,
         });
-        const session = (await server.sessions()).one({ id: fixture.sessionId });
+        const session = (await server.sessions()).one({
+          id: fixture.sessionId,
+        });
         const collected = collectPaneOutput(server, "example-marker");
         void collected.catch(() => undefined);
 
         const deadline = performance.now() + deadlineMs(READINESS_DEADLINE_MS);
         for (;;) {
-          // eslint-disable-next-line no-await-in-loop -- observe the client owned by the example.
+          // eslint-disable-next-line no-await-in-loop -- Wait for attachment.
           if ((await server.clients()).exists({ controlMode: true })) break;
           if (performance.now() >= deadline) {
             throw new Error("the example's control client did not attach");
           }
-          // eslint-disable-next-line no-await-in-loop -- pace the attachment checks.
+          // eslint-disable-next-line no-await-in-loop -- Pace client checks.
           await delay(READINESS_POLL_INTERVAL_MS);
         }
 
-        await session.newWindow({ shellCommand: "printf 'example-marker\\n'; sleep 5" });
+        await session.newWindow({
+          shellCommand: "printf 'example-marker\\n'; sleep 5",
+        });
         expect(await collected).toContain("example-marker");
       });
     } finally {
