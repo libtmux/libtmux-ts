@@ -150,7 +150,7 @@
     }
   },
   "scripts": {
-    "build": "bun run generate:check && rm -rf dist && tsc -p tsconfig.build.json",
+    "build": "test -n \"$LIBTMUX_PREBUILT\" && test -d dist || (bun run generate:check && rm -rf dist && tsc -p tsconfig.build.json)",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
     "capabilities": "bun scripts/emit-capabilities/emit-capabilities.ts --write",

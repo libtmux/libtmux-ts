@@ -1,6 +1,7 @@
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { testParallelism } from "../src/_internal/test/testkit.js";
 import { LINUX_HARNESS, NODE22, preflight } from "./preflight.js";
 
 /**
@@ -68,6 +69,15 @@ function percentage(covered: number, total: number): number {
   return total === 0 ? 100 : (covered / total) * 100;
 }
 
+function supportsTimings(version: string): boolean {
+  const [majorText, minorText] = version.split(".");
+  const major = Number(majorText);
+  const minor = Number(minorText);
+  return (
+    Number.isFinite(major) && Number.isFinite(minor) && (major > 1 || (major === 1 && minor >= 4))
+  );
+}
+
 const packageRoot = fileURLToPath(new URL("..", import.meta.url));
 
 await preflight([LINUX_HARNESS, NODE22]);
@@ -75,21 +85,34 @@ await preflight([LINUX_HARNESS, NODE22]);
 const coverageDirectory = join(packageRoot, "coverage");
 await rm(coverageDirectory, { force: true, recursive: true });
 
+const timingsFile = process.env.LIBTMUX_TEST_TIMINGS?.trim();
+const timingsArgs =
+  timingsFile !== undefined && timingsFile !== "" && supportsTimings(Bun.version)
+    ? [
+        `--timings=${timingsFile}`,
+        ...(process.env.LIBTMUX_UPDATE_TIMINGS === "1" ? ["--update-timings"] : []),
+      ]
+    : [];
+
 const run = Bun.spawnSync({
   cmd: [
     "bun",
     "test",
+    `--parallel=${String(testParallelism())}`,
     "--coverage",
     "--coverage-reporter=lcov",
     `--coverage-dir=${coverageDirectory}`,
     "--timeout=60000",
     "--no-orphans",
+    ...timingsArgs,
     "tests/unit",
     "tests/integration",
     // The scripts' tests count too: generate-formats' reach the format registry.
     "./scripts",
   ],
   cwd: packageRoot,
+  // `--parallel` sets `FORCE_COLOR=1` on a TTY, which colors numbers printed by child `bun -e` probes.
+  env: { ...process.env, FORCE_COLOR: "0", NO_COLOR: "1" },
   stderr: "inherit",
   stdout: "inherit",
 });
