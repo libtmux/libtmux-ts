@@ -18,7 +18,7 @@ import type {
   TmuxEngine,
   TmuxInvocationRequest,
 } from "../../src/engine.js";
-import { TmuxServerRestartedError, TmuxTransportError } from "../../src/errors.js";
+import { TmuxBatchError, TmuxServerRestartedError, TmuxTransportError } from "../../src/errors.js";
 import { Server } from "../../src/server.js";
 
 /**
@@ -113,6 +113,54 @@ async function withServer(body: (fixture: TestServer) => Promise<void>): Promise
 }
 
 describe("a supplied engine", () => {
+  test("keeps independent batch counts when a write loses its reply", async () => {
+    await withServer(async (fixture) => {
+      const interrupted = Object.freeze(
+        new TmuxTransportError("lost the mutation reply", { delivery: "written", kind: "timeout" }),
+      );
+      const native = shellEngine(() => undefined);
+      const server = new Server({
+        engine: {
+          async execute(request) {
+            const result = await native.execute(request);
+            const loseReply = request.commands.some(
+              ([name, ...args]) =>
+                name === "new-window" && args.some((argument) => argument.startsWith("lost-")),
+            );
+            if (loseReply && result.exitCode === 0) throw interrupted;
+            return result;
+          },
+        },
+        environment: fixture.controllerEnvironment,
+        socketPath: fixture.socketPath,
+        tmuxBin: fixture.tmuxExecutable,
+      });
+      const session = (await server.snapshot()).sessions.one();
+      const plan = (name: string) => session.plan.newWindow({ name });
+      const first = await server
+        .batch([plan("first"), plan("lost-first"), plan("unsent-first")])
+        .catch((error: unknown) => error);
+      const second = await server
+        .batch([plan("second"), plan("third"), plan("lost-second"), plan("unsent-second")])
+        .catch((error: unknown) => error);
+
+      expect(first).not.toBe(second);
+      for (const [error, applied] of [
+        [first, 1],
+        [second, 2],
+      ] as const) {
+        if (!(error instanceof TmuxBatchError)) throw new Error("expected a batch error");
+        expect(error).toMatchObject({ applied, phase: "command" });
+        expect(error.cause).toBe(interrupted);
+      }
+      const names = (await server.snapshot()).windows.toArray().map(({ name }) => name);
+      expect(names).toContain("lost-first");
+      expect(names).toContain("lost-second");
+      expect(names).not.toContain("unsent-first");
+      expect(names).not.toContain("unsent-second");
+    });
+  }, 40_000);
+
   test("frames a shell command over the supplied engine", async () => {
     await withServer(async (fixture) => {
       const requests: TmuxInvocationRequest[] = [];

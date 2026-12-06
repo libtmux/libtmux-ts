@@ -301,8 +301,8 @@ A workspace that fails the schema throws `ZodError`, and a bad option throws
   [milestones][wsref-workspaceapplymilestone]: the high-level work that
   finished.
 - [`failed`][wsref-workspaceapplyerror-failed] names the
-  [stage][wsref-workspaceapplystage] that stopped. `cause` keeps the original
-  error.
+  [stage][wsref-workspaceapplystage] that stopped. When a pruning batch fails,
+  `cause` contains a `TmuxBatchError` with the number of acknowledged commands.
 - [`requiresReplan`][wsref-workspaceapplyerror-requiresreplan] is always `true`:
   rediscover tmux structure before deciding what to do next.
 
@@ -320,7 +320,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { WorkspaceApplyError, applyWorkspace } from "@libtmux/workspace";
-import { Server } from "libtmux";
+import { Server, TmuxBatchError } from "libtmux";
 
 const directory = await mkdtemp(join(tmpdir(), "workspace-input-"));
 const server = new Server({ socketPath: join(directory, "tmux"), configFile: "/dev/null" });
@@ -339,6 +339,10 @@ try {
     throw new Error("expected the window option to fail");
   } catch (error) {
     if (!(error instanceof WorkspaceApplyError)) throw error;
+    if (error.cause instanceof TmuxBatchError) {
+      error.cause.applied; // how many pruning commands replied successfully
+      error.cause.cause; // the underlying failure
+    }
 
     const session = await applyWorkspace(server, workspace);
     const pane = session.windows.one().panes.one();
