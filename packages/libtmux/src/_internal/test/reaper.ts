@@ -649,6 +649,13 @@ function ownerEscrowPath(runRoot: string): string {
   return `${runRoot}.owner-escrow`;
 }
 
+async function removeEmptyOwnerEscrow(path: string): Promise<void> {
+  // Another reaper can remove the escrow once its owner record is gone.
+  await rmdir(path).catch((error: unknown) => {
+    if (!isErrno(error, "ENOENT")) throw error;
+  });
+}
+
 function fixtureEscrowPath(runRoot: string, logicalSocketName: string, runId: string): string {
   return join(runRoot, `${fixtureEscrowPrefix}${logicalSocketName}.${runId}`);
 }
@@ -693,15 +700,16 @@ async function reapDetachedOwnerEscrow(
   authority: "owned" | "stale",
 ): Promise<ReapReport | undefined> {
   const escrow = ownerEscrowPath(runRoot);
+  let entries: string[];
   try {
     await assertOwnedDirectory(escrow, "owner escrow");
+    entries = await readdir(escrow);
   } catch (error) {
     if (isErrno(error, "ENOENT")) return undefined;
     throw error;
   }
-  const entries = await readdir(escrow);
   if (entries.length === 0) {
-    await rmdir(escrow);
+    await removeEmptyOwnerEscrow(escrow);
     return { leaks: [], reservationsFound: 0, rootRemoved: true };
   }
   if (entries.length !== 1 || entries[0] !== OWNER_RECORD_NAME) {
@@ -727,7 +735,7 @@ async function reapDetachedOwnerEscrow(
     }
   }
   await unlink(escrowOwner);
-  await rmdir(escrow);
+  await removeEmptyOwnerEscrow(escrow);
   return { leaks: [], reservationsFound: 0, rootRemoved: true };
 }
 
@@ -1179,7 +1187,7 @@ async function reapRunRootInternal(
     };
   }
   await unlink(escrowOwner);
-  await rmdir(ownerEscrow);
+  await removeEmptyOwnerEscrow(ownerEscrow);
   return { leaks, reservationsFound, rootRemoved: true };
 }
 
