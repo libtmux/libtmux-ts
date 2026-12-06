@@ -164,7 +164,8 @@ exists. Two details make a second apply safe:
 ### [`commands`][wsref-applyworkspaceoptions-commands]: choose which panes run commands
 
 The [`CommandPolicy`][wsref-commandpolicy] decides when `shell_command` and
-`shell_command_before` are sent.
+`shell_command_before` are sent. Each command goes to its declared pane, even
+when `synchronize-panes` is enabled.
 
 - `"create-only"`, the default, sends them only to panes this apply created.
 - [`{ commands: "always" }`][wsref-applyworkspaceoptions-commands] sends them
@@ -305,22 +306,68 @@ A workspace that fails the schema throws `ZodError`, and a bad option throws
 - [`requiresReplan`][wsref-workspaceapplyerror-requiresreplan] is always `true`:
   rediscover tmux structure before deciding what to do next.
 
+Use `paneInputDelivery` to inspect startup inputs for each pane ID the apply
+resolved. Each entry follows the declaration order for that placement, with
+`shell_command_before` first.
+
+This example fixes a window option, reapplies the topology, and explicitly
+replays its one startup input after confirming it was unsent. It prints `recovered`
+after observing the shell's marker.
+
 ```ts
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { WorkspaceApplyError, applyWorkspace } from "@libtmux/workspace";
+import { Server } from "libtmux";
+
+const directory = await mkdtemp(join(tmpdir(), "workspace-input-"));
+const server = new Server({ socketPath: join(directory, "tmux"), configFile: "/dev/null" });
+const marker = join(directory, "ready");
+const quotedMarker = "'" + marker.replaceAll("'", "'\\''") + "'";
+const input = `echo recovered > ${quotedMarker}`;
+const window = { window_name: "main", panes: [input] };
+const workspace = { session_name: "recover", windows: [window] };
 
 try {
-  await applyWorkspace(server, { session_name: "api", windows: [{ panes: ["vim"] }] });
-} catch (error) {
-  if (!(error instanceof WorkspaceApplyError)) throw error;
-  error.completed; // frozen milestones for the work that finished
-  error.failed; // the stage that stopped
-  error.cause; // the original error
-  error.requiresReplan; // always true: plan again before retrying
+  try {
+    await applyWorkspace(server, {
+      ...workspace,
+      windows: [{ ...window, options: { "not-a-real-option": "bad" } }],
+    });
+    throw new Error("expected the window option to fail");
+  } catch (error) {
+    if (!(error instanceof WorkspaceApplyError)) throw error;
+
+    const session = await applyWorkspace(server, workspace);
+    const pane = session.windows.one().panes.one();
+    if (error.paneInputDelivery[pane.id]?.[0]?.inputs[0] !== "unsent") throw error;
+    await applyWorkspace(server, workspace, { commands: "always" });
+
+    for (let i = 0; i < 100; i += 1) {
+      const output = await readFile(marker, "utf8").catch(() => "");
+      if (output.trim() === "recovered") {
+        console.log(output.trim());
+        break;
+      }
+      if (i === 99) throw new Error("startup input produced no marker");
+      await sleep(20);
+    }
+  }
+} finally {
+  try {
+    await server.kill();
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 }
 ```
 
-- It does not report whether pane commands ran. Mutations are not
-  transactions, and transport failure may leave delivery indeterminate.
+Inspect `indeterminate` inputs before considering a resend. An
+`acknowledged` input only confirms the tmux invocation succeeded. Observe
+the application separately to learn whether it ran.
+
 - Full contract: [failed applies](docs/contracts.md#failed-applies) and the
   [builder topic][topic-workspace-plans].
 
