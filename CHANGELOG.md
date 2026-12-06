@@ -89,6 +89,9 @@ live process and verifies its cleanup. (#328)
 newer. It creates a private server, prints the window rename and cleans up its
 socket. (#336)
 
+The MCP input-contract tests wait for the framed script to appear before
+checking its permissions and location. (#297)
+
 ### Development
 
 - Run the quickstart, capture, agent, and workspace examples on a tmux server
