@@ -23,7 +23,7 @@ import {
 } from "./watch.js";
 
 release.describeControl("watch", () => {
-  test("the word-count app reports the worker window and reply, then removes its socket", async () => {
+  test("word-count reports both events and cleans up", async () => {
     const directory = await mkdtemp(join(tmpdir(), "ltx-wc-test-"));
     try {
       const text = 'quoted "word"\n#hash\t$HOME =値';

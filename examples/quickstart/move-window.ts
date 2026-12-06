@@ -16,7 +16,9 @@ try {
   await window.move({ index: 4 });
 
   const snapshot = await server.snapshot();
-  const moved = snapshot.sessions.one({ id: session.id }).windows.one({ id: window.id });
+  const moved = snapshot.sessions
+    .one({ id: session.id })
+    .windows.one({ id: window.id });
   console.log(moved.name, "moved to index", moved.index);
 } finally {
   try {
