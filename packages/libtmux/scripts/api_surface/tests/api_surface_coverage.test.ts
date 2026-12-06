@@ -290,7 +290,6 @@ describe("api surface coverage", () => {
     expect(handles.filter((name) => !parsed.has(name))).toEqual([]);
   });
 
-<<<<<<< HEAD
   test("uses the exported result tuple in the batch signature", async () => {
     const server = (await readApiSurface()).find((entry) => entry.name === "Server");
     const batch = server?.members.find(({ name }) => name === "batch");
@@ -305,6 +304,23 @@ describe("api surface coverage", () => {
         "};",
       ].join("\n"),
     ]);
+  });
+
+  test("retains the mapped return type of a member with a body", () => {
+    const [entry] = classesOf(
+      `export class Planner {
+  results<T>(): Promise<{
+    -readonly [K in keyof T]: T[K];
+  }> {
+    throw new Error("fixture");
+  }
+}`,
+      "src/planner.ts",
+    );
+
+    expect(entry?.members[0]?.signature).toBe(
+      "results<T>(): Promise<{ -readonly [K in keyof T]: T[K]; }>",
+    );
   });
 
   test("keeps every root overload and omits its implementation", async () => {
