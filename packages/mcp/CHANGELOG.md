@@ -73,6 +73,9 @@ and the screen captured when live output is unavailable.
 `resize_window` now describes how resizing sets the window’s sizing policy to
 `manual` and how to restore its inherited policy. (#345)
 
+`wait_for_text` can match repeated output when polling the pane. It recognizes
+newly visible text and discounts each tracked command echo. (#403)
+
 - After `run_shell_command` times out, `send_keys` accepts one nonliteral
   `C-c` or `C-d` with `enter: false` once the server sees the wrapper
   start in that process. The input cohort must contain only that pane.
