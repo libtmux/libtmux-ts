@@ -27,7 +27,7 @@ import {
 import { Server } from "../../src/server.js";
 import type { SpawnOptions } from "../../src/types.js";
 import { processExists } from "../support/converge.js";
-import { writeElsewhere } from "../support/fake_tmux.js";
+import { writeElsewhere, writeTmuxProxy } from "../support/fake_tmux.js";
 import { tmuxReaches } from "../support/tmux_release.js";
 
 function serverFor(fixture: TestServer): Server {
@@ -733,6 +733,36 @@ describe("program runs", () => {
           environment: { e: "three", m: "one", s: "two" },
         });
         expect(own.output).toBe("one two three");
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "retries session creation once when the tmux client loses its server",
+    async () => {
+      await withServer(async (_server, directory, fixture) => {
+        const tmuxBin = await writeTmuxProxy(join(directory, "tmux-departing"), {
+          tmux: fixture.tmuxExecutable,
+          rules: [{ when: " new-session ", exit: 1, stderr: "server exited unexpectedly" }],
+        });
+        const attempts: (readonly string[])[] = [];
+        const server = new Server({
+          environment: fixture.controllerEnvironment,
+          onInvocation: ({ commands: [command] }) => {
+            if (command[0] === "new-session") attempts.push(command);
+          },
+          socketPath: fixture.socketPath,
+          tmuxBin,
+        });
+
+        await expect(server.run(["true"])).rejects.toMatchObject({
+          code: "TmuxCommandError",
+          exitCode: 1,
+          stderr: ["server exited unexpectedly"],
+        });
+        expect(attempts).toHaveLength(2);
+        expect(attempts[1]).toEqual(attempts[0]);
       });
     },
     40_000,
