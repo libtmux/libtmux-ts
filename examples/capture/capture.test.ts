@@ -7,8 +7,9 @@ import {
   arenaRoute,
   arenaServer,
 } from "../test-support/arena.js";
-import { withServer } from "../test-support/with-server.js";
+import { runsPrograms, withServer } from "../test-support/with-server.js";
 import { moveTextThroughABuffer, readPane } from "./capture.js";
+import { checkInventory } from "./golden.js";
 
 const ARTIFACT = "typescript-capture";
 const SESSION_NAMES = ["capture"];
@@ -26,24 +27,28 @@ async function exerciseCapture(server: Server): Promise<void> {
 }
 
 describe("capture", () => {
-  test("round-trips text through a named buffer and cleans it up", async () => {
-    await withServer(async (fixture) => {
-      const server = new Server({
-        environment: fixture.controllerEnvironment,
-        socketPath: fixture.socketPath,
-        tmuxBin: fixture.tmuxExecutable,
+  test.skipIf(!release.tmuxAtLeast("3.4"))(
+    "round-trips text through a named buffer and cleans it up",
+    async () => {
+      await withServer(async (fixture) => {
+        const server = new Server({
+          environment: fixture.controllerEnvironment,
+          socketPath: fixture.socketPath,
+          tmuxBin: fixture.tmuxExecutable,
+        });
+
+        const { named, roundTripped } = await moveTextThroughABuffer(
+          server,
+          "one\ntwo",
+        );
+
+        expect(roundTripped).toEqual(["one", "two"]);
+        expect(named.join(" ")).toContain("report");
+        expect((await server.listBuffers()).join(" ")).not.toContain("report");
       });
-
-      const { named, roundTripped } = await moveTextThroughABuffer(
-        server,
-        "one\ntwo",
-      );
-
-      expect(roundTripped).toEqual(["one", "two"]);
-      expect(named.join(" ")).toContain("report");
-      expect((await server.listBuffers()).join(" ")).not.toContain("report");
-    });
-  }, 60_000);
+    },
+    60_000,
+  );
 
   test("refuses empty text instead of naming a missing buffer", async () => {
     await withServer(async (fixture) => {
@@ -102,3 +107,28 @@ describe("capture", () => {
     60_000,
   );
 });
+
+test.skipIf(!runsPrograms)(
+  "checks the inventory after redraw and resize and reports bad golden",
+  async () => {
+    await withServer(async (fixture) => {
+      const server = new Server({
+        environment: fixture.controllerEnvironment,
+        socketPath: fixture.socketPath,
+        tmuxBin: fixture.tmuxExecutable,
+      });
+      await checkInventory(server);
+      const names = (await server.sessions()).map((session) => session.name);
+      expect(names).toEqual(["examples"]);
+
+      const msg =
+        "screen mismatch at row 3, column 6 " +
+        "(Unicode code points): " +
+        'expected "> 茶: no stock", saw "> 茶: in stock"';
+      await expect(checkInventory(server, true)).rejects.toThrow(msg);
+      const after = (await server.sessions()).map((session) => session.name);
+      expect(after).toEqual(["examples"]);
+    });
+  },
+  60_000,
+);
