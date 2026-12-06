@@ -64,6 +64,9 @@ The Linux Bun checks now allow 35 minutes for runner setup and package tests.
 The Linux and Node test suites now verify command deadlines independently of a
 fresh client’s initial tmux version probe. (#311)
 
+The MCP agent example follows a pane cursor across separate output chunks
+when a shell prompt arrives before the command's output. (#402)
+
 ## 0.1.4 (2026-11-22)
 
 Versions: `libtmux` 0.1.4, `@libtmux/mcp` 0.1.4, `@libtmux/workspace` 0.1.4 and
