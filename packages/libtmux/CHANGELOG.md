@@ -21,7 +21,7 @@ Entries of that kind from before it existed are listed below.
 <!-- toc -->
 
 - [Unreleased](#unreleased)
-- [0.1.5-alpha.2 (2026-12-06)](#015-alpha2-2026-12-06)
+- [0.1.5-alpha.10 (2026-12-06)](#015-alpha10-2026-12-06)
 - [0.1.5-alpha.1 (2026-12-06)](#015-alpha1-2026-12-06)
 - [0.1.4 (2026-11-22)](#014-2026-11-22)
 - [0.1.3 (2026-11-22)](#013-2026-11-22)
@@ -51,7 +51,7 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
-## 0.1.5-alpha.2 (2026-12-06)
+## 0.1.5-alpha.10 (2026-12-06)
 
 ## 0.1.5-alpha.1 (2026-12-06)
 

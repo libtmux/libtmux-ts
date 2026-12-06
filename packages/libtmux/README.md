@@ -36,25 +36,25 @@ package: see [Packages](#packages).
 With npm:
 
 ```console
-$ npm install libtmux@0.1.5-alpha.2
+$ npm install libtmux@0.1.5-alpha.10
 ```
 
 With pnpm:
 
 ```console
-$ pnpm add libtmux@0.1.5-alpha.2
+$ pnpm add libtmux@0.1.5-alpha.10
 ```
 
 With Yarn:
 
 ```console
-$ yarn add libtmux@0.1.5-alpha.2
+$ yarn add libtmux@0.1.5-alpha.10
 ```
 
 With Bun:
 
 ```console
-$ bun add libtmux@0.1.5-alpha.2
+$ bun add libtmux@0.1.5-alpha.10
 ```
 
 Needs tmux 3.3a or newer, [Node.js](https://nodejs.org) 22 or newer or
@@ -2327,7 +2327,7 @@ An MCP client launches it from this configuration:
   "mcpServers": {
     "tmux": {
       "command": "npx",
-      "args": ["-y", "@libtmux/mcp@0.1.5-alpha.2"],
+      "args": ["-y", "@libtmux/mcp@0.1.5-alpha.10"],
       "env": { "LIBTMUX_SOCKET": "agent" }
     }
   }
@@ -2344,25 +2344,25 @@ Describes a session as tmuxp-shaped data and applies it.
 With npm:
 
 ```console
-$ npm install @libtmux/workspace@0.1.5-alpha.2 libtmux@0.1.5-alpha.2
+$ npm install @libtmux/workspace@0.1.5-alpha.10 libtmux@0.1.5-alpha.10
 ```
 
 With pnpm:
 
 ```console
-$ pnpm add @libtmux/workspace@0.1.5-alpha.2 libtmux@0.1.5-alpha.2
+$ pnpm add @libtmux/workspace@0.1.5-alpha.10 libtmux@0.1.5-alpha.10
 ```
 
 With Yarn:
 
 ```console
-$ yarn add @libtmux/workspace@0.1.5-alpha.2 libtmux@0.1.5-alpha.2
+$ yarn add @libtmux/workspace@0.1.5-alpha.10 libtmux@0.1.5-alpha.10
 ```
 
 With Bun:
 
 ```console
-$ bun add @libtmux/workspace@0.1.5-alpha.2 libtmux@0.1.5-alpha.2
+$ bun add @libtmux/workspace@0.1.5-alpha.10 libtmux@0.1.5-alpha.10
 ```
 
 A workspace is one call to [`applyWorkspace`][wsref-applyworkspace], shown in
@@ -2391,7 +2391,7 @@ windows:
 Load it detached, on a socket of its own with [`load`][cli-load]:
 
 ```console
-$ npx -y @libtmux/workspace-cli@0.1.5-alpha.2 load ./workspace.yaml \
+$ npx -y @libtmux/workspace-cli@0.1.5-alpha.10 load ./workspace.yaml \
     -L workspace-cli-demo \
     -d
 ```

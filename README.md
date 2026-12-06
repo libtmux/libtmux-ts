@@ -31,25 +31,25 @@ and dashboards: read the whole server once into an
 With npm:
 
 ```console
-$ npm install libtmux@0.1.5-alpha.2
+$ npm install libtmux@0.1.5-alpha.10
 ```
 
 With pnpm:
 
 ```console
-$ pnpm add libtmux@0.1.5-alpha.2
+$ pnpm add libtmux@0.1.5-alpha.10
 ```
 
 With Yarn:
 
 ```console
-$ yarn add libtmux@0.1.5-alpha.2
+$ yarn add libtmux@0.1.5-alpha.10
 ```
 
 With Bun:
 
 ```console
-$ bun add libtmux@0.1.5-alpha.2
+$ bun add libtmux@0.1.5-alpha.10
 ```
 
 - [Node.js](https://nodejs.org) 22 or newer, or [Bun](https://bun.sh) 1.3.14 or
@@ -313,25 +313,25 @@ of tmux.
 With npm:
 
 ```console
-$ npm install libtmux@0.1.5-alpha.2
+$ npm install libtmux@0.1.5-alpha.10
 ```
 
 With pnpm:
 
 ```console
-$ pnpm add libtmux@0.1.5-alpha.2
+$ pnpm add libtmux@0.1.5-alpha.10
 ```
 
 With Yarn:
 
 ```console
-$ yarn add libtmux@0.1.5-alpha.2
+$ yarn add libtmux@0.1.5-alpha.10
 ```
 
 With Bun:
 
 ```console
-$ bun add libtmux@0.1.5-alpha.2
+$ bun add libtmux@0.1.5-alpha.10
 ```
 
 ```ts
@@ -373,7 +373,7 @@ With no socket chosen it passes tmux none, so tmux picks the server: the one it
 is launched inside, otherwise its default socket:
 
 ```console
-$ npx -y @libtmux/mcp@0.1.5-alpha.2
+$ npx -y @libtmux/mcp@0.1.5-alpha.10
 ```
 
 Add it to any MCP client — this is the whole configuration:
@@ -383,7 +383,7 @@ Add it to any MCP client — this is the whole configuration:
   "mcpServers": {
     "tmux": {
       "command": "npx",
-      "args": ["-y", "@libtmux/mcp@0.1.5-alpha.2"],
+      "args": ["-y", "@libtmux/mcp@0.1.5-alpha.10"],
       "env": { "LIBTMUX_SOCKET": "agent" }
     }
   }
@@ -395,7 +395,7 @@ Add it to any MCP client — this is the whole configuration:
 
 ```console
 $ claude mcp add tmux --env LIBTMUX_SOCKET=agent -- \
-    npx -y @libtmux/mcp@0.1.5-alpha.2
+    npx -y @libtmux/mcp@0.1.5-alpha.10
 ```
 
 </details>
@@ -430,25 +430,25 @@ Describe a session; apply it. Applying twice converges rather than duplicating.
 With npm:
 
 ```console
-$ npm install @libtmux/workspace@0.1.5-alpha.2 libtmux@0.1.5-alpha.2
+$ npm install @libtmux/workspace@0.1.5-alpha.10 libtmux@0.1.5-alpha.10
 ```
 
 With pnpm:
 
 ```console
-$ pnpm add @libtmux/workspace@0.1.5-alpha.2 libtmux@0.1.5-alpha.2
+$ pnpm add @libtmux/workspace@0.1.5-alpha.10 libtmux@0.1.5-alpha.10
 ```
 
 With Yarn:
 
 ```console
-$ yarn add @libtmux/workspace@0.1.5-alpha.2 libtmux@0.1.5-alpha.2
+$ yarn add @libtmux/workspace@0.1.5-alpha.10 libtmux@0.1.5-alpha.10
 ```
 
 With Bun:
 
 ```console
-$ bun add @libtmux/workspace@0.1.5-alpha.2 libtmux@0.1.5-alpha.2
+$ bun add @libtmux/workspace@0.1.5-alpha.10 libtmux@0.1.5-alpha.10
 ```
 
 ```ts
@@ -497,7 +497,7 @@ windows:
 Load it detached, on a socket of its own:
 
 ```console
-$ npx -y @libtmux/workspace-cli@0.1.5-alpha.2 load ./workspace.yaml \
+$ npx -y @libtmux/workspace-cli@0.1.5-alpha.10 load ./workspace.yaml \
     -L workspace-cli-demo \
     -d
 ```
