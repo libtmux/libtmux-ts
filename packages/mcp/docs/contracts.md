@@ -56,6 +56,10 @@ never in that default, so name it.
 
 ## Toolset selection and the startup line
 
+Each tool rejects unknown argument names before touching tmux. Its
+`tools/list` input schema declares `additionalProperties: false`. Batched
+reads accept the same arguments as their direct calls.
+
 `LIBTMUX_TOOLSETS` chooses sets, `LIBTMUX_TOOLS` adds individual tools, and
 `LIBTMUX_EXCLUDE_TOOLS` removes tools last. An explicitly empty value selects
 none.

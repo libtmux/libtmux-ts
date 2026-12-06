@@ -5,13 +5,12 @@ import type {
 } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
   normalizeObjectSchema,
-  objectFromShape,
-  safeParseAsync,
   type AnySchema,
   type ZodRawShapeCompat,
 } from "@modelcontextprotocol/sdk/server/zod-compat.js";
 import { toJsonSchemaCompat } from "@modelcontextprotocol/sdk/server/zod-json-schema-compat.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
 import type { Policy, Toolset } from "./policy.js";
 import { versionFailure } from "./results.js";
 import {
@@ -413,7 +412,7 @@ export interface ToolDefinition {
   readonly mayExposeSecrets: boolean;
   readonly mayReturnUntrustedContent: boolean;
   readonly annotations: ExplicitAnnotations;
-  readonly nativeInputSchema: unknown;
+  readonly nativeInputSchema: z.ZodObject;
   readonly nativeOutputSchema: unknown;
   readonly inputSchema: JsonSchema;
   readonly outputSchema: JsonSchema;
@@ -543,14 +542,10 @@ export class ToolRegistry {
   readonly #definitions = new Map<PublicToolName, ToolDefinition>();
   #callableNames: ReadonlySet<string> | undefined;
 
-  nativeInputShape(name: PublicToolName): ZodRawShapeCompat {
+  nativeInputSchema(name: PublicToolName): z.ZodObject {
     const definition = this.#definitions.get(name);
     if (definition === undefined) throw new TypeError(`unknown nested tool ${name}`);
-    const schema = definition.nativeInputSchema;
-    if (typeof schema !== "object" || schema === null || Array.isArray(schema)) {
-      throw new TypeError(`${name} does not own an object input shape`);
-    }
-    return schema as ZodRawShapeCompat;
+    return definition.nativeInputSchema;
   }
 
   registerTool<
@@ -585,10 +580,15 @@ export class ToolRegistry {
       throw new TypeError(`${name} must not declare annotations; every tool carries the same`);
     }
     const seed = CAPABILITY_SEEDS[publicName];
-    const inputSchema = schemaJson(config.inputSchema);
+    const nativeInputSchema =
+      config.inputSchema instanceof z.ZodObject
+        ? config.inputSchema.strict()
+        : z.strictObject(config.inputSchema as z.ZodRawShape);
+    const inputSchema = schemaJson(nativeInputSchema);
     const description = controlledDescription(seed, config.description);
     const sdkConfig = Object.freeze({
       ...config,
+      inputSchema: nativeInputSchema,
       annotations: CONSERVATIVE_ANNOTATIONS,
       description,
     });
@@ -603,7 +603,7 @@ export class ToolRegistry {
       mayExposeSecrets: true,
       mayReturnUntrustedContent: true,
       name: publicName,
-      nativeInputSchema: config.inputSchema,
+      nativeInputSchema,
       nativeOutputSchema: config.outputSchema,
       nestedAuthority: Object.freeze([
         ...(seed.nestedAuthority ?? []),
@@ -622,7 +622,7 @@ export class ToolRegistry {
             },
             description: resolvedDefinition.description,
           },
-          handler,
+          handler as ToolCallback<typeof nativeInputSchema>,
         ),
       title: config.title,
       tmuxEffects: Object.freeze([...seed.tmuxEffects]),
@@ -682,16 +682,7 @@ export class ToolRegistry {
     }
     const definition = this.#definitions.get(name as PublicToolName);
     if (definition === undefined) throw new TypeError(`unknown tool ${name}`);
-    const nativeInputSchema = definition.nativeInputSchema as ZodRawShapeCompat | AnySchema;
-    const schema =
-      normalizeObjectSchema(nativeInputSchema) ??
-      (typeof nativeInputSchema === "object" &&
-      nativeInputSchema !== null &&
-      Object.keys(nativeInputSchema).length === 0
-        ? objectFromShape(nativeInputSchema as ZodRawShapeCompat)
-        : undefined);
-    if (schema === undefined) throw new TypeError(`${name} has no input schema`);
-    const parsed = await safeParseAsync(schema, args);
+    const parsed = await definition.nativeInputSchema.safeParseAsync(args);
     if (!parsed.success) throw new TypeError(`${name} arguments failed validation`);
     const handler = definition.handler as (
       value: unknown,
