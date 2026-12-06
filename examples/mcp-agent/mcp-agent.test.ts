@@ -57,7 +57,7 @@ describe("mcp-agent", () => {
           let remaining = 5_000;
           let text = "";
           while (remaining > 0) {
-            // eslint-disable-next-line no-await-in-loop -- each delta advances the cursor.
+            // eslint-disable-next-line no-await-in-loop -- advance the cursor.
             const chunk = await next(remaining);
             text += chunk.text;
             if (text.includes("delta") || chunk.cursor === null) break;
