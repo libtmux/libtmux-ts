@@ -83,6 +83,10 @@ its fixture directory. (#342)
 The Linux test suite distinguishes an exited child awaiting collection from a
 live process and verifies its cleanup. (#328)
 
+`TestServer` starts ordinary owned panes in a non-login `/bin/sh` by default.
+Fixtures can supply an explicit environment for native shell startup. MCP
+staging and live-output checks wait for the observation they assert. (#341)
+
 ### Examples
 
 `examples/quickstart/quickstart.ts` runs directly on Bun and on Node 22.18 or
