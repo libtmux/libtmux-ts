@@ -1,6 +1,13 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  createSourceFile,
+  isImportDeclaration,
+  isNamedImports,
+  isStringLiteral,
+  ScriptTarget,
+} from "typescript-floor";
 import manifest from "../../package.json" with { type: "json" };
 import { packageRoot } from "../package_root.js";
 
@@ -26,12 +33,11 @@ const packageSourcePaths = Object.fromEntries(
   }),
 );
 
-function sourceImport(line: string): string {
-  return line.replace(/(["'])(libtmux(?:\/[^"']*)?)\1/u, (_match, _quote, specifier: string) => {
-    const source = packageSourcePaths[specifier]?.[0];
-    if (source === undefined) throw new Error(`Unknown libtmux entrypoint: ${specifier}`);
-    return JSON.stringify(source.replace(/\.ts$/u, ".js"));
-  });
+function exampleImportSource(specifier: string): string {
+  if (specifier !== manifest.name && !specifier.startsWith(`${manifest.name}/`)) return specifier;
+  const source = packageSourcePaths[specifier]?.[0];
+  if (source === undefined) throw new Error(`Unknown libtmux entrypoint: ${specifier}`);
+  return source.replace(/\.ts$/u, ".js");
 }
 
 /**
@@ -248,36 +254,47 @@ export function splitForExecution(
   taken: Map<string, string>,
   provided?: ReadonlySet<string>,
 ): { body: string; imports: string } {
+  const source = createSourceFile("example.ts", code, ScriptTarget.Latest);
   const imports: string[] = [];
   const body: string[] = [];
-  const normalized = code.replace(
-    /^import( type)? \{([^}]*)\}\s+from(?= ["'])/gmu,
-    (_match, typeOnly: string | undefined, specifiers: string) =>
-      `import${typeOnly ?? ""} { ${specifiers.trim().replace(/\s+/gu, " ")} } from`,
-  );
-  for (const line of normalized.split("\n")) {
-    if (!/^import\s/u.test(line)) {
-      body.push(line);
+  let offset = 0;
+
+  for (const statement of source.statements) {
+    if (!isImportDeclaration(statement) || !isStringLiteral(statement.moduleSpecifier)) continue;
+    const start = statement.getStart(source);
+    body.push(code.slice(offset, start));
+    offset = statement.end;
+    if (code[offset] === "\r") offset++;
+    if (code[offset] === "\n") offset++;
+
+    const module = statement.moduleSpecifier;
+    const from =
+      JSON.stringify(exampleImportSource(module.text)) + code.slice(module.end, statement.end);
+    const clause = statement.importClause;
+    const bindings = clause?.namedBindings;
+    if (
+      !bindings ||
+      !isNamedImports(bindings) ||
+      clause.name ||
+      clause.isTypeOnly ||
+      bindings.elements.length === 0
+    ) {
+      imports.push(code.slice(start, module.getStart(source)) + from);
       continue;
     }
-    const rewritten = sourceImport(line);
-    const named = /^import \{([^}]*)\} from (.*)$/u.exec(rewritten);
-    if (named === null) {
-      imports.push(rewritten);
-      continue;
+
+    const kept: string[] = [];
+    for (const binding of bindings.elements) {
+      const alias = binding.propertyName ? binding.propertyName.getText(source) + " as " : "";
+      const name = (binding.isTypeOnly ? "type " : "") + alias + binding.name.getText(source);
+      if (provided?.has(name) || taken.get(name) === from) continue;
+      kept.push(name);
+      taken.set(name, from);
     }
-    const from = named[2] ?? "";
-    const kept = (named[1] ?? "")
-      .split(",")
-      .map((specifier) => specifier.trim())
-      .filter(
-        (specifier) =>
-          specifier !== "" && !provided?.has(specifier) && taken.get(specifier) !== from,
-      );
-    for (const specifier of kept) taken.set(specifier, from);
     if (kept.length > 0) imports.push(`import { ${kept.join(", ")} } from ${from}`);
   }
-  return { body: body.join("\n"), imports: imports.join("\n") };
+  body.push(code.slice(offset));
+  return { body: body.join(""), imports: imports.join("\n") };
 }
 
 /**
