@@ -194,11 +194,11 @@ try {
 
 ## Type into a pane
 
-### [`Pane.sendKeys`][ref-pane-sendkeys] and [`Pane.capture`][ref-pane-capture]: type, then read
+### [`Pane.sendKeys`][ref-pane-sendkeys] and [`Pane.waitForText`][ref-pane-waitfortext]: type, then read
 
 [`Window.split`][ref-window-split] makes the pane and
 [`Pane.resize`][ref-pane-resize] sets its height. `sendKeys` returns when tmux
-has the keys, so read until `cat` has echoed them:
+has the keys. Wait for the first line containing `hello` with a deadline.
 
 ```ts
 import { Server } from "libtmux";
@@ -210,9 +210,8 @@ try {
   await pane.resize({ height: 5 });
 
   await pane.sendKeys("hello");
-  let lines = await pane.capture();
-  while (lines.length === 0) lines = await pane.capture();
-  console.log(lines[0], (await pane.refreshed()).height);
+  const line = await pane.waitForText("hello", { timeoutMs: 5_000 });
+  console.log(line, (await pane.refreshed()).height);
   // hello 5
 } finally {
   await server.kill();
@@ -627,6 +626,7 @@ See the [AI policy](https://libtmux.org/en/meta/ai-policy/), also kept as
 [ref-encodewheredocument]: https://libtmux.org/en/ts/latest/reference/selection-encodewheredocument/
 [ref-pane]: https://libtmux.org/en/ts/latest/reference/pane-pane/
 [ref-pane-capture]: https://libtmux.org/en/ts/latest/reference/pane-pane-capture/
+[ref-pane-waitfortext]: https://libtmux.org/en/ts/latest/reference/pane-pane-waitfortext/
 [ref-pane-resize]: https://libtmux.org/en/ts/latest/reference/pane-pane-resize/
 [ref-pane-sendkeys]: https://libtmux.org/en/ts/latest/reference/pane-pane-sendkeys/
 [ref-reference]: https://libtmux.org/en/ts/latest/reference/

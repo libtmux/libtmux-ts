@@ -142,10 +142,10 @@ export interface PanePlans {
  * - Clear: {@link Pane.clearHistory}
  *
  * **Reading output.** `capture` reads the pane's lines at one instant, and
- * `start` and `end` reach into scrollback. The waits resolve on what the pane
- * does next and need tmux 3.8 or newer: `waitForText` returns the first matching
- * line, `waitForCommand` the exit status of the next command a shell marks with
- * OSC 133, and `waitForExit` how the pane's program ended. A timeout throws
+ * `start` and `end` reach into scrollback. `waitForText` returns the first
+ * matching line. On tmux 3.8 or newer, `waitForCommand` returns the exit status
+ * of the next command a shell marks with OSC 133, and `waitForExit` reports how
+ * the pane's program ended. A timeout throws
  * {@link WaitTimeoutError} and leaves the pane as it was. `pipeTo` sends
  * everything the pane writes to a shell command as well.
  *
@@ -563,24 +563,32 @@ export class Pane {
    * pane's width wrapped is one line here, matched and returned whole, so the
    * result can be wider than the pane.
    *
-   * The screen is read at once, then again each time tmux reports that the
-   * pane printed, at most every 50 ms, and once a second besides. Use it to
-   * wait for a prompt, or for a full-screen program's first screen before
-   * typing into it. Giving up leaves the pane as it was: a timeout throws
+   * The screen is read at once. From tmux 3.8, output wakes another read at
+   * most every 50 ms, with a read once a second on a quiet pane. Earlier
+   * supported releases poll every 100 ms. Use it to wait for a prompt or a
+   * full-screen program's first screen before typing into it. The deadline
+   * covers setup and each read. A timeout throws
    * {@link WaitTimeoutError} and an abort throws {@link TmuxTransportError}
    * of kind `cancelled`. A pane whose program has exited without the text
    * rejects with {@link LibTmuxError}, and a pane that is gone, or goes during
    * the wait, with {@link ObjectNotFoundError}.
    *
-   * Requires tmux 3.8 or newer.
-   *
    * ```ts
-   * await using top = await server.spawn(["sh", "-c", "echo ready; exec cat"]);
-   * await top.pane.waitForText("ready", { timeoutMs: 10_000 }); // "ready"
+   * const worker = await server.newSession({ shellCommand: "echo ready; exec cat" });
+   * try {
+   *   const pane = worker.activePane;
+   *   if (pane === undefined) throw new Error("The worker has no active pane");
+   *   console.log(await pane.waitForText("ready", { timeoutMs: 10_000 })); // ready
+   * } finally {
+   *   await worker.kill();
+   * }
    * ```
    */
   waitForText(pattern: string | RegExp, options?: ProgramWaitOptions): Promise<string> {
-    return waitForPaneText(runtimeForHandle(this), this.id, pattern, options);
+    return waitForPaneText(runtimeForHandle(this), this.id, pattern, {
+      ...options,
+      daemon: originGraphForHandle(this).capture.daemon,
+    });
   }
 
   /**

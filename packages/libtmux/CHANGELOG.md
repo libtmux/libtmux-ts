@@ -73,6 +73,10 @@ linked with `libutempter`. (#313)
 immediate new session can reuse the socket. A confirmation timeout after the
 native reply reports `delivery: "replied"`. (#333)
 
+- `Pane.waitForText` polls the visible screen on tmux 3.3a through 3.7c.
+  Its deadline and cancellation cover setup and each screen read. A daemon
+  restart ends the wait. (#330)
+
 `Session.refreshed` and `Window.refreshed` accept a `signal` to cancel snapshot
 acquisition. `Window.selectLayout`, `Window.select`, and `Pane.select` accept
 command options so callers can cancel layout and focus requests.
