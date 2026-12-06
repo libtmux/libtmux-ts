@@ -2614,7 +2614,7 @@ window.sameTmuxIdAs(other);
 
 ## Pane
 
-[`server`](#paneserver) · [`window`](#panewindow) · [`session`](#panesession) · [`showHooks`](#paneshowhooks) · [`setHook`](#panesethook) · [`unsetHook`](#paneunsethook) · [`showOptions`](#paneshowoptions) · [`showResolvedOptions`](#paneshowresolvedoptions) · [`setOption`](#panesetoption) · [`unsetOption`](#paneunsetoption) · [`split`](#panesplit) · [`kill`](#panekill) · [`killIfWindowUnshared`](#panekillifwindowunshared) · [`plan`](#paneplan) · [`sendKeys`](#panesendkeys) · [`capture`](#panecapture) · [`captureBounded`](#panecapturebounded) · [`waitForStable`](#panewaitforstable) · [`locateText`](#panelocatetext) · [`waitForCapture`](#panewaitforcapture) · [`watchScreen`](#panewatchscreen) · [`waitForExit`](#panewaitforexit) · [`runCommand`](#paneruncommand) · [`waitForCommand`](#panewaitforcommand) · [`waitForText`](#panewaitfortext) · [`clearHistory`](#paneclearhistory) · [`resize`](#paneresize) · [`zoom`](#panezoom) · [`unzoom`](#paneunzoom) · [`swapWith`](#paneswapwith) · [`select`](#paneselect) · [`setTitle`](#panesettitle) · [`pasteBuffer`](#panepastebuffer) · [`refreshed`](#panerefreshed) · [`displayMessage`](#panedisplaymessage) · [`respawn`](#panerespawn) · [`pipeTo`](#panepipeto) · [`breakOut`](#panebreakout) · [`joinTo`](#panejointo) · [`enterCopyMode`](#paneentercopymode) · [`exitCopyMode`](#paneexitcopymode) · [`displayPopup`](#panedisplaypopup) · [`displayMenu`](#panedisplaymenu) · [`chooseTree`](#panechoosetree) · [`chooseBuffer`](#panechoosebuffer) · [`findWindow`](#panefindwindow) · [`sendPrefix`](#panesendprefix) · [`customizeMode`](#panecustomizemode) · [`cmd`](#panecmd) · [`sameTmuxIdAs`](#panesametmuxidas)
+[`server`](#paneserver) · [`window`](#panewindow) · [`session`](#panesession) · [`showHooks`](#paneshowhooks) · [`setHook`](#panesethook) · [`unsetHook`](#paneunsethook) · [`showOptions`](#paneshowoptions) · [`showResolvedOptions`](#paneshowresolvedoptions) · [`setOption`](#panesetoption) · [`unsetOption`](#paneunsetoption) · [`split`](#panesplit) · [`kill`](#panekill) · [`killIfWindowUnshared`](#panekillifwindowunshared) · [`plan`](#paneplan) · [`sendKeys`](#panesendkeys) · [`capture`](#panecapture) · [`captureBounded`](#panecapturebounded) · [`waitForStable`](#panewaitforstable) · [`locateText`](#panelocatetext) · [`waitForCapture`](#panewaitforcapture) · [`watchScreen`](#panewatchscreen) · [`captureRows`](#panecapturerows) · [`waitForExit`](#panewaitforexit) · [`runCommand`](#paneruncommand) · [`waitForCommand`](#panewaitforcommand) · [`waitForText`](#panewaitfortext) · [`clearHistory`](#paneclearhistory) · [`resize`](#paneresize) · [`zoom`](#panezoom) · [`unzoom`](#paneunzoom) · [`swapWith`](#paneswapwith) · [`select`](#paneselect) · [`setTitle`](#panesettitle) · [`pasteBuffer`](#panepastebuffer) · [`refreshed`](#panerefreshed) · [`displayMessage`](#panedisplaymessage) · [`respawn`](#panerespawn) · [`pipeTo`](#panepipeto) · [`breakOut`](#panebreakout) · [`joinTo`](#panejointo) · [`enterCopyMode`](#paneentercopymode) · [`exitCopyMode`](#paneexitcopymode) · [`displayPopup`](#panedisplaypopup) · [`displayMenu`](#panedisplaymenu) · [`chooseTree`](#panechoosetree) · [`chooseBuffer`](#panechoosebuffer) · [`findWindow`](#panefindwindow) · [`sendPrefix`](#panesendprefix) · [`customizeMode`](#panecustomizemode) · [`cmd`](#panecmd) · [`sameTmuxIdAs`](#panesametmuxidas)
 
 ### Properties
 
@@ -2993,6 +2993,34 @@ a capture.
 await using screens = pane.watchScreen();
 const first = await screens.next();
 if (!first.done) console.log(first.value.lines.join("\n"));
+```
+
+#### `Pane.captureRows`
+
+```ts
+captureRows(options?: CaptureRowsOptions): Promise<readonly CapturedRow[]>
+```
+
+Read physical display rows with the times tmux moved them into scrollback.
+
+Rows without a recorded time have `historyEnteredAt` set to `null`.
+Wrapped segments and blank rows are retained as separate entries. A
+program may have printed the text before it entered scrollback.
+
+Requires tmux 3.8 or newer.
+
+@throws VersionTooLowError when the daemon predates tmux 3.8.
+@throws TmuxCommandError when tmux refuses the capture, including a
+missing saved screen.
+
+@example
+
+```ts
+if (await server.versionAtLeast("3.8")) {
+  const rows = await pane.captureRows({ start: -100 });
+  const history = rows.filter((row) => row.historyEnteredAt !== null);
+  console.log(history.map((row) => row.text));
+}
 ```
 
 #### `Pane.waitForExit`
