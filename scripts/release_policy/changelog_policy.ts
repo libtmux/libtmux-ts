@@ -34,13 +34,51 @@ export const ROOT_CHANGELOG_NAME = "libtmux-ts";
 
 const OPENING = /^Notable changes to `([^`]+)`\.$/mu;
 
+/** Level-two headings outside fenced examples and HTML comments, in document order. */
+function* headings(lines: readonly string[]): Generator<{ text: string; index: number }> {
+  let fence = "";
+  let comment = false;
+  for (const [index, text] of lines.entries()) {
+    if (!fence && (comment || /^ {0,3}<!--/u.test(text))) {
+      comment = !text.includes("-->");
+      continue;
+    }
+    const delimiter = /^ {0,3}(`{3,}|~{3,})(.*)$/u.exec(text);
+    if (delimiter?.[1]) {
+      const marker = delimiter[1];
+      if (!fence) fence = marker;
+      else if (marker.startsWith(fence) && !delimiter[2]?.trim()) fence = "";
+    } else if (!fence && text.startsWith("## ")) yield { text, index };
+  }
+}
+
 function hasHeading(markdown: string, heading: string): boolean {
-  let fenced = false;
-  for (const line of markdown.split("\n")) {
-    if (/^\s*```/u.test(line)) fenced = !fenced;
-    else if (!fenced && line === heading) return true;
+  for (const { text } of headings(markdown.split(/\r?\n/u))) {
+    if (text === heading) return true;
   }
   return false;
+}
+
+/** The body of one dated version section. An empty section returns an empty string. */
+export function releaseSection(markdown: string, version: string): string | undefined {
+  const lines = markdown.split(/\r?\n/u);
+  const prefix = `## ${version} `;
+  let start: number | undefined;
+  for (const { text, index } of headings(lines)) {
+    if (start !== undefined) return lines.slice(start, index).join("\n").trim();
+    if (text.startsWith(prefix) && /^\(\d{4}-\d{2}-\d{2}\)$/u.test(text.slice(prefix.length)))
+      start = index + 1;
+  }
+  return start === undefined ? undefined : lines.slice(start).join("\n").trim();
+}
+
+/** Tagged announcements and prepublication checks use the same package notes. */
+export function requireReleaseNotes(markdown: string, version: string): string {
+  const body = releaseSection(markdown, version);
+  if (!body || !body.replace(/<!--.*?(?:-->|$)/gsu, "").trim()) {
+    throw new Error(`packages/libtmux/CHANGELOG.md has no release notes for ${version}`);
+  }
+  return body;
 }
 
 /** Every way the packages' changelogs fall short of the policy above. */
@@ -109,17 +147,7 @@ export function releaseHeadingFailure(
   if (changelog === undefined) {
     return `CHANGELOG.md: the repository has no root changelog, so no heading for ${version}`;
   }
-  let fenced = false;
-  for (const line of changelog.split("\n")) {
-    if (/^\s*```/u.test(line)) fenced = !fenced;
-    else if (
-      !fenced &&
-      line.startsWith(`## ${version} (`) &&
-      /\(\d{4}-\d{2}-\d{2}\)$/u.test(line)
-    ) {
-      return undefined;
-    }
-  }
+  if (releaseSection(changelog, version) !== undefined) return undefined;
   return `CHANGELOG.md: has no "## ${version} (YYYY-MM-DD)" heading for this release`;
 }
 

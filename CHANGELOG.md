@@ -68,6 +68,11 @@ The four release archives contain the local documents targeted by their README
 links. Package checks verify those links and Markdown anchors directly in the
 packed tarballs. (#274)
 
+- The tag workflow publishes the core package notes to GitHub Releases after
+  all four npm artifacts pass verification. Reruns update the existing release.
+  Packing requires a nonempty core changelog section for the tagged version.
+  (#306)
+
 The Linux Bun checks now allow 35 minutes for runner setup and package tests.
 (#309)
 
