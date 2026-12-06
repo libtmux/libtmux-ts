@@ -56,6 +56,8 @@ $ bun add libtmux
   newer, in TypeScript 5.7+ or plain ESM JavaScript.
 - tmux 3.3a or newer. An older daemon is refused with
   [`VersionTooLowError`][ref-versiontoolowerror] before any command runs.
+  Some tmux builds before 3.6 delay pane exit status.
+  [Pane exit reporting](packages/libtmux/docs/contracts.md#pane-exit-reporting).
 - Runs on Linux, including WSL. macOS is supported on a best-effort basis,
   and CI coverage for it is highly limited.
 

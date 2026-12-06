@@ -66,6 +66,9 @@ Entries of that kind from before it existed are listed below.
 - The feature table identifies which calls raise `VersionTooLowError` and
   which refuse a command with `TmuxTransportError`. (#312)
 
+The support notes document delayed native exit status on older tmux builds
+linked with `libutempter`. (#313)
+
 `Server.kill()` waits for the original daemon to leave the endpoint. An
 immediate new session can reuse the socket. A confirmation timeout after the
 native reply reports `delivery: "replied"`. (#333)
