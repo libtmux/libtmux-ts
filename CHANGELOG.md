@@ -97,6 +97,10 @@ CI installs tmux with `libtmux/setup-tmux`, using prebuilt release binaries
 where available. The contributor guide shows how to install local tmux
 versions with `libtmux/mise-tmux`. (#278)
 
+`test:node` runs the core suites on tmux 3.3a. Its program scenario checks the
+version refusal on older servers and executes programs on tmux 3.8 and newer.
+(#296)
+
 ### Development
 
 - Run the quickstart, capture, agent, and workspace examples on a tmux server
