@@ -77,6 +77,9 @@ and the screen captured when live output is unavailable.
   directory with the original request when its path contains `#`.
   `split_window` can inherit a path containing `#` from its source pane. (#288)
 
+`wait_for_text` can match repeated output when polling the pane. It recognizes
+newly visible text and discounts each tracked command echo. (#403)
+
 - After `run_shell_command` times out, `send_keys` accepts one nonliteral
   `C-c` or `C-d` with `enter: false` once the server sees the wrapper
   start in that process. The input cohort must contain only that pane.
