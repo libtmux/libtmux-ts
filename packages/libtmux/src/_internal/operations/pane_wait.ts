@@ -277,7 +277,9 @@ export async function samplePaneText(
   ).catch(async (error: unknown) => {
     if (isServerGone(error)) throw paneGone(paneId);
     // A gone target's capture fails. Verify its identity before replacing the native error.
-    if (error instanceof TmuxCommandError) await readPane(runtime, paneId, [], options);
+    if (error instanceof TmuxCommandError && !isAborted(options.signal)) {
+      await readPane(runtime, paneId, [], options);
+    }
     throw error;
   });
   return { dead: dead === "1", screen };

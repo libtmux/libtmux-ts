@@ -18,7 +18,11 @@ import type {
   TmuxEngine,
   TmuxInvocationRequest,
 } from "../../src/engine.js";
-import { TmuxServerRestartedError, TmuxTransportError } from "../../src/errors.js";
+import {
+  TmuxCommandError,
+  TmuxServerRestartedError,
+  TmuxTransportError,
+} from "../../src/errors.js";
 import { waitForAllPaneText, waitForAnyPaneText } from "../../src/index.js";
 import { Server } from "../../src/server.js";
 
@@ -171,6 +175,48 @@ describe("a supplied engine", () => {
       if (unfinished?.status !== "unknown") throw new Error("the losing read has no outcome");
       expect(unfinished.error).toBe(lost);
       expect(active).toBe(0);
+    });
+  }, 30_000);
+
+  test("group wait keeps a native capture failure received during cancellation", async () => {
+    await withServer(async (fixture) => {
+      const transport = shellEngine(() => undefined);
+      const caller = new AbortController();
+      const connection = {
+        environment: fixture.controllerEnvironment,
+        socketPath: fixture.socketPath,
+        tmuxBin: fixture.tmuxExecutable,
+      };
+      const controller = new Server(connection);
+      const live = (await controller.newSession({ shellCommand: "sleep 30" })).panes.one();
+      let nativeStderr = "";
+      const server = new Server({
+        ...connection,
+        engine: {
+          async execute(request) {
+            if (!request.commands.some(([name]) => name === "capture-pane")) {
+              return transport.execute(request);
+            }
+            await live.kill();
+            const reply = await transport.execute(request);
+            expect(reply.exitCode).not.toBe(0);
+            nativeStderr = new TextDecoder().decode(reply.stderr).trim();
+            caller.abort(new Error("caller stopped while the native failure was returning"));
+            return reply;
+          },
+        },
+      });
+      const pane = (await server.panes()).one({ id: live.id });
+
+      const result = await waitForAllPaneText([pane], "never", { signal: caller.signal });
+      expect(result.outcome).toBe("cancelled");
+      const [slot] = result.outcomes;
+      expect(slot).toMatchObject({ status: "failed", delivery: "replied" });
+      if (slot?.status !== "failed" || !(slot.error instanceof TmuxCommandError)) {
+        throw new Error("the native capture failure was discarded");
+      }
+      expect(nativeStderr).not.toBe("");
+      expect(slot.error.stderr.join("\n")).toBe(nativeStderr);
     });
   }, 30_000);
 
