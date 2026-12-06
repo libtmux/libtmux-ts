@@ -1,4 +1,9 @@
-import type { CommandOptions, CommandResult, OperationStatus } from "../../common.js";
+import type {
+  CommandOptions,
+  CommandResult,
+  DeliveryStatus,
+  OperationStatus,
+} from "../../common.js";
 import type { TmuxCommand } from "../../engine.js";
 import { decodeBackslashReplace } from "../codec/backslash_replace.js";
 import type { TmuxConnection } from "../runtime/connection.js";
@@ -102,6 +107,19 @@ export function adaptRawResult(raw: RawCommandResult): CommandResult {
   });
 }
 
+/** Classify the evidence of execution independently of when an observer receives it. */
+export function invocationStatus(
+  delivery: DeliveryStatus,
+  exitCode: number | undefined,
+  error?: unknown,
+): OperationStatus {
+  if (delivery === "not_started") {
+    return error instanceof TmuxTransportError && error.kind === "cancelled" ? "skipped" : "failed";
+  }
+  if (delivery !== "replied" || exitCode === undefined) return "unknown";
+  return exitCode === 0 ? "complete" : "failed";
+}
+
 export async function executeBatch(
   transport: CommandTransport,
   requests: readonly CommandRequest[],
@@ -113,7 +131,7 @@ export async function executeBatch(
       // eslint-disable-next-line no-await-in-loop -- independent batches execute sequentially by contract.
       const rawResult = await transport.execute(request);
       const result = adaptRawResult(rawResult);
-      const status: OperationStatus = rawResult.exitCode === 0 ? "complete" : "failed";
+      const status = invocationStatus("replied", rawResult.exitCode);
       outcomes.push(
         Object.freeze({
           delivery: "replied" as const,
@@ -132,7 +150,7 @@ export async function executeBatch(
           error,
           index,
           request,
-          status: error.delivery === "not_started" ? ("failed" as const) : ("unknown" as const),
+          status: invocationStatus(error.delivery, undefined, error),
         }),
       );
     }

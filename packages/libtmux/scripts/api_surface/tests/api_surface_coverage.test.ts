@@ -164,6 +164,19 @@ describe("api surface coverage", () => {
     expect(handle?.members.map((member) => member.name)).toEqual(["id"]);
   });
 
+  test("keeps the declared type of an initialized readonly field", () => {
+    const [entry] = classesOf(
+      `export class Journal {
+  readonly observe: <T = string>(value: T) => void = (value) => {
+    void value;
+  };
+}`,
+      "src/journal.ts",
+    );
+
+    expect(entry?.members[0]?.signature).toBe("readonly observe: <T = string>(value: T) => void");
+  });
+
   test("every handle class the package exports is read by the surface", async () => {
     const parsed = new Set((await readApiSurface()).map((entry) => entry.name));
     const handles = Object.entries(index)
