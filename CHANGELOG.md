@@ -67,6 +67,9 @@ fresh client’s initial tmux version probe. (#311)
 The MCP agent example follows a pane cursor across separate output chunks
 when a shell prompt arrives before the command's output. (#402)
 
+The Linux program lease tests wait for the pane process to exit after tmux
+removes its private session or window. (#405)
+
 ## 0.1.4 (2026-11-22)
 
 Versions: `libtmux` 0.1.4, `@libtmux/mcp` 0.1.4, `@libtmux/workspace` 0.1.4 and
