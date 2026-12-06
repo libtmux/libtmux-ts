@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { qualifyPaneObservations } from "./pane-observations.js";
 
-test("command echoes, erased output, command completion and redraw have distinct observations", async () => {
+test("distinguishes echo, erased output, exit marks and redraw", async () => {
   const report = await qualifyPaneObservations();
   if (!("cases" in report)) {
     expect(report.refusal).toBe("VersionTooLowError");
