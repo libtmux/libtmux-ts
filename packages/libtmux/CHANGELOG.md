@@ -98,6 +98,10 @@ native reply reports `delivery: "replied"`. (#333)
   Its deadline and cancellation cover setup and each screen read. A daemon
   restart ends the wait. (#330)
 
+`Pane.waitForStable` waits for sampled text, with optional geometry,
+to agree for a caller-selected interval and retains the final observation.
+The wait follows the pane across session moves. (#321)
+
 `Session.refreshed` and `Window.refreshed` accept a `signal` to cancel snapshot
 acquisition. `Window.selectLayout`, `Window.select`, and `Pane.select` accept
 command options so callers can cancel layout and focus requests.

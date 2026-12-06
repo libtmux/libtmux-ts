@@ -31,6 +31,7 @@ import { runPaneShell } from "./_internal/operations/pane_shell.js";
 import {
   waitForPaneCommand,
   waitForPaneExit,
+  waitForPaneStability,
   waitForPaneText,
 } from "./_internal/operations/pane_wait.js";
 import { planKill, planKillPaneIfUnshared, planSplitWindow } from "./_internal/operations/plans.js";
@@ -78,6 +79,8 @@ import type {
   JoinOptions,
   MenuItem,
   PasteBufferOptions,
+  PaneStability,
+  PaneStabilityOptions,
   PopupOptions,
   ProgramExit,
   ProgramWaitOptions,
@@ -485,6 +488,31 @@ export class Pane {
       originGraphForHandle(this).capture,
       options,
     );
+  }
+
+  /**
+   * Wait for sampled visible text to agree for a chosen interval.
+   *
+   * Select whether geometry must also agree. A change of pane process or a
+   * detected observation gap restarts the interval. A local control client
+   * wakes reads early on output when available. This samples the visible
+   * screen and leaves the pane running.
+   *
+   * @throws WaitTimeoutError when the samples did not agree for the required
+   * interval before the deadline.
+   * @throws TmuxTransportError of kind `cancelled` when the signal aborts.
+   *
+   * ```ts
+   * const stable = await pane.waitForStable({
+   *   metric: "visible-text",
+   *   stableForMs: 100,
+   *   timeoutMs: 2_000,
+   * });
+   * stable.observation.lines;
+   * ```
+   */
+  waitForStable(options: PaneStabilityOptions): Promise<PaneStability> {
+    return waitForPaneStability(this, options);
   }
 
   /**

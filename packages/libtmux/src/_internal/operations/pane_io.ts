@@ -1,4 +1,10 @@
-import { TmuxCommandError, TmuxServerRestartedError, TmuxTransportError } from "../../errors.js";
+import {
+  LibTmuxError,
+  TmuxCommandError,
+  TmuxObjectNotFoundError,
+  TmuxServerRestartedError,
+  TmuxTransportError,
+} from "../../errors.js";
 import type {
   BoundedCaptureOptions,
   BoundedGridCapture,
@@ -10,7 +16,7 @@ import type { RuntimeContext } from "../runtime/context.js";
 import { timerDuration } from "../timing.js";
 import { quoteCommand } from "../transport/lexer.js";
 import { uniqueUnknownCommand } from "../transport/refusal.js";
-import { runCommand, runCommands } from "./command.js";
+import { runCommand, runCommands, type PinnedCommandOptions } from "./command.js";
 
 /**
  * Send keys to a pane.
@@ -71,6 +77,64 @@ export async function capturePane(
   options: CaptureOptions = {},
 ): Promise<readonly string[]> {
   return captureLines(await runCommand(runtime, captureArguments(paneId, options), options));
+}
+
+/** Read screen and process metadata in the same native command list. */
+export async function samplePaneScreen(
+  runtime: RuntimeContext,
+  paneId: string,
+  options: PinnedCommandOptions,
+): Promise<{
+  readonly lines: readonly string[];
+  readonly width: number;
+  readonly height: number;
+  readonly process: string;
+  readonly sessionId: string;
+}> {
+  const [metadata = "", ...lines] = await runCommands(
+    runtime,
+    [
+      [
+        "display-message",
+        "-p",
+        "-t",
+        paneId,
+        "#{pane_id}\t#{pane_width}\t#{pane_height}\t#{pane_pid}\t#{pane_dead}\t#{session_id}",
+      ],
+      captureArguments(paneId),
+    ],
+    options,
+  );
+  const [id, columns, rows, pid, dead, sessionId] = metadata.split("\t");
+  if (id !== paneId) {
+    throw new TmuxObjectNotFoundError({
+      message: `${paneId}: the pane is gone`,
+      obj_id: paneId,
+      obj_key: "pane_id",
+    });
+  }
+  const width = Number(columns);
+  const height = Number(rows);
+  if (
+    !Number.isSafeInteger(width) ||
+    width < 1 ||
+    !Number.isSafeInteger(height) ||
+    height < 1 ||
+    pid === undefined ||
+    !/^\d+$/u.test(pid) ||
+    sessionId === undefined ||
+    !/^\$\d+$/u.test(sessionId) ||
+    (dead !== "0" && dead !== "1")
+  ) {
+    throw new LibTmuxError(`${paneId}: tmux did not report the pane geometry and process`);
+  }
+  return {
+    lines: Object.freeze(captureLines(lines)),
+    width,
+    height,
+    sessionId,
+    process: `${pid}:${dead}`,
+  };
 }
 
 /** Discard a pane's scrollback history. */

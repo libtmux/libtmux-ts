@@ -7,6 +7,7 @@ import {
   type ConnectionAlias,
   type DaemonEpoch,
   type PaneId,
+  type PaneRef,
   type SafeInteger,
   type SessionId,
   type WindowId,
@@ -549,6 +550,40 @@ export interface BoundedGridCapture {
     readonly end: number | undefined;
     readonly start: number | undefined;
   };
+}
+
+/** Select which fields must agree across successive visible pane samples. */
+export type PaneStabilityMetric = "visible-text" | "visible-text-and-geometry";
+
+/** Timing and state selection for {@link Pane.waitForStable}. */
+export interface PaneStabilityOptions {
+  readonly metric: PaneStabilityMetric;
+  /** Minimum span of agreeing samples, in milliseconds. */
+  readonly stableForMs: number;
+  /** Overall deadline in milliseconds. Defaults to 30,000. */
+  readonly timeoutMs?: number;
+  /** Delay between samples when there is no output to wake a read. Defaults to 100 ms. */
+  readonly pollIntervalMs?: number;
+  readonly signal?: AbortLike;
+}
+
+/** The read of a visible pane that completed a stability wait. */
+export interface PaneStabilitySample {
+  readonly target: PaneRef;
+  readonly lines: readonly string[];
+  readonly width: number;
+  readonly height: number;
+  /** Bounds of the native read on this process's monotonic clock. */
+  readonly startedMonotonicMs: number;
+  readonly completedMonotonicMs: number;
+}
+
+/** Evidence that the selected fields agreed across an interval of sampled reads. */
+export interface PaneStability {
+  readonly metric: PaneStabilityMetric;
+  /** Span from completion of the first agreeing read to the start of the last. */
+  readonly observedStableMs: number;
+  readonly observation: PaneStabilitySample;
 }
 
 export interface SaveBufferOptions extends CommandOptions {

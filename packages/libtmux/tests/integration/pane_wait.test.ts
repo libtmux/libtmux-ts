@@ -110,6 +110,115 @@ async function withDelayedTextPane(
 }
 
 describe("pane waits", () => {
+  test("times an unchanged visible sample and reports which state was compared", async () => {
+    await withServer(async (server) => {
+      const pane = await paneRunning(
+        server,
+        "stable",
+        "stty -echo; printf 'ready\n'; read -r redraw; printf '\\033[2J\\033[Hchanged\n'; read -r hold",
+      );
+      const first = await pane.waitForStable({
+        metric: "visible-text",
+        stableForMs: 80,
+        pollIntervalMs: 20,
+        timeoutMs: 3_000,
+      });
+      expect(first.observation.lines).toEqual(["ready"]);
+      await pane.sendKeys("redraw");
+      const next = await pane.waitForStable({
+        metric: "visible-text-and-geometry",
+        stableForMs: 80,
+        pollIntervalMs: 20,
+        timeoutMs: 3_000,
+      });
+      expect(next.metric).toBe("visible-text-and-geometry");
+      expect(next.observation.lines).toEqual(["changed"]);
+      expect(first.observation.lines).toEqual(["ready"]);
+      expect(next.observation.target.id).toBe(pane.id);
+      expect(next.observedStableMs).toBeGreaterThanOrEqual(80);
+      expect(Object.isFrozen(next.observation.lines)).toBe(true);
+    });
+  }, 40_000);
+
+  test("a pane moved to another session keeps a working stability wait on its original handle", async () => {
+    await withServer(async (server) => {
+      const pane = await paneRunning(server, "from", "printf 'constant\n'; read -r hold");
+      const to = await server.newSession({ name: "to", shellCommand: "cat" });
+      await pane.window!.move({ session: to, index: 1 });
+      expect(await server.hasSession("from")).toBe(false);
+      expect(await pane.capture()).toContain("constant");
+      const stable = await pane.waitForStable({
+        metric: "visible-text",
+        stableForMs: 100,
+        pollIntervalMs: 40,
+        timeoutMs: 2000,
+      });
+      expect(stable.observation.lines).toContain("constant");
+    });
+  }, 10_000);
+
+  for (const keepSession of [false, true]) {
+    testWait(
+      `follows a moving pane while its previous session ${keepSession ? "survives" : "ends"}`,
+      async () => {
+        await withServer(async (server) => {
+          const pane = await paneRunning(server, "from", "cat");
+          const from = pane.window!.session!;
+          if (keepSession) await from.newWindow({ name: "remaining" });
+          const to = await server.newSession({ name: "to", shellCommand: "cat" });
+          const pending = pane.waitForStable({
+            metric: "visible-text",
+            stableForMs: 600,
+            pollIntervalMs: 40,
+            timeoutMs: 5000,
+          });
+          // The wait owns its control client. Observe its attachment before moving the pane.
+          try {
+            const deadline = performance.now() + 2000;
+            /* eslint-disable no-await-in-loop -- Move only after the original session has its observer. */
+            while (
+              !(
+                await server.cmd("list-clients", ["-t", from.id, "-F", "#{client_control_mode}"])
+              ).includes("1")
+            ) {
+              if (performance.now() >= deadline)
+                throw new Error("stability observer did not attach");
+              await new Promise((resolve) => setTimeout(resolve, 15));
+            }
+            /* eslint-enable no-await-in-loop */
+            await pane.window!.move({ session: to, index: 1 });
+            await pane.sendKeys("arrived");
+            expect((await pending).observation.lines).toContain("arrived");
+            expect(await server.hasSession("from")).toBe(keepSession);
+          } finally {
+            await pending.catch(() => {});
+          }
+        });
+      },
+      10_000,
+    );
+  }
+
+  test("stops a stability wait without changing the pane", async () => {
+    await withServer(async (server) => {
+      const pane = await paneRunning(server, "cancel-stability", "cat");
+      const caller = new AbortController();
+      const reason = new Error("caller stopped waiting");
+      const pending = pane.waitForStable({
+        metric: "visible-text",
+        stableForMs: 10_000,
+        timeoutMs: 2_000,
+        signal: caller.signal,
+      });
+      caller.abort(reason);
+      await expect(pending).rejects.toMatchObject({ kind: "cancelled", cause: reason });
+      await expect(
+        pane.waitForStable({ metric: "visible-text", stableForMs: 2_000, timeoutMs: 100 }),
+      ).rejects.toBeInstanceOf(WaitTimeoutError);
+      expect(await server.hasSession("cancel-stability")).toBe(true);
+    });
+  }, 40_000);
+
   test("refuses exit and command waits below tmux 3.8", async () => {
     await withServer(async (server) => {
       if (supported) return;

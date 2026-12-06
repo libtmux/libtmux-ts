@@ -200,6 +200,7 @@ invocations a snapshot and a hundred queries make.
 - [Type into a pane and wait](#type-into-a-pane-and-wait)
   - [`Pane.sendKeys`: type, then read what it said](#panesendkeys-type-then-read-what-it-said)
   - [`Server.watch`: wait for a pane to print something](#serverwatch-wait-for-a-pane-to-print-something)
+  - [`Pane.waitForStable`: wait for the visible screen to settle](#panewaitforstable-wait-for-the-visible-screen-to-settle)
   - [`Server.connect`: act, then wait, with an observer](#serverconnect-act-then-wait-with-an-observer)
   - [`Pane.waitForCommand`: a command's status from the shell's marks](#panewaitforcommand-a-commands-status-from-the-shells-marks)
   - [`Pane.waitForExit`: wait for a pane you did not start](#panewaitforexit-wait-for-a-pane-you-did-not-start)
@@ -1332,6 +1333,41 @@ for await (const event of events) {
   no error.
 - A pane echoes what is typed, so waiting for text that also appears in the
   keys you sent matches the echo. Wait for something the command prints.
+
+### [`Pane.waitForStable`](docs/api.md#panewaitforstable): wait for the visible screen to settle
+
+Wait for the report's first line with [`Pane.waitForText`][ref-pane-waitfortext].
+Use `visible-text` to compare sampled lines, or `visible-text-and-geometry` to
+compare pane width and height too.
+
+```ts
+import { Server } from "libtmux";
+
+const server = new Server({ socketName: `ltx-stable-${process.pid}`, configFile: "/dev/null" });
+try {
+  const session = await server.newSession({
+    name: "report",
+    shellCommand: "printf 'Report ready\\n'; cat",
+  });
+  const pane = session.panes.one();
+  await pane.waitForText("Report ready", { timeoutMs: 5_000 });
+
+  const { observation } = await pane.waitForStable({
+    metric: "visible-text-and-geometry",
+    stableForMs: 200,
+    timeoutMs: 5_000,
+  });
+  console.log(observation.lines.join("\n")); // Report ready
+} finally {
+  await server.kill();
+}
+```
+
+`stableForMs` runs from the end of the first agreeing read to the start of the
+last. Changes between reads can go unseen, and the wait leaves the program
+running.
+
+[More about pane waits](docs/contracts.md#pane-waits).
 
 ### [`Server.connect`][ref-server-connect]: act, then wait, with an observer
 
