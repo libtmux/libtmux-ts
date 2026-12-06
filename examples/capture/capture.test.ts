@@ -2,8 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { Server } from "../../packages/libtmux/src/server.js";
 import * as release from "../../packages/libtmux/tests/support/tmux_release.js";
 import { arenaEvidence, arenaReset, arenaRoute, arenaServer } from "../test-support/arena.js";
-import { withServer } from "../test-support/with-server.js";
-import { moveTextThroughABuffer, readPane } from "./capture.js";
 import { runsPrograms, withServer } from "../test-support/with-server.js";
 import { moveTextThroughABuffer, readPane, readPaneHistory } from "./capture.js";
 
@@ -79,6 +77,19 @@ describe("capture", () => {
         return;
       }
 
+      await withServer(async (fixture) => {
+        const server = new Server({
+          environment: fixture.controllerEnvironment,
+          socketPath: fixture.socketPath,
+          tmuxBin: fixture.tmuxExecutable,
+        });
+
+        await exerciseCapture(server);
+      });
+    },
+    60_000,
+  );
+
   test.skipIf(!runsPrograms)(
     "reports when a line reached scrollback",
     async () => {
@@ -89,7 +100,6 @@ describe("capture", () => {
           tmuxBin: fixture.tmuxExecutable,
         });
 
-        await exerciseCapture(server);
         const { activePane: pane } = await server.newSession({
           name: "capture-history",
           height: 2,
