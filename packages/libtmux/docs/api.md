@@ -1218,7 +1218,10 @@ if (await server.versionAtLeast("3.5")) {
 #### `Server.formatSupport`
 
 ```ts
-async formatSupport( token: FormatFieldName, options: SnapshotOptions = {}, ): Promise<TmuxFormatSupport>
+async formatSupport(
+  token: FormatFieldName,
+  options: SnapshotOptions = {},
+): Promise<TmuxFormatSupport>
 ```
 
 Check whether the connected daemon provides a known format field.
