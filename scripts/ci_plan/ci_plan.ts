@@ -88,6 +88,7 @@ export function planCi(matrix: CiMatrix, input: PlanInput): CiPlan {
   switch (input.event) {
     case "push":
     case "pull_request":
+    case "merge_group":
       break;
     case "workflow_dispatch":
       scope = oneOf(

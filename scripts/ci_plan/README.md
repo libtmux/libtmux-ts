@@ -10,7 +10,7 @@ The `plan` job of `.github/workflows/typescript.yml` runs it:
 $ bun scripts/ci_plan/plan-ci.ts
 ```
 
-Pushes, pull requests, and the publish workflow exercise the newest supported
+Pushes, pull requests, merge queues, and the publish workflow exercise the newest supported
 tmux in the primary Bun lanes and run the oldest supported tmux release in the
 `tmux` lane (unless only one supported release is listed). A dispatch (or explicit workflow call) with `scope=full` runs the
 whole table with the preview and development lanes; `scope=custom` runs the refs

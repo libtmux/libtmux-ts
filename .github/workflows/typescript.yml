@@ -9,6 +9,7 @@ on:
   push:
     branches: [master]
   pull_request:
+  merge_group:
   workflow_call:
     inputs:
       # Publish runs the boundary releases by default; a caller may still ask
