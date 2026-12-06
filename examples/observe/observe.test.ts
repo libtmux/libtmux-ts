@@ -51,7 +51,7 @@ describe("observe", () => {
   }, 60_000);
 });
 
-test("the README journal records a snapshot from the selected socket", async () => {
+test("records a snapshot from the selected socket", async () => {
   await withServer(async (fixture) => {
     const server = new Server({ socketPath: fixture.socketPath, tmuxBin: fixture.tmuxExecutable });
     const { socketPath } = server;
@@ -70,7 +70,7 @@ test("the README journal records a snapshot from the selected socket", async () 
   });
 });
 
-test("a journal consumes its own subscription and leaves the connection usable", async () => {
+test("closing a journal leaves its connection usable", async () => {
   await withServer(async (fixture) => {
     const server = new Server({ socketPath: fixture.socketPath, tmuxBin: fixture.tmuxExecutable });
     if (!(await server.versionAtLeast("3.7"))) return;

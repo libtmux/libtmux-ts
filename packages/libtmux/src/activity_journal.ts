@@ -331,7 +331,8 @@ export class ActivityJournal implements AsyncDisposable {
    *
    * ```ts
    * import { ActivityJournal } from "libtmux";
-   * const page = new ActivityJournal({ source: "build" }).read({ after: 0, limit: 10 });
+   * await using journal = new ActivityJournal({ source: "build" });
+   * const page = journal.read({ after: 0, limit: 10 });
    * page.version; // 1
    * ```
    */
