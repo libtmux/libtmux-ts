@@ -1,14 +1,15 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import {
+import fileOperations, {
   chmod,
   copyFile,
   link,
   lstat,
   mkdir,
   readFile,
+  readdir,
   rename,
   rm,
   rmdir,
@@ -17,6 +18,7 @@ import {
   unlink,
   writeFile,
 } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -508,6 +510,122 @@ describe("run-root recovery", () => {
     } finally {
       await rm(parent, { force: true, recursive: true });
       await rm(escrow, { force: true, recursive: true });
+    }
+  });
+
+  test("prepares a root when its empty detached escrow disappears before listing", async () => {
+    const { parent, root } = await createIsolatedRunRoot("detached-escrow-list");
+    const escrow = `${root}.owner-escrow`;
+    const list = readdir;
+    const files = process.versions.bun ? await import("node:fs/promises") : fileOperations;
+    await rm(root, { force: true, recursive: true });
+    await mkdir(escrow, { mode: 0o700 });
+    let removed = false;
+    const listAfterRemoval = async (...args: Parameters<typeof readdir>) => {
+      if (args[0] === escrow && !removed) {
+        await rmdir(escrow);
+        removed = true;
+      }
+      return list(...args);
+    };
+    const intercept = spyOn(files, "readdir").mockImplementation(
+      listAfterRemoval as typeof readdir,
+    );
+    try {
+      syncBuiltinESMExports();
+      await prepareRunRoot(root);
+      expect(removed).toBe(true);
+      expect((await stat(join(root, OWNER_RECORD_NAME))).isFile()).toBe(true);
+      await waitForPathAbsent(escrow);
+    } finally {
+      intercept.mockRestore();
+      syncBuiltinESMExports();
+      await rm(parent, { force: true, recursive: true });
+    }
+  });
+
+  test.each([
+    ["accepts an empty owner escrow removed by a stale sweep", true],
+    ["reports and preserves an unexpected entry added to the owner escrow", false],
+  ] as const)("%s", async (_description, sweep) => {
+    const { parent, root } = await createIsolatedRunRoot("owner-escrow-finalization");
+    const escrow = `${root}.owner-escrow`;
+    const lateEntry = join(escrow, "late-entry");
+    const removeDirectory = rmdir;
+    const files = process.versions.bun ? await import("node:fs/promises") : fileOperations;
+    let interleaved = false;
+    const intercept = spyOn(files, "rmdir").mockImplementation(async (path, options) => {
+      if (path === escrow && !interleaved) {
+        interleaved = true;
+        if (sweep) {
+          expect(await reapStaleRunRoot(root)).toEqual({
+            leaks: [],
+            reservationsFound: 0,
+            rootRemoved: true,
+          });
+        } else {
+          await writeFile(lateEntry, "keep");
+        }
+      }
+      await removeDirectory(path, options);
+    });
+    try {
+      syncBuiltinESMExports();
+      if (sweep) {
+        expect(await reapOwnedRunRoot(root)).toEqual({
+          leaks: [],
+          reservationsFound: 0,
+          rootRemoved: true,
+        });
+        await waitForPathAbsent(escrow);
+      } else {
+        await expect(reapOwnedRunRoot(root)).rejects.toMatchObject({ code: "ENOTEMPTY" });
+        expect(await readFile(lateEntry, "utf8")).toBe("keep");
+      }
+      expect(interleaved).toBe(true);
+      await waitForPathAbsent(root);
+    } finally {
+      intercept.mockRestore();
+      syncBuiltinESMExports();
+      await rm(parent, { force: true, recursive: true });
+    }
+  });
+
+  test("accepts an empty owner escrow removed by the owning reaper first", async () => {
+    const { parent, root } = await createIsolatedRunRoot("owner-escrow-first");
+    const escrow = `${root}.owner-escrow`;
+    const removeDirectory = rmdir;
+    const files = process.versions.bun ? await import("node:fs/promises") : fileOperations;
+    const staleAtRmdir = Promise.withResolvers<void>();
+    const ownerRemovedEscrow = Promise.withResolvers<void>();
+    let staleReap: ReturnType<typeof reapStaleRunRoot> | undefined;
+    const intercept = spyOn(files, "rmdir").mockImplementation(async (path, options) => {
+      if (path !== escrow) return removeDirectory(path, options);
+      if (staleReap === undefined) {
+        staleReap = reapStaleRunRoot(root);
+        await Promise.race([staleAtRmdir.promise, staleReap]);
+        try {
+          await removeDirectory(path, options);
+        } finally {
+          ownerRemovedEscrow.resolve();
+        }
+        return;
+      }
+      staleAtRmdir.resolve();
+      await ownerRemovedEscrow.promise;
+      await removeDirectory(path, options);
+    });
+    try {
+      syncBuiltinESMExports();
+      const cleaned = { leaks: [], reservationsFound: 0, rootRemoved: true };
+      expect(await reapOwnedRunRoot(root)).toEqual(cleaned);
+      expect(await staleReap).toEqual(cleaned);
+      await waitForPathAbsent(root);
+      await waitForPathAbsent(escrow);
+    } finally {
+      intercept.mockRestore();
+      syncBuiltinESMExports();
+      await rm(parent, { force: true, recursive: true });
     }
   });
 
