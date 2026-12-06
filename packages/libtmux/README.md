@@ -1725,8 +1725,6 @@ if (await server.versionAtLeast("3.8")) {
 }
 ```
 
-### `PaneTail.open`: retain output with a cursor
-
 ### [`PaneTail.open`](src/pane_tail.ts): retain output with a cursor
 
 `libtmux/pane-tail` follows a pane's filtered text from the time the tail opens.

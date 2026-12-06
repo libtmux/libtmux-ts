@@ -111,7 +111,8 @@ export class PaneTail implements AsyncDisposable {
    * ```ts
    * import { PaneTail } from "libtmux";
    * if (await server.versionAtLeast("3.7")) {
-   *   await using tail = await PaneTail.open(server.watch({ target: session.id }), pane.id);
+   *   const events = server.watch({ target: session.id });
+   *   await using tail = await PaneTail.open(events, pane.id);
    *   const before = tail.cursor;
    *   const update = tail.changed(1_000);
    *   await pane.sendKeys("printf '%s\\n' tail-ready");

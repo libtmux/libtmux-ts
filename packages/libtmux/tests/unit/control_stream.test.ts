@@ -17,7 +17,6 @@ import type { TmuxEvent, TmuxEventStream } from "../../src/types.js";
 const event: TmuxEvent = { kind: "sessions-changed" };
 const pane0 = parsePaneId("%0");
 
-<<<<<<< HEAD
 describe("armed pane text", () => {
   test("matches only post-arm decoded output from the target pane", async () => {
     const ready = Promise.withResolvers<void>();

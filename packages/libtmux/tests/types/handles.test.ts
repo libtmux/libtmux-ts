@@ -531,7 +531,6 @@ void hookSession.showHooks().then((hooks) => hooks.get("window-renamed"));
 // @ts-expect-error Bounded capture accepts a deadline or signal for the read.
 void cancelPane.captureBounded({ byteLimit: 1_000, lineLimit: 1, stdin: "text" });
 
-<<<<<<< HEAD
 const paneGroup = new PaneSet([cancelPane, cancelPane] as const);
 export const groupCaptures: Promise<readonly PaneSetOutcome<readonly string[]>[]> =
   paneGroup.capture({ signal: abort, timeoutMs: 100 });
