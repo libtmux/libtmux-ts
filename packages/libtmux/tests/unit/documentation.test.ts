@@ -90,6 +90,23 @@ describe("documentation example imports", () => {
       splitForExecution('import { PaneTail } from "libtmux/pane_tail";', new Map()),
     ).toThrow(/libtmux\/pane_tail/u);
   });
+
+  test("hoists a wrapped import from a published entrypoint", () => {
+    const code = [
+      "import {",
+      "  flattenInvocation,",
+      "  guardRequest,",
+      "  type TmuxInvocationRequest,",
+      '} from "libtmux/engine";',
+      "const guard = guardRequest;",
+    ].join("\n");
+    const { body, imports } = splitForExecution(code, new Map());
+
+    expect(body).toBe("const guard = guardRequest;");
+    expect(imports).toBe(
+      'import { flattenInvocation, guardRequest, type TmuxInvocationRequest } from "../../src/engine.js";',
+    );
+  });
 });
 
 describe("generated API reference", () => {
