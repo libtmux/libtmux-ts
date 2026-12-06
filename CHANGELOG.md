@@ -29,6 +29,7 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 <!-- toc -->
 
 - [Unreleased](#unreleased)
+- [0.1.5-alpha.12 (2026-12-06)](#015-alpha12-2026-12-06)
 - [0.1.5-alpha.10 (2026-12-06)](#015-alpha10-2026-12-06)
 - [0.1.5-alpha.1 (2026-12-06)](#015-alpha1-2026-12-06)
 - [0.1.4 (2026-11-22)](#014-2026-11-22)
@@ -49,6 +50,13 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 <!-- /toc -->
 
 ## Unreleased
+
+## 0.1.5-alpha.12 (2026-12-06)
+
+Versions: `libtmux` 0.1.5-alpha.12, `@libtmux/mcp` 0.1.5-alpha.12,
+`@libtmux/workspace` 0.1.5-alpha.12 and `@libtmux/workspace-cli` 0.1.5-alpha.12.
+
+Combine split ARM64 PR gates and `docs.yml` concurrency (#416) with deduplicated `publish.yml` and adaptive release postcondition polling (#417). (#413, #414)
 
 ## 0.1.5-alpha.10 (2026-12-06)
 

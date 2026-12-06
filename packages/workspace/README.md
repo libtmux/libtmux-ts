@@ -41,25 +41,25 @@ you pass to every call:
 With npm:
 
 ```console
-$ npm install @libtmux/workspace@0.1.5-alpha.10 libtmux@0.1.5-alpha.10
+$ npm install @libtmux/workspace@0.1.5-alpha.12 libtmux@0.1.5-alpha.12
 ```
 
 With pnpm:
 
 ```console
-$ pnpm add @libtmux/workspace@0.1.5-alpha.10 libtmux@0.1.5-alpha.10
+$ pnpm add @libtmux/workspace@0.1.5-alpha.12 libtmux@0.1.5-alpha.12
 ```
 
 With Yarn:
 
 ```console
-$ yarn add @libtmux/workspace@0.1.5-alpha.10 libtmux@0.1.5-alpha.10
+$ yarn add @libtmux/workspace@0.1.5-alpha.12 libtmux@0.1.5-alpha.12
 ```
 
 With Bun:
 
 ```console
-$ bun add @libtmux/workspace@0.1.5-alpha.10 libtmux@0.1.5-alpha.10
+$ bun add @libtmux/workspace@0.1.5-alpha.12 libtmux@0.1.5-alpha.12
 ```
 
 Needs tmux 3.3a or newer, and Node 22 or newer or [Bun](https://bun.sh) 1.3.14
@@ -404,7 +404,7 @@ windows:
 Load it detached, on a socket of its own:
 
 ```console
-$ npx -y @libtmux/workspace-cli@0.1.5-alpha.10 load ./workspace.yaml \
+$ npx -y @libtmux/workspace-cli@0.1.5-alpha.12 load ./workspace.yaml \
     -L workspace-demo \
     -d
 ```
