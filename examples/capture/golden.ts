@@ -5,18 +5,27 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { Server, TmuxTransportError, type Pane } from "libtmux";
 
-function firstDifference(wanted: readonly string[], seen: readonly string[]): string {
+function firstDifference(
+  wanted: readonly string[],
+  seen: readonly string[],
+): string {
   const row = wanted.findIndex((line, index) => line !== seen[index]);
   const index = row === -1 ? wanted.length : row;
   const expected = wanted[index];
   const actual = seen[index];
   const actualPoints = Array.from(actual ?? "");
   const expectedPoints = Array.from(expected ?? "");
-  const column = expectedPoints.findIndex((point, offset) => point !== actualPoints[offset]);
+  const column = expectedPoints.findIndex(
+    (point, offset) => point !== actualPoints[offset],
+  );
   const position = column === -1 ? expectedPoints.length : column;
+  const rowNumber = String(index + 1);
+  const columnNumber = String(position + 1);
+  const expectedRow = JSON.stringify(expected) ?? "<no row>";
+  const actualRow = JSON.stringify(actual) ?? "<no row>";
   return (
-    `row ${String(index + 1)}, column ${String(position + 1)} (Unicode code points): ` +
-    `expected ${JSON.stringify(expected) ?? "<no row>"}, saw ${JSON.stringify(actual) ?? "<no row>"}`
+    `row ${rowNumber}, column ${columnNumber} (Unicode code points): ` +
+    `expected ${expectedRow}, saw ${actualRow}`
   );
 }
 
@@ -32,12 +41,15 @@ export async function expectScreen(
   let seen: readonly string[] = [];
   try {
     while (!signal.aborted) {
-      // eslint-disable-next-line no-await-in-loop -- Wait for a redraw before reading another frame.
+      // eslint-disable-next-line no-await-in-loop -- Poll frames in order.
       seen = await pane.capture({ signal });
-      if (seen.length === wanted.length && wanted.every((line, index) => line === seen[index])) {
+      if (
+        seen.length === wanted.length &&
+        wanted.every((line, index) => line === seen[index])
+      ) {
         return;
       }
-      // eslint-disable-next-line no-await-in-loop -- Bound both the read and the delay by one deadline.
+      // eslint-disable-next-line no-await-in-loop -- Use the capture deadline.
       await delay(20, undefined, { signal });
     }
   } catch (error) {
@@ -51,7 +63,10 @@ export async function expectScreen(
   throw new Error(`screen mismatch at ${firstDifference(wanted, seen)}`);
 }
 
-export async function checkInventory(server: Server, wrongGolden = false): Promise<void> {
+export async function checkInventory(
+  server: Server,
+  wrongGolden = false,
+): Promise<void> {
   const fixture = fileURLToPath(new URL("inventory.ts", import.meta.url));
   await using inventory = await server.spawn([process.execPath, fixture], {
     width: 42,
@@ -73,7 +88,10 @@ export async function checkInventory(server: Server, wrongGolden = false): Promi
 
 if (import.meta.main) {
   const directory = await mkdtemp(join(tmpdir(), "ltx-golden-"));
-  const server = new Server({ socketPath: join(directory, "tmux"), configFile: "/dev/null" });
+  const server = new Server({
+    socketPath: join(directory, "tmux"),
+    configFile: "/dev/null",
+  });
   try {
     await checkInventory(server, process.argv.includes("--wrong"));
     console.log("inventory screens match");

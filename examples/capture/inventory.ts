@@ -5,7 +5,9 @@ let selected = "Apples";
 function redraw(): void {
   const size = `${String(stdout.columns)}x${String(stdout.rows)}`;
   const details = (stdout.columns ?? 0) < 30 ? "in stock" : "12 in stock";
-  stdout.write(`\u001b[2J\u001b[HInventory\r\n${size}\r\n> ${selected}: ${details}\r\n`);
+  stdout.write(
+    `\u001b[2J\u001b[HInventory\r\n${size}\r\n> ${selected}: ${details}\r\n`,
+  );
 }
 
 stdin.setRawMode(true);
