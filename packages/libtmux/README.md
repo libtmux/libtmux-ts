@@ -2085,7 +2085,8 @@ and hooks retain their native effects; use a trusted daemon configuration.
 ### Native capabilities with `tmuxCatalogue`
 
 ```ts
-import { capabilityManifest, tmuxCatalogue, type TmuxOptionName } from "libtmux/capabilities";
+import { capabilityManifest, tmuxCatalogue } from "libtmux/capabilities";
+import type { TmuxOptionName } from "libtmux/capabilities";
 
 const option: TmuxOptionName<"window"> = "tiled-layout-max-columns";
 const release = tmuxCatalogue("3.8");
