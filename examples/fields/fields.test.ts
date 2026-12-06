@@ -5,7 +5,7 @@ import { reportPanes } from "./fields.js";
 import { observePaneOutput } from "./observe-output.js";
 
 describe("fields", () => {
-  test("observes a write with no newline and explains unavailable formats", async () => {
+  test("observes a partial line or reports missing formats", async () => {
     await withServer(async (fixture) => {
       const server = new Server({
         environment: fixture.controllerEnvironment,
