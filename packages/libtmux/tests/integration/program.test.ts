@@ -768,7 +768,8 @@ describe("program runs", () => {
     40_000,
   );
 
-  testProgram(
+  // Serial: 30 rapid server restarts contend with sibling concurrent servers under Bun 1.3.14.
+  testProgramSerial(
     "back-to-back runs each start the server the last one took down",
     async () => {
       await withServer(async (_server, directory, fixture) => {
