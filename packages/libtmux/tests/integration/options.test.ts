@@ -401,4 +401,64 @@ describe("option reads", () => {
       );
     });
   }, 30_000);
+
+  test("resolves user options through their own scope's parent tables", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const snapshot = await server.snapshot();
+      const session = snapshot.sessions.one();
+      const window = snapshot.windows.one();
+      const pane = snapshot.panes.one();
+      await server.setOption("@server-only", "server");
+      await server.setGlobalOption("session", "@graph-view", "session-default");
+      await server.setGlobalOption("window", "@layout role*", "window-default");
+      await window.setOption("@task-group", "from-window");
+
+      expect((await session.showOptions()).has("@graph-view")).toBe(false);
+      expect((await window.showOptions()).has("@layout role*")).toBe(false);
+      expect((await pane.showOptions()).has("@task-group")).toBe(false);
+      const resolvedSession = await session.showResolvedOptions();
+      const resolvedWindow = await window.showResolvedOptions();
+      const resolvedPane = await pane.showResolvedOptions();
+      expect(resolvedSession.get("@graph-view")).toBe("session-default");
+      expect(resolvedWindow.get("@layout role*")).toBe("window-default");
+      expect(resolvedPane.get("@layout role*")).toBe("window-default");
+      expect(resolvedPane.get("@task-group")).toBe("from-window");
+      expect(resolvedPane.has("@graph-view")).toBe(false);
+      expect(resolvedPane.has("@server-only")).toBe(false);
+
+      await session.setOption("@graph-view", "session-own");
+      await window.setOption("@layout role*", "window-own");
+      await pane.setOption("@task-group", "");
+      expect((await session.showResolvedOptions()).get("@graph-view")).toBe("session-own");
+      expect((await pane.showResolvedOptions()).get("@layout role*")).toBe("window-own");
+      expect((await pane.showResolvedOptions()).get("@task-group")).toBe("");
+      await pane.unsetOption("@task-group");
+      expect((await pane.showResolvedOptions()).get("@task-group")).toBe("from-window");
+    });
+  }, 30_000);
+
+  test("keeps literal spaces and asterisks in user option names", async () => {
+    await withServer(async (fixture) => {
+      const session = (await serverFor(fixture).snapshot()).sessions.one();
+      const options = [
+        ["@stage", "source"],
+        ["@stage*", "publish"],
+        ["@stage cost", "publish"],
+        ["@stage price", 'quoted "value" and a space'],
+        ["@stage \\ ", "ending in space "],
+        ["@stage 'name", ""],
+      ] as const;
+      for (const [name, value] of options) {
+        // eslint-disable-next-line no-await-in-loop -- write each literal name to the same scope.
+        await session.setOption(name, value);
+      }
+      const own = await session.showOptions();
+      const resolved = await session.showResolvedOptions();
+      for (const [name, value] of options) {
+        expect(own.get(name)).toBe(value);
+        expect(resolved.get(name)).toBe(value);
+      }
+    });
+  }, 30_000);
 });
