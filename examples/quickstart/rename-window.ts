@@ -1,0 +1,27 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Server } from "libtmux";
+
+const directory = await mkdtemp(join(tmpdir(), "ltx-ex-"));
+const server = new Server({
+  socketPath: join(directory, "s"),
+  configFile: "/dev/null",
+  environment: { ...process.env, SHELL: "/bin/sh" },
+});
+
+try {
+  const session = await server.newSession({
+    name: "work",
+    windowName: "editor",
+  });
+  const window = session.windows.one();
+  await window.rename("build");
+  console.log(window.name, "renamed to", (await window.refreshed()).name);
+} finally {
+  try {
+    if (await server.isAlive()) await server.kill();
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}

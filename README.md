@@ -285,7 +285,8 @@ try {
 - [`Server.connect`][ref-server-connect] pairs the same observer with a server's
   commands, and [`waitFor`][ref-connected-waitfor] waits for a state to hold.
 
-More: [watching](packages/libtmux/README.md#watch-tmux-change).
+More: [watching](packages/libtmux/README.md#watch-tmux-change) and the runnable
+[word-count tutorial](examples/watch/README.md#count-words-in-a-worker-pane).
 
 ## Packages
 
