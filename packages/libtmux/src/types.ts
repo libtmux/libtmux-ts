@@ -1,4 +1,5 @@
 import { isName } from "./_internal/operations/names.js";
+import { nativeHookNames } from "./_internal/support/hook_names.js";
 import type { TmuxCatalogue } from "./capabilities.js";
 import type { Client } from "./client.js";
 import {
@@ -559,11 +560,8 @@ export interface SaveBufferOptions extends CommandOptions {
 /** Which hook table the binding is written to, and whether it replaces or adds. */
 export interface SetHookOptions extends CommandOptions {
   /**
-   * Add to the commands this hook already holds, tmux's `-a`.
-   *
-   * A hook is a list, and without this each write replaces the whole list. It
-   * is what builds the several commands `showHooks` reports, and the reason a
-   * hook read back can hold more than was last written to it.
+   * Append with tmux's `-a`. Built-in hooks gain another command. For an
+   * `@` user hook, tmux concatenates the supplied text with its scalar value.
    */
   readonly append?: boolean;
 }
@@ -912,6 +910,158 @@ export type { OptionScope } from "./constants.js";
 
 /** The server, session, window, or pane table that holds a hook. */
 export type HookScope = OptionScopeValue;
+
+// <libtmux-generated-hook-names>
+interface ScopeHookNames {
+  readonly server: ScopeHookNames["session"] | ScopeHookNames["window"];
+  readonly session:
+    | "after-bind-key"
+    | "after-capture-pane"
+    | "after-copy-mode"
+    | "after-display-message"
+    | "after-display-panes"
+    | "after-kill-pane"
+    | "after-list-buffers"
+    | "after-list-clients"
+    | "after-list-keys"
+    | "after-list-panes"
+    | "after-list-sessions"
+    | "after-list-windows"
+    | "after-load-buffer"
+    | "after-lock-server"
+    | "after-new-session"
+    | "after-new-window"
+    | "after-paste-buffer"
+    | "after-pipe-pane"
+    | "after-queue"
+    | "after-refresh-client"
+    | "after-rename-session"
+    | "after-rename-window"
+    | "after-resize-pane"
+    | "after-resize-window"
+    | "after-save-buffer"
+    | "after-select-layout"
+    | "after-select-pane"
+    | "after-select-window"
+    | "after-send-keys"
+    | "after-set-buffer"
+    | "after-set-environment"
+    | "after-set-hook"
+    | "after-set-option"
+    | "after-show-environment"
+    | "after-show-messages"
+    | "after-show-options"
+    | "after-split-window"
+    | "after-swap-window"
+    | "after-unbind-key"
+    | "alert-activity"
+    | "alert-bell"
+    | "alert-silence"
+    | "client-active"
+    | "client-attached"
+    | "client-closed"
+    | "client-created"
+    | "client-dark-theme"
+    | "client-detached"
+    | "client-focus-in"
+    | "client-focus-out"
+    | "client-light-theme"
+    | "client-resized"
+    | "client-session-changed"
+    | "command-error"
+    | "marked-pane-changed"
+    | "session-added-to-group"
+    | "session-closed"
+    | "session-created"
+    | "session-removed-from-group"
+    | "session-renamed"
+    | "session-window-changed"
+    | "window-linked"
+    | "window-unlinked";
+  readonly window:
+    | "pane-activity"
+    | "pane-bell"
+    | "pane-command-finished"
+    | "pane-command-started"
+    | "pane-created"
+    | "pane-died"
+    | "pane-exited"
+    | "pane-focus-in"
+    | "pane-focus-out"
+    | "pane-mode-changed"
+    | "pane-mode-entered"
+    | "pane-mode-exited"
+    | "pane-moved"
+    | "pane-prompt-closed"
+    | "pane-prompt-opened"
+    | "pane-resized"
+    | "pane-set-clipboard"
+    | "pane-shell-prompt"
+    | "pane-title-changed"
+    | "window-closed"
+    | "window-created"
+    | "window-layout-changed"
+    | "window-pane-changed"
+    | "window-renamed"
+    | "window-resized"
+    | "window-unzoomed"
+    | "window-zoomed";
+  readonly pane:
+    | "pane-activity"
+    | "pane-bell"
+    | "pane-command-finished"
+    | "pane-command-started"
+    | "pane-created"
+    | "pane-died"
+    | "pane-exited"
+    | "pane-focus-in"
+    | "pane-focus-out"
+    | "pane-mode-changed"
+    | "pane-mode-entered"
+    | "pane-mode-exited"
+    | "pane-moved"
+    | "pane-prompt-closed"
+    | "pane-prompt-opened"
+    | "pane-resized"
+    | "pane-set-clipboard"
+    | "pane-shell-prompt"
+    | "pane-title-changed";
+}
+// </libtmux-generated-hook-names>
+
+/** A built-in hook available at a scope on at least one supported tmux release. */
+export type NativeHookName<Scope extends HookScope = HookScope> = ScopeHookNames[Scope];
+
+/** A built-in hook or a user hook named with tmux's `@` prefix. */
+export type HookName<Scope extends HookScope = HookScope> = NativeHookName<Scope> | `@${string}`;
+
+/** A hook name or one indexed element of a built-in hook. */
+export type HookBindingName<Scope extends HookScope = HookScope> =
+  | HookName<Scope>
+  | `${NativeHookName<Scope>}[${bigint}]`;
+
+/**
+ * List built-in hooks a tmux release can store at a scope.
+ *
+ * The server scope includes tmux's global session and global window tables.
+ * Pass the version from `server.version()` for a running server. On tmux 3.8 or newer,
+ * user hooks appear in the matching handle's `showHooks()`.
+ *
+ * ```ts
+ * import { hookNames } from "libtmux";
+ * const paneHooks = hookNames("pane", await server.version());
+ * if (paneHooks.includes("pane-title-changed")) {
+ *   const command = "display-message 'title changed'";
+ *   await pane.setHook("pane-title-changed", command);
+ * }
+ * ```
+ */
+export function hookNames<Scope extends HookScope>(
+  scope: Scope,
+  version: TmuxVersion | string,
+): readonly NativeHookName<Scope>[] {
+  return nativeHookNames(scope, version);
+}
 
 /**
  * The tmux version a server is running.

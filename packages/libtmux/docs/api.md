@@ -16,7 +16,7 @@ not that it is unpublished.
 
 ## Functions
 
-[`capabilityManifest`](#capabilitymanifest) · [`tmuxCatalogue`](#tmuxcatalogue) · [`encodeWhereDocument`](#encodewheredocument) · [`decodeWhereDocument`](#decodewheredocument) · [`isSafeInteger`](#issafeinteger) · [`safeInteger`](#safeinteger) · [`isTmuxName`](#istmuxname) · [`isSplitSize`](#issplitsize) · [`splitSize`](#splitsize)
+[`capabilityManifest`](#capabilitymanifest) · [`tmuxCatalogue`](#tmuxcatalogue) · [`encodeWhereDocument`](#encodewheredocument) · [`decodeWhereDocument`](#decodewheredocument) · [`isSafeInteger`](#issafeinteger) · [`safeInteger`](#safeinteger) · [`isTmuxName`](#istmuxname) · [`isSplitSize`](#issplitsize) · [`splitSize`](#splitsize) · [`hookNames`](#hooknames)
 
 ### `capabilityManifest`
 
@@ -179,6 +179,30 @@ Authenticate tmux split geometry or throw.
 ```ts
 import { splitSize } from "libtmux";
 const size = splitSize(20);
+```
+
+### `hookNames`
+
+```ts
+function hookNames<Scope extends HookScope>(
+  scope: Scope,
+  version: TmuxVersion | string,
+): readonly NativeHookName<Scope>[];
+```
+
+List built-in hooks a tmux release can store at a scope.
+
+The server scope includes tmux's global session and global window tables.
+Pass the version from `server.version()` for a running server. On tmux 3.8 or newer,
+user hooks appear in the matching handle's `showHooks()`.
+
+```ts
+import { hookNames } from "libtmux";
+const paneHooks = hookNames("pane", await server.version());
+if (paneHooks.includes("pane-title-changed")) {
+  const command = "display-message 'title changed'";
+  await pane.setHook("pane-title-changed", command);
+}
 ```
 
 ## Type aliases
@@ -1021,10 +1045,10 @@ await server.unsetGlobalOption("session", "history-limit");
 #### `Server.showHooks`
 
 ```ts
-showHooks(): Promise<ReadonlyMap<string, readonly string[]>>
+showHooks(): Promise<ReadonlyMap<HookName<"server">, readonly string[]>>
 ```
 
-Every global hook tmux currently reports.
+Read built-in hooks from tmux's two global hook tables and user hooks from the global session table.
 
 A hook is an array of commands, keyed by the name `setHook` takes, so
 what was set reads back under the name it was set with. tmux prints each
@@ -1038,7 +1062,7 @@ hooks.get("session-created")?.[0];
 #### `Server.setHook`
 
 ```ts
-setHook(name: string, command: string, options?: SetHookOptions): Promise<void>
+setHook( name: HookBindingName<"server">, command: string, options?: SetHookOptions, ): Promise<void>
 ```
 
 Bind a tmux command to a global hook.
@@ -1054,7 +1078,7 @@ await server.setHook("session-created", "display-message 'and this'", { append: 
 #### `Server.unsetHook`
 
 ```ts
-unsetHook(name: string): Promise<void>
+unsetHook(name: HookBindingName<"server">): Promise<void>
 ```
 
 Remove a global hook.
@@ -1849,7 +1873,7 @@ await session.unsetOption("status");
 #### `Session.showHooks`
 
 ```ts
-showHooks(): Promise<ReadonlyMap<string, readonly string[]>>
+showHooks(): Promise<ReadonlyMap<HookName<"session">, readonly string[]>>
 ```
 
 Every hook this session reports.
@@ -1866,7 +1890,7 @@ hooks.get("window-linked")?.[0];
 #### `Session.setHook`
 
 ```ts
-setHook(name: string, command: string, options?: SetHookOptions): Promise<void>
+setHook( name: HookBindingName<"session">, command: string, options?: SetHookOptions, ): Promise<void>
 ```
 
 Bind a tmux command to a hook on this session.
@@ -1882,7 +1906,7 @@ await session.setHook("window-linked", "display-message 'twice'", { append: true
 #### `Session.unsetHook`
 
 ```ts
-unsetHook(name: string): Promise<void>
+unsetHook(name: HookBindingName<"session">): Promise<void>
 ```
 
 Remove a hook from this session.
@@ -2189,7 +2213,7 @@ created.id;
 #### `Window.showHooks`
 
 ```ts
-showHooks(): Promise<ReadonlyMap<string, readonly string[]>>
+showHooks(): Promise<ReadonlyMap<HookName<"window">, readonly string[]>>
 ```
 
 Read hooks set on this window itself.
@@ -2202,7 +2226,7 @@ hooks.get("window-renamed")?.[0];
 #### `Window.setHook`
 
 ```ts
-setHook(name: string, command: string, options?: SetHookOptions): Promise<void>
+setHook( name: HookBindingName<"window">, command: string, options?: SetHookOptions, ): Promise<void>
 ```
 
 Bind a tmux command to a window-scoped hook.
@@ -2214,7 +2238,7 @@ await window.setHook("window-renamed", "display-message 'renamed'");
 #### `Window.unsetHook`
 
 ```ts
-unsetHook(name: string): Promise<void>
+unsetHook(name: HookBindingName<"window">): Promise<void>
 ```
 
 Remove every command bound to a window-scoped hook.
@@ -2651,7 +2675,7 @@ created.id;
 #### `Pane.showHooks`
 
 ```ts
-showHooks(): Promise<ReadonlyMap<string, readonly string[]>>
+showHooks(): Promise<ReadonlyMap<HookName<"pane">, readonly string[]>>
 ```
 
 Read hooks set on this pane itself.
@@ -2664,7 +2688,7 @@ hooks.get("pane-title-changed")?.[0];
 #### `Pane.setHook`
 
 ```ts
-setHook(name: string, command: string, options?: SetHookOptions): Promise<void>
+setHook(name: HookBindingName<"pane">, command: string, options?: SetHookOptions): Promise<void>
 ```
 
 Bind a tmux command to a pane-scoped hook.
@@ -2676,7 +2700,7 @@ await pane.setHook("pane-title-changed", "display-message 'title changed'");
 #### `Pane.unsetHook`
 
 ```ts
-unsetHook(name: string): Promise<void>
+unsetHook(name: HookBindingName<"pane">): Promise<void>
 ```
 
 Remove every command bound to a pane-scoped hook.
