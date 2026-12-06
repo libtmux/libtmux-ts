@@ -787,11 +787,14 @@ export class Pane {
    * the wait, with {@link ObjectNotFoundError}.
    *
    * ```ts
-   * const worker = await server.newSession({ shellCommand: "echo ready; exec cat" });
+   * const worker = await server.newSession({
+   *   shellCommand: "echo ready; exec cat",
+   * });
    * try {
    *   const pane = worker.activePane;
    *   if (pane === undefined) throw new Error("The worker has no active pane");
-   *   console.log(await pane.waitForText("ready", { timeoutMs: 10_000 })); // ready
+   *   const matched = await pane.waitForText("ready", { timeoutMs: 10_000 });
+   *   console.log(matched); // ready
    * } finally {
    *   await worker.kill();
    * }

@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { Server } from "../../packages/libtmux/src/server.js";
 import * as release from "../../packages/libtmux/tests/support/tmux_release.js";
-import { arenaEvidence, arenaReset, arenaRoute, arenaServer } from "../test-support/arena.js";
+import {
+  arenaEvidence,
+  arenaReset,
+  arenaRoute,
+  arenaServer,
+} from "../test-support/arena.js";
 import { runsPrograms, withServer } from "../test-support/with-server.js";
 import {
   moveTextThroughABuffer,
@@ -14,7 +19,10 @@ const ARTIFACT = "typescript-capture";
 const SESSION_NAMES = ["capture"];
 
 async function exerciseCapture(server: Server): Promise<void> {
-  const { named, roundTripped } = await moveTextThroughABuffer(server, "one\ntwo");
+  const { named, roundTripped } = await moveTextThroughABuffer(
+    server,
+    "one\ntwo",
+  );
   expect(roundTripped).toEqual(["one", "two"]);
   expect(named.join(" ")).toContain("report");
   expect((await server.listBuffers()).join(" ")).not.toContain("report");
@@ -81,9 +89,8 @@ describe("capture", () => {
         if (arena === undefined) throw new Error("arena server missing");
         await arenaReset(arena, SESSION_NAMES);
         await exerciseCapture(arena);
-        console.log(
-          `LIBTMUX_ARENA_EVIDENCE=${await arenaEvidence(ARTIFACT, arena, route.socketPath)}`,
-        );
+        const evidence = await arenaEvidence(ARTIFACT, arena, route.socketPath);
+        console.log(`LIBTMUX_ARENA_EVIDENCE=${evidence}`);
         return;
       }
 
