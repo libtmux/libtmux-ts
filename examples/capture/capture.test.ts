@@ -27,7 +27,7 @@ async function exerciseCapture(server: Server): Promise<void> {
 }
 
 describe("capture", () => {
-  test.skipIf(!tmuxAtLeast("3.4"))(
+  test.skipIf(!release.tmuxAtLeast("3.4"))(
     "round-trips text through a named buffer and cleans it up",
     async () => {
       await withServer(async (fixture) => {
@@ -123,7 +123,8 @@ test.skipIf(!runsPrograms)(
 
       const msg =
         "screen mismatch at row 3, column 6 " +
-        '(Unicode code points): expected "> 茶: no stock", saw "> 茶: in stock"';
+        "(Unicode code points): " +
+        'expected "> 茶: no stock", saw "> 茶: in stock"';
       await expect(checkInventory(server, true)).rejects.toThrow(msg);
       const after = (await server.sessions()).map((session) => session.name);
       expect(after).toEqual(["examples"]);
