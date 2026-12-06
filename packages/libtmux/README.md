@@ -875,11 +875,17 @@ This example uses tmux 3.8 or newer for
 [`Pane.waitForText`][ref-pane-waitfortext].
 
 More: [`Pane.pasteBuffer`][ref-pane-pastebuffer].
+
 Locate text in one capture and retain the observation with its positions:
+
+```ts
 const located = await pane.locateText("ready", { maxMatches: 16 });
 if (located.status === "unique") {
-const offset = located.match.startUtf16;
-const captured = located.observation.lines;
+  const offset = located.match.startUtf16;
+  const captured = located.observation.lines;
+}
+```
+
 The result distinguishes missing, unique and ambiguous matches. It keeps its
 captured text after a redraw; it never follows later pane state. Offsets count
 UTF-16 code units in capture lines joined with LF. See [text locations](docs/contracts.md#text-locations)

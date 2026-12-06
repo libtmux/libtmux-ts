@@ -579,6 +579,10 @@ export interface PaneStabilitySample {
   readonly width: number;
   readonly height: number;
   /** Bounds of the native read on this process's monotonic clock. */
+  readonly startedMonotonicMs: number;
+  readonly completedMonotonicMs: number;
+}
+
 /** One capture's literal text lookup, with text admission and retained-match bounds. */
 export interface LocateTextOptions extends CaptureOptions {
   /** Positive safe integer; defaults to 1024 retained matches. */
