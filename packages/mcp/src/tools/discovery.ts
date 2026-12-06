@@ -151,7 +151,7 @@ export function registerDiscovery(mcp: ToolRegistrar, context: ToolContext): voi
     "list_panes",
     {
       description:
-        "Panes on this server, with the command each is running and its directory. " +
+        "Panes on this server, with their window-relative geometry, command, and directory. " +
         "Marks the pane this server runs in (isCallerPane) and panes a person is " +
         "watching (isAttended). Metadata only — search_panes reads their contents.",
       inputSchema: {

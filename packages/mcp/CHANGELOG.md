@@ -45,6 +45,9 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 
 ## Unreleased
 
+`list_panes` and `get_pane_info` report pane geometry in window coordinates.
+The text and structured responses use the same native values. (#276)
+
 MCP tools reject unknown argument names before running a call. Tool discovery
 and batched reads advertise the same strict input schemas. (#302)
 
