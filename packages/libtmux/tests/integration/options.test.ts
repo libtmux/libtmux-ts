@@ -45,6 +45,40 @@ async function withServer(body: (fixture: TestServer) => Promise<void>): Promise
 }
 
 describe("option reads", () => {
+  test("reports the native catalogue for the connected tmux release", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const snapshot = await server.snapshot();
+      const { catalogue } = snapshot.capabilities;
+      expect((await server.listCommands()).toSorted()).toEqual(
+        Object.keys(catalogue.commands).sort(),
+      );
+
+      const expected = Object.entries(catalogue.options)
+        .filter(([, entry]) => entry?.scopes.includes("window"))
+        .map(([name]) => name)
+        .sort();
+      const defaults = await server.showGlobalOptions("window");
+      expect([...new Set([...defaults.keys()].map((name) => name.split("[")[0]!))].sort()).toEqual(
+        expected,
+      );
+      const sessionHooks = Object.entries(catalogue.hooks)
+        .filter(([, entry]) => entry?.scopes.includes("session"))
+        .map(([name]) => name)
+        .sort();
+      expect((await server.cmd("show-hooks", ["-g"])).toSorted()).toEqual(sessionHooks);
+
+      const window = snapshot.windows.one();
+      if (catalogue.options["tiled-layout-max-columns"] !== undefined) {
+        await window.setOption("tiled-layout-max-columns", "2");
+        expect((await window.showOptions()).get("tiled-layout-max-columns")).toBe("2");
+      }
+      const local = snapshot.sessions.one();
+      await local.setOption("@caller", "value");
+      expect((await local.showOptions()).get("@caller")).toBe("value");
+    });
+  });
+
   test("cancels own, inherited and global reads before dispatch", async () => {
     await withServer(async (fixture) => {
       const server = serverFor(fixture);

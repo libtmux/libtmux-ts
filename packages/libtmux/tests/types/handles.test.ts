@@ -51,6 +51,7 @@ import type {
 } from "../../src/common.js";
 import type { TmuxEngine } from "../../src/engine.js";
 import type { RowWithIdentities } from "../../src/field_types.js";
+import type { TmuxBuiltinOptionName, TmuxOptionMap, TmuxOptionName } from "../../src/index.js";
 import * as paneModule from "../../src/pane.js";
 import { Pane } from "../../src/pane.js";
 import type { Selection } from "../../src/selection.js";
@@ -70,6 +71,22 @@ import {
 import * as windowModule from "../../src/window.js";
 import { Window } from "../../src/window.js";
 import type { Equal, Expect } from "./assert.js";
+
+type _ServerOptionIsScoped = Expect<
+  Equal<"escape-time" extends TmuxBuiltinOptionName<"server"> ? true : false, true>
+>;
+type _SessionOptionExcludesServer = Expect<
+  Equal<"escape-time" extends TmuxOptionName<"session"> ? true : false, false>
+>;
+type _UserOption = Expect<
+  Equal<"@stage cost*" extends TmuxOptionName<"pane"> ? true : false, true>
+>;
+type _ArrayElement = Expect<
+  Equal<"command-alias[2]" extends TmuxOptionName<"server"> ? true : false, true>
+>;
+type _ReadSessionOptions = Expect<
+  Equal<ReturnType<Session["showOptions"]>, Promise<TmuxOptionMap<"session">>>
+>;
 
 type ExpectedServerOptions = {
   readonly colors?: 256;

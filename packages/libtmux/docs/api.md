@@ -16,7 +16,42 @@ not that it is unpublished.
 
 ## Functions
 
-[`encodeWhereDocument`](#encodewheredocument) · [`decodeWhereDocument`](#decodewheredocument) · [`isSafeInteger`](#issafeinteger) · [`safeInteger`](#safeinteger) · [`isTmuxName`](#istmuxname) · [`isSplitSize`](#issplitsize) · [`splitSize`](#splitsize)
+[`capabilityManifest`](#capabilitymanifest) · [`tmuxCatalogue`](#tmuxcatalogue) · [`encodeWhereDocument`](#encodewheredocument) · [`decodeWhereDocument`](#decodewheredocument) · [`isSafeInteger`](#issafeinteger) · [`safeInteger`](#safeinteger) · [`isTmuxName`](#istmuxname) · [`isSplitSize`](#issplitsize) · [`splitSize`](#splitsize)
+
+### `capabilityManifest`
+
+```ts
+function capabilityManifest(): CapabilityManifest;
+```
+
+Read the library's feature requirements without connecting to tmux.
+
+```ts
+import { capabilityManifest } from "libtmux";
+
+const floor = capabilityManifest().floor.minimum;
+```
+
+### `tmuxCatalogue`
+
+```ts
+function tmuxCatalogue(version: string): TmuxCatalogue;
+```
+
+Look up native commands, options and hooks for a tmux version.
+
+For a version between supported releases or beyond the catalogue, the
+report names the most recent supported release it can describe. Names
+already present at the support floor use the floor as their `since`.
+
+@throws `RangeError` if no supported release can describe the version.
+
+```ts
+import { tmuxCatalogue } from "libtmux";
+
+const option = tmuxCatalogue("3.8").options["tiled-layout-max-columns"];
+option?.since; // "3.6"
+```
 
 ### `encodeWhereDocument`
 
@@ -433,7 +468,7 @@ if (failures.length > 0) throw new AggregateError(failures, "Example failed");
 
 @throws TypeError if both `socketName` and `socketPath` are given.
 
-[`withConnection`](#serverwithconnection) · [`colors`](#servercolors) · [`configFile`](#serverconfigfile) · [`socketName`](#serversocketname) · [`socketPath`](#serversocketpath) · [`tmuxBin`](#servertmuxbin) · [`watch`](#serverwatch) · [`connect`](#serverconnect) · [`snapshot`](#serversnapshot) · [`sessions`](#serversessions) · [`windows`](#serverwindows) · [`panes`](#serverpanes) · [`daemonIdentity`](#serverdaemonidentity) · [`clients`](#serverclients) · [`showOptions`](#servershowoptions) · [`showResolvedOptions`](#servershowresolvedoptions) · [`setOption`](#serversetoption) · [`unsetOption`](#serverunsetoption) · [`saveBuffer`](#serversavebuffer) · [`showGlobalOptions`](#servershowglobaloptions) · [`setGlobalOption`](#serversetglobaloption) · [`unsetGlobalOption`](#serverunsetglobaloption) · [`showHooks`](#servershowhooks) · [`setHook`](#serversethook) · [`unsetHook`](#serverunsethook) · [`validateLayouts`](#servervalidatelayouts) · [`version`](#serverversion) · [`versionAtLeast`](#serverversionatleast) · [`showEnvironment`](#servershowenvironment) · [`getEnvironment`](#servergetenvironment) · [`setEnvironment`](#serversetenvironment) · [`unsetEnvironment`](#serverunsetenvironment) · [`removeEnvironment`](#serverremoveenvironment) · [`newSession`](#servernewsession) · [`kill`](#serverkill) · [`hasSession`](#serverhassession) · [`sourceFile`](#serversourcefile) · [`listCommands`](#serverlistcommands) · [`loadBuffer`](#serverloadbuffer) · [`setBuffer`](#serversetbuffer) · [`showBuffer`](#servershowbuffer) · [`showBufferBytes`](#servershowbufferbytes) · [`listBuffers`](#serverlistbuffers) · [`deleteBuffer`](#serverdeletebuffer) · [`runShell`](#serverrunshell) · [`spawn`](#serverspawn) · [`run`](#serverrun) · [`ifShell`](#serverifshell) · [`isAlive`](#serverisalive) · [`checkAlive`](#servercheckalive) · [`raiseIfDead`](#serverraiseifdead) · [`cmd`](#servercmd) · [`pipeline`](#serverpipeline) · [`batch`](#serverbatch)
+[`withConnection`](#serverwithconnection) · [`colors`](#servercolors) · [`configFile`](#serverconfigfile) · [`socketName`](#serversocketname) · [`socketPath`](#serversocketpath) · [`tmuxBin`](#servertmuxbin) · [`watch`](#serverwatch) · [`connect`](#serverconnect) · [`snapshot`](#serversnapshot) · [`sessions`](#serversessions) · [`windows`](#serverwindows) · [`panes`](#serverpanes) · [`daemonIdentity`](#serverdaemonidentity) · [`clients`](#serverclients) · [`showOptions`](#servershowoptions) · [`showResolvedOptions`](#servershowresolvedoptions) · [`setOption`](#serversetoption) · [`unsetOption`](#serverunsetoption) · [`saveBuffer`](#serversavebuffer) · [`showGlobalOptions`](#servershowglobaloptions) · [`setGlobalOption`](#serversetglobaloption) · [`unsetGlobalOption`](#serverunsetglobaloption) · [`showHooks`](#servershowhooks) · [`setHook`](#serversethook) · [`unsetHook`](#serverunsethook) · [`validateLayouts`](#servervalidatelayouts) · [`capabilities`](#servercapabilities) · [`version`](#serverversion) · [`versionAtLeast`](#serverversionatleast) · [`showEnvironment`](#servershowenvironment) · [`getEnvironment`](#servergetenvironment) · [`setEnvironment`](#serversetenvironment) · [`unsetEnvironment`](#serverunsetenvironment) · [`removeEnvironment`](#serverremoveenvironment) · [`newSession`](#servernewsession) · [`kill`](#serverkill) · [`hasSession`](#serverhassession) · [`sourceFile`](#serversourcefile) · [`listCommands`](#serverlistcommands) · [`loadBuffer`](#serverloadbuffer) · [`setBuffer`](#serversetbuffer) · [`showBuffer`](#servershowbuffer) · [`showBufferBytes`](#servershowbufferbytes) · [`listBuffers`](#serverlistbuffers) · [`deleteBuffer`](#serverdeletebuffer) · [`runShell`](#serverrunshell) · [`spawn`](#serverspawn) · [`run`](#serverrun) · [`ifShell`](#serverifshell) · [`isAlive`](#serverisalive) · [`checkAlive`](#servercheckalive) · [`raiseIfDead`](#serverraiseifdead) · [`cmd`](#servercmd) · [`pipeline`](#serverpipeline) · [`batch`](#serverbatch)
 
 ### Properties
 
@@ -866,7 +901,7 @@ clients.map((entry) => entry.tty);
 #### `Server.showOptions`
 
 ```ts
-showOptions(options?: CommandOptions): Promise<ReadonlyMap<string, string>>
+showOptions(options?: CommandOptions): Promise<TmuxOptionMap<"server">>
 ```
 
 Every server-scope option tmux currently reports.
@@ -879,7 +914,7 @@ options.get("escape-time");
 #### `Server.showResolvedOptions`
 
 ```ts
-showResolvedOptions(options?: CommandOptions): Promise<ReadonlyMap<string, string>>
+showResolvedOptions(options?: CommandOptions): Promise<TmuxOptionMap<"server">>
 ```
 
 The option values that govern this server, own and inherited together.
@@ -895,7 +930,7 @@ answer wherever it was actually set.
 #### `Server.setOption`
 
 ```ts
-setOption(name: string, value: string, options?: SetOptionOptions): Promise<void>
+setOption( name: TmuxOptionInput<"server">, value: string, options?: SetOptionOptions, ): Promise<void>
 ```
 
 Set a server-scope option.
@@ -907,7 +942,7 @@ await server.setOption("escape-time", "0");
 #### `Server.unsetOption`
 
 ```ts
-unsetOption(name: string): Promise<void>
+unsetOption(name: TmuxOptionInput<"server">): Promise<void>
 ```
 
 Remove a server-scope option.
@@ -943,7 +978,7 @@ await server.saveBuffer("captured", "/tmp/build.log");
 #### `Server.showGlobalOptions`
 
 ```ts
-showGlobalOptions( scope: "session" | "window", options?: CommandOptions, ): Promise<ReadonlyMap<string, string>>
+showGlobalOptions<Scope extends "session" | "window">( scope: Scope, options?: CommandOptions, ): Promise<TmuxOptionMap<Scope>>
 ```
 
 Read the defaults every session or window inherits.
@@ -962,7 +997,7 @@ defaults.get("default-shell");
 #### `Server.setGlobalOption`
 
 ```ts
-setGlobalOption( scope: "session" | "window", name: string, value: string, options?: SetOptionOptions, ): Promise<void>
+setGlobalOption<Scope extends "session" | "window">( scope: Scope, name: TmuxOptionInput<Scope>, value: string, options?: SetOptionOptions, ): Promise<void>
 ```
 
 Set a default every session or window inherits.
@@ -974,7 +1009,7 @@ await server.setGlobalOption("session", "history-limit", "50000");
 #### `Server.unsetGlobalOption`
 
 ```ts
-unsetGlobalOption(scope: "session" | "window", name: string): Promise<void>
+unsetGlobalOption<Scope extends "session" | "window">( scope: Scope, name: TmuxOptionInput<Scope>, ): Promise<void>
 ```
 
 Remove a default, so tmux falls back to its own built-in value.
@@ -1051,6 +1086,30 @@ await server.validateLayouts([
   { layout: "even-h", panes: 2 },
   { layout: "tiled", panes: 1 },
 ]);
+```
+
+#### `Server.capabilities`
+
+```ts
+capabilities(options: SnapshotOptions = {}): Promise<ServerCapabilities>
+```
+
+Library features and workarounds for the daemon currently answering.
+
+Each call verifies daemon identity. A restart invalidates the cached version
+before the report is returned. The immutable result is advisory: later
+operations still enforce their own requirements before sending commands.
+This live read uses the ordinary observation transport: configured command
+aliases and hooks retain their native effects. Use a trusted daemon
+configuration. Snapshot capabilities require no additional I/O.
+The catalogue includes native command, option and hook names from the
+most recent supported release at or below the observed version.
+
+```ts
+const report = await server.capabilities();
+if (report.features["program-run"].supported) {
+  console.log("Managed programs available on tmux", report.version);
+}
 ```
 
 #### `Server.version`
@@ -1709,7 +1768,7 @@ const [editor, logs] = await server.batch([
 #### `Session.showOptions`
 
 ```ts
-showOptions(options?: CommandOptions): Promise<ReadonlyMap<string, string>>
+showOptions(options?: CommandOptions): Promise<TmuxOptionMap<"session">>
 ```
 
 Every option set on this session itself, not the ones it inherits.
@@ -1726,7 +1785,7 @@ options.get("status");
 #### `Session.showResolvedOptions`
 
 ```ts
-showResolvedOptions(options?: CommandOptions): Promise<ReadonlyMap<string, string>>
+showResolvedOptions(options?: CommandOptions): Promise<TmuxOptionMap<"session">>
 ```
 
 The option values that govern this session, own and inherited together.
@@ -1742,7 +1801,7 @@ answer wherever it was actually set.
 #### `Session.setOption`
 
 ```ts
-setOption(name: string, value: string, options?: SetOptionOptions): Promise<void>
+setOption( name: TmuxOptionInput<"session">, value: string, options?: SetOptionOptions, ): Promise<void>
 ```
 
 Set an option on this session.
@@ -1754,7 +1813,7 @@ await session.setOption("status", "off");
 #### `Session.unsetOption`
 
 ```ts
-unsetOption(name: string): Promise<void>
+unsetOption(name: TmuxOptionInput<"session">): Promise<void>
 ```
 
 Remove an option from this session.
@@ -2143,7 +2202,7 @@ await window.unsetHook("window-renamed");
 #### `Window.showOptions`
 
 ```ts
-showOptions(options?: CommandOptions): Promise<ReadonlyMap<string, string>>
+showOptions(options?: CommandOptions): Promise<TmuxOptionMap<"window">>
 ```
 
 Every option set on this window itself, not the ones it inherits.
@@ -2160,7 +2219,7 @@ options.get("automatic-rename");
 #### `Window.showResolvedOptions`
 
 ```ts
-showResolvedOptions(options?: CommandOptions): Promise<ReadonlyMap<string, string>>
+showResolvedOptions(options?: CommandOptions): Promise<TmuxOptionMap<"window">>
 ```
 
 The option values that govern this window, own and inherited together.
@@ -2176,7 +2235,7 @@ answer wherever it was actually set.
 #### `Window.setOption`
 
 ```ts
-setOption(name: string, value: string, options?: SetOptionOptions): Promise<void>
+setOption( name: TmuxOptionInput<"window">, value: string, options?: SetOptionOptions, ): Promise<void>
 ```
 
 Set an option on this window.
@@ -2188,7 +2247,7 @@ await window.setOption("automatic-rename", "off");
 #### `Window.unsetOption`
 
 ```ts
-unsetOption(name: string): Promise<void>
+unsetOption(name: TmuxOptionInput<"window">): Promise<void>
 ```
 
 Remove an option from this window.
@@ -2605,7 +2664,7 @@ await pane.unsetHook("pane-title-changed");
 #### `Pane.showOptions`
 
 ```ts
-showOptions(options?: CommandOptions): Promise<ReadonlyMap<string, string>>
+showOptions(options?: CommandOptions): Promise<TmuxOptionMap<"pane">>
 ```
 
 Every option set on this pane itself, not the ones it inherits.
@@ -2622,7 +2681,7 @@ options.get("remain-on-exit");
 #### `Pane.showResolvedOptions`
 
 ```ts
-showResolvedOptions(options?: CommandOptions): Promise<ReadonlyMap<string, string>>
+showResolvedOptions(options?: CommandOptions): Promise<TmuxOptionMap<"pane">>
 ```
 
 The option values that govern this pane, own and inherited together.
@@ -2638,7 +2697,7 @@ answer wherever it was actually set.
 #### `Pane.setOption`
 
 ```ts
-setOption(name: string, value: string, options?: SetOptionOptions): Promise<void>
+setOption( name: TmuxOptionInput<"pane">, value: string, options?: SetOptionOptions, ): Promise<void>
 ```
 
 Set an option on this pane.
@@ -2650,7 +2709,7 @@ await pane.setOption("remain-on-exit", "on");
 #### `Pane.unsetOption`
 
 ```ts
-unsetOption(name: string): Promise<void>
+unsetOption(name: TmuxOptionInput<"pane">): Promise<void>
 ```
 
 Remove an option from this pane.
