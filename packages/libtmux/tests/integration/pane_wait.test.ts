@@ -111,7 +111,6 @@ async function withDelayedTextPane(
 }
 
 describe("pane waits", () => {
-  test("refuses exit and command waits below tmux 3.8", async () => {
   test("group wait at concurrency one reaches the second pane", async () => {
     await withServer(async (server) => {
       const silent = await paneRunning(server, "silent", "sleep 30");

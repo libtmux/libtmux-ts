@@ -363,26 +363,9 @@ export async function waitForPaneText(
       checkDeadline();
       checkDaemon();
       // eslint-disable-next-line no-await-in-loop -- each read follows the last wake.
-      const [dead = "", ...screen] = await runCommands(
-        runtime,
-        [
-          ["display-message", "-p", "-t", paneId, "#{pane_dead}"],
-          ["capture-pane", "-p", "-J", "-t", paneId],
-        ],
-        invocation,
-      ).catch(async (error: unknown) => {
-        if (error instanceof TmuxCommandError && !stop.signal.aborted) {
-          await readPane(runtime, paneId, [], invocation);
-        }
-        throw error;
-      });
+      const { dead, screen } = await samplePaneText(runtime, paneId, invocation);
       checkDeadline();
       checkDaemon();
-      const found = screen.find(matches);
-      if (found !== undefined) return found;
-      if (dead === "1") throw new LibTmuxError(`${paneId} has exited; its screen will not change`);
-      const { dead, screen } = await samplePaneScreen(runtime, paneId);
-      const { dead, screen } = await samplePaneText(runtime, paneId);
       const found = screen.find(matches);
       if (found !== undefined) return found;
       if (dead) throw new LibTmuxError(`${paneId} has exited; its screen will not change`);
