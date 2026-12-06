@@ -3,7 +3,12 @@ import { rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { Pane, ServerSnapshot } from "libtmux";
 import type { CallerIdentity } from "../src/caller.js";
-import { activeFramedCommand, isPaneInputConflict, reserveFramedCommand } from "../src/command.js";
+import {
+  activeFramedCommand,
+  isPaneInputConflict,
+  reserveFramedCommand,
+  reservePaneRecovery,
+} from "../src/command.js";
 import type { InputAuthority, ToolContext } from "../src/context.js";
 import { PaneTail } from "../src/pane_tail.js";
 import { resolvePolicy } from "../src/policy.js";
@@ -353,6 +358,40 @@ test("the registry does not conflate daemon generations", () => {
   expect(isPaneInputConflict(replacement)).toBe(false);
   old.release();
   if (!isPaneInputConflict(replacement)) replacement.release();
+});
+
+test("late settlement after respawn leaves the successor's reservation held", async () => {
+  const pane = { id: "%1" } as Pane;
+  const old = reserveFramedCommand(authority, pane.id, "old run");
+  if (isPaneInputConflict(old)) throw new Error("old reservation conflicted");
+  const completion = Promise.withResolvers<void>();
+  const watch = new AbortController();
+  old.settleWith(completion.promise, {
+    interruptiblePid: undefined,
+    stop: () => watch.abort(),
+  });
+  try {
+    const recovery = reservePaneRecovery(authority, pane, "respawn_pane");
+    if (recovery === undefined) throw new Error("returned run could not be recovered");
+    try {
+      recovery.replaced();
+      expect(watch.signal.aborted).toBe(true);
+    } finally {
+      recovery.release();
+    }
+    const next = reserveFramedCommand(authority, pane.id, "successor");
+    if (isPaneInputConflict(next)) throw new Error("successor could not reserve the pane");
+    try {
+      completion.resolve();
+      await completion.promise;
+      expect(activeFramedCommand(authority, pane.id)).toBe('"successor"');
+    } finally {
+      next.release();
+    }
+  } finally {
+    old.release();
+    completion.resolve();
+  }
 });
 
 test("the registry collapses selectors for one physical daemon generation", () => {
