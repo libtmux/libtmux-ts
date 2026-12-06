@@ -184,7 +184,7 @@ function decodeChange(name: UserEventName, lines: readonly string[]): FormatMoni
   const session = fields.get("session");
   const window = fields.get("window");
   const windowIndex = fields.get("window_index");
-  return Object.freeze({
+  return Object.freeze<FormatMonitorChange>({
     last: unescapeSample(last),
     value: unescapeSample(value),
     ...(pane === undefined ? {} : { pane: parsePaneId(pane) }),
@@ -317,7 +317,7 @@ export async function showFormatMonitors(
             ? "true"
             : undefined;
       const format = when === undefined ? native : original;
-      return Object.freeze({
+      return Object.freeze<FormatMonitorInfo>({
         name: monitorName,
         target: readTarget(spec),
         format,
