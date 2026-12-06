@@ -857,6 +857,33 @@ describe("program runs", () => {
   );
 
   testProgram(
+    "searches the program's working directory for empty PATH components",
+    async () => {
+      await withServer(async (server, directory) => {
+        const name = "ltx-path-tool";
+        await writeFile(join(directory, name), "#!/bin/sh\nprintf '%s' \"$1\"\n", { mode: 0o700 });
+        const empty = join(directory, "empty-bin");
+        await mkdir(empty);
+        const argv = [name, "tool-ok"] as const;
+
+        for (const path of [`${empty}:`, "", `:${empty}`, `${empty}:.`]) {
+          const environment = { PATH: path };
+          // eslint-disable-next-line no-await-in-loop -- exercise one search path at a time.
+          expect(await server.run(argv, { startDirectory: directory, environment })).toMatchObject({
+            exitCode: 0,
+            output: "tool-ok",
+          });
+        }
+
+        await expect(
+          server.run(argv, { startDirectory: directory, environment: { PATH: empty } }),
+        ).rejects.toMatchObject({ reason: "not-found", exitCode: 127 });
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
     "a signal ends a stream and leaves the program running",
     async () => {
       await withServer(async (server) => {

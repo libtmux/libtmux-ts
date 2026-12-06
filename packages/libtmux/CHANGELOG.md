@@ -80,6 +80,11 @@ new session. `Server.newSession`, `Server.run` and `Server.spawn` name
 underlying error. A failed streaming probe surfaces its failure. A successful
 probe with no local file raises `ServerNotLocalError`. (#337)
 
+### Fixed
+
+- `Server.run` and `Server.spawn` search the program's working directory when
+  `PATH` is empty or ends in an empty component. (#332)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`
