@@ -411,7 +411,9 @@ async function createOwned<T>(
     receipt,
     async (bound) => {
       await afterCreate?.(receipt);
-      return plan.resolve(await bound.snapshot(snapshotOptions(options.signal)), [receipt.id]);
+      return plan.needsSnapshot === false
+        ? plan.resolve(undefined, [receipt.id])
+        : plan.resolve(await bound.snapshot(snapshotOptions(options.signal)), [receipt.id]);
     },
     options.signal,
   );
