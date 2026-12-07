@@ -120,7 +120,8 @@ describe("capture", () => {
         const { activePane: pane } = await server.newSession({
           name: "capture-history",
           height: 2,
-          shellCommand: "printf 'history-marker\\nsecond\\nvisible-marker'; sleep 30",
+          shellCommand:
+            "printf 'history-marker\\nsecond\\nvisible-marker'; sleep 30",
         });
         if (pane === undefined) throw new Error("a new session has one pane");
         await pane.waitForText("visible-marker", { timeoutMs: 5_000 });

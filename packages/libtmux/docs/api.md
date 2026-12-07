@@ -39,7 +39,8 @@ leaves the others eligible, and duplicate panes retain distinct positions.
 ```ts
 import { waitForAnyPaneText } from "libtmux";
 
-const ready = await server.newSession({ shellCommand: "printf 'ready\\n'; sleep 30" });
+const command = "printf 'ready\\n'; sleep 30";
+const ready = await server.newSession({ shellCommand: command });
 const result = await waitForAnyPaneText(ready.panes.toArray(), "ready");
 if (result.outcome === "matched") result.match.observation; // "ready"
 ```
@@ -64,7 +65,8 @@ each rendered screen.
 ```ts
 import { waitForAllPaneText } from "libtmux";
 
-const work = await server.newSession({ shellCommand: "printf 'ready\\n'; sleep 30" });
+const command = "printf 'ready\\n'; sleep 30";
+const work = await server.newSession({ shellCommand: command });
 const result = await waitForAllPaneText(work.panes.toArray(), "ready");
 result.outcomes[0]?.status; // "complete"
 ```
@@ -1454,7 +1456,8 @@ using its final payload as evidence that the filter matched.
 
 ```ts
 if (await server.versionAtLeast("3.8")) {
-  await using pending = await server.armEvent("@build-ready", { payload: "fields", timeoutMs: 5_000 });
+  const options = { payload: "fields", timeoutMs: 5_000 } as const;
+  await using pending = await server.armEvent("@build-ready", options);
   await server.fireEvent("@build-ready", { target: pane.id });
   const ready = await pending.result;
   ready.fields?.get("pane");
@@ -1523,7 +1526,8 @@ newer.
 
 ```ts
 if (await server.versionAtLeast("3.8")) {
-  const monitors = await server.showFormatMonitors({ scope: "pane", target: pane.id });
+  const scope = { scope: "pane", target: pane.id } as const;
+  const monitors = await server.showFormatMonitors(scope);
   monitors.map(({ name }) => name);
 }
 ```
@@ -3581,7 +3585,10 @@ holds the last successful capture, if one arrived.
 
 ```ts
 await pane.sendKeys("printf 'region %s\\n' east");
-const observed = await pane.waitForCapture({ present: "region east" }, { timeoutMs: 5_000 });
+const observed = await pane.waitForCapture(
+  { present: "region east" },
+  { timeoutMs: 5_000 },
+);
 observed.lines;
 ```
 
@@ -4241,7 +4248,8 @@ interrupted submitted invocation is unknown and is never retried.
 
 ```ts
 import { PaneSet } from "libtmux";
-const submissions = await new PaneSet([pane]).sendKeys("go", { literal: true });
+const set = new PaneSet([pane]);
+const submissions = await set.sendKeys("go", { literal: true });
 const first = submissions[0];
 if (first?.status === "complete") console.log(first.result.exitCode);
 ```

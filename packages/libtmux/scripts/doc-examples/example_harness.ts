@@ -1,7 +1,6 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import manifest from "../../package.json" with { type: "json" };
 import {
   createSourceFile,
   isImportDeclaration,
@@ -9,6 +8,7 @@ import {
   isStringLiteral,
   ScriptTarget,
 } from "typescript-floor";
+import manifest from "../../package.json" with { type: "json" };
 import { packageRoot } from "../package_root.js";
 
 /**

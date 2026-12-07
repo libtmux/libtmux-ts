@@ -586,7 +586,10 @@ export class Pane {
    *
    * ```ts
    * await pane.sendKeys("printf 'region %s\\n' east");
-   * const observed = await pane.waitForCapture({ present: "region east" }, { timeoutMs: 5_000 });
+   * const observed = await pane.waitForCapture(
+   *   { present: "region east" },
+   *   { timeoutMs: 5_000 },
+   * );
    * observed.lines;
    * ```
    *
@@ -1219,7 +1222,8 @@ installLiveHandlePrototype(Pane.prototype, PANE_ALIASES);
  * ```ts
  * import { waitForAnyPaneText } from "libtmux";
  *
- * const ready = await server.newSession({ shellCommand: "printf 'ready\\n'; sleep 30" });
+ * const command = "printf 'ready\\n'; sleep 30";
+ * const ready = await server.newSession({ shellCommand: command });
  * const result = await waitForAnyPaneText(ready.panes.toArray(), "ready");
  * if (result.outcome === "matched") result.match.observation; // "ready"
  * ```
@@ -1245,7 +1249,8 @@ export function waitForAnyPaneText(
  * ```ts
  * import { waitForAllPaneText } from "libtmux";
  *
- * const work = await server.newSession({ shellCommand: "printf 'ready\\n'; sleep 30" });
+ * const command = "printf 'ready\\n'; sleep 30";
+ * const work = await server.newSession({ shellCommand: command });
  * const result = await waitForAllPaneText(work.panes.toArray(), "ready");
  * result.outcomes[0]?.status; // "complete"
  * ```

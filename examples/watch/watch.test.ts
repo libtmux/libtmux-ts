@@ -170,8 +170,14 @@ release.describeControl("watch", () => {
           await new Promise((resolve) => setTimeout(resolve, 1_100));
           await pane.setOption("@build-phase", "finished");
         });
-        expect(change).toMatchObject({ pane: pane.id, last: "queued", value: "finished" });
-        expect(await server.showFormatMonitors({ scope: "pane", target: pane.id })).toEqual([]);
+        expect(change).toMatchObject({
+          pane: pane.id,
+          last: "queued",
+          value: "finished",
+        });
+        expect(
+          await server.showFormatMonitors({ scope: "pane", target: pane.id }),
+        ).toEqual([]);
       });
     },
     60_000,

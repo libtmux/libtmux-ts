@@ -1178,7 +1178,8 @@ export class Server {
    *
    * ```ts
    * if (await server.versionAtLeast("3.8")) {
-   *   await using pending = await server.armEvent("@build-ready", { payload: "fields", timeoutMs: 5_000 });
+   *   const options = { payload: "fields", timeoutMs: 5_000 } as const;
+   *   await using pending = await server.armEvent("@build-ready", options);
    *   await server.fireEvent("@build-ready", { target: pane.id });
    *   const ready = await pending.result;
    *   ready.fields?.get("pane");
@@ -1242,7 +1243,8 @@ export class Server {
    *
    * ```ts
    * if (await server.versionAtLeast("3.8")) {
-   *   const monitors = await server.showFormatMonitors({ scope: "pane", target: pane.id });
+   *   const scope = { scope: "pane", target: pane.id } as const;
+   *   const monitors = await server.showFormatMonitors(scope);
    *   monitors.map(({ name }) => name);
    * }
    * ```

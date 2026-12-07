@@ -1593,7 +1593,10 @@ compare pane width and height too.
 ```ts
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: `ltx-stable-${process.pid}`, configFile: "/dev/null" });
+const server = new Server({
+  socketName: `ltx-stable-${process.pid}`,
+  configFile: "/dev/null",
+});
 try {
   const session = await server.newSession({
     name: "report",
@@ -1831,17 +1834,27 @@ requires tmux 3.7 or newer. [`Pane.capture`][ref-pane-capture] reads the screen.
 import { Server } from "libtmux";
 import { PaneTail } from "libtmux/pane-tail";
 
-const server = new Server({ socketName: `libtmux-tail-${process.pid}`, configFile: "/dev/null" });
+const server = new Server({
+  socketName: `libtmux-tail-${process.pid}`,
+  configFile: "/dev/null",
+});
 try {
-  const session = await server.newSession({ name: "tail", shellCommand: "cat" });
+  const session = await server.newSession({
+    name: "tail",
+    shellCommand: "cat",
+  });
   const pane = session.panes.one();
-  await using tail = await PaneTail.open(server.watch({ target: session.id }), pane.id);
+  await using tail = await PaneTail.open(
+    server.watch({ target: session.id }),
+    pane.id,
+  );
 
   const cursor = tail.cursor;
   const arriving = tail.changed(5_000);
   await pane.sendKeys("x", { enter: false, literal: true });
   const change = await arriving;
-  if (change !== "changed") throw new Error(`Waiting for output ended with ${change}`);
+  if (change !== "changed")
+    throw new Error(`Waiting for output ended with ${change}`);
 
   const next = tail.read(cursor);
   console.log(next.text, next.missedBytes); // x 0
@@ -2191,7 +2204,10 @@ if (socketPath === undefined) {
 }
 const journal = new ActivityJournal({ source: "worker" });
 try {
-  const tracked = new Server({ socketPath, onInvocation: journal.onInvocation });
+  const tracked = new Server({
+    socketPath,
+    onInvocation: journal.onInvocation,
+  });
   await tracked.snapshot();
   const page = journal.read({ after: 0, limit: 10 });
 } finally {
