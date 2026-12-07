@@ -345,6 +345,39 @@ describe("pane input and capture", () => {
     });
   });
 
+  test("looks up multiline literals against the padding tmux actually returned", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = await server.newSession({
+        name: "locator-wrap",
+        width: 16,
+        height: 6,
+        shellCommand: "stty -echo; printf 'left  \\nright\\n'; read -r hold",
+      });
+      const pane = session.panes.one();
+      await captureUntil(pane, (lines) => lines.includes("right"));
+      expect((await pane.locateText("left\nright")).status).toBe("unique");
+      const joined = await pane.locateText("left\nright", { joinWrapped: true });
+      expect(joined.status).toBe("missing");
+      expect(joined.observation.lines[0]).toBe("left  ");
+      expect((await pane.locateText("left  \nright", { joinWrapped: true })).status).toBe("unique");
+    });
+  }, 40_000);
+
+  test("attributes a retained text location after its pane disappears", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const pane = await (await server.snapshot()).panes.one().split({ shellCommand: "cat" });
+      const located = await pane.locateText("not-present");
+      expect(located.status).toBe("missing");
+      expect(located.observation.target.id).toBe(pane.id);
+      await pane.kill();
+      expect(located.observation.lines).toEqual([]);
+      expect(Object.isFrozen(located.observation)).toBe(true);
+      await expect(pane.locateText("not-present")).rejects.toBeInstanceOf(TmuxCommandError);
+      expect(await server.isAlive()).toBe(true);
+    });
+  });
   test("sends literal text and captures it back", async () => {
     await withServer(async (fixture) => {
       const pane = (await serverFor(fixture).snapshot()).panes.one();

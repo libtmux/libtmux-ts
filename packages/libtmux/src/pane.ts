@@ -28,6 +28,7 @@ import {
   captureGridBounded,
 } from "./_internal/operations/pane_io.js";
 import { runPaneShell } from "./_internal/operations/pane_shell.js";
+import { locatePaneText } from "./_internal/operations/pane_text.js";
 import {
   waitForPaneCommand,
   waitForPaneExit,
@@ -73,6 +74,8 @@ import type {
   BoundedCaptureOptions,
   BoundedGridCapture,
   CaptureOptions,
+  LocateTextOptions,
+  TextLocatorResult,
   ChooseTreeOptions,
   CmdOptions,
   CommandWaitOptions,
@@ -515,6 +518,25 @@ export class Pane {
    */
   waitForStable(options: PaneStabilityOptions): Promise<PaneStability> {
     return waitForPaneStability(this, options);
+  }
+
+  /**
+   * Locate a literal in one retained capture, including overlapping matches.
+   *
+   * Offsets count UTF-16 code units in capture lines joined with LF, without
+   * normalization. Line indices refer to those returned lines, including when
+   * joinWrapped changes their shape. A retained result never follows redraws.
+   *
+   * ```ts
+   * const located = await pane.locateText("ready");
+   * if (located.status === "unique") located.match.startUtf16;
+   * ```
+   *
+   * @throws TypeError for an empty literal or invalid positive integer limits.
+   * @throws RangeError when the literal or captured text exceeds maxTextCodeUnits.
+   */
+  locateText(literal: string, options?: LocateTextOptions): Promise<TextLocatorResult> {
+    return locatePaneText(this, literal, options);
   }
 
   /**
