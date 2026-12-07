@@ -40,6 +40,12 @@ A pane that has printed nothing answers with nothing rather than with blanks.
 until it contains the requested line. The stream ends when the example
 returns or its deadline expires.
 
+On tmux 3.8 or newer, `readPaneHistory` uses `pane.captureRows` to read
+physical rows. It converts recorded history-entry times to UTC and skips
+rows with no recorded time. The timestamp reflects when tmux moved the row to
+scrollback. The program may have written the row earlier, and the capture may
+happen much later.
+
 ## Where to go next
 
 [`../agent/`](../agent/README.md) waits for a pane to print something before

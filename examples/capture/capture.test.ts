@@ -2,8 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { Server } from "../../packages/libtmux/src/server.js";
 import * as release from "../../packages/libtmux/tests/support/tmux_release.js";
 import { arenaEvidence, arenaReset, arenaRoute, arenaServer } from "../test-support/arena.js";
-import { withServer } from "../test-support/with-server.js";
-import { moveTextThroughABuffer, readPane, waitForScreenMarker } from "./capture.js";
+import { runsPrograms, withServer } from "../test-support/with-server.js";
+import {
+  moveTextThroughABuffer,
+  readPane,
+  readPaneHistory,
+  waitForScreenMarker,
+} from "./capture.js";
 
 const ARTIFACT = "typescript-capture";
 const SESSION_NAMES = ["capture"];
@@ -85,6 +90,31 @@ describe("capture", () => {
         });
 
         await exerciseCapture(server);
+      });
+    },
+    60_000,
+  );
+
+  test.skipIf(!runsPrograms)(
+    "reports when a line reached scrollback",
+    async () => {
+      await withServer(async (fixture) => {
+        const server = new Server({
+          environment: fixture.controllerEnvironment,
+          socketPath: fixture.socketPath,
+          tmuxBin: fixture.tmuxExecutable,
+        });
+
+        const { activePane: pane } = await server.newSession({
+          name: "capture-history",
+          height: 2,
+          shellCommand: "printf 'history-marker\\nsecond\\nvisible-marker'; sleep 30",
+        });
+        if (pane === undefined) throw new Error("a new session has one pane");
+        await pane.waitForText("visible-marker", { timeoutMs: 5_000 });
+        const [first] = await readPaneHistory(pane);
+        expect(first?.text).toBe("history-marker");
+        expect(Date.parse(first?.time ?? "")).toBeLessThanOrEqual(Date.now());
       });
     },
     60_000,
