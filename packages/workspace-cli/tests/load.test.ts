@@ -1077,6 +1077,16 @@ test("native load sets environment before commands and preserves existing sessio
   await fixture(async (server, root, run) => {
     const marker = join(root, "marker");
     const config = join(root, "workspace.json");
+    const release = join(root, "release-prompt");
+    const keeper = (await server.sessions()).one({ name: "fixture" });
+    // Keep the private pane's prompt quiet until the CLI has sent its startup command.
+    await server.setEnvironment("LIBTMUX_TEST_PROMPT_RELEASE", release);
+    await server.setGlobalOption("session", "default-shell", "/bin/bash");
+    await server.setGlobalOption(
+      "session",
+      "default-command",
+      'while [ ! -f "$LIBTMUX_TEST_PROMPT_RELEASE" ]; do sleep 0.02; done; exec /bin/bash --noprofile --norc -i',
+    );
     await writeFile(
       config,
       JSON.stringify({
@@ -1087,7 +1097,12 @@ test("native load sets environment before commands and preserves existing sessio
           {
             window_name: "editor",
             window_index: 4,
-            panes: [{ shell_command: `printf '%s' "$WORKSPACE_TEST_VALUE" > '${marker}'` }, null],
+            panes: [
+              {
+                shell_command: `printf '%s' "$WORKSPACE_TEST_VALUE" > '${marker}.tmp' && mv '${marker}.tmp' '${marker}'`,
+              },
+              null,
+            ],
           },
           { window_name: "logs", panes: ["blank"] },
         ],
@@ -1095,27 +1110,46 @@ test("native load sets environment before commands and preserves existing sessio
     );
     const first = await run(["load", config, "-d", "--json"]);
     expect(first.code).toBe(0);
-    expect(first.stderr).toBe("");
     expect(JSON.parse(first.stdout)).toMatchObject({
       schema_version: 1,
       command: "load",
       status: "ok",
     });
     const created = (await server.snapshot()).sessions.one({ name: "local-cli" });
+    const editor = created.windows.one({ name: "editor" });
     expect(created.windows.length).toBe(2);
-    expect(created.windows.one({ name: "editor" }).panes.length).toBe(2);
-    expect(Number(created.windows.one({ name: "editor" }).index)).toBe(4);
+    expect(editor.panes.length).toBe(2);
+    expect(Number(editor.index)).toBe(4);
+    expect(
+      first.stderr
+        .trimEnd()
+        .split("\n")
+        .map((line) => JSON.parse(line)),
+    ).toEqual([
+      {
+        schema_version: 1,
+        event: "warning",
+        level: "warning",
+        input_index: 0,
+        pane_id: editor.panes.at(0)!.id,
+        message: "Pane readiness timed out; sending commands",
+        time: expect.any(String),
+      },
+    ]);
+    expect(await Bun.file(marker).exists()).toBe(false);
+    await writeFile(release, "");
     const deadline = Date.now() + 10_000;
     // eslint-disable-next-line no-await-in-loop -- Poll the command side effect until its deadline.
     while (Date.now() < deadline && !(await Bun.file(marker).exists())) await Bun.sleep(20);
     if (!(await Bun.file(marker).exists()))
       throw new Error(
-        `Command did not run: ${JSON.stringify(await created.windows.one({ name: "editor" }).panes.at(0)!.capture())}`,
+        `Command did not run: ${JSON.stringify(await editor.panes.at(0)!.capture())}`,
       );
     expect(await readFile(marker, "utf8")).toBe("ready");
     await created.newWindow({ name: "extra" });
     expect((await run(["load", config, "-d", "--json"])).code).toBe(0);
     expect((await server.snapshot()).sessions.one({ name: "local-cli" }).windows.length).toBe(3);
+    expect((await server.sessions()).one({ name: "fixture" }).id).toBe(keeper.id);
   });
 });
 
