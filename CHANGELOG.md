@@ -135,6 +135,10 @@ when a shell prompt arrives before the command's output. (#402)
   cursor reads, and command exit status. The full comparison requires tmux 3.8
   or newer. Older supported releases report the command-completion refusal. (#346)
 
+The generated API reference reads the public root exports, including renamed
+declarations. Deprecated exception aliases carry the deprecation information
+from their declarations. (#195)
+
 ### Development
 
 - Run the quickstart, capture, agent, and workspace examples on a tmux server

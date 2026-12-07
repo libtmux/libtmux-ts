@@ -11,14 +11,17 @@ const DEFAULT_TAIL_BYTES = 256 * 1024;
 /** The wire shape of a cursor returned by {@link PaneTail}. */
 export const PANE_CURSOR_PATTERN: RegExp = /^ltxc1\.[0-9a-f]{32}\.(?:0|[1-9][0-9]*)$/u;
 
+/** Reason a wait for pane tail output returned. */
 export type PaneTailChange = "cancelled" | "changed" | "closed" | "timed_out";
 
+/** Cause that ended a live {@link PaneTail} stream. */
 export type PaneTailEndReason =
   | "closed"
   | "connection_lost"
   | "events_dropped"
   | "topology_changed";
 
+/** Problem preventing a cursor from reading the current tail stream. */
 export type PaneCursorProblem =
   | { readonly kind: "ahead"; readonly bytes: number }
   | { readonly kind: "different_stream" }

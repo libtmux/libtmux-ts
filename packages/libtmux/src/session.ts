@@ -15,7 +15,8 @@ import {
   showResolvedOptions,
   unsetOption,
 } from "./_internal/operations/options.js";
-import { planKill, planNewWindow } from "./_internal/operations/plans.js";
+import { bindPlan } from "./_internal/operations/plan_origin.js";
+import { planKill, planNewWindow, refuseStdin } from "./_internal/operations/plans.js";
 import { runRawCommand } from "./_internal/operations/raw.js";
 import { refreshedHandle } from "./_internal/operations/refreshed.js";
 import { panesOfSession, windowsOfSession } from "./_internal/operations/relations.js";
@@ -25,6 +26,7 @@ import {
   installLiveHandlePrototype,
   liveHandlesEqual,
   liveHandlesShareTmuxId,
+  originForHandle,
   originGraphForHandle,
   runtimeForHandle,
   windowTargetOf,
@@ -40,6 +42,7 @@ import type {
   CmdOptions,
   EnvironmentValue,
   NewWindowOptions,
+  PlanOptions,
   PlannedOperation,
   SetEnvironmentOptions,
   SetHookOptions,
@@ -54,7 +57,8 @@ import type { Window } from "./window.js";
 /** What {@link Session.plan} offers, one entry per mutation it can describe. */
 export interface SessionPlans {
   readonly kill: () => PlannedOperation<void>;
-  readonly newWindow: (options?: NewWindowOptions) => PlannedOperation<Window>;
+  /** @throws TypeError when `options` carries `stdin`, which a plan cannot feed. */
+  readonly newWindow: (options?: PlanOptions<NewWindowOptions>) => PlannedOperation<Window>;
 }
 
 /**
@@ -400,8 +404,11 @@ export class Session {
    */
   get plan(): SessionPlans {
     return {
-      kill: () => planKill("kill-session", this.id),
-      newWindow: (options?: NewWindowOptions) => planNewWindow(this.id, options),
+      kill: () => bindPlan(this, planKill("kill-session", this.id)),
+      newWindow: (options?: PlanOptions<NewWindowOptions>) => {
+        refuseStdin(options, "session.plan.newWindow");
+        return bindPlan(this, planNewWindow(this.id, options));
+      },
     };
   }
 
@@ -447,12 +454,25 @@ export class Session {
   /**
    * Select the last, next, or previous window, or one named by target.
    *
+   * Given a window handle, the selection is guarded: it is refused with a
+   * `LibTmuxError` when that window no longer holds the placement the handle
+   * names. Given an index string such as `"3"` there is no window to compare,
+   * so it selects whatever holds that index and is not guarded.
+   *
    * ```ts
    * await session.selectWindow("next");
    * ```
    */
   selectWindow(target: Window | WindowTarget): Promise<void> {
-    return selectWindowIn(runtimeForHandle(this), this.id, windowTargetOf(this, target));
+    return selectWindowIn(
+      runtimeForHandle(this),
+      this.id,
+      windowTargetOf(this, target),
+      // An index names whatever holds it, so only a window handle can be checked.
+      typeof target === "string"
+        ? undefined
+        : { daemon: originForHandle(target).daemon, windowId: target.id },
+    );
   }
 
   /**

@@ -736,13 +736,22 @@ await server.newSession({ name: "ci", shellCommand: "just watch" });
 Moving and linking windows between sessions:
 
 ```ts
-await window.swapWith(other);
-await other.move({ index: 2, session: "other" });
 await window.link({ session: "other" }); // one window, in two sessions
+await window.swapWith(other);
+// The swap changed both indexes, so read `other` again before addressing it.
+const moved = (await server.snapshot()).windows.one({ id: other.id });
+await moved.move({ index: 40, session: "other" });
 await pane.breakOut();
 await pane.joinTo("other:1");
 await pane.swapWith(otherPane);
 ```
+
+A handle names the placement it was read at, `session:index`, and tmux refuses
+a write when that index now holds another window, with a `LibTmuxError` and no
+change. `refreshed()` refuses the same handle, so read it again from a snapshot.
+`Session.selectWindow` given a window handle is guarded the same way; given an
+index string such as `"3"` it names whatever holds that index and cannot be
+guarded.
 
 ### Handles as targets
 
@@ -1115,6 +1124,39 @@ const lines = await created.capture();
 - Reach for [`cmd`][ref-server-cmd] where you want the id and not the handle:
   `server.cmd("new-window", ["-d", "-P", "-F", "#{window_id}"])` is one
   invocation, and its printed line is a target every other method accepts.
+- A plan belongs to the tmux daemon and socket its handle came from. A
+  `Server` for a different socket rejects it with `TypeError`. A known restart
+  fails validation with `TmuxServerRestartedError`. A guard that discovers a
+  restart during a command gives that cause to `TmuxBatchError`. Another
+  `Server` for the original socket and daemon can run the plan. Copying
+  preserves its origin.
+- A plan builder takes the direct call's options except `stdin`. An object
+  literal that names it is a compile error; a value held in a variable is not
+  checked by the compiler, so the builder also refuses it at run time with
+  `TypeError`.
+- A plan's `signal` and `timeoutMs` bound its own command, and combine with the
+  batch's: either signal abandons the command, and the shorter deadline wins. A
+  plan's `timeoutMs: null` means no deadline of its own and does not relax a
+  deadline the batch names. Every deadline is validated before the first command
+  runs, so `2 ** 40`, `1.5` and `-1` refuse the whole batch. A signal that has
+  already fired stops the batch before that command is sent.
+- Validation throws its own error before any planned command runs. After
+  validation, `TmuxBatchError` reports the failing `phase` (`"command"`,
+  `"snapshot"` or `"resolve"`) and the original `cause`. `applied` counts
+  successful command replies. A timed-out command may still take effect.
+  [Batch failure handling](docs/contracts.md#batching)
+- If tmux restarts after the commands reply, a batch that returns handles
+  rejects with the full `applied` count and a `TmuxServerRestartedError` cause
+  with `delivery: "replied"`.
+- "The same socket" is compared by absolute path with `.`, `..` and doubled or
+  trailing slashes removed. A symbolic link, a relative path, or a `socketName`
+  against the `socketPath` it resolves to compare as different, so a plan
+  crossing between them is refused rather than guessed.
+- A plan assembled from the `argv` of one plan and the `resolve` of another is
+  refused with `TypeError`.
+- A batch whose plans resolve to nothing, such as kills, takes no final
+  snapshot, so killing the last session resolves instead of failing to read a
+  server that is gone.
 
 ### [`Server.pipeline`][ref-server-pipeline]: raw arguments, one result each
 
@@ -1905,8 +1947,8 @@ bounded.tmuxBin;
   [The benchmarks](docs/benchmarks.md) show twelve concurrent creations costing
   the same processes as twelve in order.
 - Waiting for a slot spends the request's own deadline. A request that never
-  gets one raises [`TmuxTransportError`][ref-tmuxtransporterror] with `delivery`
-  of `"not_started"`, the one status a mutation may retry blindly.
+  gets one has a [`TmuxTransportError`][ref-tmuxtransporterror] with `delivery`
+  of `"not_started"`. That command can be retried without duplicating it.
 - `signal` cancels the wait as it cancels the command.
 - An invocation that ends in a wait, such as `wait-for` or a running program's
   start, takes no slot: it holds a client for as long as the wait.
@@ -2106,8 +2148,8 @@ try {
 - A direct command that is cancelled or times out rejects with
   [`TmuxTransportError`][ref-tmuxtransporterror]. `delivery` says how far the
   command got and `abort(reason)` preserves `reason` as the transport error's
-  `cause`. See the
-  [batch contract](docs/contracts.md#batching) before retrying a group of plans.
+  `cause`. Batch cancellation keeps that error in `TmuxBatchError.cause`.
+  [Batch failure handling](docs/contracts.md#batching)
 - The default applies to every command, including the version probe and the
   reads behind `snapshot()`.
 - It does not apply to a popup, a menu, a prompt, a confirmation,
@@ -2229,8 +2271,8 @@ also answer `undefined`:
 
 ## Errors
 
-A failing call raises a typed error you can branch on without parsing a
-message. The [errors topic][topic-errors] describes the whole family.
+Check the error type to decide how to handle a failed call. The
+[errors topic][topic-errors] covers the error classes.
 
 ### [`TmuxCommandError`][ref-tmuxcommanderror]: tmux said no
 
@@ -2285,8 +2327,9 @@ try {
   duplicating the command. A timeout after dispatch may be `"indeterminate"`
   because tmux could have applied the change.
 - A timeout from a direct [`snapshot()`][ref-server-snapshot] or `kill()`
-  surfaces as `TmuxTransportError`. For a failed batch, check which changes tmux
-  applied before retrying. [Batch recovery](docs/contracts.md#batching)
+  surfaces as `TmuxTransportError`. A batch exposes it through
+  `TmuxBatchError.cause` and reports the acknowledged replies.
+  [Batch failure handling](docs/contracts.md#batching)
 
 ### [`TmuxServerRestartedError`][ref-tmuxserverrestartederror]: the daemon is gone
 

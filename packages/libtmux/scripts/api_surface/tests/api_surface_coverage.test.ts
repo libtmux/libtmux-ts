@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as index from "../../../src/index.js";
 import { runTypeScriptApi } from "../../../tests/support/typescript_api.js";
@@ -8,6 +11,8 @@ import {
   requireSymbolExamples,
   readApiSurface,
   readRootApiSurface,
+  readRootExports,
+  rootExportNames,
   type ApiDeclaration,
   type PublicMember,
 } from "../api_surface.js";
@@ -99,6 +104,101 @@ async function rootExports(): Promise<RootExports> {
   return JSON.parse(stdout) as RootExports;
 }
 
+describe("root export derivation", () => {
+  test("follows named re-exports, with aliases, type markers and comments", () => {
+    const source = [
+      '// export * from "./comment.js";',
+      "/* export const hidden = 1; */",
+      'export { A, type B as C } from "./a.js";',
+      "export type {",
+      "  D,",
+      '} from "./d.js";',
+    ].join("\n");
+    expect(rootExportNames(source)).toEqual([
+      { declaredName: "A", from: "./a.js", name: "A" },
+      { declaredName: "B", from: "./a.js", name: "C" },
+      { declaredName: "D", from: "./d.js", name: "D" },
+    ]);
+  });
+
+  test.each([
+    'export * from "./all.js";',
+    'export * as ns from "./all.js";',
+    'export type * from "./all.js";',
+    "export { local };",
+    "export const answer = 42;",
+    "export function make() {}",
+    "export default class {}",
+    "export type Local = string;",
+  ])("refuses %s instead of dropping it", (statement) => {
+    const source = `export { A } from "./a.js";\n${statement}\n`;
+    expect(() => rootExportNames(source)).toThrow(/cannot trace/u);
+  });
+
+  test("reads the real root without refusing it", async () => {
+    const names = rootExportNames(
+      await readFile(fileURLToPath(new URL("../../../src/index.ts", import.meta.url)), "utf8"),
+    );
+    expect(names.length).toBeGreaterThan(50);
+  });
+
+  test("renders a renamed root export from its original declaration", async () => {
+    const root = await mkdtemp(join(tmpdir(), "ltx-api-alias-"));
+    try {
+      await mkdir(join(root, "src"));
+      await writeFile(
+        join(root, "src/index.ts"),
+        'export { boundary as paneBoundary, describePane as inspectPane, type Value as Boundary } from "./native.js";\n',
+      );
+      await writeFile(
+        join(root, "src/native.ts"),
+        [
+          "/**",
+          " * Holds the pane boundary.",
+          " *",
+          " * ```ts",
+          ' * import { paneBoundary } from "libtmux";',
+          " * paneBoundary;",
+          " * ```",
+          " */",
+          "export const boundary: number = 2;",
+          "",
+          "/** A boundary value. */",
+          "export type Value = number;",
+          "",
+          "/**",
+          " * Read the value at {@link paneBoundary} as {@link Boundary}.",
+          " */",
+          "export function describePane(value: number): number {",
+          "  return value;",
+          "}",
+        ].join("\n"),
+      );
+      const exports = await readRootExports(root);
+      expect(exports).toContainEqual(
+        expect.objectContaining({
+          declaredName: "boundary",
+          file: "src/native.ts",
+          name: "paneBoundary",
+          summary: "Holds the pane boundary.",
+        }),
+      );
+      const declarations = await readRootApiSurface(root);
+      const { renderApiReference } = await import("../../generate-api-docs.js");
+      const reference = renderApiReference([], declarations, exports);
+      expect(reference).toContain("### `paneBoundary`");
+      expect(reference).toContain("const paneBoundary: number;");
+      expect(reference).toContain('import { paneBoundary } from "libtmux";');
+      expect(reference).toContain("function inspectPane(value: number): number;");
+      expect(reference).toContain(
+        "Read the value at [`paneBoundary`](#paneboundary) as `Boundary`.",
+      );
+    } finally {
+      await rm(root, { force: true, recursive: true });
+    }
+  });
+});
+
 describe("api surface coverage", () => {
   test("rejects every public member missing an example", () => {
     const member = (example: string | undefined): PublicMember => ({
@@ -189,6 +289,22 @@ describe("api surface coverage", () => {
     expect(handles.filter((name) => !parsed.has(name))).toEqual([]);
   });
 
+  test("uses the exported result tuple in the batch signature", async () => {
+    const server = (await readApiSurface()).find((entry) => entry.name === "Server");
+    const batch = server?.members.find(({ name }) => name === "batch");
+    const tuple = (await readRootApiSurface()).find((entry) => entry.name === "BatchResults");
+
+    expect(batch?.signature).toEndWith(": Promise<BatchResults<T>>");
+    expect(tuple?.kind).toBe("type");
+    expect(tuple?.signatures).toEqual([
+      [
+        "type BatchResults<Plans extends readonly PlannedOperation<unknown>[]> = {",
+        "  -readonly [K in keyof Plans]: Plans[K] extends PlannedOperation<infer R> ? R : never;",
+        "};",
+      ].join("\n"),
+    ]);
+  });
+
   test("keeps every root overload and omits its implementation", async () => {
     const splitSize = (await readRootApiSurface()).find((entry) => entry.name === "splitSize");
 
@@ -214,4 +330,44 @@ describe("api surface coverage", () => {
     expect(exported.types.filter((name) => typeNames.includes(name))).toEqual(typeNames);
     expect(exported.values.filter((name) => functionNames.includes(name))).toEqual(functionNames);
   }, 30_000);
+
+  test("the reference lists every name the root module exports", async () => {
+    const exported = await rootExports();
+    const read = (await readRootExports()).map((entry) => entry.name).sort();
+    // Cross-checked against the compiler's reading of the root, so the reader
+    // cannot lose a name and agree with itself.
+    expect(read).toEqual([...exported.types, ...exported.values].sort());
+    expect(read).toContain("compileBoundedRegex");
+    expect(read).toContain("assertSupportedTmux");
+    expect(read).toContain("MINIMUM_TMUX");
+
+    const reference = await readFile(
+      fileURLToPath(new URL("../../../docs/api.md", import.meta.url)),
+      "utf8",
+    );
+    const missing = read.filter(
+      (name) => !reference.includes(`\`${name}\``) && !reference.includes(`## ${name}\n`),
+    );
+    expect(missing).toEqual([]);
+  }, 30_000);
+
+  test("refuses a root export with no declaration or no doc comment", async () => {
+    const root = await mkdtemp(join(tmpdir(), "ltx-api-surface-"));
+    try {
+      await mkdir(join(root, "src"));
+      await writeFile(
+        join(root, "src/index.ts"),
+        'export { documented, bare } from "./a.js";\nexport { missing } from "./a.js";\n',
+      );
+      await writeFile(
+        join(root, "src/a.ts"),
+        "/** Does a thing. */\nexport function documented(): void {}\nexport function bare(): void {}\n",
+      );
+      await expect(readRootExports(root)).rejects.toThrow(
+        /bare: no doc comment[^]*missing: no declaration/u,
+      );
+    } finally {
+      await rm(root, { force: true, recursive: true });
+    }
+  });
 });
