@@ -76,6 +76,9 @@ test("loss starts a new epoch, copies decoded text and preserves the error that 
       return lost;
     },
     async ready() {},
+    async armTextMatch() {
+      return Promise.reject(new Error("unused"));
+    },
     async close() {
       closes++;
     },
@@ -137,6 +140,9 @@ test("closing a subscription preserves its last reported queue loss", async () =
   const stream: import("../../src/types.js").TmuxEventStream = {
     dropped: 3,
     async ready() {},
+    async armTextMatch() {
+      return Promise.reject(new Error("unused"));
+    },
     async close() {
       closeSource();
     },
