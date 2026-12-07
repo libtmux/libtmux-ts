@@ -1,5 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import {
+  createSourceFile,
+  isClassDeclaration,
+  isPropertyDeclaration,
+  ScriptTarget,
+} from "typescript-floor";
 import { packageRoot } from "../package_root.js";
 
 /**
@@ -21,6 +27,7 @@ export const SOURCES = [
   "src/pane_set.ts",
   "src/pane_tail.ts",
   "src/program.ts",
+  "src/activity_journal.ts",
   "src/client.ts",
   "src/selection.ts",
 ];
@@ -178,16 +185,32 @@ function readDoc(block: readonly string[]): { example: string | undefined; prose
   };
 }
 
+function fieldSignature(signature: string): string {
+  // A field's type can itself contain an equals sign in a generic default.
+  const source = createSourceFile(
+    "api-property.ts",
+    `class Signature {\n${signature}\n}`,
+    ScriptTarget.Latest,
+  );
+  const [entry] = source.statements;
+  if (entry === undefined || !isClassDeclaration(entry)) return signature;
+  const [field] = entry.members;
+  if (field === undefined || !isPropertyDeclaration(field) || field.type === undefined)
+    return signature;
+
+  return source.text.slice(field.getStart(source), field.type.end);
+}
+
 /** The declaration as written, gathered across lines and stripped of its body. */
-function signatureAt(lines: readonly string[], index: number): string {
+function signatureAt(lines: readonly string[], index: number, property: boolean): string {
   const collected: string[] = [];
   for (let at = index; at < lines.length && at < index + 12; at += 1) {
     const line = lines[at] ?? "";
     collected.push(line.trim());
     if (/[{;]\s*$/u.test(line)) break;
   }
-  return collected
-    .join(" ")
+  const signature = collected.join("\n");
+  return (property && signature.includes("=") ? fieldSignature(signature) : signature)
     .replace(/\s*\{\s*$/u, "")
     .replace(/;$/u, "")
     .replace(/\s+/gu, " ")
@@ -372,7 +395,7 @@ export function classesOf(source: string, file: string): readonly ApiClass[] {
       line: index + 1,
       name,
       prose: read.prose,
-      signature: signatureAt(lines, index),
+      signature: signatureAt(lines, index, isReadonlyField),
     });
   }
   return classes.map((entry) => Object.assign({}, entry, { file }));
