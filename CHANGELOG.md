@@ -72,6 +72,9 @@ packed tarballs. (#274)
   Packing requires a nonempty core changelog section for the tagged version.
   (#306)
 
+The pane-output example test waits for its control client to attach before the
+writer emits the marker. (#291)
+
 The Linux Bun checks now allow 35 minutes for runner setup and package tests.
 (#309)
 
