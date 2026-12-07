@@ -3,7 +3,7 @@ import { Server } from "../../packages/libtmux/src/server.js";
 import * as release from "../../packages/libtmux/tests/support/tmux_release.js";
 import { arenaEvidence, arenaReset, arenaRoute, arenaServer } from "../test-support/arena.js";
 import { withServer } from "../test-support/with-server.js";
-import { moveTextThroughABuffer, readPane } from "./capture.js";
+import { moveTextThroughABuffer, readPane, waitForScreenMarker } from "./capture.js";
 
 const ARTIFACT = "typescript-capture";
 const SESSION_NAMES = ["capture"];
@@ -89,4 +89,22 @@ describe("capture", () => {
     },
     60_000,
   );
+
+  test("streams the screen as a build prints its completion line", async () => {
+    await withServer(async (fixture) => {
+      const server = new Server({
+        environment: fixture.controllerEnvironment,
+        socketPath: fixture.socketPath,
+        tmuxBin: fixture.tmuxExecutable,
+      });
+      const { activePane: pane } = await server.newSession({
+        name: "build-screen",
+        shellCommand: "stty -echo; exec cat",
+      });
+      if (pane === undefined) throw new Error("a new session has one pane");
+      const pending = waitForScreenMarker(pane, "build complete");
+      await pane.sendKeys("build complete", { literal: true });
+      expect((await pending).lines).toContain("build complete");
+    });
+  }, 60_000);
 });

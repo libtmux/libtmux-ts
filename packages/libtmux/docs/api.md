@@ -2614,7 +2614,7 @@ window.sameTmuxIdAs(other);
 
 ## Pane
 
-[`server`](#paneserver) · [`window`](#panewindow) · [`session`](#panesession) · [`showHooks`](#paneshowhooks) · [`setHook`](#panesethook) · [`unsetHook`](#paneunsethook) · [`showOptions`](#paneshowoptions) · [`showResolvedOptions`](#paneshowresolvedoptions) · [`setOption`](#panesetoption) · [`unsetOption`](#paneunsetoption) · [`split`](#panesplit) · [`kill`](#panekill) · [`killIfWindowUnshared`](#panekillifwindowunshared) · [`plan`](#paneplan) · [`sendKeys`](#panesendkeys) · [`capture`](#panecapture) · [`captureBounded`](#panecapturebounded) · [`waitForStable`](#panewaitforstable) · [`locateText`](#panelocatetext) · [`waitForCapture`](#panewaitforcapture) · [`waitForExit`](#panewaitforexit) · [`runCommand`](#paneruncommand) · [`waitForCommand`](#panewaitforcommand) · [`waitForText`](#panewaitfortext) · [`clearHistory`](#paneclearhistory) · [`resize`](#paneresize) · [`zoom`](#panezoom) · [`unzoom`](#paneunzoom) · [`swapWith`](#paneswapwith) · [`select`](#paneselect) · [`setTitle`](#panesettitle) · [`pasteBuffer`](#panepastebuffer) · [`refreshed`](#panerefreshed) · [`displayMessage`](#panedisplaymessage) · [`respawn`](#panerespawn) · [`pipeTo`](#panepipeto) · [`breakOut`](#panebreakout) · [`joinTo`](#panejointo) · [`enterCopyMode`](#paneentercopymode) · [`exitCopyMode`](#paneexitcopymode) · [`displayPopup`](#panedisplaypopup) · [`displayMenu`](#panedisplaymenu) · [`chooseTree`](#panechoosetree) · [`chooseBuffer`](#panechoosebuffer) · [`findWindow`](#panefindwindow) · [`sendPrefix`](#panesendprefix) · [`customizeMode`](#panecustomizemode) · [`cmd`](#panecmd) · [`sameTmuxIdAs`](#panesametmuxidas)
+[`server`](#paneserver) · [`window`](#panewindow) · [`session`](#panesession) · [`showHooks`](#paneshowhooks) · [`setHook`](#panesethook) · [`unsetHook`](#paneunsethook) · [`showOptions`](#paneshowoptions) · [`showResolvedOptions`](#paneshowresolvedoptions) · [`setOption`](#panesetoption) · [`unsetOption`](#paneunsetoption) · [`split`](#panesplit) · [`kill`](#panekill) · [`killIfWindowUnshared`](#panekillifwindowunshared) · [`plan`](#paneplan) · [`sendKeys`](#panesendkeys) · [`capture`](#panecapture) · [`captureBounded`](#panecapturebounded) · [`waitForStable`](#panewaitforstable) · [`locateText`](#panelocatetext) · [`waitForCapture`](#panewaitforcapture) · [`watchScreen`](#panewatchscreen) · [`waitForExit`](#panewaitforexit) · [`runCommand`](#paneruncommand) · [`waitForCommand`](#panewaitforcommand) · [`waitForText`](#panewaitfortext) · [`clearHistory`](#paneclearhistory) · [`resize`](#paneresize) · [`zoom`](#panezoom) · [`unzoom`](#paneunzoom) · [`swapWith`](#paneswapwith) · [`select`](#paneselect) · [`setTitle`](#panesettitle) · [`pasteBuffer`](#panepastebuffer) · [`refreshed`](#panerefreshed) · [`displayMessage`](#panedisplaymessage) · [`respawn`](#panerespawn) · [`pipeTo`](#panepipeto) · [`breakOut`](#panebreakout) · [`joinTo`](#panejointo) · [`enterCopyMode`](#paneentercopymode) · [`exitCopyMode`](#paneexitcopymode) · [`displayPopup`](#panedisplaypopup) · [`displayMenu`](#panedisplaymenu) · [`chooseTree`](#panechoosetree) · [`chooseBuffer`](#panechoosebuffer) · [`findWindow`](#panefindwindow) · [`sendPrefix`](#panesendprefix) · [`customizeMode`](#panecustomizemode) · [`cmd`](#panecmd) · [`sameTmuxIdAs`](#panesametmuxidas)
 
 ### Properties
 
@@ -2966,6 +2966,33 @@ holds the last successful capture, if one arrived.
 await pane.sendKeys("printf 'region %s\\n' east");
 const observed = await pane.waitForCapture({ present: "region east" }, { timeoutMs: 5_000 });
 observed.lines;
+```
+
+#### `Pane.watchScreen`
+
+```ts
+watchScreen(options?: WatchPaneScreenOptions): PaneScreenStream
+```
+
+Observe changes in this pane's visible screen.
+
+Every frame contains the full visible text. A stream reads while a
+consumer waits for its next frame. Resize, process replacement and
+recovery after a transport gap begin a new epoch. The daemon identity
+stays bound to the pane this handle represents.
+
+Close the stream or leave its iteration to cancel a pending read.
+Captures can omit changes that occurred between samples. Layout and
+process state can also change between the metadata reads that surround
+a capture.
+
+@throws ObjectNotFoundError if the pane is removed.
+@throws TmuxServerRestartedError if a different daemon takes the socket.
+
+```ts
+await using screens = pane.watchScreen();
+const first = await screens.next();
+if (!first.done) console.log(first.value.lines.join("\n"));
 ```
 
 #### `Pane.waitForExit`

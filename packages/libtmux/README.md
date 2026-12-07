@@ -892,6 +892,17 @@ captured text after a redraw; it never follows later pane state. Offsets count
 UTF-16 code units in capture lines joined with LF. See [text locations](docs/contracts.md#text-locations)
 for bounds, multiline matching and capture provenance.
 
+Use `Pane.watchScreen` when a consumer needs full snapshots of the pane's
+visible text. The initial frame and later geometry, process and reconnect
+resets start a new local epoch. Captures can omit intermediate output.
+Iterator return, scope exit or an abort ends a pending read.
+
+```ts
+await using screens = pane.watchScreen();
+const first = await screens.next();
+if (!first.done) console.log(first.value.lines.join("\n"));
+```
+
 ### [`Pane.enterCopyMode`][ref-pane-entercopymode]: copy mode needs no client
 
 A detached pane enters and leaves copy mode like any other:

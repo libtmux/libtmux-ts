@@ -185,6 +185,9 @@ value. (#172)
   decoding, so a byte-order mark and invalid UTF-8 count at their original size.
   (#299)
 
+`Pane.watchScreen` yields immutable visible text frames and starts a new
+observation epoch after a resize, process change or connection gap. (#320)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`

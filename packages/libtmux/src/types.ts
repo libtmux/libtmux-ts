@@ -1016,6 +1016,47 @@ export interface MenuEntry {
  */
 export type MenuItem = MenuEntry | "separator";
 
+/** The next frame starts a new observation epoch for this reason. */
+export type PaneScreenResetReason =
+  | "initial"
+  | "geometry"
+  | "pane-process"
+  | "reconnect"
+  | "sample-gap";
+
+/** One immutable, text-only observation of a pane's visible screen. */
+export interface PaneScreenFrame {
+  readonly paneId: PaneId;
+  readonly daemon: DaemonIdentity;
+  /** Increases on each reset. */
+  readonly epoch: number;
+  /** Increases among frames emitted by the same stream. */
+  readonly revision: number;
+  readonly width: number;
+  readonly height: number;
+  readonly lines: readonly string[];
+  readonly reset?: PaneScreenResetReason;
+}
+
+/** Poll cadence, cancellation, and retry budget for one pane observer. */
+export interface WatchPaneScreenOptions {
+  /** Time between captures in milliseconds. Defaults to 250. */
+  readonly intervalMs?: number;
+  /** Retry count after a transport loss or inconsistent sample. Defaults to three. */
+  readonly reconnectAttempts?: number;
+  /** Deadline per capture. Defaults to the server's deadline or five seconds. */
+  readonly timeoutMs?: number;
+  readonly signal?: AbortLike;
+}
+
+/** A pull-based stream with one pending read at a time. */
+export interface PaneScreenStream
+  extends AsyncIterableIterator<PaneScreenFrame, undefined>, AsyncDisposable {
+  /** Interrupt the pending read and stop sampling. */
+  close(): Promise<void>;
+  return(): Promise<IteratorResult<PaneScreenFrame, undefined>>;
+}
+
 /**
  * What the interactive chooser shows and what selecting a row runs.
  *
