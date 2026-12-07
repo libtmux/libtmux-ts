@@ -106,6 +106,9 @@ version refusal on older servers and executes programs on tmux 3.8 and newer.
 The CLI tests cover a successful workspace load that warns while its shell is
 still starting. (#300)
 
+The MCP agent example follows a pane cursor across separate output chunks
+when a shell prompt arrives before the command's output. (#402)
+
 ### Development
 
 - Run the quickstart, capture, agent, and workspace examples on a tmux server

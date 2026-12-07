@@ -40,11 +40,20 @@ describe("mcp-agent", () => {
           const failed = await runAndCheck(client, paneId, "exit 3");
           expect(failed.exitStatus).toBe(3);
 
-          // And a repeated read is charged only for what is new.
+          // A cursor can deliver the shell prompt before the command output.
           const next = await watchPane(client, paneId);
-          await runAndCheck(client, paneId, "echo delta");
-          const delta = await next(5_000);
-          expect(delta.text).toContain("delta");
+          await runAndCheck(client, paneId, "printf '%s%s\\n' de lta");
+          const deadline = performance.now() + 5_000;
+          let remaining = 5_000;
+          let text = "";
+          while (remaining > 0) {
+            // eslint-disable-next-line no-await-in-loop -- advance the cursor.
+            const chunk = await next(remaining);
+            text += chunk.text;
+            if (text.includes("delta") || chunk.cursor === null) break;
+            remaining = Math.ceil(deadline - performance.now());
+          }
+          expect(text).toContain("delta");
         },
         () => client.close(),
       );
