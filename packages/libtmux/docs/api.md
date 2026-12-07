@@ -3477,7 +3477,7 @@ with `LibTmuxError`, and a pane removed from outside with
 
 Requires tmux 3.8 or newer.
 
-[`pane`](#programpane) · [`sessionName`](#programsessionname) · [`wait`](#programwait) · [`output`](#programoutput) · [`stream`](#programstream) · [`kill`](#programkill) · [`[Symbol.asyncDispose]`](#programsymbolasyncdispose)
+[`pane`](#programpane) · [`sessionName`](#programsessionname) · [`wait`](#programwait) · [`output`](#programoutput) · [`stream`](#programstream) · [`streamBytes`](#programstreambytes) · [`kill`](#programkill) · [`[Symbol.asyncDispose]`](#programsymbolasyncdispose)
 
 ### Properties
 
@@ -3572,6 +3572,35 @@ await using program = await server.spawn(["seq", "1", "3"], { stream: true });
 let text = "";
 for await (const chunk of program.stream()) text += chunk;
 text; // "1\r\n2\r\n3\r\n"
+```
+
+#### `Program.streamBytes`
+
+```ts
+streamBytes(options?: ProgramStreamOptions): AsyncGenerator<Uint8Array, void, undefined>
+```
+
+Read the copied terminal bytes in order, including the program's final write.
+
+Needs `stream: true` at spawn. Chunks have their own buffers and can be
+kept or modified. Terminal processing can change writes, for example by
+adding CR to a line ending. Each call reads from the start. Leaving early
+or aborting closes that reader, and the program runs on.
+
+@throws `TypeError` if spawned without `stream: true`.
+@throws `StreamLimitError` after yielding the prefix if output exceeds `maxStreamBytes`.
+@throws `OutputLostError` if the end of the output cannot be verified.
+@throws `ProgramStartError` if the program never started.
+@throws `ObjectNotFoundError` if the pane is removed.
+@throws `LibTmuxError` if the program is killed through its handle.
+@throws `TmuxTransportError` of kind `cancelled` if aborted.
+
+```ts
+const argv = ["printf", "hello"];
+await using program = await server.spawn(argv, { stream: true });
+for await (const chunk of program.streamBytes()) {
+  console.log(chunk.byteLength);
+}
 ```
 
 #### `Program.kill`
