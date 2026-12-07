@@ -89,6 +89,9 @@ its launch response.
 The Node control-mode fixture uses a shorter socket path and reports child
 startup errors while waiting for its readiness marker. (#329)
 
+The MCP input-contract tests wait for the framed script to appear before
+checking its permissions and location. (#297)
+
 ### Examples
 
 `examples/quickstart/quickstart.ts` runs directly on Bun and on Node 22.18 or
