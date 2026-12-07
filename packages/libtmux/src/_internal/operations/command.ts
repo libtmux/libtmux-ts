@@ -13,7 +13,7 @@ import { parseTmuxVersion } from "../runtime/tmux_version.js";
 import { executableProbe, executableVersion, requireCoreVersion } from "../support/versions.js";
 import { reachesUnboundedCommand } from "../transport/bounded_transport.js";
 import { carriesTmuxId } from "../transport/daemon_guard.js";
-import type { RawCommandResult } from "../transport/types.js";
+import type { CommandScheduling, RawCommandResult } from "../transport/types.js";
 import { adaptRawResult, prepareCommandRequest, prepareInvocationRequest } from "./request.js";
 
 /** Encode a literal for a tmux argument that expands formats. */
@@ -157,6 +157,7 @@ export async function runCommandsResult(
   runtime: RuntimeContext,
   commands: readonly (readonly string[])[],
   options: PinnedCommandOptions = {},
+  scheduling?: CommandScheduling,
 ): Promise<CommandResult> {
   const { timeoutMs, ...rest } = options;
   const deadline = deadlineFor(runtime, commands, timeoutMs);
@@ -170,6 +171,7 @@ export async function runCommandsResult(
         ...(daemon === undefined ? {} : { daemonGuard: daemon }),
         ...(deadline === undefined ? {} : { timeoutMs: deadline }),
       }),
+      scheduling,
     );
   } catch (error) {
     if (error instanceof TmuxServerRestartedError) observeDaemonRefusal(runtime, daemon);

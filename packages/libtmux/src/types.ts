@@ -12,7 +12,9 @@ import {
   type PaneIdInput,
   type SafeInteger,
   type SessionId,
+  type SessionIdInput,
   type WindowId,
+  type WindowIdInput,
 } from "./common.js";
 import type {
   OptionScope as OptionScopeValue,
@@ -42,9 +44,11 @@ export type CapabilityId =
   | "capture-history-time"
   | "clipboard-query"
   | "control-mode"
+  | "format-monitor"
   | "layout-json"
   | "layout-mirrored-main"
   | "layout-without-checksum"
+  | "native-events"
   | "pane-wait"
   | "program-run";
 
@@ -1280,6 +1284,115 @@ export function hookNames<Scope extends HookScope>(
   version: TmuxVersion | string,
 ): readonly NativeHookName<Scope>[] {
   return nativeHookNames(scope, version);
+}
+
+/** An application event name accepted by tmux's `set-hook -E`. */
+export type UserEventName = `@${string}`;
+
+/** The native filter and deadline for a one-shot event wait. */
+export interface EventWaitOptions extends Pick<CommandOptions, "signal" | "timeoutMs"> {
+  /** A tmux format evaluated against the event. A false answer leaves the waiter armed. */
+  readonly filter?: string;
+  /** Use line fields when every value fits on one line. Defaults to raw lines. */
+  readonly payload?: "fields" | "raw";
+}
+
+/** Event output from a completed native wait. */
+export interface HookEvent {
+  readonly name: string;
+  /**
+   * The final sorted block of fields, including unrecognized keys and empty values.
+   * Use for payloads with one line per value and the same keys in every event.
+   * Multiline values can resemble field boundaries. See `lines` for the wire text.
+   */
+  readonly fields: ReadonlyMap<string, string> | undefined;
+  /** The lines tmux printed, including any events the native filter rejected. */
+  readonly lines: readonly string[];
+}
+
+/** A single native event waiter registered on the daemon. */
+export interface ArmedEventWait extends AsyncDisposable {
+  /**
+   * Resolves with the native waiter reply. A matched event normally ends the
+   * wait. A force-wake can return earlier rejected events. Cancellation
+   * rejects with a transport error.
+   */
+  readonly result: Promise<HookEvent>;
+  /** Cancel the pending wait and wait for its transport to close. */
+  close(): Promise<void>;
+}
+
+/** The target whose tmux identity becomes the user event's payload. */
+export interface EventFireOptions extends Omit<CommandOptions, "stdin"> {
+  /** Omit to use tmux's current target. */
+  readonly target?: PaneIdInput | WindowIdInput | SessionIdInput;
+}
+
+/** The hook table that stores a monitor. */
+export type FormatMonitorScope =
+  | { readonly scope: "server" }
+  | { readonly scope: "session"; readonly target: SessionIdInput }
+  | { readonly scope: "window"; readonly target: WindowIdInput }
+  | { readonly scope: "pane"; readonly target: PaneIdInput };
+
+/** The target whose format tmux samples in the scope's session context. */
+export type FormatMonitorTarget =
+  | "session"
+  | "panes"
+  | "windows"
+  | { readonly pane: PaneIdInput }
+  | { readonly window: WindowIdInput };
+
+/** The expression to sample, and whether all changes or only true changes fire. */
+export interface FormatMonitorDefinition {
+  readonly format: string;
+  readonly target: FormatMonitorTarget;
+  /** In true mode an empty string and `"0"` do not fire. */
+  readonly when?: "change" | "true";
+}
+
+/** Register a format monitor in a hook table. Defaults to the global session table. */
+export interface CreateFormatMonitorOptions
+  extends FormatMonitorDefinition, Omit<CommandOptions, "stdin"> {
+  readonly at?: FormatMonitorScope;
+}
+
+/** One stored monitor, including monitors created by other tools. */
+export interface FormatMonitorInfo {
+  readonly name: UserEventName;
+  readonly format: string;
+  readonly target: FormatMonitorTarget;
+  /** Undefined when tmux cannot report which rule was used for a borrowed monitor. */
+  readonly when?: "change" | "true";
+  /** Number of samples that caused tmux to fire this monitor's event. */
+  readonly fireCount: number;
+}
+
+/** The previous and new sample with tmux's target attribution. */
+export interface FormatMonitorChange {
+  readonly last: string;
+  readonly value: string;
+  readonly pane?: PaneId;
+  readonly session?: SessionId;
+  readonly window?: WindowId;
+  readonly windowIndex?: number;
+}
+
+/** A one-shot wait for a sampled change on an owned monitor. */
+export interface ArmedMonitorWait extends AsyncDisposable {
+  readonly result: Promise<FormatMonitorChange>;
+  close(): Promise<void>;
+}
+
+/** One monitor in the connected tmux daemon, owned by its creator. */
+export interface FormatMonitor extends AsyncDisposable {
+  readonly name: UserEventName;
+  /** Register a wait before making the change to observe. */
+  arm(options?: Pick<CommandOptions, "signal" | "timeoutMs">): Promise<ArmedMonitorWait>;
+  /** Replace the definition at the same scope and start a new sample baseline. */
+  replace(definition: FormatMonitorDefinition): Promise<void>;
+  /** Cancel its waits and remove the monitor. Safe to call more than once. */
+  close(): Promise<void>;
 }
 
 /**

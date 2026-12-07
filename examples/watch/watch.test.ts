@@ -14,14 +14,16 @@ import {
 import { Server } from "../../packages/libtmux/src/server.js";
 import * as proxy from "../../packages/libtmux/tests/support/fake_tmux.js";
 import * as release from "../../packages/libtmux/tests/support/tmux_release.js";
-import { withServer } from "../test-support/with-server.js";
+import { runsPrograms, withServer } from "../test-support/with-server.js";
 import { rawOutputRecords } from "./record-bytes.js";
 import {
+  announceBuildReady,
   collectPaneOutput,
   readOutputUnderBackpressure,
   stopWaiting,
   watchUntilWindowOpens,
   watchWithBackpressure,
+  watchPanePhase,
 } from "./watch.js";
 
 release.describeControl("watch", () => {
@@ -135,6 +137,45 @@ release.describeControl("watch", () => {
       expect(outcome.onClose).toBe("undefined");
     });
   }, 60_000);
+  test.skipIf(!runsPrograms)(
+    "coordinates controllers with a user event",
+    async () => {
+      await withServer(async (fixture) => {
+        const options = {
+          environment: fixture.controllerEnvironment,
+          socketPath: fixture.socketPath,
+          tmuxBin: fixture.tmuxExecutable,
+        };
+        const reader = new Server(options);
+        const producer = new Server(options);
+        const pane = (await producer.snapshot()).panes.one();
+        expect(await announceBuildReady(reader, pane)).toBe(pane.id);
+      });
+    },
+    60_000,
+  );
+
+  test.skipIf(!runsPrograms)(
+    "observes a worker phase after tmux samples the baseline",
+    async () => {
+      await withServer(async (fixture) => {
+        const server = new Server({
+          environment: fixture.controllerEnvironment,
+          socketPath: fixture.socketPath,
+          tmuxBin: fixture.tmuxExecutable,
+        });
+        const pane = (await server.snapshot()).panes.one();
+        await pane.setOption("@build-phase", "queued");
+        const change = await watchPanePhase(pane, async () => {
+          await new Promise((resolve) => setTimeout(resolve, 1_100));
+          await pane.setOption("@build-phase", "finished");
+        });
+        expect(change).toMatchObject({ pane: pane.id, last: "queued", value: "finished" });
+        expect(await server.showFormatMonitors({ scope: "pane", target: pane.id })).toEqual([]);
+      });
+    },
+    60_000,
+  );
 });
 
 release.testControl(

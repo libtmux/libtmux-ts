@@ -1,6 +1,11 @@
 import type { DeliveryStatus, TmuxInvocationObserver } from "../../common.js";
 import { TmuxTransportError, VersionTooLowError } from "../../errors.js";
-import type { CommandRequest, CommandTransport, RawCommandResult } from "./types.js";
+import type {
+  CommandRequest,
+  CommandScheduling,
+  CommandTransport,
+  RawCommandResult,
+} from "./types.js";
 
 /** How many invocations one server runs at once when nothing says otherwise. */
 export const DEFAULT_MAX_IN_FLIGHT = 16;
@@ -226,8 +231,8 @@ export class BoundedTransport implements CommandTransport {
     }
   }
 
-  execute(request: CommandRequest): Promise<RawCommandResult> {
-    if (waitsOnSomethingElse(request)) return this.#run(request);
+  execute(request: CommandRequest, scheduling?: CommandScheduling): Promise<RawCommandResult> {
+    if (scheduling === "external-wait" || waitsOnSomethingElse(request)) return this.#run(request);
     // Dispatched without suspending when a slot is free, so an uncontended
     // command reaches tmux exactly as it did before there was a ceiling: an
     // await here would put the caller's own synchronous work between the

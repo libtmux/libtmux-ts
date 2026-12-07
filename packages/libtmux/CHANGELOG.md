@@ -195,6 +195,12 @@ observation epoch after a resize, process change or connection gap. (#320)
 with the built-in engine on tmux 3.8 and 3.8a. Large captures yield during
 decoding and can be cancelled after tmux replies. (#323)
 
+`Server.createFormatMonitor` and `Server.showFormatMonitors` inspect and
+manage sampled formats on tmux 3.8 or newer. (#324)
+
+`Server.armEvent` and `Server.fireEvent` coordinate native and application
+events with target attribution on tmux 3.8 or newer. (#324)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`

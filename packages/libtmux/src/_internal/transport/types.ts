@@ -16,7 +16,13 @@ export { TmuxTransportError } from "../../errors.js";
 
 export type CommandRequest = TmuxInvocationRequest;
 export type RawCommandResult = TmuxCommandResult;
-export type CommandTransport = TmuxEngine;
+
+/** An owned wait whose trailing commands only finish the wait protocol. */
+export type CommandScheduling = "external-wait";
+
+export interface CommandTransport extends TmuxEngine {
+  execute(request: CommandRequest, scheduling?: CommandScheduling): Promise<RawCommandResult>;
+}
 
 function snapshotCommand(command: TmuxCommand): TmuxCommand {
   const [name, ...args] = command;
