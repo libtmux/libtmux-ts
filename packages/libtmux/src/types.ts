@@ -683,6 +683,50 @@ export interface CapturedRow {
   readonly text: string;
 }
 
+/** Limits for a diagnostic cell read. */
+export interface CaptureCellsOptions extends CommandOptions {
+  /** Bound the whole export, including history. Defaults to 16,384 and admits at most 65,536 cells. */
+  readonly maxCells?: number;
+}
+
+/** The name and encoded value tmux reports for a grid colour. */
+export interface PaneCellColour {
+  readonly name: string;
+  readonly value: number;
+}
+
+/** OSC 8 hyperlink values from one cell. tmux's ambiguous `NONE` sentinel is retained verbatim. */
+export interface PaneCellLink {
+  readonly uri: string;
+  readonly id: string;
+}
+
+/** A terminal cell sampled from the pane application's grid. Its array offset is its terminal column. */
+export interface PaneCell {
+  readonly glyph: string;
+  /** Columns used by the glyph. A continuation occupies its array column with width zero. */
+  readonly width: number;
+  readonly continuation: boolean;
+  /** The glyph's width extends past the right edge of this sample. */
+  readonly clipped: boolean;
+  readonly flags: number;
+  readonly attributes: number;
+  readonly foreground: PaneCellColour;
+  readonly background: PaneCellColour;
+  readonly underline: PaneCellColour;
+  readonly link: PaneCellLink;
+}
+
+/** One immutable reading of the pane application's grid, in screen order. */
+export interface PaneCellCapture {
+  readonly target: PaneRef;
+  readonly columns: number;
+  readonly rows: readonly (readonly PaneCell[])[];
+  readonly alternateScreen: boolean;
+  /** Prefix rows tmux exported and the parser discarded. */
+  readonly historyRows: number;
+}
+
 export interface SaveBufferOptions extends CommandOptions {
   /** Append to the file rather than replacing it, tmux's `-a`. */
   readonly append?: boolean;

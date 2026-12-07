@@ -806,6 +806,33 @@ to read the stream.
 
 ## Observing
 
+### Pane cells
+
+`Pane.captureCells` reads the pane application’s grid through the diagnostic export in
+tmux 3.8 and 3.8a. Other releases and custom engines are refused.
+`Pane.capture` remains available on those configurations. A full-screen
+program's active alternate grid reads back while the alternate screen is open. The capture follows the
+application's alternate screen when it is active. Scrolling tmux copy mode
+changes the client's viewport and leaves the application grid intact.
+
+A row has one entry per sampled terminal column. A continuation has an empty
+glyph and width zero. The lead cell carries the glyph and its width,
+including wide and combining characters. `clipped` marks a glyph whose width
+runs past the right edge. Colour names and masks come from tmux.
+Hyperlink values decode the diagnostic escaping. tmux prints `NONE` both
+for a missing value and for that literal, so the parser preserves it. It
+refuses ambiguous hyperlink delimiters and unrecognized records.
+
+The native export includes scrollback. Each history row counts against
+`maxCells` before tmux builds the export. Returned rows cover the visible
+grid. The parser separately refuses exports over 8 MiB. The built-in
+command transport caps fetched output at 64 MiB, including stderr. The
+parser limit applies after that fetch. The export samples cells at one
+point and omits the terminal parser state used to process subsequent output.
+
+The command deadline covers the native fetch. Large reads yield during
+decoding, and an abort during decoding carries `delivery: "replied"`.
+
 [`TmuxInvocationReport`](https://libtmux.org/en/ts/latest/reference/common-tmuxinvocationreport/) is exported for a typed collector. Every command
 reports, including the identity read and four listings behind `snapshot()`,
 the version probe, and commands a custom engine executed. The report carries

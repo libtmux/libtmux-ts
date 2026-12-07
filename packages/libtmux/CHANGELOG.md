@@ -191,6 +191,10 @@ value. (#172)
 `Pane.watchScreen` yields immutable visible text frames and starts a new
 observation epoch after a resize, process change or connection gap. (#320)
 
+`Pane.captureCells` reads immutable cell grids, styles and hyperlink values
+with the built-in engine on tmux 3.8 and 3.8a. Large captures yield during
+decoding and can be cancelled after tmux replies. (#323)
+
 ## 0.1.4 (2026-11-22)
 
 ### `libtmux`
