@@ -17,8 +17,8 @@ import {
 import { z } from "zod";
 import { readServerAuthority } from "../caller.js";
 import { requireLiveCursor, type ToolContext } from "../context.js";
+import type { LiveTailEndReason } from "../live_tail.js";
 import { liveEcho, liveEchoRecords, withoutEchoes, type PaneServerIdentity } from "../pane_echo.js";
-import type { PaneTailEndReason } from "../pane_tail.js";
 import {
   DEFAULT_BLOCKING_WAIT_MS,
   effectiveResultLines,
@@ -47,7 +47,7 @@ interface WaitReport {
   readonly missedBytes: number;
   readonly outcome: WaitOutcome;
   readonly output: string;
-  readonly streamFailure: PaneTailEndReason | null;
+  readonly streamFailure: LiveTailEndReason | null;
 }
 
 type MatchOutput = (text: string, change?: ScreenChange) => string | undefined;

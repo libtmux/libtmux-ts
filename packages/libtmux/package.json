@@ -118,6 +118,12 @@
       "import": "./dist/pane_set.js",
       "default": "./dist/pane_set.js"
     },
+    "./pane-tail": {
+      "types": "./dist/pane_tail.d.ts",
+      "bun": "./src/pane_tail.ts",
+      "import": "./dist/pane_tail.js",
+      "default": "./dist/pane_tail.js"
+    },
     "./program": {
       "types": "./dist/program.d.ts",
       "bun": "./src/program.ts",

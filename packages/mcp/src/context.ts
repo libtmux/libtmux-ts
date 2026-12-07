@@ -18,7 +18,7 @@ import {
   type ServerAuthority,
 } from "./caller.js";
 import { LiveHub } from "./live.js";
-import type { PaneTail } from "./pane_tail.js";
+import type { LiveTail } from "./live_tail.js";
 import type { Policy } from "./policy.js";
 import { fail } from "./results.js";
 import { pinTmuxRoute, type PinnedTmuxRoute } from "./route.js";
@@ -154,7 +154,7 @@ export function createContext(
  * makes the next call the right one.
  */
 export function requireLiveCursor(
-  tail: PaneTail,
+  tail: LiveTail,
   from: string | undefined,
   paneId: string,
 ): CallToolResult | undefined {

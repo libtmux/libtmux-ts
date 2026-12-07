@@ -69,6 +69,14 @@ tmux 3.8 or newer. (#319)
   and return one outcome per slot. Both preserve duplicate panes, typed
   failures, and observations made before cancellation or expiry. (#317)
 
+- `PaneTail.open` retains bounded, filtered pane output on tmux 3.7 or newer.
+  Each reader resumes from its own cursor. `missedBytes` counts evicted bytes
+  and `endReason` reports why the tail closed. The API reference
+  includes examples for reading, waiting and closing a tail. (#316)
+
+- `libtmux/pane-tail` exports `TextFilter` to strip terminal escapes across
+  output chunks. (#316)
+
 ### `libtmux`
 
 `Pane.historyAdded`, `Pane.historyCollected`, `Pane.historyGeneration`,
@@ -130,6 +138,14 @@ linked with `libutempter`. (#313)
 - `Pane.waitForCapture` returns the screen sample that matched a literal
   presence or absence check. `PaneCaptureWaitError` carries the cause and
   the last successful sample, when available. (#318)
+
+- `PaneTail.open` follows zero-padded pane IDs and keeps the same pane for the
+  life of its cursor. `PaneTail.changed` accepts zero and rejects invalid
+  active delays. (#316)
+
+- Callers that close idle `PaneTail` buffers now track reads and pending waits.
+  `PaneTail.idleMs` and the `expired` and `hub_closed` end reasons were
+  removed from Core. MCP still reports both reasons. (#316)
 
 `Server.kill()` waits for the original daemon to leave the endpoint. An
 immediate new session can reuse the socket. A confirmation timeout after the

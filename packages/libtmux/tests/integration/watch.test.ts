@@ -24,6 +24,7 @@ import type {
 } from "../../src/_internal/transport/types.js";
 import type { ConnectionAlias, DaemonEpoch } from "../../src/common.js";
 import { LibTmuxError, WaitTimeoutError } from "../../src/errors.js";
+import { PaneTail } from "../../src/index.js";
 import { Server } from "../../src/server.js";
 import type { TmuxEvent, TmuxEventStream } from "../../src/types.js";
 import { describeControl } from "../support/tmux_release.js";
@@ -144,6 +145,33 @@ async function waitUntil(
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
 }
+
+test("PaneTail rejects invalid active delays", async () => {
+  const tail = new PaneTail("%0");
+  const invalid = [-1, 1.5, Number.NaN, Infinity, 2 ** 31, "5" as never];
+  await Promise.all(
+    invalid.map(async (delay) => {
+      await expect(tail.changed(delay)).rejects.toThrow(TypeError);
+    }),
+  );
+});
+
+test("PaneTail allows zero and settles inactive waits before checking delays", async () => {
+  const tail = new PaneTail("%0");
+  const update = tail.changed(0);
+  tail.append("ready");
+  expect(await update).toBe("changed");
+  expect(await tail.changed(0)).toBe("timed_out");
+
+  const controller = new AbortController();
+  const waiting = tail.changed(2 ** 31 - 1, controller.signal);
+  controller.abort();
+  expect(await waiting).toBe("cancelled");
+  expect(await tail.changed(Number.NaN, controller.signal)).toBe("cancelled");
+  tail.close();
+  expect(await tail.changed(Number.NaN)).toBe("closed");
+  expect(await tail.changed(Number.NaN, controller.signal)).toBe("cancelled");
+});
 
 describeControl("Server.watch", () => {
   test("reports a window opening on the server it is attached to", async () => {
@@ -270,6 +298,136 @@ describeControl("Server.watch", () => {
       expect(await matched).toMatchObject({ kind: "output", paneId: pane.id });
     });
   }, 30_000);
+
+  test("keeps an independent bounded cursor over real pane output", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = await server.newSession({
+        shellCommand:
+          "stty -echo; printf 'reader-ready\\n'; read -r go; printf '\\033[31m界é😀END\\033[0m'; read -r next; printf '\\rNEW'; read -r keep",
+      });
+      const pane = session.panes.one();
+      await waitUntil(
+        async () => (await pane.capture()).includes("reader-ready"),
+        "the reader to start",
+      );
+      await using tail = await PaneTail.open(server.watch({ target: session.id }), pane.id, {
+        maxBytes: 8,
+      });
+      const initial = tail.cursor;
+
+      await pane.sendKeys("go", { literal: true });
+      await waitUntil(
+        () => {
+          if (tail.endReason !== undefined) throw new Error(`tail ended with ${tail.endReason}`);
+          return tail.read(initial).text.endsWith("END");
+        },
+        "the tail to receive output",
+        5_000,
+      );
+      const current = tail.read(initial);
+      expect(current).toMatchObject({ missedBytes: 6, text: "😀END" });
+      expect(tail.read(current.cursor)).toMatchObject({ missedBytes: 0, text: "" });
+      expect(tail.read(initial)).toEqual(current);
+      await pane.clearHistory();
+      await pane.sendKeys("next", { literal: true });
+      await waitUntil(() => tail.read(current.cursor).text.endsWith("NEW"), "the redraw", 5_000);
+      expect(tail.read(current.cursor)).toMatchObject({ missedBytes: 0, text: "\nNEW" });
+    });
+  }, 40_000);
+
+  test("PaneTail follows %000 as %0 and disposes its control client", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = (await server.snapshot()).sessions.one({ name: "watch" });
+      const pane = session.panes.one({ id: "%0" });
+      const before = (await server.clients()).count();
+      await using tail = await PaneTail.open(server.watch({ target: session.id }), "%000");
+
+      expect(tail.paneId).toBe(pane.id);
+      expect((await server.clients()).count()).toBe(before + 1);
+      const cursor = tail.cursor;
+      await pane.sendKeys("canonical-tail-marker", { enter: false, literal: true });
+      await waitUntil(
+        () => tail.read(cursor).text.includes("canonical-tail-marker"),
+        "canonical pane output",
+        5_000,
+      );
+
+      await tail[Symbol.asyncDispose]();
+      expect((await server.clients()).count()).toBe(before);
+      expect(await tail.changed(0)).toBe("closed");
+    });
+  }, 40_000);
+
+  test("PaneTail keeps its live routing ID immutable", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = (await server.snapshot()).sessions.one({ name: "watch" });
+      const pane = session.panes.one();
+      const other = await pane.split({ shellCommand: "cat" });
+      await using tail = await PaneTail.open(server.watch({ target: session.id }), pane.id);
+
+      expect(Reflect.set(tail, "paneId", other.id)).toBe(false);
+      expect(Reflect.defineProperty(tail, "paneId", { value: other.id })).toBe(false);
+      expect(tail.paneId).toBe(pane.id);
+    });
+  }, 40_000);
+
+  test("PaneTail stops at dropped events on a real subscription", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = (await server.snapshot()).sessions.one({ name: "watch" });
+      const window = session.windows.one();
+      await using live = await server.connect({ target: session.id, bufferSize: 1 });
+      await using source = live.subscribe();
+      await window.rename("first-rename");
+      await window.rename("second-rename");
+      await waitUntil(() => source.dropped > 0, "a gap in the subscriber buffer", 5_000);
+
+      await using tail = await PaneTail.open(source, session.panes.one().id);
+      expect(await tail.changed(5_000)).toBe("closed");
+      expect(tail.endReason).toBe("events_dropped");
+      expect(tail.read().text).toBe("");
+    });
+  }, 40_000);
+
+  test("PaneTail ends its cursor when its control source reconnects", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = (await server.snapshot()).sessions.one({ name: "watch" });
+      const before = new Set((await server.clients()).toArray().map((client) => client.name));
+      const source = server.watch({
+        target: session.id,
+        reconnect: { attempts: 1, delayMs: 50 },
+      });
+      await using tail = await PaneTail.open(source, session.panes.one().id);
+      const observer = (await server.clients()).filter((client) => !before.has(client.name)).one();
+
+      const waiting = tail.changed(5_000);
+      await observer.detach();
+      expect(await waiting).toBe("closed");
+      expect(tail.endReason).toBe("connection_lost");
+    });
+  }, 40_000);
+
+  test("PaneTail records a failed source after disposal", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = (await server.snapshot()).sessions.one({ name: "watch" });
+      const failure = new Error("source read failed");
+      const source = Object.assign(server.watch({ target: session.id }), {
+        [Symbol.asyncIterator]() {
+          throw failure;
+        },
+      });
+
+      await using tail = await PaneTail.open(source, session.panes.one().id);
+      await tail[Symbol.asyncDispose]();
+      expect(tail.sourceError).toBe(failure);
+      expect(tail.endReason).toBe("connection_lost");
+    });
+  }, 40_000);
 
   test("decodes multi-byte output without splitting a character", async () => {
     await withServer(async (fixture) => {

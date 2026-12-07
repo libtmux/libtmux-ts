@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
+import { splitForExecution } from "../../scripts/doc-examples/example_harness.js";
 
 /**
  * The README is the package's documentation, so it is gated like the rest of
@@ -78,6 +79,14 @@ describe("README coverage", () => {
     const missing = subpaths.filter((name) => !readme.includes(name.replace("./", "libtmux/")));
 
     expect(missing).toEqual([]);
+  });
+});
+
+describe("documentation example imports", () => {
+  test("rejects an unpublished specifier even if its source file exists", () => {
+    expect(() =>
+      splitForExecution('import { PaneTail } from "libtmux/pane_tail";', new Map()),
+    ).toThrow(/libtmux\/pane_tail/u);
   });
 });
 

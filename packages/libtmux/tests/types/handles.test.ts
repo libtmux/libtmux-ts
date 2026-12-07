@@ -55,6 +55,7 @@ import type { RowWithIdentities } from "../../src/field_types.js";
 import {
   PaneSet,
   type PaneSetOutcome,
+  PaneTail,
   type TmuxBuiltinOptionName,
   type TmuxOptionMap,
   type TmuxOptionName,
@@ -568,3 +569,11 @@ if (locatedText.status !== "unique") {
   // @ts-expect-error only a unique result has a strict single match.
   void locatedText.match.startUtf16;
 }
+
+declare const retainedTail: PaneTail;
+// @ts-expect-error A bare tail has no idle eviction policy.
+retainedTail.idleMs(0);
+// @ts-expect-error Expiry belongs to the caller that owns the observation.
+retainedTail.close("expired");
+// @ts-expect-error Hub shutdown belongs to the hub.
+retainedTail.close("hub_closed");

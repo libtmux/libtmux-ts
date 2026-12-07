@@ -19,6 +19,7 @@ export const SOURCES = [
   "src/window.ts",
   "src/pane.ts",
   "src/pane_set.ts",
+  "src/pane_tail.ts",
   "src/program.ts",
   "src/client.ts",
   "src/selection.ts",
@@ -340,7 +341,7 @@ export function classesOf(source: string, file: string): readonly ApiClass[] {
       else current = undefined;
       continue;
     }
-    if (line.startsWith("export type ")) current = undefined;
+    if (line === "}" || line.startsWith("export type ")) current = undefined;
     if (current === undefined) continue;
 
     const match = MEMBER.exec(line);
