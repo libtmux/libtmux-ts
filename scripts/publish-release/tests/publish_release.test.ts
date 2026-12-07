@@ -78,6 +78,10 @@ async function makeReleaseFixture(version: string): Promise<{
     join(root, "CHANGELOG.md"),
     `# Changelog\n\n## Unreleased\n\n## ${version} (2026-01-01)\n`,
   );
+  await writeFile(
+    join(root, "packages/libtmux/CHANGELOG.md"),
+    `## ${version} (2026-01-01)\n\nPublished changes.\n`,
+  );
   const artifacts = join(root, "artifacts");
   await mkdir(artifacts);
   return { artifacts, root };
@@ -662,9 +666,41 @@ describe("coordinated release", () => {
     },
   );
 
-  test("rejects a release whose root CHANGELOG.md has no heading for it before packing", async () => {
+  test.each([
+    "## Unreleased",
+    "## 1.0.0 (2026-01-01)\n\n## 0.9.0 (2025-12-01)\nOlder changes.",
+    "## 1.0.0 (2026-01-01)\n\n<!-- Add notes here. -->",
+    "<!--\n## 1.0.0 (2026-01-01)\nDraft notes.\n-->",
+  ])("requires the tagged package notes before packing", async (contents) => {
     const fixture = await makeReleaseFixture("1.0.0");
-    await writeFile(join(fixture.root, "CHANGELOG.md"), "# Changelog\n\n## Unreleased\n");
+    await writeFile(join(fixture.root, "packages/libtmux/CHANGELOG.md"), contents);
+    const { io, packed, publishes } = makeReleaseIO(makeRegistry());
+    try {
+      await expect(
+        coordinateRelease(
+          {
+            artifactDirectory: fixture.artifacts,
+            dryRun: false,
+            eventName: "push",
+            refName: "v1.0.0",
+            repositoryRoot: fixture.root,
+          },
+          io,
+        ),
+      ).rejects.toThrow("no release notes for 1.0.0");
+      expect(packed).toEqual([]);
+      expect(publishes).toEqual([]);
+    } finally {
+      await rm(fixture.root, { force: true, recursive: true });
+    }
+  });
+
+  test.each([
+    ["no heading", "# Changelog\n\n## Unreleased\n"],
+    ["a commented heading", "# Changelog\n\n<!--\n## 1.0.0 (2026-01-01)\n-->"],
+  ])("rejects a release whose root CHANGELOG.md has %s before packing", async (_case, contents) => {
+    const fixture = await makeReleaseFixture("1.0.0");
+    await writeFile(join(fixture.root, "CHANGELOG.md"), contents);
     const { io, packed, publishes } = makeReleaseIO(makeRegistry());
     try {
       await expect(
