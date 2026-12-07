@@ -40,9 +40,14 @@ export async function readPane(server: Server): Promise<readonly string[]> {
   return pane.capture({ start: -100 });
 }
 
-/** Read successive screen frames until one shows the build's completion line. */
-export async function waitForScreenMarker(pane: Pane, marker: string): Promise<PaneScreenFrame> {
-  await using screens = pane.watchScreen({ signal: AbortSignal.timeout(5_000) });
+/** Read screen frames until the completion line arrives. */
+export async function waitForScreenMarker(
+  pane: Pane,
+  marker: string,
+): Promise<PaneScreenFrame> {
+  await using screens = pane.watchScreen({
+    signal: AbortSignal.timeout(5_000),
+  });
   for await (const frame of screens) {
     if (frame.lines.some((line) => line.includes(marker))) return frame;
   }

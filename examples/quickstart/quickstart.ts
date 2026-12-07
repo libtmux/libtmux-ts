@@ -19,7 +19,9 @@ export async function quickstart(server: Server): Promise<ServerSnapshot> {
 
   // Relations are plain properties: no await, no tmux command.
   const paneCount = found.panes.length;
-  if (paneCount !== 2) throw new Error(`expected two panes, saw ${String(paneCount)}`);
+  if (paneCount !== 2) {
+    throw new Error(`expected two panes, saw ${String(paneCount)}`);
+  }
 
   // A criterion is spelled like the handle accessor it filters.
   if (snapshot.panes.count({ currentCommand: { contains: "" } }) === 0) {
@@ -29,7 +31,7 @@ export async function quickstart(server: Server): Promise<ServerSnapshot> {
   if (first === undefined) throw new Error("expected a pane");
   await first.sendKeys("echo hello-from-libtmux", { literal: true });
 
-  // A held window is what tmux said when it was read: renaming it changes tmux, not the handle.
+  // The snapshot keeps the old name after tmux renames the live window.
   const window = snapshot.windows.one({ name: "editor" });
   await window.rename("build");
   const stale = window.name;

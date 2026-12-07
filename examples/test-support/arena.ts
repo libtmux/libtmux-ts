@@ -10,7 +10,11 @@ const arenaEnvironment = {
 
 export type ArenaRoute =
   | { readonly kind: "fixture" }
-  | { readonly kind: "arena"; readonly socketPath: string; readonly tmuxBin: string };
+  | {
+      readonly kind: "arena";
+      readonly socketPath: string;
+      readonly tmuxBin: string;
+    };
 
 export function arenaRoute(
   artifact: string,
@@ -46,7 +50,11 @@ export function arenaServer(
   environment: Readonly<Record<string, string | undefined>>,
 ): Server | undefined {
   if (route.kind === "fixture") return undefined;
-  return new Server({ environment, socketPath: route.socketPath, tmuxBin: route.tmuxBin });
+  return new Server({
+    environment,
+    socketPath: route.socketPath,
+    tmuxBin: route.tmuxBin,
+  });
 }
 
 /** The one `LIBTMUX_ARENA_EVIDENCE` line the docs-arena supervisor requires. */
@@ -56,8 +64,13 @@ export async function arenaEvidence(
   socketPath: string,
 ): Promise<string> {
   const { pid } = await server.daemonIdentity();
-  const [actualSocketPath] = await server.cmd("display-message", ["-p", "#{socket_path}"]);
-  const challenge = (await server.showGlobalOptions("session")).get("@libtmux_arena_challenge");
+  const [actualSocketPath] = await server.cmd("display-message", [
+    "-p",
+    "#{socket_path}",
+  ]);
+  const challenge = (await server.showGlobalOptions("session")).get(
+    "@libtmux_arena_challenge",
+  );
   const serverPid = Number(pid);
   if (!Number.isSafeInteger(serverPid) || serverPid < 1) {
     throw new Error("arena server reported an invalid pid");
@@ -65,7 +78,8 @@ export async function arenaEvidence(
   if (actualSocketPath !== socketPath) {
     throw new Error("arena socket does not match requested endpoint");
   }
-  if (challenge === undefined || challenge === "") throw new Error("arena challenge is empty");
+  if (challenge === undefined || challenge === "")
+    throw new Error("arena challenge is empty");
   return JSON.stringify({
     artifact,
     challenge,
@@ -76,11 +90,14 @@ export async function arenaEvidence(
 }
 
 // An arena rerun reuses the example's fixed session names on the same daemon.
-export async function arenaReset(server: Server, sessionNames: readonly string[]): Promise<void> {
+export async function arenaReset(
+  server: Server,
+  sessionNames: readonly string[],
+): Promise<void> {
   const snapshot = await server.snapshot();
   for (const name of sessionNames) {
     const found = snapshot.sessions.first({ name });
-    // eslint-disable-next-line no-await-in-loop -- Reset sessions in the caller's order.
+    // eslint-disable-next-line no-await-in-loop -- Reset in caller order.
     if (found !== undefined) await found.kill().catch(() => undefined);
   }
 }

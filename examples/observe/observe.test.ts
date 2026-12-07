@@ -4,7 +4,7 @@ import { withServer } from "../test-support/with-server.js";
 import { whatTheLibraryIsDoing } from "./observe.js";
 
 describe("observe", () => {
-  test("the observe example counts what the library sent, and what waited", async () => {
+  test("counts what the library sent and what waited", async () => {
     await withServer(async (fixture) => {
       const server = new Server({
         environment: fixture.controllerEnvironment,
@@ -26,9 +26,11 @@ describe("observe", () => {
       expect(run.queued).toBe(3);
 
       // The shape the README describes, asserted rather than restated: the
-      // version read is one command, and every snapshot after it is one invocation
+      // The version read and each snapshot take one invocation.
       // carrying an identity read and four listings.
-      expect(run.reports[0]?.commands.map((command) => command[0])).toEqual(["run-shell"]);
+      expect(run.reports[0]?.commands.map((command) => command[0])).toEqual([
+        "run-shell",
+      ]);
       for (const report of run.reports.slice(1)) {
         expect(report.commands.map((command) => command[0])).toEqual([
           "display-message",
@@ -53,17 +55,25 @@ describe("observe", () => {
 
 test("records a snapshot from the selected socket", async () => {
   await withServer(async (fixture) => {
-    const server = new Server({ socketPath: fixture.socketPath, tmuxBin: fixture.tmuxExecutable });
+    const server = new Server({
+      socketPath: fixture.socketPath,
+      tmuxBin: fixture.tmuxExecutable,
+    });
     const { socketPath } = server;
     if (socketPath === undefined) {
       throw new Error("this example needs a socket-path server");
     }
     const journal = new ActivityJournal({ source: "worker" });
     try {
-      const tracked = new Server({ socketPath, onInvocation: journal.onInvocation });
+      const tracked = new Server({
+        socketPath,
+        onInvocation: journal.onInvocation,
+      });
       await tracked.snapshot();
       const page = journal.read({ after: 0, limit: 10 });
-      expect(page.entries.some((entry) => entry.kind === "invocation")).toBe(true);
+      expect(page.entries.some((entry) => entry.kind === "invocation")).toBe(
+        true,
+      );
     } finally {
       await journal.close();
     }
@@ -72,7 +82,10 @@ test("records a snapshot from the selected socket", async () => {
 
 test("closing a journal leaves its connection usable", async () => {
   await withServer(async (fixture) => {
-    const server = new Server({ socketPath: fixture.socketPath, tmuxBin: fixture.tmuxExecutable });
+    const server = new Server({
+      socketPath: fixture.socketPath,
+      tmuxBin: fixture.tmuxExecutable,
+    });
     if (!(await server.versionAtLeast("3.7"))) return;
     const session = (await server.snapshot()).sessions.one();
     const pane = session.activePane!;
@@ -87,10 +100,16 @@ test("closing a journal leaves its connection usable", async () => {
     await source.ready();
     await using windowEvents = live.subscribe();
     await windowEvents.ready();
-    const windowEvent = windowEvents.find((event) => event.kind === "window-add", {
-      timeoutMs: 3000,
+    const windowEvent = windowEvents.find(
+      (event) => event.kind === "window-add",
+      {
+        timeoutMs: 3000,
+      },
+    );
+    const opened = await session.newWindow({
+      name: "activity-journal",
+      shellCommand: "cat",
     });
-    const opened = await session.newWindow({ name: "activity-journal", shellCommand: "cat" });
     expect((await windowEvent)?.kind).toBe("window-add");
     await using paneEvents = live.subscribe();
     await paneEvents.ready();
@@ -108,12 +127,17 @@ test("closing a journal leaves its connection usable", async () => {
     expect(
       journal
         .read()
-        .entries.some((entry) => entry.kind === "output" && entry.text?.includes("journal-output")),
+        .entries.some(
+          (entry) =>
+            entry.kind === "output" && entry.text?.includes("journal-output"),
+        ),
     ).toBe(true);
     expect(
       journal
         .read()
-        .entries.some((entry) => entry.kind === "event" && entry.event === "window-add"),
+        .entries.some(
+          (entry) => entry.kind === "event" && entry.event === "window-add",
+        ),
     ).toBe(true);
     expect(await pane.capture()).toBeArray();
     await using borrowed = live.subscribe();

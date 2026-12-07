@@ -1,8 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { Server } from "../../packages/libtmux/src/server.js";
-import { arenaEvidence, arenaReset, arenaRoute, arenaServer } from "../test-support/arena.js";
+import {
+  arenaEvidence,
+  arenaReset,
+  arenaRoute,
+  arenaServer,
+} from "../test-support/arena.js";
 import { withServer } from "../test-support/with-server.js";
-import { buildSimpleWorkspace, buildWorkspace, removeWorkspace } from "./workspace.js";
+import {
+  buildSimpleWorkspace,
+  buildWorkspace,
+  removeWorkspace,
+} from "./workspace.js";
 
 const ARTIFACT = "typescript-workspace";
 const SESSION_NAMES = ["work", "workspace-example"];
@@ -11,11 +20,21 @@ async function exerciseWorkspace(server: Server): Promise<void> {
   const built = await buildSimpleWorkspace(server);
   const snapshot = await server.snapshot();
   const session = snapshot.sessions.one({ id: built.id });
-  expect(session.windows.map((window) => window.name)).toEqual(["editor", "logs", "shell"]);
+  expect(session.windows.map((window) => window.name)).toEqual([
+    "editor",
+    "logs",
+    "shell",
+  ]);
 
   const workspaceSession = await buildWorkspace(server);
-  const rebuilt = (await server.snapshot()).sessions.one({ name: "workspace-example" });
-  expect(rebuilt.windows.map((window) => window.name)).toEqual(["editor", "server", "logs"]);
+  const rebuilt = (await server.snapshot()).sessions.one({
+    name: "workspace-example",
+  });
+  expect(rebuilt.windows.map((window) => window.name)).toEqual([
+    "editor",
+    "server",
+    "logs",
+  ]);
   expect(rebuilt.windows.one({ name: "editor" }).panes.length).toBe(2);
   expect(workspaceSession.id).toBe(rebuilt.id);
 
@@ -37,7 +56,11 @@ describe("workspace", () => {
 
       const snapshot = await server.snapshot();
       const session = snapshot.sessions.one({ id: built.id });
-      expect(session.windows.map((window) => window.name)).toEqual(["editor", "logs", "shell"]);
+      expect(session.windows.map((window) => window.name)).toEqual([
+        "editor",
+        "logs",
+        "shell",
+      ]);
     });
   }, 60_000);
 
@@ -51,8 +74,14 @@ describe("workspace", () => {
 
       const session = await buildWorkspace(server);
 
-      const built = (await server.snapshot()).sessions.one({ name: "workspace-example" });
-      expect(built.windows.map((window) => window.name)).toEqual(["editor", "server", "logs"]);
+      const built = (await server.snapshot()).sessions.one({
+        name: "workspace-example",
+      });
+      expect(built.windows.map((window) => window.name)).toEqual([
+        "editor",
+        "server",
+        "logs",
+      ]);
       expect(built.windows.one({ name: "editor" }).panes.length).toBe(2);
       expect(session.id).toBe(built.id);
 
@@ -69,9 +98,8 @@ describe("workspace", () => {
       if (arena === undefined) throw new Error("arena server missing");
       await arenaReset(arena, SESSION_NAMES);
       await exerciseWorkspace(arena);
-      console.log(
-        `LIBTMUX_ARENA_EVIDENCE=${await arenaEvidence(ARTIFACT, arena, route.socketPath)}`,
-      );
+      const evidence = await arenaEvidence(ARTIFACT, arena, route.socketPath);
+      console.log(`LIBTMUX_ARENA_EVIDENCE=${evidence}`);
       return;
     }
 

@@ -94,7 +94,10 @@ deduplicated into the fixed eight-client transaction order. `antigravity` is
 an alias for `agy`.
 
 ```console
-$ bun scripts/mcp_swap/mcp_swap.ts use --cli cursor,pi --cli antigravity --env LIBTMUX_TOOLSETS=inspect,manage
+$ bun scripts/mcp_swap/mcp_swap.ts use \
+    --cli cursor,pi \
+    --cli antigravity \
+    --env LIBTMUX_TOOLSETS=inspect,manage
 ```
 
 Existing entry environment is retained, and explicit `--env KEY=VALUE` values

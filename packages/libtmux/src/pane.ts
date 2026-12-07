@@ -297,7 +297,8 @@ export class Pane {
    * Bind a tmux command to a pane-scoped hook.
    *
    * ```ts
-   * await pane.setHook("pane-title-changed", "display-message 'title changed'");
+   * const command = "display-message 'title changed'";
+   * await pane.setHook("pane-title-changed", command);
    * ```
    */
   setHook(name: HookBindingName<"pane">, command: string, options?: SetHookOptions): Promise<void> {
@@ -489,13 +490,19 @@ export class Pane {
    *   failures.push(error);
    * } finally {
    *   try {
-   *     if ((await readdir(directory)).includes("tmux.sock")) await server.kill();
+   *     if ((await readdir(directory)).includes("tmux.sock")) {
+   *       await server.kill();
+   *     }
    *     await rm(directory, { recursive: true });
    *   } catch (error) {
-   *     failures.push(new Error(`Cleanup failed; inspect ${directory}`, { cause: error }));
+   *     failures.push(
+   *       new Error(`Cleanup failed; inspect ${directory}`, { cause: error }),
+   *     );
    *   }
    * }
-   * if (failures.length > 0) throw new AggregateError(failures, "Capture failed");
+   * if (failures.length > 0) {
+   *   throw new AggregateError(failures, "Capture failed");
+   * }
    * ```
    */
   capture(options?: CaptureOptions): Promise<readonly string[]> {
@@ -579,7 +586,10 @@ export class Pane {
    *
    * ```ts
    * await pane.sendKeys("printf 'region %s\\n' east");
-   * const observed = await pane.waitForCapture({ present: "region east" }, { timeoutMs: 5_000 });
+   * const observed = await pane.waitForCapture(
+   *   { present: "region east" },
+   *   { timeoutMs: 5_000 },
+   * );
    * observed.lines;
    * ```
    *
@@ -752,7 +762,10 @@ export class Pane {
    * Requires tmux 3.8 or newer.
    *
    * ```ts
-   * const status = await pane.waitForCommand({ send: "make test", timeoutMs: 600_000 });
+   * const status = await pane.waitForCommand({
+   *   send: "make test",
+   *   timeoutMs: 600_000,
+   * });
    * status; // 0 when the tests passed
    * ```
    */
@@ -777,11 +790,14 @@ export class Pane {
    * the wait, with {@link ObjectNotFoundError}.
    *
    * ```ts
-   * const worker = await server.newSession({ shellCommand: "echo ready; exec cat" });
+   * const worker = await server.newSession({
+   *   shellCommand: "echo ready; exec cat",
+   * });
    * try {
    *   const pane = worker.activePane;
    *   if (pane === undefined) throw new Error("The worker has no active pane");
-   *   console.log(await pane.waitForText("ready", { timeoutMs: 10_000 })); // ready
+   *   const matched = await pane.waitForText("ready", { timeoutMs: 10_000 });
+   *   console.log(matched); // ready
    * } finally {
    *   await worker.kill();
    * }
@@ -1031,7 +1047,9 @@ export class Pane {
    * Show a menu over the client showing this pane.
    *
    * ```ts
-   * await pane.displayMenu("Actions", [{ command: "kill-pane", key: "k", name: "Kill" }]);
+   * await pane.displayMenu("Actions", [
+   *   { command: "kill-pane", key: "k", name: "Kill" },
+   * ]);
    * ```
    */
   displayMenu(title: string, items: readonly MenuItem[]): Promise<void> {
@@ -1204,7 +1222,8 @@ installLiveHandlePrototype(Pane.prototype, PANE_ALIASES);
  * ```ts
  * import { waitForAnyPaneText } from "libtmux";
  *
- * const ready = await server.newSession({ shellCommand: "printf 'ready\\n'; sleep 30" });
+ * const command = "printf 'ready\\n'; sleep 30";
+ * const ready = await server.newSession({ shellCommand: command });
  * const result = await waitForAnyPaneText(ready.panes.toArray(), "ready");
  * if (result.outcome === "matched") result.match.observation; // "ready"
  * ```
@@ -1230,7 +1249,8 @@ export function waitForAnyPaneText(
  * ```ts
  * import { waitForAllPaneText } from "libtmux";
  *
- * const work = await server.newSession({ shellCommand: "printf 'ready\\n'; sleep 30" });
+ * const command = "printf 'ready\\n'; sleep 30";
+ * const work = await server.newSession({ shellCommand: command });
  * const result = await waitForAllPaneText(work.panes.toArray(), "ready");
  * result.outcomes[0]?.status; // "complete"
  * ```

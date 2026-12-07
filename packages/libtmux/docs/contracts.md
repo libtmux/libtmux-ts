@@ -157,7 +157,9 @@ answers only then, so the promise reports that it is over:
 
 ```ts
 await pane.displayPopup("less README.md");
-await pane.displayMenu("Pane", [{ command: "kill-pane", key: "k", name: "Kill" }]);
+await pane.displayMenu("Pane", [
+  { command: "kill-pane", key: "k", name: "Kill" },
+]);
 ```
 
 The rest resolve as soon as the chooser is on screen. Awaiting one tells you it
@@ -697,7 +699,8 @@ so the package revision and linkage matter alongside `tmux -V`.
 On your socket, supply the path and pane ID to read both fields together.
 
 ```sh
-tmux -S "$socket" display-message -p -t "$pane" '#{pane_dead}|#{pane_dead_status}'
+tmux -S "$socket" display-message -p -t "$pane" \
+  '#{pane_dead}|#{pane_dead_status}'
 ```
 
 A result of `1|` means tmux has marked the pane dead and has yet to report

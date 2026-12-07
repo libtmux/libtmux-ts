@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { runWithCleanup } from "../../packages/libtmux/src/_internal/test/testkit.js";
+// oxfmt-ignore
+import {
+  runWithCleanup,
+} from "../../packages/libtmux/src/_internal/test/testkit.js";
 import { Server } from "../../packages/libtmux/src/server.js";
 import { runsPrograms, withServer } from "../test-support/with-server.js";
 import {
@@ -14,7 +17,7 @@ import {
 } from "./mcp-agent.js";
 
 describe("mcp-agent", () => {
-  test("the mcp example reports a command's own output and its status", async () => {
+  test("reports a command's output and its status", async () => {
     await withServer(async (fixture) => {
       const server = new Server({
         environment: fixture.controllerEnvironment,
@@ -24,7 +27,9 @@ describe("mcp-agent", () => {
       const client = await connectAgent(server);
       await runWithCleanup(
         async () => {
-          const [paneId = ""] = await buildMcpWorkspace(client, "mcp-example", ["shell"]);
+          const [paneId = ""] = await buildMcpWorkspace(client, "mcp-example", [
+            "shell",
+          ]);
 
           // The echo trap: the text waited for is also in the command sent.
           const ran = await runAndCheck(client, paneId, "echo hello");
@@ -33,7 +38,12 @@ describe("mcp-agent", () => {
           expect(ran.output).toBe("hello");
 
           // A wait that misses is still an answer, not an empty hand.
-          const missed = await waitFor(client, paneId, "never-printed-here", 1_500);
+          const missed = await waitFor(
+            client,
+            paneId,
+            "never-printed-here",
+            1_500,
+          );
           expect(missed.outcome).toBe("timed_out");
           expect(missed.screen).toContain("hello");
 
@@ -61,7 +71,7 @@ describe("mcp-agent", () => {
   }, 90_000);
 
   test.skipIf(!runsPrograms)(
-    "the mcp example follows a program across calls, gives one a stdin, and waits on a pane",
+    "follows programs across calls and waits on a pane",
     async () => {
       await withServer(async (fixture) => {
         const server = new Server({
@@ -84,9 +94,9 @@ describe("mcp-agent", () => {
               text: "building\nbuilt\n",
             });
 
-            expect((await runWithInput(client, ["sort"], "pear\napple\n")).output).toBe(
-              "apple\npear",
-            );
+            expect(
+              (await runWithInput(client, ["sort"], "pear\napple\n")).output,
+            ).toBe("apple\npear");
 
             const [paneId = ""] = await server.cmd("new-session", [
               "-d",

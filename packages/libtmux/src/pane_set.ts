@@ -139,7 +139,8 @@ export class PaneSet {
    *
    * ```ts
    * import { PaneSet } from "libtmux";
-   * const submissions = await new PaneSet([pane]).sendKeys("go", { literal: true });
+   * const set = new PaneSet([pane]);
+   * const submissions = await set.sendKeys("go", { literal: true });
    * const first = submissions[0];
    * if (first?.status === "complete") console.log(first.result.exitCode);
    * ```

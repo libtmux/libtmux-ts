@@ -147,6 +147,8 @@ an owner for a new resource or a borrowed handle for an existing one.
 [ownership guide](docs/lifecycle.md) shows how to reuse a pane by role and
 adopt a resource after a handoff. (#63)
 
+The API reference shows the complete mapped return type of `Server.batch`. (#52)
+
 - `Server.newSession` can resolve a session on a replacement daemon while a
   stopped program's last read is refused. The old read no longer invalidates
   handles from the replacement daemon. (#293)
@@ -960,7 +962,9 @@ seeing anything at the moment backpressure began.
 
 Before:
 
-    if (event.kind === "output" || event.kind === "extended-output") read(event.data);
+    if (event.kind === "output" || event.kind === "extended-output") {
+      read(event.data);
+    }
 
 After:
 

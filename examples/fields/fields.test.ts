@@ -17,8 +17,12 @@ describe("fields", () => {
 
       if (await server.versionAtLeast("3.8")) {
         expect(report.supported).toBe(true);
-        if (!report.supported) throw new Error("expected tmux 3.8 observation fields");
-        expect(report.outputGeneration).toBeGreaterThan(report.previousOutputGeneration!);
+        if (!report.supported) {
+          throw new Error("expected tmux 3.8 observation fields");
+        }
+        expect(report.outputGeneration).toBeGreaterThan(
+          report.previousOutputGeneration!,
+        );
         expect(report.lastOutputTime).toBeInstanceOf(Date);
         expect(report).toMatchObject({
           historyAdded: 0,
@@ -36,7 +40,7 @@ describe("fields", () => {
     });
   }, 60_000);
 
-  test("the fields example reads decoded values against real tmux", async () => {
+  test("reads decoded values against real tmux", async () => {
     await withServer(async (fixture) => {
       const server = new Server({
         environment: fixture.controllerEnvironment,
@@ -49,7 +53,9 @@ describe("fields", () => {
       // Values tmux sent as text, used as the types they stand for.
       expect(report.activeCount).toBe(2);
       expect(report.area).toBeGreaterThan(0);
-      expect(report.pids.every((pid) => Number.isSafeInteger(pid) && pid > 0)).toBe(true);
+      expect(
+        report.pids.every((pid) => Number.isSafeInteger(pid) && pid > 0),
+      ).toBe(true);
       expect(report.pids.length).toBeGreaterThan(0);
       expect(report.sessionAgeMs).toBeGreaterThanOrEqual(0);
       expect(report.sessionAgeMs).toBeLessThan(60_000);

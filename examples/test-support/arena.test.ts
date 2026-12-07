@@ -25,7 +25,7 @@ describe("arenaRoute", () => {
     ).toEqual({ kind: "fixture" });
   });
 
-  test("rejects an activated incomplete or mismatched arena before creating a server", () => {
+  test("rejects incomplete or mismatched arena before server creation", () => {
     for (const [environment, message] of [
       [{ LIBTMUX_ARENA_DESCRIPTOR: "arena" }, "arena contract is incomplete"],
       [

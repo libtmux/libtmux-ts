@@ -1,6 +1,13 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  createSourceFile,
+  isImportDeclaration,
+  isNamedImports,
+  isStringLiteral,
+  ScriptTarget,
+} from "typescript-floor";
 import manifest from "../../package.json" with { type: "json" };
 import { packageRoot } from "../package_root.js";
 
@@ -25,14 +32,6 @@ const packageSourcePaths = Object.fromEntries(
     return [specifier, [`../../${source.slice(2)}`]] as const;
   }),
 );
-
-function sourceImport(line: string): string {
-  return line.replace(/(["'])(libtmux(?:\/[^"']*)?)\1/u, (_match, _quote, specifier: string) => {
-    const source = packageSourcePaths[specifier]?.[0];
-    if (source === undefined) throw new Error(`Unknown libtmux entrypoint: ${specifier}`);
-    return JSON.stringify(source.replace(/\.ts$/u, ".js"));
-  });
-}
 
 /**
  * Names an example may use without introducing them.
@@ -239,91 +238,63 @@ export function fencedBlocks(text: string, origin: (line: number) => string): re
   return blocks;
 }
 
-/**
- * Separate an example's imports from its body, pointing them at this tree.
- *
- * Shared by every executor — README blocks and TSDoc symbol examples alike —
- * because both make the same bargain: a reader's `"libtmux"` is this working
- * tree, so a block runs against the source rather than against whatever
- * release happens to be installed. `taken` carries import specifiers seen
- * across earlier blocks in the same generated module, so two examples naming
- * the same import do not collide as a duplicate declaration.
- */
+function exampleImportSource(specifier: string): string {
+  if (!/^libtmux(?:\/|$)/u.test(specifier)) return specifier;
+  const source = packageSourcePaths[specifier]?.[0];
+  if (source === undefined) throw new Error(`Unknown libtmux entrypoint: ${specifier}`);
+  return source.replace(/\.ts$/u, ".js");
+}
+
+/** Names the typecheck preamble supplies to each example. */
+const PROVIDED = new Set(["Server", "Session"]);
+
+/** Hoist imports into the generated module and leave each example with its own body. */
 export function splitForExecution(
   code: string,
   taken: Map<string, string>,
+  provided?: ReadonlySet<string>,
 ): { body: string; imports: string } {
+  const source = createSourceFile("example.ts", code, ScriptTarget.Latest);
   const imports: string[] = [];
   const body: string[] = [];
-  for (const line of code.split("\n")) {
-    if (!/^import\s/u.test(line)) {
-      body.push(line);
+  let offset = 0;
+
+  for (const statement of source.statements) {
+    if (!isImportDeclaration(statement) || !isStringLiteral(statement.moduleSpecifier)) continue;
+    const start = statement.getStart(source);
+    body.push(code.slice(offset, start));
+    offset = statement.end;
+    if (code[offset] === "\r") offset++;
+    if (code[offset] === "\n") offset++;
+
+    const module = statement.moduleSpecifier;
+    const from =
+      JSON.stringify(exampleImportSource(module.text)) + code.slice(module.end, statement.end);
+    const clause = statement.importClause;
+    const bindings = clause?.namedBindings;
+    if (
+      !bindings ||
+      !isNamedImports(bindings) ||
+      clause.name ||
+      clause.isTypeOnly ||
+      bindings.elements.length === 0
+    ) {
+      imports.push(code.slice(start, module.getStart(source)) + from);
       continue;
     }
-    const rewritten = sourceImport(line);
-    const named = /^import \{([^}]*)\} from (.*)$/u.exec(rewritten);
-    if (named === null) {
-      imports.push(rewritten);
-      continue;
+
+    const kept: string[] = [];
+    for (const binding of bindings.elements) {
+      const alias = binding.propertyName ? binding.propertyName.getText(source) + " as " : "";
+      const name = (binding.isTypeOnly ? "type " : "") + alias + binding.name.getText(source);
+      if (provided?.has(name) || taken.get(name) === from) continue;
+      kept.push(name);
+      taken.set(name, from);
     }
-    const from = named[2] ?? "";
-    const kept = (named[1] ?? "")
-      .split(",")
-      .map((specifier) => specifier.trim())
-      .filter((specifier) => specifier !== "" && taken.get(specifier) !== from);
-    for (const specifier of kept) taken.set(specifier, from);
     if (kept.length > 0) imports.push(`import { ${kept.join(", ")} } from ${from}`);
   }
-  return { body: body.join("\n"), imports: imports.join("\n") };
-}
-
-/** Names the preamble already brings in, which a block may not import again. */
-const PROVIDED = new Set(["Server", "Session"]);
-
-/**
- * Separate a block's imports from its body, dropping the ones already in scope.
- *
- * `taken` carries the names emitted so far, across every block: the generated
- * module holds one copy of each import above bodies that are separate
- * functions, so two blocks showing a reader the same import would otherwise
- * collide as a duplicate identifier — a complaint about the harness rather
- * than about either example.
- */
-function split(
-  code: string,
-  taken: Map<string, string>,
-): { readonly body: string; readonly imports: string } {
-  const imports: string[] = [];
-  const body: string[] = [];
-  for (const line of code.split("\n")) {
-    if (/^import\s/u.test(line)) {
-      const rewritten = sourceImport(line);
-      // One line per import. A wrapped one leaves its specifiers in the body,
-      // and the errors that produces name the prose around the block rather
-      // than the import that caused them.
-      if (rewritten.includes("{") && !rewritten.includes("}")) {
-        throw new Error(`an example import must fit on one line: ${line}`);
-      }
-      const named = /^import \{([^}]*)\} from (.*)$/u.exec(rewritten);
-      if (named === null) {
-        imports.push(rewritten);
-        continue;
-      }
-      const from = named[2] ?? "";
-      const kept = (named[1] ?? "")
-        .split(",")
-        .map((specifier) => specifier.trim())
-        .filter((specifier) => specifier !== "" && !PROVIDED.has(specifier))
-        // Kept when the same name arrives from somewhere else, so the
-        // collision is reported rather than resolved to whichever came first.
-        .filter((specifier) => taken.get(specifier) !== from);
-      for (const specifier of kept) taken.set(specifier, from);
-      if (kept.length > 0) imports.push(`import { ${kept.join(", ")} } from ${from}`);
-      continue;
-    }
-    body.push(line);
-  }
-  return { body: body.join("\n"), imports: imports.join("\n") };
+  body.push(code.slice(offset));
+  return { body: body.join(""), imports: imports.join("\n") };
 }
 
 /**
@@ -342,7 +313,7 @@ export async function typecheckExamples(
   const bodies: string[] = [];
   const taken = new Map<string, string>();
   for (const [index, example] of (standalone ? [] : examples).entries()) {
-    const { body, imports: exampleImports } = split(example.code, taken);
+    const { body, imports: exampleImports } = splitForExecution(example.code, taken, PROVIDED);
     if (exampleImports !== "") imports.push(exampleImports);
     bodies.push(
       `// ${example.origin}\nexport async function example${String(index)}(): Promise<void> {\n${body}\n}\n`,
