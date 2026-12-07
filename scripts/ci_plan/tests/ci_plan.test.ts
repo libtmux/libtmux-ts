@@ -44,11 +44,12 @@ const refusal = (run: () => unknown): string => {
 };
 
 describe("the events", () => {
-  test("a branch push, a tag push, and a pull request run the floor tmux lane and newest tmux on primary Bun", () => {
+  test("a branch push, a tag push, a pull request, and a merge group run the floor tmux lane and newest tmux on primary Bun", () => {
     for (const input of [
       push,
       { event: "push", ref: "refs/tags/v0.1.3" },
       { event: "pull_request", ref: "refs/pull/7/merge" },
+      { event: "merge_group", ref: "refs/heads/gh-readonly-queue/master/pr-42-0000000" },
     ]) {
       const plan = planCi(matrix, input);
       expect(plan.lanes.map((lane) => lane["tmux-version"])).toEqual(["3.3a"]);
@@ -111,20 +112,26 @@ describe("the events", () => {
     });
   });
 
-  test("a push or pull request ignores every dispatch input", () => {
-    const plan = planCi(matrix, {
-      ...push,
-      bun: "9.9.9",
-      os: "ubuntu-22.04",
-      tmate: "before-tests",
-      tmuxRef: "3.4",
-    });
-    expect(plan.lanes.map((lane) => lane["tmux-version"])).toEqual(["3.3a"]);
-    expect(
-      plan.lanes.every((lane) => lane.tmate === "off" && lane["bun-version"] === "1.4.0"),
-    ).toBe(true);
-    expect(plan.bun).toEqual(["1.3.14", "1.4.0", "1.4.2"]);
-    expect(plan.os).toBe("ubuntu-24.04-arm");
+  test("a push, pull request, or merge group ignores every dispatch input", () => {
+    for (const base of [
+      push,
+      { event: "pull_request", ref: "refs/pull/7/merge" },
+      { event: "merge_group", ref: "refs/heads/gh-readonly-queue/master/pr-42-0000000" },
+    ]) {
+      const plan = planCi(matrix, {
+        ...base,
+        bun: "9.9.9",
+        os: "ubuntu-22.04",
+        tmate: "before-tests",
+        tmuxRef: "3.4",
+      });
+      expect(plan.lanes.map((lane) => lane["tmux-version"])).toEqual(["3.3a"]);
+      expect(
+        plan.lanes.every((lane) => lane.tmate === "off" && lane["bun-version"] === "1.4.0"),
+      ).toBe(true);
+      expect(plan.bun).toEqual(["1.3.14", "1.4.0", "1.4.2"]);
+      expect(plan.os).toBe("ubuntu-24.04-arm");
+    }
   });
 
   test("a caller may widen a run but not choose custom", () => {
@@ -151,6 +158,7 @@ describe("the events", () => {
       push,
       { event: "push", ref: "refs/tags/v1" },
       { event: "pull_request" },
+      { event: "merge_group" },
       dispatch({}),
       dispatch({ scope: "edges" }),
       dispatch({ scope: "full" }),
