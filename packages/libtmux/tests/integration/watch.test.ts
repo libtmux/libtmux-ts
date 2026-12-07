@@ -277,13 +277,13 @@ describeControl("Server.watch", () => {
       const events = server.watch();
 
       const arrived = until(events, (event) => event.kind === "output" && event.data.includes("→"));
-      await new Promise((resolve) => setTimeout(resolve, 250));
+      await events.ready();
       await fixture.executeText([
         "new-window",
         "-d",
         "-t",
         "watch:",
-        "printf 'a\\xe2\\x86\\x92b\\n'; sleep 5",
+        "printf 'a\\342\\206\\222b\\n'; sleep 5",
       ]);
 
       const event = await arrived;
