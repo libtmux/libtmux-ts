@@ -34,6 +34,7 @@ const SUITES: readonly string[] = [
   "tests/integration/control_bounds.test.ts",
   "tests/integration/control_forgery.test.ts",
   "tests/integration/acquire.test.ts",
+  "tests/integration/lifecycle.test.ts",
   "tests/integration/snapshot.test.ts",
   "tests/integration/version_gate.test.ts",
   "tests/integration/options.test.ts",

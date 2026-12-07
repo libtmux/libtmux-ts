@@ -148,8 +148,9 @@ export async function runCommands(
   runtime: RuntimeContext,
   commands: readonly (readonly string[])[],
   options: PinnedCommandOptions = {},
+  startup?: "no-start",
 ): Promise<readonly string[]> {
-  return (await runCommandsResult(runtime, commands, options)).stdout;
+  return (await runCommandsResult(runtime, commands, options, undefined, startup)).stdout;
 }
 
 /** Run one guarded invocation while retaining its native result. */
@@ -158,6 +159,7 @@ export async function runCommandsResult(
   commands: readonly (readonly string[])[],
   options: PinnedCommandOptions = {},
   scheduling?: CommandScheduling,
+  startup?: "no-start",
 ): Promise<CommandResult> {
   const { timeoutMs, ...rest } = options;
   const deadline = deadlineFor(runtime, commands, timeoutMs);
@@ -166,11 +168,16 @@ export async function runCommandsResult(
   let raw: RawCommandResult;
   try {
     raw = await runtime.transport.execute(
-      prepareInvocationRequest(runtime.connection, commands, {
-        ...rest,
-        ...(daemon === undefined ? {} : { daemonGuard: daemon }),
-        ...(deadline === undefined ? {} : { timeoutMs: deadline }),
-      }),
+      prepareInvocationRequest(
+        runtime.connection,
+        commands,
+        {
+          ...rest,
+          ...(daemon === undefined ? {} : { daemonGuard: daemon }),
+          ...(deadline === undefined ? {} : { timeoutMs: deadline }),
+        },
+        startup,
+      ),
       scheduling,
     );
   } catch (error) {

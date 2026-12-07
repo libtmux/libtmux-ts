@@ -148,6 +148,12 @@
       "import": "./dist/selection.js",
       "default": "./dist/selection.js"
     },
+    "./lifecycle": {
+      "types": "./dist/lifecycle.d.ts",
+      "bun": "./src/lifecycle.ts",
+      "import": "./dist/lifecycle.js",
+      "default": "./dist/lifecycle.js"
+    },
     "./engine": {
       "types": "./dist/engine.d.ts",
       "bun": "./src/engine.ts",
