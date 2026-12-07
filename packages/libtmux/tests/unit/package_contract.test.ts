@@ -226,6 +226,8 @@ describe("package contract", () => {
       "safeInteger",
       "splitSize",
       "tmuxCatalogue",
+      "waitForAllPaneText",
+      "waitForAnyPaneText",
     ]);
     expect(packageManifest.name).toBe("libtmux");
     // Stable and prerelease manifests share the same coordinated release path.

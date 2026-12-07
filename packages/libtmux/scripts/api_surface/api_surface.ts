@@ -31,6 +31,11 @@ const ROOT_SOURCES = [
     types: [],
   },
   {
+    file: "src/pane.ts",
+    functions: ["waitForAnyPaneText", "waitForAllPaneText"],
+    types: [],
+  },
+  {
     file: "src/selection.ts",
     functions: ["encodeWhereDocument", "decodeWhereDocument"],
     types: [],

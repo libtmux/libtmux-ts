@@ -240,10 +240,31 @@ export async function waitForPaneCommand(
   });
 }
 
-/**
- * Resolve with the first line of the pane's screen that `pattern` matches.
- * On tmux 3.8 and newer, a waiter armed before the read wakes on pane output.
- */
+/** Read a pane's death flag and its joined screen in the same tmux queue. */
+export async function samplePaneText(
+  runtime: RuntimeContext,
+  paneId: string,
+  options: PinnedCommandOptions = {},
+): Promise<{ readonly dead: boolean; readonly screen: readonly string[] }> {
+  const [dead = "", ...screen] = await runCommands(
+    runtime,
+    [
+      ["display-message", "-p", "-t", paneId, "#{pane_dead}"],
+      ["capture-pane", "-p", "-J", "-t", paneId],
+    ],
+    options,
+  ).catch(async (error: unknown) => {
+    if (isServerGone(error)) throw paneGone(paneId);
+    // A gone target's capture fails. Verify its identity before replacing the native error.
+    if (error instanceof TmuxCommandError && !isAborted(options.signal)) {
+      await readPane(runtime, paneId, [], options);
+    }
+    throw error;
+  });
+  return { dead: dead === "1", screen };
+}
+
+/** Observe a matching line with an event armed before each screen sample. */
 export async function waitForPaneText(
   runtime: RuntimeContext,
   paneId: string,
@@ -310,24 +331,12 @@ export async function waitForPaneText(
       checkDeadline();
       checkDaemon();
       // eslint-disable-next-line no-await-in-loop -- each read follows the last wake.
-      const [dead = "", ...screen] = await runCommands(
-        runtime,
-        [
-          ["display-message", "-p", "-t", paneId, "#{pane_dead}"],
-          ["capture-pane", "-p", "-J", "-t", paneId],
-        ],
-        invocation,
-      ).catch(async (error: unknown) => {
-        if (error instanceof TmuxCommandError && !stop.signal.aborted) {
-          await readPane(runtime, paneId, [], invocation);
-        }
-        throw error;
-      });
+      const { dead, screen } = await samplePaneText(runtime, paneId, invocation);
       checkDeadline();
       checkDaemon();
       const found = screen.find(matches);
       if (found !== undefined) return found;
-      if (dead === "1") throw new LibTmuxError(`${paneId} has exited; its screen will not change`);
+      if (dead) throw new LibTmuxError(`${paneId} has exited; its screen will not change`);
       // eslint-disable-next-line no-await-in-loop -- sleep until output, an abort, or the next read.
       await sleep(
         Math.min(

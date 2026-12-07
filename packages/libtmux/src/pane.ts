@@ -21,6 +21,7 @@ import {
   unsetOption,
 } from "./_internal/operations/options.js";
 import { capturePaneCells } from "./_internal/operations/pane_cells.js";
+import { waitForPaneTextGroup } from "./_internal/operations/pane_group_wait.js";
 import {
   capturePane,
   capturePaneRows,
@@ -76,6 +77,8 @@ import type { Server } from "./server.js";
 import type { Session } from "./session.js";
 import type { ShellCommandOptions, ShellCommandResult } from "./shell-command.js";
 import type {
+  AllPaneTextResult,
+  AnyPaneTextResult,
   BoundedCaptureOptions,
   BoundedGridCapture,
   CaptureCellsOptions,
@@ -85,6 +88,7 @@ import type {
   LocateTextOptions,
   TextLocatorResult,
   PaneScreenStream,
+  PaneTextGroupOptions,
   WatchPaneScreenOptions,
   ChooseTreeOptions,
   CmdOptions,
@@ -1176,3 +1180,52 @@ export interface Pane extends AliasedFields<PaneRow, PaneAliasMap> {
 }
 
 installLiveHandlePrototype(Pane.prototype, PANE_ALIASES);
+
+/**
+ * Return the first matching pane and an outcome for every input slot.
+ *
+ * The first successful observation ends the group's owned reads. A failed pane
+ * leaves the others eligible, and duplicate panes retain distinct positions.
+ * @throws TypeError if a timeout or concurrency value is outside the accepted range.
+ *
+ * ```ts
+ * import { waitForAnyPaneText } from "libtmux";
+ *
+ * const ready = await server.newSession({ shellCommand: "printf 'ready\\n'; sleep 30" });
+ * const result = await waitForAnyPaneText(ready.panes.toArray(), "ready");
+ * if (result.outcome === "matched") result.match.observation; // "ready"
+ * ```
+ */
+export function waitForAnyPaneText(
+  panes: readonly Pane[],
+  pattern: string | RegExp,
+  options: PaneTextGroupOptions = {},
+): Promise<AnyPaneTextResult> {
+  return waitForPaneTextGroup(panes, pattern, options, true).then(({ match, outcome, outcomes }) =>
+    match === undefined ? { outcome, outcomes } : { match, outcome: "matched", outcomes },
+  );
+}
+
+/**
+ * Observe matching text in each pane and return every slot in input order.
+ *
+ * A missing pane retains its typed error. Expiry can return earlier matches,
+ * failures, and unfinished reads together. Captures are independent samples of
+ * each rendered screen.
+ * @throws TypeError if a timeout or concurrency value is outside the accepted range.
+ *
+ * ```ts
+ * import { waitForAllPaneText } from "libtmux";
+ *
+ * const work = await server.newSession({ shellCommand: "printf 'ready\\n'; sleep 30" });
+ * const result = await waitForAllPaneText(work.panes.toArray(), "ready");
+ * result.outcomes[0]?.status; // "complete"
+ * ```
+ */
+export function waitForAllPaneText(
+  panes: readonly Pane[],
+  pattern: string | RegExp,
+  options: PaneTextGroupOptions = {},
+): Promise<AllPaneTextResult> {
+  return waitForPaneTextGroup(panes, pattern, options, false);
+}
