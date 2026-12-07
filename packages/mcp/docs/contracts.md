@@ -456,6 +456,12 @@ unsubmitted or was submitted within the last ten seconds, but a command that
 runs longer than that, or the same value typed and waited for again later, can
 still surface its own echo.
 
+When live observation is unavailable, the wait compares bounded captures of the
+pane. Matching requires newly visible text. A row that scrolls within the capture
+can carry forward from the previous read. Writes erased before the next capture,
+or writes that leave the whole captured region identical, are invisible to
+polling.
+
 [`run_shell_command`][tool-run_shell_command] is immune by construction;
 `wait_for_text` is for output somebody else wrote.
 

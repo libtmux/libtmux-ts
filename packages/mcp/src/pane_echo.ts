@@ -44,7 +44,7 @@ const RECENT_TTL_MS = 10_000;
 /** A command and the keys that submit it, with room to spare; the oldest is dropped. */
 const RECENT_CAP = 4;
 
-interface RecentEcho {
+export interface RecentEcho {
   readonly atMs: number;
   readonly text: string;
 }
@@ -251,6 +251,19 @@ export interface LiveEcho {
 
 const NO_ECHO: LiveEcho = { pending: "", recent: [] };
 
+/** Read the individual submissions so a polling wait can distinguish repeated sends. */
+export function liveEchoRecords(
+  paneId: string,
+  identity: PaneServerIdentity,
+): { readonly pending: string; readonly recent: readonly RecentEcho[] } {
+  const state = byPane.get(paneId);
+  if (state === undefined || state.identityKey !== identityKey(identity)) {
+    return { pending: "", recent: [] };
+  }
+  pruneRecent(state, Date.now());
+  return { pending: state.pending, recent: state.recent };
+}
+
 /**
  * What this server has typed into `paneId`, under `identity`, that a wait
  * should discount right now.
@@ -259,10 +272,9 @@ const NO_ECHO: LiveEcho = { pending: "", recent: [] };
  * id tmux hands out again after a restart carries no memory forward.
  */
 export function liveEcho(paneId: string, identity: PaneServerIdentity): LiveEcho {
-  const state = byPane.get(paneId);
-  if (state === undefined || state.identityKey !== identityKey(identity)) return NO_ECHO;
-  pruneRecent(state, Date.now());
-  return { pending: state.pending, recent: state.recent.map((entry) => entry.text) };
+  const { pending, recent } = liveEchoRecords(paneId, identity);
+  if (pending === "" && recent.length === 0) return NO_ECHO;
+  return { pending, recent: recent.map((entry) => entry.text) };
 }
 
 // -- whole-occurrence removal ---------------------------------------------
@@ -272,7 +284,7 @@ function isWordChar(character: string | undefined): boolean {
 }
 
 /**
- * Remove every standalone occurrence of `echo` from `text`.
+ * Find the next standalone occurrence of `echo` in `text`.
  *
  * An occurrence counts only where it is not part of a longer run of word
  * characters on either side — what tells a short typed answer apart from a
@@ -281,25 +293,25 @@ function isWordChar(character: string | undefined): boolean {
  * as the exact thing that was typed, without also erasing an unrelated later
  * line whose real output happens to repeat one of its words.
  */
-export function withoutEcho(text: string, echo: string): string {
-  if (echo === "" || text === "") return text;
-  let result = "";
-  let cursor = 0;
-  let from = 0;
-  for (;;) {
-    const at = text.indexOf(echo, from);
-    if (at === -1) break;
+export function findEcho(text: string, echo: string, from: number): number {
+  if (echo === "") return -1;
+  for (let at = text.indexOf(echo, from); at !== -1; at = text.indexOf(echo, at + 1)) {
     const end = at + echo.length;
     const opens = at === 0 || !isWordChar(text[at - 1]) || !isWordChar(echo[0]);
     const closes =
       end === text.length || !isWordChar(text[end]) || !isWordChar(echo[echo.length - 1]);
-    if (opens && closes) {
-      result += text.slice(cursor, at);
-      cursor = end;
-      from = end;
-    } else {
-      from = at + 1;
-    }
+    if (opens && closes) return at;
+  }
+  return -1;
+}
+
+/** Remove every standalone occurrence of an echo from the control stream. */
+export function withoutEcho(text: string, echo: string): string {
+  let result = "";
+  let cursor = 0;
+  for (let at = findEcho(text, echo, 0); at !== -1; at = findEcho(text, echo, cursor)) {
+    result += text.slice(cursor, at);
+    cursor = at + echo.length;
   }
   return result + text.slice(cursor);
 }
