@@ -338,7 +338,7 @@ export async function waitProgram(
 export async function programStderr(program: Program): Promise<string | undefined> {
   const path = stateOf(program).files?.stderr;
   if (path === undefined) return undefined;
-  return new TextDecoder().decode(await readFile(path));
+  return readFile(path, "utf8");
 }
 
 /** The pane's rendered text, and whether its start or, once ended, its end may be missing. */
