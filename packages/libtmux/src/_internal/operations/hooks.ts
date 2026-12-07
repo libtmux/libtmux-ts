@@ -1,6 +1,9 @@
 import { HOOK_SCOPE_FLAG_MAP } from "../../constants.js";
-import type { HookScope, SetHookOptions } from "../../types.js";
+import type { DaemonGuard } from "../../engine.js";
+import { LibTmuxError } from "../../errors.js";
+import type { HookBindingName, HookName, HookScope, SetHookOptions } from "../../types.js";
 import type { RuntimeContext } from "../runtime/context.js";
+import { hookFitsScope, isNativeHook, nativeHookTable } from "../support/hook_names.js";
 import { literalFormat, runCommand } from "./command.js";
 import { parseNameValueLine } from "./options.js";
 
@@ -10,63 +13,80 @@ function scopeArguments(scope: HookScope, target: string | null | undefined): re
 }
 
 /** `after-new-window[1]`, which is how tmux names one element of a hook. */
-const INDEXED_HOOK = /^(?<name>.+)\[(?<index>\d+)\]$/u;
+const INDEXED_HOOK = /^(?<name>[^[]+)\[.+\]$/u;
 
 /**
  * Every hook tmux reports at one scope, keyed by the name a caller sets.
  *
- * tmux stores each hook as an array and prints one line per element, naming it
- * `after-new-window[0]`. Keyed by that, nothing composes: `setHook` and
- * `unsetHook` both take the bare name, so a hook that was just set could not be
- * read back under the name it was set with.
- *
- * The commands come back in tmux's index order, and a hook carrying none is
- * absent rather than present and empty.
+ * tmux lists built-in array entries in native key order. On 3.8, string
+ * keys such as `-1` follow numeric indices. A listed user hook contributes
+ * one scalar value.
  */
-export async function showHooks(
+export async function showHooks<Scope extends HookScope>(
   runtime: RuntimeContext,
-  scope: HookScope,
+  scope: Scope,
   target?: string | null,
-): Promise<ReadonlyMap<string, readonly string[]>> {
-  const lines = await runCommand(runtime, ["show-hooks", ...scopeArguments(scope, target)]);
-  const indexed = new Map<string, Array<readonly [number, string]>>();
+): Promise<ReadonlyMap<HookName<Scope>, readonly string[]>> {
+  const daemon = scope === "server" ? (await runtime.capabilities.bind()).daemon : undefined;
+  const ordinary = runCommand(runtime, ["show-hooks", ...scopeArguments(scope, target)], {
+    daemon,
+  });
+  // The unqualified -g listing reads only global session hooks. The global
+  // window table can also have user options whose names collide with those.
+  const windowHooks =
+    scope === "server" ? runCommand(runtime, ["show-hooks", "-g", "-w"], { daemon }) : [];
+  const [local, globalWindow] = await Promise.all([ordinary, windowHooks]);
+  const lines = [...local, ...globalWindow.filter((line) => !line.startsWith("@"))];
+  const hooks = new Map<HookName<Scope>, string[]>();
   for (const line of lines) {
     const parsed = parseNameValueLine(line);
     if (parsed === undefined) continue;
     const match = INDEXED_HOOK.exec(parsed[0]);
-    const name = match?.groups?.["name"] ?? parsed[0];
-    const index = Number(match?.groups?.["index"] ?? 0);
-    const bucket = indexed.get(name);
-    if (bucket === undefined) indexed.set(name, [[index, parsed[1]]]);
-    else bucket.push([index, parsed[1]]);
+    const bareName = match?.groups?.["name"] ?? parsed[0];
+    if (!bareName.startsWith("@")) {
+      if (!isNativeHook(bareName) || (match === null && parsed[1] === "")) continue;
+    }
+    const name = bareName as HookName<Scope>;
+    const bucket = hooks.get(name);
+    if (bucket === undefined) hooks.set(name, [parsed[1]]);
+    else bucket.push(parsed[1]);
   }
-  const hooks = new Map<string, readonly string[]>();
-  for (const [name, elements] of indexed) {
-    hooks.set(
-      name,
-      Object.freeze(
-        [...elements].sort(([left], [right]) => left - right).map(([, command]) => command),
-      ),
+  for (const commands of hooks.values()) Object.freeze(commands);
+  return hooks;
+}
+
+async function hookDaemon(
+  runtime: RuntimeContext,
+  scope: HookScope,
+  name: HookBindingName,
+  options: SetHookOptions,
+): Promise<DaemonGuard | undefined> {
+  const bareName = INDEXED_HOOK.exec(name)?.groups?.["name"] ?? name;
+  if (!isNativeHook(bareName)) return undefined;
+  const { daemon, tmuxVersion } = await runtime.capabilities.bind(options.signal);
+  const table = nativeHookTable(bareName, tmuxVersion);
+  if (table !== null && !hookFitsScope(scope, table)) {
+    throw new LibTmuxError(
+      `${bareName} cannot be set at ${scope} scope on tmux ${tmuxVersion.raw}`,
+      { subcommand: "set-hook" },
     );
   }
-  return hooks;
+  return daemon;
 }
 
 /**
  * Bind a tmux command to a hook name at one scope.
- *
- * `append` adds to the commands the hook already holds rather than replacing
- * them, which is the only way to build the several a hook can run — and so the
- * only way to produce what {@link showHooks} reports.
+ * Built-in hooks append a command. User hooks append to the stored string.
  */
 export async function setHook(
   runtime: RuntimeContext,
   scope: HookScope,
   target: string | null | undefined,
-  name: string,
+  name: HookBindingName,
   command: string,
   options: SetHookOptions = {},
 ): Promise<void> {
+  const daemon = await hookDaemon(runtime, scope, name, options);
   await runCommand(
     runtime,
     [
@@ -79,7 +99,7 @@ export async function setHook(
       literalFormat(name),
       command,
     ],
-    options,
+    { ...options, daemon },
   );
 }
 
@@ -88,14 +108,13 @@ export async function unsetHook(
   runtime: RuntimeContext,
   scope: HookScope,
   target: string | null | undefined,
-  name: string,
+  name: HookBindingName,
 ): Promise<void> {
+  const daemon = await hookDaemon(runtime, scope, name, {});
   // `--` keeps a name starting with `-` from being read as a flag.
-  await runCommand(runtime, [
-    "set-hook",
-    "-u",
-    ...scopeArguments(scope, target),
-    "--",
-    literalFormat(name),
-  ]);
+  await runCommand(
+    runtime,
+    ["set-hook", "-u", ...scopeArguments(scope, target), "--", literalFormat(name)],
+    { daemon },
+  );
 }

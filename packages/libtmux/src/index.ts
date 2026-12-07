@@ -179,3 +179,5 @@ export { WaitTimeout } from "./errors.js";
 export { TmuxServerRestarted } from "./errors.js";
 
 export type { ShellCommandOptions, ShellCommandResult } from "./shell-command.js";
+export { hookNames } from "./types.js";
+export type { HookBindingName, HookName, NativeHookName } from "./types.js";

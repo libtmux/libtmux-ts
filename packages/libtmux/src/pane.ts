@@ -91,6 +91,8 @@ import type {
   SetOptionOptions,
   PlannedOperation,
   SplitOptions,
+  HookBindingName,
+  HookName,
 } from "./types.js";
 import type { Window } from "./window.js";
 
@@ -256,7 +258,7 @@ export class Pane {
    * hooks.get("pane-title-changed")?.[0];
    * ```
    */
-  showHooks(): Promise<ReadonlyMap<string, readonly string[]>> {
+  showHooks(): Promise<ReadonlyMap<HookName<"pane">, readonly string[]>> {
     return showHooks(runtimeForHandle(this), "pane", this.id);
   }
 
@@ -267,7 +269,7 @@ export class Pane {
    * await pane.setHook("pane-title-changed", "display-message 'title changed'");
    * ```
    */
-  setHook(name: string, command: string, options?: SetHookOptions): Promise<void> {
+  setHook(name: HookBindingName<"pane">, command: string, options?: SetHookOptions): Promise<void> {
     return setHook(runtimeForHandle(this), "pane", this.id, name, command, options);
   }
 
@@ -278,7 +280,7 @@ export class Pane {
    * await pane.unsetHook("pane-title-changed");
    * ```
    */
-  unsetHook(name: string): Promise<void> {
+  unsetHook(name: HookBindingName<"pane">): Promise<void> {
     return unsetHook(runtimeForHandle(this), "pane", this.id, name);
   }
 
