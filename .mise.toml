@@ -1,0 +1,3 @@
+[env]
+LIBTMUX_SOCKET = { default = "libtmux-ts-{{ config_root | hash(len=16) }}" }
+_.file = { path = [".env", ".env.local"], redact = true }
