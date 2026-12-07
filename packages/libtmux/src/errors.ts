@@ -1,5 +1,6 @@
 import { types as nodeTypes } from "node:util";
 import type { DeliveryStatus } from "./common.js";
+import type { PaneCaptureObservation } from "./types.js";
 
 /**
  * The criteria a lookup was given, carried on the error it raised.
@@ -154,6 +155,7 @@ export type LibTmuxErrorCode =
   | "MultipleObjectsError"
   | "NoMatchError"
   | "ObjectNotFoundError"
+  | "PaneCaptureWaitError"
   | "QueryValidationError"
   | "OutputLostError"
   | "ProgramStartError"
@@ -431,6 +433,18 @@ export class VersionTooLowError extends LibTmuxError {
  */
 export class WaitTimeoutError extends LibTmuxError {
   static override readonly code: LibTmuxErrorCode = "WaitTimeoutError";
+}
+
+/** A failed pane capture wait, with its original cause and latest sample. */
+export class PaneCaptureWaitError extends LibTmuxError {
+  static override readonly code: LibTmuxErrorCode = "PaneCaptureWaitError";
+
+  readonly lastObservation: PaneCaptureObservation | undefined;
+
+  constructor(message: string, cause: unknown, lastObservation?: PaneCaptureObservation) {
+    super(message, { cause });
+    this.lastObservation = lastObservation;
+  }
 }
 
 /**

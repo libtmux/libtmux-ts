@@ -120,6 +120,10 @@ reattachment even when the sequence stays consecutive. (#171)
 The support notes document delayed native exit status on older tmux builds
 linked with `libutempter`. (#313)
 
+- `Pane.waitForCapture` returns the screen sample that matched a literal
+  presence or absence check. `PaneCaptureWaitError` carries the cause and
+  the last successful sample, when available. (#318)
+
 `Server.kill()` waits for the original daemon to leave the endpoint. An
 immediate new session can reuse the socket. A confirmation timeout after the
 native reply reports `delivery: "replied"`. (#333)

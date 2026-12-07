@@ -1,7 +1,9 @@
 // Waiting on any pane through tmux's own events: its program's exit, a shell command's end, or text.
 import { randomUUID } from "node:crypto";
+import type { PaneId } from "../../common.js";
 import {
   LibTmuxError,
+  PaneCaptureWaitError,
   TmuxCommandError,
   TmuxObjectNotFoundError,
   TmuxServerRestartedError,
@@ -11,6 +13,9 @@ import {
 import type { Pane } from "../../pane.js";
 import type {
   CommandWaitOptions,
+  PaneCaptureObservation,
+  PaneCapturePredicate,
+  PaneCaptureWaitOptions,
   PaneStability,
   PaneStabilityMetric,
   PaneStabilityOptions,
@@ -28,8 +33,8 @@ import {
 import { parseTmuxVersion } from "../runtime/tmux_version.js";
 import { capabilitySince, hasCapability } from "../support/capabilities.js";
 import { timerDuration } from "../timing.js";
-import { isServerGone, runCommand, runCommands } from "./command.js";
-import { samplePaneScreen, sendKeys } from "./pane_io.js";
+import { isServerGone, runCommand, runCommands, type PinnedCommandOptions } from "./command.js";
+import { capturePane, samplePaneScreen, sendKeys } from "./pane_io.js";
 import {
   BACKSTOP_MS,
   cancelled,
@@ -608,5 +613,80 @@ export async function waitForPaneStability(
     signal?.removeEventListener("abort", onAbort);
     stop.abort();
     await stopWatching();
+  }
+}
+
+/** Poll the current screen with one deadline for every read and sleep. */
+export async function waitForPaneCapture(
+  runtime: RuntimeContext,
+  paneId: PaneId,
+  predicate: PaneCapturePredicate,
+  options: PaneCaptureWaitOptions & Pick<PinnedCommandOptions, "daemon"> = {},
+): Promise<PaneCaptureObservation> {
+  const { present, absent } = predicate;
+  const text = present ?? absent;
+  if (
+    (present === undefined) === (absent === undefined) ||
+    typeof text !== "string" ||
+    text.length === 0
+  ) {
+    throw new TypeError("specify one nonempty literal in present or absent");
+  }
+
+  const timeoutMs = timerDuration("timeoutMs", options.timeoutMs ?? 30_000);
+  const pollIntervalMs = timerDuration("pollIntervalMs", options.pollIntervalMs ?? 100);
+  const capture = Object.freeze({ ...options.capture });
+  const { daemon, signal } = options;
+  const epoch = runtime.daemonEpoch;
+  const checkDaemon = (): void => {
+    if (runtime.daemonEpoch !== epoch) {
+      throw new TmuxServerRestartedError(`${paneId}: tmux restarted during the capture wait`);
+    }
+  };
+  const stop = new AbortController();
+  const pinned = { daemon, signal: stop.signal };
+  const deadline = performance.now() + timeoutMs;
+  const expired = new WaitTimeoutError(`${paneId}: no capture matched within ${timeoutMs} ms`);
+  const timer = setTimeout(() => stop.abort(expired), timeoutMs);
+  const onAbort = (): void => stop.abort(cancelled(signal!, "pane capture wait cancelled"));
+  let lastObservation: PaneCaptureObservation | undefined;
+  if (signal?.aborted === true) onAbort();
+  else signal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    while (!stop.signal.aborted) {
+      checkDaemon();
+      const startedAt = Date.now();
+      // eslint-disable-next-line no-await-in-loop -- each read follows the previous sample.
+      const lines = await capturePane(runtime, paneId, { ...capture, ...pinned }).catch(
+        async (error: unknown) => {
+          if (error instanceof TmuxCommandError && !stop.signal.aborted) {
+            await readPane(runtime, paneId, [], pinned);
+          }
+          throw error;
+        },
+      );
+      lastObservation = Object.freeze<PaneCaptureObservation>({
+        capture,
+        lines: Object.freeze(lines),
+        observedAt: Date.now(),
+        paneId,
+        startedAt,
+      });
+      checkDaemon();
+      if (performance.now() >= deadline) stop.abort(expired);
+      if (stop.signal.aborted) break;
+      if (lines.some((line) => line.includes(text)) === (present !== undefined)) {
+        return lastObservation;
+      }
+      // eslint-disable-next-line no-await-in-loop -- delay after each sample.
+      await sleep(pollIntervalMs, stop.signal);
+    }
+    throw stop.signal.reason;
+  } catch (error) {
+    const cause: unknown = stop.signal.aborted ? stop.signal.reason : error;
+    throw new PaneCaptureWaitError(`${paneId}: pane capture wait failed`, cause, lastObservation);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
   }
 }
