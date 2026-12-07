@@ -179,7 +179,10 @@ async function readReleaseManifests(repositoryRoot: string): Promise<readonly Re
       return { document: await Bun.file(path).json(), path, releasePackage };
     }),
   );
-  return validateReleaseManifests(sources);
+  const lockfile: unknown = Bun.JSONC.parse(
+    await Bun.file(join(repositoryRoot, "bun.lock")).text(),
+  );
+  return validateReleaseManifests(sources, lockfile);
 }
 
 function existingArtifactFailure(

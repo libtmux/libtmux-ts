@@ -119,6 +119,9 @@ still starting. (#300)
 The MCP agent example follows a pane cursor across separate output chunks
 when a shell prompt arrives before the command's output. (#402)
 
+- Release preparation checks the package versions and internal `libtmux` ranges
+  in `bun.lock` before packing the release. (#301)
+
 ### Development
 
 - Run the quickstart, capture, agent, and workspace examples on a tmux server
