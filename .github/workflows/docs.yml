@@ -64,7 +64,7 @@ jobs:
   # A pull request builds `latest` without publishing; this port has no
   # preview role.
   build:
-    uses: libtmux/docs/.github/workflows/port-docs.yml@da48f9ea9dc44e16a499b58fae5b412f17c7ec06
+    uses: libtmux/docs/.github/workflows/port-docs.yml@1bad96ff18b0d6c566b4ff452952785567c55453
     with:
       port: ts
       source-ref: ${{ inputs.source-ref }}
@@ -87,7 +87,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: libtmux/docs/.github/workflows/reusable-deploy.yml@da48f9ea9dc44e16a499b58fae5b412f17c7ec06
+    uses: libtmux/docs/.github/workflows/reusable-deploy.yml@1bad96ff18b0d6c566b4ff452952785567c55453
     with:
       path-prefix: ts/${{ matrix.version }}
       artifact: docs-ts-${{ matrix.version }}
@@ -115,7 +115,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: libtmux/docs/.github/workflows/reusable-deploy.yml@da48f9ea9dc44e16a499b58fae5b412f17c7ec06
+    uses: libtmux/docs/.github/workflows/reusable-deploy.yml@1bad96ff18b0d6c566b4ff452952785567c55453
     with:
       # Unprefixed by locale: reusable-deploy prepends <locale>/ itself when
       # `port` is set, so this becomes en/ts/<version>.
