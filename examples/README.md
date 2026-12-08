@@ -18,8 +18,8 @@ Or one at a time, each being a package of its own:
 $ bun test examples/watch
 ```
 
-Every example exports a function that takes a `Server`, so a program can hand
-it a server of its own. This one starts a private server, reads it, and stops it:
+The function examples take a `Server` from the caller. This code starts a
+private server, reads it, and stops it.
 
 ```ts
 import { Server } from "libtmux";
@@ -38,18 +38,12 @@ try {
 
 Needs tmux 3.3a or newer.
 
-### They cannot touch your tmux
+[Count words in a worker pane](watch/README.md#count-words-in-a-worker-pane)
+to see a window open and reply through control mode. That app needs tmux 3.7
+or newer.
 
-Each example runs against a server the suite starts for it, on a socket of its
-own, such as:
-
-```
-/tmp/ltx-examples-PE2i8W/run, root/t-6028-17d6a81a-1fc/s
-```
-
-The directory is new each run and removed afterwards. Every example asserts,
-before it sends a key, that its socket carries this package's prefix and is not
-the server this process is attached to.
+The function tests start servers on private sockets. The standalone programs
+make their own socket directories and remove them before they exit.
 
 ## What each one shows
 
@@ -68,6 +62,29 @@ the server this process is attached to.
 
 Each is a package of its own: a `README.md`, the code beside it, and a test
 that runs the code against a real tmux server.
+
+## Run one capability
+
+Each file runs by itself from the repository root or in a project with
+`libtmux` installed.
+
+```console
+$ bun examples/quickstart/navigate.ts
+```
+
+| Program                                                        | Minimum tmux |
+| -------------------------------------------------------------- | ------------ |
+| [Navigate sessions, windows and panes](quickstart/navigate.ts) | 3.3a         |
+| [Watch a worker window and its reply](watch/word-count.ts)     | 3.7          |
+| [Send keys and read the reply](capture/send-keys.ts)           | 3.3a         |
+| [Run an application to exit](program/run-to-exit.ts)           | 3.8          |
+| [Rename a window](quickstart/rename-window.ts)                 | 3.3a         |
+| [Create a window](quickstart/create-window.ts)                 | 3.3a         |
+| [Move a window](quickstart/move-window.ts)                     | 3.3a         |
+| [Set a layout](quickstart/set-layout.ts)                       | 3.3a         |
+
+The examples suite runs the files and checks their output and socket cleanup.
+The word counter also needs `awk`.
 
 ## Quoting an example in a README
 

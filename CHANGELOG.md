@@ -76,6 +76,14 @@ packed tarballs. (#274)
 The pane-output example test waits for its control client to attach before the
 writer emits the marker. (#291)
 
+The [word-count
+example](examples/watch/README.md#count-words-in-a-worker-pane) sends a
+request to a worker window and reads its reply through a control-mode stream. (#270)
+
+[Standalone programs](examples/README.md#run-one-capability) exercise typed
+navigation, key input, program completion, window management and layout on
+private tmux servers. (#270)
+
 The Linux Bun checks now allow 35 minutes for runner setup and package tests.
 (#309)
 
