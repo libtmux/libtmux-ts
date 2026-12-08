@@ -142,6 +142,10 @@ from their declarations. (#195)
 The example-width check covers the READMEs, runnable TypeScript examples and
 generated API reference. The examples fit in 80 columns. (#52)
 
+`examples/capture/golden.ts` compares the rendered screen after a resize and
+reports the first differing character. The capture recipes name their tmux
+floors so each one runs on a daemon that supports its commands. (#271)
+
 ### Development
 
 - Run the quickstart, capture, agent, and workspace examples on a tmux server
