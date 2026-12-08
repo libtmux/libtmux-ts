@@ -47,6 +47,7 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 <!-- /toc -->
 
 ## Unreleased
+
 Linux test fixtures now finish cleanup when another worker has already
 removed the same run’s empty owner escrow. (#412)
 
@@ -149,6 +150,12 @@ floors so each one runs on a daemon that supports its commands. (#271)
 `examples/mcp-agent/tournament.ts` runs a tournament through an MCP stdio
 client. It reads scores from the match panes and uses those readings to rank
 the teams. (#272)
+
+The README quickstart states each example’s tmux floor and helps choose a
+screen read, output stream, or command result. The packaged control-mode
+guide covers subscriptions, busy panes, and waiting for a snapshot. On tmux
+3.7 and newer, the `Server.watch` recipe waits for its worker and reply on a
+private server. A refused shutdown leaves its address available. (#273)
 
 ### Development
 

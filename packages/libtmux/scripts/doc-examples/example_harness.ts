@@ -99,17 +99,7 @@ export function bindingsFor(body: string): readonly string[] {
 
 /** Names an example may use without introducing them, and what they are. */
 const PREAMBLE = `
-import { Server, Session } from "../../src/index.js";
-import type {
-  Client as ClientHandle,
-  ConnectedServer as ConnectedServerHandle,
-  Pane as PaneHandle,
-  Selection as SelectionOf,
-  Server as ServerHandle,
-  ServerSnapshot as SnapshotOf,
-  Session as SessionHandle,
-  Window as WindowHandle,
-} from "../../src/index.js";
+import { type Client as ClientHandle, type ConnectedServer as ConnectedServerHandle, type Pane as PaneHandle, type Selection as SelectionOf, Server, type Server as ServerHandle, type ServerSnapshot as SnapshotOf, Session, type Session as SessionHandle, type Window as WindowHandle } from "../../src/index.js";
 
 declare const server: ServerHandle;
 declare const session: SessionHandle;
@@ -159,7 +149,7 @@ export interface Example {
 export function readGuideDocuments(): Promise<
   readonly { readonly path: string; readonly markdown: string }[]
 > {
-  const documents = ["README.md", "docs/lifecycle.md"];
+  const documents = ["README.md", "docs/lifecycle.md", "docs/watch.md"];
   return Promise.all(
     documents.map(async (path) => ({
       path,

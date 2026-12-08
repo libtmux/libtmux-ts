@@ -119,6 +119,18 @@ try {
 
 More: [`examples/`](https://github.com/libtmux/libtmux-ts/tree/master/examples) are runnable programs.
 
+### Choose a pane observation
+
+| What do you need?                             | What to call                                                                                                                                   |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| The rows visible now or a range of scrollback | `pane.capture()` returns the rendered rows at one instant.                                                                                     |
+| The line containing a prompt or message       | `pane.waitForText(pattern, { timeoutMs })` returns the matching line on tmux 3.8+.                                                             |
+| Output produced during an action              | Target the session with `server.watch()` and await `events.ready()` before the action. Read the pane’s output events. This requires tmux 3.7+. |
+| Output since an earlier MCP read              | Seed `capture_since` and pass its cursor back. Check `streaming` and `missedBytes` before treating the result as continuous.                   |
+| The exit status of a command                  | Use `program.wait()` for a process you started, or `pane.waitForCommand()` with a shell that emits command markers. Both require tmux 3.8+.    |
+
+For session events and subscriptions, see the [control-mode guide](docs/watch.md).
+
 ## Start here
 
 The API is small and the pieces stack in one order. Read them in this order and
@@ -147,6 +159,7 @@ invocations a snapshot and a hundred queries make.
 <!-- toc -->
 
 - [Quick start](#quick-start)
+  - [Choose a pane observation](#choose-a-pane-observation)
 - [Start here](#start-here)
 - [Read what tmux holds](#read-what-tmux-holds)
   - [`Server.snapshot`: read the whole server once](#serversnapshot-read-the-whole-server-once)
@@ -1723,9 +1736,9 @@ try {
 
 ## Watch tmux change
 
-A snapshot answers what is true now. [`server.watch()`][ref-server-watch]
-answers what changed, over one persistent `tmux -C` connection with no command
-per read.
+Open a session-scoped control connection with `server.watch()` on tmux 3.7
+or newer. Await `events.ready()` before the action whose events you need. Keep the
+connection open while you read, then close it with `await using`.
 
 ### [`Server.watch`][ref-server-watch]: hear changes as they happen
 
@@ -1994,6 +2007,9 @@ const opened = await live
     timeoutMs: 5_000,
   });
 ```
+
+The [control-mode guide](docs/watch.md) covers subscriptions, dropped
+events, busy panes, and waiting for a change to appear in a snapshot.
 
 ## Choosing how work is arranged
 
