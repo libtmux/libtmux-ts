@@ -24,16 +24,13 @@ private server, reads it, and stops it.
 ```ts
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-examples" });
-try {
+await Server.withPrivate(async (server) => {
   await server.newSession({ name: "work" });
   const snapshot = await server.snapshot();
 
   console.log(snapshot.sessions.count());
   // 1
-} finally {
-  await server.kill();
-}
+});
 ```
 
 Needs tmux 3.3a or newer.

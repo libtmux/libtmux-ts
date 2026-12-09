@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { lookupFormatField } from "./_internal/codec/format_registry.js";
 import { createConnectedServer } from "./_internal/control/connected_server.js";
 import { ControlConnection, watchServer } from "./_internal/control/connection.js";
@@ -8,6 +11,7 @@ import {
   acquireServerGraph,
   acquireServerVersion,
 } from "./_internal/operations/acquire.js";
+import { isColdEndpoint } from "./_internal/operations/command.js";
 import {
   getEnvironment,
   removeEnvironment,
@@ -481,6 +485,52 @@ async function checkServerVersion(runtime: RuntimeContext): Promise<DaemonGuard>
  */
 export class Server {
   declare private readonly serverBrand: undefined;
+
+  /**
+   * Run a callback against a new private local socket. The callback starts
+   * the daemon with its first session. The scope stops it and removes the
+   * temporary directory on success or failure. A cleanup failure retains the
+   * directory and its path.
+   *
+   * @throws Error when the callback or cleanup fails.
+   *
+   * ```ts
+   * const name = await Server.withPrivate(async (privateServer) => {
+   *   const session = await privateServer.newSession({ name: "work" });
+   *   return session.name;
+   * });
+   * ```
+   */
+  static async withPrivate<Result>(
+    body: (server: Server) => Promise<Result>,
+    options: Pick<ServerOptions, "tmuxBin" | "maxInFlight"> = {},
+  ): Promise<Result> {
+    const directory = await mkdtemp(join(tmpdir(), "ltx-"));
+    const socketPath = join(directory, "s");
+    await using scope: AsyncDisposable & { server?: Server } = {
+      async [Symbol.asyncDispose](): Promise<void> {
+        try {
+          if (this.server && (await readdir(directory)).includes("s")) {
+            try {
+              await this.server.kill();
+            } catch (error) {
+              if (!isColdEndpoint(error)) throw error;
+            }
+          }
+          await rm(directory, { recursive: true });
+        } catch (cause) {
+          throw new Error(`could not clean up private tmux server in ${directory}`, { cause });
+        }
+      },
+    };
+    scope.server = new Server({
+      configFile: "/dev/null",
+      socketPath,
+      ...(options.tmuxBin === undefined ? {} : { tmuxBin: options.tmuxBin }),
+      ...(options.maxInFlight === undefined ? {} : { maxInFlight: options.maxInFlight }),
+    });
+    return await body(scope.server);
+  }
 
   constructor(...[options]: [options?: ServerOptions]) {
     if (!(this instanceof Server)) {

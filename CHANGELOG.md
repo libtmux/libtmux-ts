@@ -183,6 +183,9 @@ removes its private session or window. (#405)
 The session lease example shows when an owner can renew or release a session
 and when a native expiry can leave a session behind. (#343)
 
+- The quickstart and package examples use private sockets. Each run cleans up its own server, including when an example fails.
+  (#322)
+
 ## 0.1.4 (2026-11-22)
 
 Versions: `libtmux` 0.1.4, `@libtmux/mcp` 0.1.4, `@libtmux/workspace` 0.1.4 and

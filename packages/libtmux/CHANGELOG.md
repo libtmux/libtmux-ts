@@ -98,6 +98,9 @@ identity before writing. **Before:** A saved placement could select the new
 occupant of a reused index. **After:** Read a fresh window handle after moving
 or swapping windows and pass it to `session.selectWindow(window)`. (#195)
 
+- `Server.withPrivate` gives a callback a fresh local socket and removes its server when the callback finishes.
+  (#322)
+
 ### `libtmux`
 
 `Pane.historyAdded`, `Pane.historyCollected`, `Pane.historyGeneration`,
