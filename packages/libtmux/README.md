@@ -1322,7 +1322,10 @@ for await (const chunk of program.stream()) onChunk(chunk);
 - The text is the terminal's as written: `\r\n` line ends and escape sequences
   left in. The stream ends once the program has exited and its last write has
   arrived.
-- `stream({ signal })` ends the stream, and the program runs on.
+- To stop a pending read, call `await reader.return()` on the iterator from
+  `program.stream()` or `program.streamBytes()`. Aborting a supplied `signal`
+  rejects the read with `TmuxTransportError` of kind `cancelled`. Both leave
+  the program and any other readers running.
 - [`Program.streamBytes`][ref-program-streambytes] reads the same terminal copy
   as bytes. Its chunks own their buffers and preserve NUL and invalid UTF-8.
 

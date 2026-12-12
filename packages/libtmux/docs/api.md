@@ -4654,9 +4654,10 @@ until it exits and its last write has arrived.
 
 Needs `stream: true` at spawn. The text is the terminal's: line ends are
 `\r\n`, escape sequences are left in, and bytes that are not UTF-8 become
-U+FFFD. Each call reads from the start; leaving the loop early stops it,
-and so does `signal`, with `TmuxTransportError` of kind `cancelled`.
-Either way the program runs on.
+U+FFFD. Each call reads from the start. Leaving the loop or calling
+`return()` closes this reader even when the program is silent. Aborting
+`signal` rejects the read with `TmuxTransportError` of kind
+`cancelled`. The program and its other readers keep running.
 
 ```ts
 const argv = ["seq", "1", "3"];
@@ -4678,8 +4679,9 @@ Read the copied terminal bytes in order, including the program's final write.
 
 Needs `stream: true` at spawn. Chunks have their own buffers and can be
 kept or modified. Terminal processing can change writes, for example by
-adding CR to a line ending. Each call reads from the start. Leaving early
-or aborting closes that reader, and the program runs on.
+adding CR to a line ending. Each call reads from the start. Calling
+`return()` interrupts a pending read. Leaving early or aborting closes
+that reader and leaves the program running.
 
 @throws `TypeError` if spawned without `stream: true`.
 @throws `StreamLimitError` after yielding the prefix if output exceeds `maxStreamBytes`.
