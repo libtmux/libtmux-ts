@@ -12,24 +12,22 @@ Each `watch()` or `connect()` owns a real attached tmux client until it closes:
 - Client hooks and policy such as `destroy-unattached` see it.
 - Several watches or connections create several clients.
 
-<!-- static: reads every event until the process is interrupted -->
-
 ```ts
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-watch" });
-try {
+await Server.withPrivate(async (server) => {
   const session = await server.newSession({ name: "work" });
   await using events = server.watch({ target: session.id });
-  await events.ready(); // attached; changes from here on are announced
-
-  for await (const event of events) {
-    if (event.kind === "window-add") console.log("opened", event.windowId);
-    if (event.kind === "output") process.stdout.write(event.data);
-  }
-} finally {
-  await server.kill();
-}
+  await events.ready();
+  const window = await session.newWindow({ name: "build" });
+  const opened = await events.find(
+    (event) => event.kind === "window-add" && event.windowId === window.id,
+    { timeoutMs: 5_000 },
+  );
+  if (!opened) throw new Error("No window-add for build");
+  console.log(opened.kind, window.name);
+  // window-add build
+});
 ```
 
 - Events are a discriminated union, so `event.kind` narrows the rest of the
@@ -69,24 +67,26 @@ processes, and the API is the same [`Server`][ref-server].
 - A connection can reopen itself with `watch({ reconnect: { attempts: 3 } })`,
   which reports a `reconnected` event. It is off by default.
 
-```ts
-await server.connect(); // LibTmuxError: ... could not attach: no sessions
-```
-
-Commands remain process-boundary invocations, because control mode cannot
-delimit arbitrary alias-expanded or waiting command output truthfully:
-
-<!-- static: reads every event until the process is interrupted -->
+The connection carries notifications. Each command runs in a separate tmux
+process so aliases and commands that wait can finish independently.
 
 ```ts
-await using live = await server.connect();
+import { Server } from "libtmux";
 
-for await (const event of live.subscribe()) {
-  if (event.kind !== "window-add") continue;
-  // Take one atomic identity-plus-four-listings snapshot.
+await Server.withPrivate(async (server) => {
+  const session = await server.newSession({ name: "work" });
+  await using live = await server.connect({ target: session.id });
+  await using events = live.subscribe();
+  const window = await session.newWindow({ name: "build" });
+  const opened = await events.find(
+    (event) => event.kind === "window-add" && event.windowId === window.id,
+    { timeoutMs: 5_000 },
+  );
+  if (!opened) throw new Error("No window-add for build");
   const snapshot = await live.snapshot();
   console.log(snapshot.windows.count());
-}
+  // 2
+});
 ```
 
 ## Subscribing to a format

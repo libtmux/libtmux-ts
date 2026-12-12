@@ -1,61 +1,36 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Server } from "libtmux";
 
-const directory = await mkdtemp(join(tmpdir(), "ltx-watch-example-"));
-const server = new Server({
-  socketPath: join(directory, "s"),
-  configFile: "/dev/null",
-  environment: { ...process.env, SHELL: "/bin/sh" },
-});
-try {
+await Server.withPrivate(async (server) => {
   const session = await server.newSession({ name: "work" });
-  const events = server.watch({ target: session.id });
+  const events = server.watch({
+    target: session.id,
+    signal: AbortSignal.timeout(5_000),
+  });
   try {
     await events.ready();
-
     const worker = await session.newWindow({
       name: "build",
       shellCommand: "exec awk '{ print toupper($0); fflush() }'",
     });
     const pane = worker.panes.one();
-    let opened = false;
     let output = "";
-    let reply: string | undefined;
-    const deadline = setTimeout(() => void events.close(), 5_000);
-    try {
-      for await (const event of events) {
-        if (
-          !opened &&
-          event.kind === "window-add" &&
-          event.windowId === worker.id
-        ) {
-          opened = true;
-          console.log(event.kind);
-          await pane.sendKeys("ready", { literal: true });
-        } else if (
-          opened &&
-          event.kind === "output" &&
-          event.paneId === pane.id
-        ) {
-          output += event.data;
-          reply = /^READY(?=\r?\n)/mu.exec(output)?.[0];
-          if (reply !== undefined) break;
-        }
+    for await (const event of events) {
+      if (event.kind === "window-add" && event.windowId === worker.id) {
+        console.log(event.kind);
+        await pane.sendKeys("ready", { literal: true });
       }
-    } finally {
-      clearTimeout(deadline);
+      if (event.kind !== "output" || event.paneId !== pane.id) continue;
+      output += event.data;
+      const reply = /^READY(?=\r?\n)/mu.exec(output)?.[0];
+      if (reply !== undefined) {
+        console.log(reply);
+        return;
+      }
     }
-    if (!opened) throw new Error("The worker window did not open");
-    if (reply === undefined) throw new Error("The worker did not answer");
-    console.log(reply);
-    // window-add
-    // READY
+    throw new Error("The worker did not answer");
   } finally {
     await events.close();
   }
-} finally {
-  if (await server.isAlive()) await server.kill();
-  await rm(directory, { recursive: true, force: true });
-}
+});
+// window-add
+// READY

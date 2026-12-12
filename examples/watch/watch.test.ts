@@ -92,12 +92,12 @@ release.describeControl("watch", () => {
         expect(child.stderr.toString()).toContain(
           "test refused watch shutdown",
         );
-        const retained = (await readdir(directory)).find((entry) =>
-          entry.startsWith("ltx-watch-example-"),
-        );
+        const retained = (
+          await readdir(directory, { withFileTypes: true })
+        ).find((entry) => entry.isDirectory());
         if (retained === undefined)
           throw new Error("the example removed its socket");
-        const socketPath = join(directory, retained, "s");
+        const socketPath = join(directory, retained.name, "s");
         const server = new Server({ socketPath, tmuxBin: tmux });
         expect((await server.snapshot()).sessions.one().name).toBe("work");
       } finally {
