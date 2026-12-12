@@ -11,8 +11,9 @@ import {
 import { toJsonSchemaCompat } from "@modelcontextprotocol/sdk/server/zod-json-schema-compat.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import type { ToolContext } from "./context.js";
 import type { Policy, Toolset } from "./policy.js";
-import { versionFailure } from "./results.js";
+import { endpointFailure, versionFailure } from "./results.js";
 import {
   TMUX_FORMAT_LITERALIZATION,
   TMUX_FORMAT_SCHEMA_KEY,
@@ -56,16 +57,21 @@ export const CONSERVATIVE_ANNOTATIONS: ExplicitAnnotations = Object.freeze({
   readOnlyHint: false,
 });
 
-/** Answer a refused tmux version as a failure result rather than a thrown error. */
+type ToolLaunch = Pick<ToolContext, "policy" | "route">;
+
+/** Preserve typed failures until the tool has finished handling them. */
 function refusalToResult<InputArgs extends undefined | ZodRawShapeCompat | AnySchema>(
   handler: ToolCallback<InputArgs>,
+  launch: ToolLaunch,
 ): ToolCallback<InputArgs> {
   const call = handler as (...args: unknown[]) => CallToolResult | Promise<CallToolResult>;
   return (async (...args: unknown[]) => {
     try {
       return await call(...args);
     } catch (error) {
-      const refused = versionFailure(error);
+      const refused =
+        versionFailure(error) ??
+        endpointFailure(error, launch.route, createSessionHint(launch.policy));
       if (refused === undefined) throw error;
       return refused;
     }
@@ -424,6 +430,13 @@ export interface ToolDefinition {
 
 export type ToolRegistrar = Pick<McpServer, "registerTool">;
 
+/** Suggest starting a session only when this launch offers the tool. */
+export function createSessionHint(policy: Policy): string {
+  return toolOffered(policy, "create_session")
+    ? " To start a new session, use create_session."
+    : "";
+}
+
 /** Whether the launch policy offers a tool by name. */
 export function toolOffered(policy: Policy, name: PublicToolName): boolean {
   return (
@@ -552,6 +565,11 @@ function validateDefinition(definition: ToolDefinition): void {
 export class ToolRegistry {
   readonly #definitions = new Map<PublicToolName, ToolDefinition>();
   #callableNames: ReadonlySet<string> | undefined;
+  readonly #launch: ToolLaunch;
+
+  constructor(launch: ToolLaunch) {
+    this.#launch = launch;
+  }
 
   nativeInputSchema(name: PublicToolName): z.ZodObject {
     const definition = this.#definitions.get(name);
@@ -573,7 +591,7 @@ export class ToolRegistry {
     },
     unguarded: ToolCallback<InputArgs>,
   ): RegisteredTool {
-    const handler = refusalToResult(unguarded);
+    const handler = refusalToResult(unguarded, this.#launch);
     if (!(name in CAPABILITY_SEEDS)) throw new TypeError(`unknown manifest tool ${name}`);
     const publicName = name as PublicToolName;
     if (this.#definitions.has(publicName)) throw new TypeError(`duplicate tool ${name}`);
@@ -652,7 +670,8 @@ export class ToolRegistry {
     } as RegisteredTool;
   }
 
-  resolve(policy: Policy): ResolvedToolRegistry {
+  resolve(): ResolvedToolRegistry {
+    const { policy } = this.#launch;
     if (this.#definitions.size !== Object.keys(CAPABILITY_SEEDS).length) {
       const missing = Object.keys(CAPABILITY_SEEDS).filter(
         (name) => !this.#definitions.has(name as PublicToolName),

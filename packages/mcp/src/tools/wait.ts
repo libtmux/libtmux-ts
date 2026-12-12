@@ -4,6 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import {
   compileBoundedRegex,
+  isServerGone,
   ObjectNotFoundError,
   TmuxTransportError,
   WaitTimeoutError,
@@ -64,13 +65,7 @@ function isCancelled(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
 }
 
-/**
- * Whether the watched pane is still there to be read.
- *
- * A server that no longer answers has no panes, so a failed snapshot against
- * a dead daemon is the pane's end, not an error the caller can act on. Any
- * other failure, and a cancelled read, still propagates.
- */
+/** A missing pane or a confirmed server exit ends the wait. Other failures propagate. */
 async function paneExists(
   context: ToolContext,
   pane: ReadablePane,
@@ -80,7 +75,7 @@ async function paneExists(
     const current = (await context.snapshot(signal)).panes.first({ id: pane.id });
     return current !== undefined && current.dead !== true;
   } catch (error) {
-    if (isCancelled(signal) || (await context.tmux.isAlive())) throw error;
+    if (isCancelled(signal) || !isServerGone(error)) throw error;
     return false;
   }
 }

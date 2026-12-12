@@ -968,27 +968,60 @@ test("startup route rejects only ASCII controls and DEL", () => {
   }
 });
 
-/** An engine whose daemon answers `list-sessions` or refuses, and reports a socket path. */
-function daemonEngine(alive: boolean, reported: string, commands: (readonly string[])[]) {
+/** A daemon reports its socket. With none listening only the client can answer. */
+function daemonEngine(reported: string | undefined, commands: (readonly string[])[]): TmuxEngine {
+  if (reported === undefined) {
+    return {
+      async execute(request) {
+        commands.push(request.commands[0]);
+        const client = request.globalArgs.includes("-V");
+        return {
+          cmd: [],
+          exitCode: client ? 0 : 1,
+          signal: null,
+          stderr: new TextEncoder().encode(
+            client ? "" : "no server running on /tmp/ltx-inspect/socket\n",
+          ),
+          stdout: new TextEncoder().encode(client ? "tmux 3.7d\n" : ""),
+        };
+      },
+    };
+  }
   return checkedEngine((request) => {
-    const command = request.commands[0];
-    commands.push(command);
-    const stdout = command[0] === "display-message" ? `${reported}\n` : "";
+    commands.push(request.commands[0]);
     return Promise.resolve({
       cmd: [],
-      exitCode: alive || command[0] === "display-message" ? 0 : 1,
+      exitCode: 0,
       signal: null,
-      stderr: alive ? new Uint8Array() : new TextEncoder().encode("no server running\n"),
-      stdout: new TextEncoder().encode(stdout),
+      stderr: new Uint8Array(),
+      stdout: new TextEncoder().encode(`${reported}\n`),
     });
   });
 }
+
+test("show_option reports the selected socket when a direct command finds no server", async () => {
+  await withClient(
+    {},
+    async (client) => {
+      const result = await client.callTool({
+        name: "show_option",
+        arguments: { name: "buffer-limit" },
+      });
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toBeUndefined();
+      const text = JSON.stringify(result.content);
+      expect(text).toContain("LIBTMUX_SOCKET_PATH=/tmp/ltx-inspect/socket");
+      expect(text).toContain("create_session");
+    },
+    new Server({ engine: daemonEngine(undefined, []), socketPath: "/tmp/ltx-inspect/socket" }),
+  );
+});
 
 test("startup inspection starts no server and reports what tmux would pick", async () => {
   const commands: (readonly string[])[] = [];
   const absent = await inspectServerStartup(
     new Server({
-      engine: daemonEngine(false, "", commands),
+      engine: daemonEngine(undefined, commands),
       environment: { TMUX_TMPDIR: "/tmp/ltx-inspect" },
     }),
     { TMUX_TMPDIR: "/tmp/ltx-inspect" },
@@ -1008,7 +1041,7 @@ test("startup inspection starts no server and reports what tmux would pick", asy
     TMUX_TMPDIR: "/tmp/ltx-inspect",
   };
   const inside = await inspectServerStartup(
-    new Server({ engine: daemonEngine(false, "", []), environment }),
+    new Server({ engine: daemonEngine(undefined, []), environment }),
     environment,
   );
   expect(inside).toMatchObject({
@@ -1017,7 +1050,7 @@ test("startup inspection starts no server and reports what tmux would pick", asy
   });
 
   const existing = await inspectServerStartup(
-    new Server({ engine: daemonEngine(true, "/tmp/ltx-inspect/live.sock", []), environment: {} }),
+    new Server({ engine: daemonEngine("/tmp/ltx-inspect/live.sock", []), environment: {} }),
     {},
   );
   expect(existing).toMatchObject({

@@ -176,7 +176,7 @@ function paneNotFound(snapshot: ServerSnapshot, paneId: string): CallToolResult 
   return fail({
     hint:
       available.length === 0
-        ? "This server has no panes. Create one with create_session."
+        ? "This server has no panes."
         : `Panes on this server: ${suggest(available, "list_panes")}`,
     reason: `No pane ${paneId} on this server.`,
   });
@@ -299,7 +299,7 @@ export function requireSession(snapshot: ServerSnapshot, target: string): CallTo
   return fail({
     hint:
       available.length === 0
-        ? "This server has no sessions. Create one with create_session."
+        ? "This server has no sessions."
         : `Sessions on this server: ${suggest(available, "list_sessions")}`,
     reason: `No session ${target} on this server.`,
   });

@@ -70,7 +70,7 @@ export function createTmuxMcpServer(
     options.policy ?? resolvePolicy(options.environment ?? process.env),
   );
   const context = createContext(tmux, policy, caller);
-  const catalog = new ToolRegistry();
+  const catalog = new ToolRegistry(context);
   registerDiscovery(catalog, context);
   registerCapture(catalog, context);
   registerSearch(catalog, context);
@@ -81,7 +81,7 @@ export function createTmuxMcpServer(
   registerSettings(catalog, context);
   registerWait(catalog, context);
   registerTargetTools(catalog, context);
-  const resolved = catalog.resolve(policy);
+  const resolved = catalog.resolve();
 
   // Resolution and validation finish before the SDK core exists, and before a
   // lazy libtmux Server has any reason to open its selected socket.

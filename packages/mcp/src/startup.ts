@@ -28,7 +28,7 @@ export interface StartupFacts {
 }
 
 export type ConfigurationProvenance = "unknown" | "user-configured";
-export type ServerState = "absent" | "existing" | "unprobed";
+export type ServerState = "absent" | "existing" | "unprobed" | "unreachable";
 
 /** Socket facts observed once, before the MCP surface is exposed. */
 export interface ServerStartup {
@@ -97,7 +97,21 @@ export async function inspectServerStartup(
   environment: Readonly<Record<string, string | undefined>> = process.env,
 ): Promise<ServerStartup> {
   const selectedPath = resolvedSocketPath(server, environment);
-  if (await server.isAlive()) {
+  let state: ServerState;
+  try {
+    state = (await server.probeVersion()).source === "daemon" ? "existing" : "absent";
+  } catch (error) {
+    if (
+      !(error instanceof TmuxTransportError) ||
+      error.kind !== "protocol" ||
+      error.endpointFailure === undefined ||
+      sessionToStart(environment) !== undefined
+    )
+      throw error;
+    state = "unreachable";
+  }
+
+  if (state === "existing") {
     let observedPath = selectedPath;
     try {
       const lines = await server.cmd("display-message", ["-p", "#{socket_path}"], {
@@ -114,16 +128,11 @@ export async function inspectServerStartup(
       serverState: "existing",
     });
   }
-  // An empty socket is a fact about the server. A tmux that cannot run at all is
-  // a fact about this launch, and ends it with the executable named.
-  await server.checkAlive().catch((error: unknown) => {
-    if (error instanceof TmuxTransportError && error.kind === "spawn") throw error;
-  });
   return Object.freeze({
     attachCommand: attachCommand(server, selectedPath),
-    configurationProvenance: "user-configured",
+    configurationProvenance: state === "absent" ? "user-configured" : "unknown",
     resolvedSocketPath: selectedPath,
-    serverState: "absent",
+    serverState: state,
   });
 }
 
@@ -175,6 +184,7 @@ const REACHED: Readonly<Record<ServerState, string>> = Object.freeze({
   absent: "serving",
   existing: "serving existing",
   unprobed: "serving",
+  unreachable: "unreachable",
 });
 
 /**

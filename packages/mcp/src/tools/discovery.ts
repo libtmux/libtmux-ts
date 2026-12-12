@@ -10,7 +10,7 @@ import { z } from "zod";
 import { requireActive } from "../abort.js";
 import type { ToolContext } from "../context.js";
 import { effectiveResultLines } from "../policy.js";
-import type { ToolRegistrar } from "../register.js";
+import { createSessionHint, type ToolRegistrar } from "../register.js";
 import { ok } from "../results.js";
 import { paneIdSchema, requestText, windowIdSchema } from "../schemas.js";
 import {
@@ -96,7 +96,7 @@ export function registerDiscovery(mcp: ToolRegistrar, context: ToolContext): voi
           sessions: bounded.views,
         },
         sessions.length === 0
-          ? "No sessions on this server. Create one with create_session."
+          ? `No sessions on this server.${createSessionHint(context.policy)}`
           : renderViews(bounded, "sessions", "reduce the server topology before listing again"),
       );
     },

@@ -8,8 +8,9 @@
  */
 
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { VersionTooLowError } from "libtmux";
+import { isTmuxEndpointError, VersionTooLowError } from "libtmux";
 import { MAX_RESULT_BYTES } from "./policy.js";
+import type { PinnedTmuxRoute } from "./route.js";
 
 /** What a failed call gives back so the next call can be a better one. */
 export interface ToolFailure {
@@ -65,6 +66,32 @@ export function versionFailure(error: unknown): CallToolResult | undefined {
   return fail({
     hint: `${remedy}. That is done by whoever runs this MCP server, so report it; retrying cannot succeed.`,
     reason,
+  });
+}
+
+/** Tell the operator which launch settings selected the failing endpoint. */
+export function endpointFailure(
+  error: unknown,
+  route: PinnedTmuxRoute,
+  createSessionHint: string,
+): CallToolResult | undefined {
+  if (!isTmuxEndpointError(error)) return undefined;
+
+  const configured = [
+    ...(route.executable === "tmux" ? [] : [`LIBTMUX_TMUX_BIN=${route.executable}`]),
+    ...(route.socketPath === undefined
+      ? route.socketName === undefined
+        ? []
+        : [`LIBTMUX_SOCKET=${route.socketName}`]
+      : [`LIBTMUX_SOCKET_PATH=${route.socketPath}`]),
+  ];
+  const launched = configured.length === 0 ? "tmux's defaults" : configured.join(" and ");
+  const suggestion = error.endpointFailure === "absent" ? createSessionHint : "";
+  return fail({
+    hint:
+      `This MCP server uses ${launched}. ` +
+      `If you expected a running server, report these settings to the operator.${suggestion}`,
+    reason: error.message,
   });
 }
 

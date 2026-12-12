@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { writeFile } from "node:fs/promises";
+import { symlink, unlink, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { TestServer } from "../../libtmux/src/_internal/test/testkit.js";
@@ -392,6 +393,42 @@ test("wait_for_text joins wrapped rows when it polls, as the control path does",
       const waited = await waiting;
       expect(structured<{ outcome: string }>(waited).outcome).toBe("matched");
     });
+  });
+}, 60_000);
+
+test("losing the tmux executable during a wait does not mean the pane died", async () => {
+  await withServer(async (fixture) => {
+    const binary = join(dirname(fixture.socketPath), "wait-tmux");
+    await symlink(fixture.tmuxExecutable, binary);
+    await fixture.executeText([
+      "set-hook",
+      "-g",
+      "after-capture-pane",
+      "set-option -g @poll-sampled observed",
+    ]);
+    await withClient(
+      fixture,
+      async (client) => {
+        const { paneId } = structured<{ paneId: string }>(
+          await client.callTool({ arguments: { name: "still-alive" }, name: "create_session" }),
+        );
+        const waiting = client.callTool({
+          arguments: { paneId, patterns: ["ltx-never-printed"], timeoutMs: 12_000 },
+          name: "wait_for_text",
+        });
+        await waitForCapture(fixture);
+        await waitForCapture(fixture);
+        await unlink(binary);
+        const result = await waiting;
+        expect(
+          (await fixture.executeText(["list-panes", "-a", "-F", "#{pane_id}"])).stdout,
+        ).toContain(paneId);
+        expect(result.isError).toBe(true);
+        expect(result.structuredContent).toBeUndefined();
+        expect(JSON.stringify(result.content)).toContain(binary);
+      },
+      { LIBTMUX_MCP_LIVE: "0", LIBTMUX_TMUX_BIN: binary },
+    );
   });
 }, 60_000);
 
