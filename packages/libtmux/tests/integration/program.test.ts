@@ -14,6 +14,7 @@ import {
   makeTestDirectory,
 } from "../../src/_internal/test/testkit.js";
 import { NodeSpawnTransport } from "../../src/_internal/transport/node_spawn_transport.js";
+import type { TmuxInvocationObserver } from "../../src/common.js";
 import {
   LibTmuxError,
   ObjectNotFoundError,
@@ -32,9 +33,10 @@ import { processExists } from "../support/converge.js";
 import { writeElsewhere, writeTmuxProxy } from "../support/fake_tmux.js";
 import { tmuxReaches } from "../support/tmux_release.js";
 
-function serverFor(fixture: TestServer): Server {
+function serverFor(fixture: TestServer, onInvocation?: TmuxInvocationObserver): Server {
   return new Server({
     environment: fixture.controllerEnvironment,
+    ...(onInvocation === undefined ? {} : { onInvocation }),
     socketPath: fixture.socketPath,
     tmuxBin: fixture.tmuxExecutable,
   });
@@ -42,6 +44,7 @@ function serverFor(fixture: TestServer): Server {
 
 async function withServer(
   body: (server: Server, directory: string, fixture: TestServer) => Promise<void>,
+  onInvocation?: TmuxInvocationObserver,
 ): Promise<void> {
   const parent = await makeTestDirectory("ltx-program-");
   const published = process.env.LIBTMUX_TEST_RUN_ROOT;
@@ -53,7 +56,7 @@ async function withServer(
       async () => {
         const fixture = await TestServer.create({ runRoot, sessionName: "program" });
         await runWithCleanup(
-          () => body(serverFor(fixture), parent, fixture),
+          () => body(serverFor(fixture, onInvocation), parent, fixture),
           () => fixture.dispose(),
         );
       },
@@ -276,15 +279,27 @@ describe("program runs", () => {
   testProgram(
     "an abort ends the program and rejects",
     async () => {
-      await withServer(async (server) => {
-        const controller = new AbortController();
-        const running = server.run(["sleep", "30"], { signal: controller.signal });
-        setTimeout(() => controller.abort(new Error("stop")), 200);
-        const error = await running.catch((caught: unknown) => caught);
-        expect(error).toBeInstanceOf(TmuxTransportError);
-        expect(error).toMatchObject({ delivery: "written", kind: "cancelled" });
-        expect(await programSessions(server)).toBe(0);
-      });
+      const controller = new AbortController();
+      const reason = new Error("stop");
+      await withServer(
+        async (server) => {
+          const error = await server
+            .run(["sleep", "30"], { signal: controller.signal })
+            .catch((caught: unknown) => caught);
+          expect(error).toBeInstanceOf(TmuxTransportError);
+          expect(error).toMatchObject({ delivery: "written", kind: "cancelled", cause: reason });
+          expect(await programSessions(server)).toBe(0);
+        },
+        ({ commands, exitCode }) => {
+          // The first exit check follows tmux's acknowledgement of the launch.
+          if (
+            exitCode === 0 &&
+            commands.flat().some((arg) => arg.includes("#{pane_dead_status}"))
+          ) {
+            controller.abort(reason);
+          }
+        },
+      );
     },
     40_000,
   );
