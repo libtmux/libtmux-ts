@@ -43,7 +43,7 @@ export async function buildSimpleWorkspace(server: Server): Promise<Session> {
     windowName: "editor",
   });
 
-  const [logs, shell] = await server.batch([
+  const [logs] = await server.batch([
     built.plan.newWindow({ name: "logs", shellCommand: "tail -f /dev/null" }),
     built.plan.newWindow({ name: "shell" }),
   ]);
@@ -53,8 +53,8 @@ export async function buildSimpleWorkspace(server: Server): Promise<Session> {
 }
 ```
 
-`server.batch` plans every window first and resolves all of them from one final
-snapshot rather than taking one after each command.
+`server.batch` returns both windows in order from one final snapshot. This
+example keeps the first handle to set the layout of the logs window.
 
 ## The declarative way
 
@@ -64,7 +64,7 @@ initial window and pane and reconciles an existing owned session. See
 [`workspace.ts`](workspace.ts) for the full function.
 
 The [library README](../../packages/libtmux/README.md#servernewsession-build-a-workspace)
-quotes the same excerpt.
+shows how to use both window handles.
 
 ## Where to go next
 

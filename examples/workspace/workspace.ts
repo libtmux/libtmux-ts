@@ -18,13 +18,12 @@ export async function buildSimpleWorkspace(server: Server): Promise<Session> {
     windowName: "editor",
   });
 
-  const [logs, shell] = await server.batch([
+  const [logs] = await server.batch([
     built.plan.newWindow({ name: "logs", shellCommand: "tail -f /dev/null" }),
     built.plan.newWindow({ name: "shell" }),
   ]);
 
   await logs.selectLayout("even-horizontal");
-  void shell.name; // "shell"
 
   return built;
 }
