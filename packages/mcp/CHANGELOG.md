@@ -58,6 +58,9 @@ particular window. (#314)
 backward. If the pane dies while a timed-out command still owns a staged
 script, cleanup checks pane liveness on its usual cadence. (#327)
 
+After `run_shell_command` completes, the next command can use the same pane
+without waiting for a trailing `rm` to exit. (#438)
+
 `get_server_info` returns `libraryFeatures` and `libraryWorkarounds` in text
 and structured results. The version, daemon PID and counts come from one
 snapshot. `tools/list` and `tmux://capabilities` describe the configured MCP

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,7 +7,7 @@ import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { controlSupported, tmuxAtLeast } from "../../libtmux/tests/support/tmux_release.js";
 import { buildInstructions } from "../src/instructions.js";
 import { describeStartupFailure } from "../src/server.js";
-import { describeStartup } from "../src/startup.js";
+import { describeStartup, shellQuote } from "../src/startup.js";
 import { serverFor, structured, withClient, withServer } from "./support/server_harness.js";
 
 const testControl = controlSupported ? test.concurrent : test.skip;
@@ -586,12 +586,67 @@ testControl(
   20_000,
 );
 
-// The trailer that removes the private mkdtemp directory (`command.ts`
-// `deliverFramedScript`) runs only once the sourced script exits, so a call
-// that returns first, or finds its pane killed, removes the directory itself.
 // tmux before 3.4 receives inline input and never creates the staged file.
 const stagesScripts = tmuxAtLeast("3.4");
 const testStagedCommand = stagesScripts ? test.concurrent : test.skip;
+
+testStagedCommand(
+  "a staged command finishes cleanup before the next run",
+  async () => {
+    await withServer(async (fixture) => {
+      const scratch = await mkdtemp(join(tmpdir(), "ltxscratch-"));
+      try {
+        const shim = join(scratch, "rm");
+        await writeFile(
+          shim,
+          `#!/bin/sh\n: > ${shellQuote(join(scratch, "called"))}\nsleep 0.5\nexit 7\n`,
+          {
+            mode: 0o700,
+          },
+        );
+        await withClient(
+          fixture,
+          async (client) => {
+            const { paneId } = structured<{ paneId: string }>(
+              await client.callTool({ name: "create_session", arguments: { name: "cleanup" } }),
+            );
+            await client.callTool({
+              name: "send_keys",
+              arguments: {
+                paneId,
+                literal: true,
+                keys: `PATH=${shellQuote(scratch)}:$PATH; set -ae`,
+              },
+            });
+            const run = (command: string) =>
+              client.callTool({ name: "run_shell_command", arguments: { command, paneId } });
+            const first = await run(
+              `test "$(command -v rm)" = ${shellQuote(shim)}; ` +
+                "printf first; false; printf unreachable",
+            );
+            expect(first.structuredContent).toMatchObject({
+              exitStatus: 1,
+              outcome: "completed",
+              output: "first",
+            });
+            expect(await readdir(scratch)).toEqual(["rm"]);
+            const next = await run("printf second");
+            expect(next.structuredContent, JSON.stringify(next.content)).toMatchObject({
+              exitStatus: 0,
+              outcome: "completed",
+              output: "second",
+            });
+            expect(await readdir(scratch)).toEqual(["rm"]);
+          },
+          { TMPDIR: scratch },
+        );
+      } finally {
+        await rm(scratch, { force: true, recursive: true });
+      }
+    });
+  },
+  20_000,
+);
 
 testStagedCommand(
   "a run past its timeout no longer needs its private directory",
@@ -620,7 +675,6 @@ testStagedCommand(
             const result = structured<{ outcome: string; output: string }>(reply);
             expect(result.outcome).toBe("timed_out");
             expect(result.output).toMatch(/^run-started$/mu);
-            // The shell holds the script open once it starts, so nothing waits on its trailer.
             const leftover = await readdir(scratchTmp);
             expect(leftover.filter((name) => name.startsWith("ltx-"))).toEqual([]);
           },
@@ -747,7 +801,6 @@ test.concurrent("a killed pane reports its command outcome and cleans up", async
         { TMPDIR: scratchTmp },
       );
 
-      // The trailer that would remove it runs only in the pane, so the run that saw it die does.
       const leftover = await readdir(scratchTmp);
       expect(leftover.filter((name) => name.startsWith("ltx-"))).toEqual([]);
     } finally {

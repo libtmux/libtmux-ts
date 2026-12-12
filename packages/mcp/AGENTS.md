@@ -35,12 +35,9 @@ them even with `force`. Code with the tmux socket's authority can inspect the
 pane.
 
 Core stages the framed script in a tmux buffer, writes it with `save-buffer`
-into a fresh
-`mkdtemp` directory on the tmux server's own host, and types only a short
-sourcing line. Typing the whole ~1KB script, one shell input line, made an
-interactive shell's line editor (zsh with syntax-highlighting/autosuggestion
-plugins) redraw on every byte of it: the trap/octal/nonce machinery flashed
-across the pane and a trivial command could take seconds.
+into a fresh `mkdtemp` directory on the tmux server's host, and types only
+a short sourcing line. Typing the full script made some interactive line
+editors redraw on every byte.
 
 The tmux server's host is not the pane's host. A pane running `ssh`, a
 container, or another user's `su` has a shell that cannot open that file, and
@@ -59,17 +56,17 @@ readable under an ordinary 022, on any path — so the file cannot simply live
 in a shared directory like `/tmp`: the `mkdtemp` directory is what keeps the
 command text (secrets included) private, since its own mode is 0700 on POSIX
 unconditionally, not subject to the umask. Same gap and same fix as
-libtmux-go's `observePane` (`control_observation.go`). Both the sourcing line
-and the trailer's `rm -rf` quote that path with `shellQuote` (`startup.ts`):
-an operator's `TMPDIR` is not this process's to trust.
+libtmux-go's `observePane` (`control_observation.go`). The sourcing line
+quotes the path with `shellQuote` so an apostrophe in `TMPDIR` stays literal.
 
-A trailing `command rm -rf` appended outside the sourced group (never inside
-`frame()`) removes the file and its directory when the run completes. A call
-that returns before that, timed out or cancelled once the shell holds the
-script open, or that finds the pane gone, removes the directory itself, since
-a pane that dies never runs the trailer. A hard crash of this server leaves
-it, bounded only by the OS's own temp-directory hygiene, the same residual
-gap libtmux-go accepts.
+The process that staged the script removes it. Never append a cleanup
+command to the shell input. The pane can still be running that command when
+the next tool call checks the foreground process. A start marker proves
+the shell has opened the file, so core can remove the directory while the
+command runs. If a cancelled or timed-out call leaves the source line unread,
+the settlement monitor owns cleanup until the file opens or the pane can no
+longer run it. A hard crash before cleanup can leave the private directory
+until the operating system removes it.
 
 ## Cancellation
 
