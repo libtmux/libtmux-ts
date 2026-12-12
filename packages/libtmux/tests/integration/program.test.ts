@@ -931,10 +931,12 @@ describe("program runs", () => {
         expect(await programSessions(server)).toBe(0);
 
         const late = new AbortController();
+        let channel: string | undefined;
         const observed = new Server({
           environment: fixture.controllerEnvironment,
-          onInvocation: ({ commands: [command] }) => {
-            if (command?.[0] === "new-session") late.abort(new Error("session created"));
+          onInvocation: ({ commands }) => {
+            if (commands[0]?.[0] === "new-session") late.abort(new Error("session created"));
+            channel ??= commands.find(([name, flag]) => name === "wait-for" && flag === "-S")?.[2];
           },
           socketPath: fixture.socketPath,
           tmuxBin: fixture.tmuxExecutable,
@@ -945,6 +947,8 @@ describe("program runs", () => {
           kind: "cancelled",
         });
         expect(late.signal.aborted).toBe(true);
+        if (channel === undefined) throw new Error("missing startup channel");
+        expect(await server.cmd("wait-for", ["-l", channel])).toEqual([]);
         expect(await programSessions(server)).toBe(0);
       });
     },
