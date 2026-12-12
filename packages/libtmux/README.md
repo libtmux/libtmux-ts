@@ -2634,8 +2634,13 @@ release. The option methods suggest names by scope and accept dynamic and
 caller-defined `@` names. Option maps carry the text tmux returned.
 
 [`Server.version`][ref-server-version] returns parsed `{ major, minor, suffix, raw }`
-fields; [`versionAtLeast`][ref-server-versionatleast] compares that version with a
+fields. [`versionAtLeast`][ref-server-versionatleast] compares that version with a
 release you supply. Both reuse the version cached for the observed daemon epoch.
+
+Before the first session exists, call [`Server.probeVersion`][ref-server-probeversion].
+It checks the socket on each call. The result pairs `version` with its `source`,
+`"daemon"` for a live server or `"executable"` for the tmux that would start one.
+The probe leaves an empty socket alone.
 
 - `raw` is tmux's own string, so a development form such as `next-3.8` survives
   the parsed fields.
@@ -2669,7 +2674,7 @@ try {
 
 `MINIMUM_TMUX` is that floor, and
 [`assertSupportedTmux`][ref-assertsupportedtmux] applies the same ranking to a
-version report you already hold, such as the output of `tmux -V`:
+version string you already hold. Pass the version alone, without the executable name.
 
 ```ts
 import { assertSupportedTmux, MINIMUM_TMUX } from "libtmux";
@@ -2956,6 +2961,7 @@ MIT
 [ref-server-sethook]: https://libtmux.org/en/ts/latest/reference/server-server-sethook/
 [ref-server-showglobaloptions]: https://libtmux.org/en/ts/latest/reference/server-server-showglobaloptions/
 [ref-server-snapshot]: https://libtmux.org/en/ts/latest/reference/server-server-snapshot/
+[ref-server-probeversion]: https://libtmux.org/en/ts/latest/reference/server-server-probeversion/
 [ref-server-version]: https://libtmux.org/en/ts/latest/reference/server-server-version/
 [ref-server-versionatleast]: https://libtmux.org/en/ts/latest/reference/server-server-versionatleast/
 [ref-server-watch]: https://libtmux.org/en/ts/latest/reference/server-server-watch/

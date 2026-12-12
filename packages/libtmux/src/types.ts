@@ -1411,6 +1411,12 @@ export interface TmuxVersion {
   readonly suffix: string;
 }
 
+/** The version a new session would use, and which tmux reported it. */
+export interface TmuxVersionProbe {
+  readonly source: "daemon" | "executable";
+  readonly version: TmuxVersion;
+}
+
 /** Environments live at server (global) or session scope, as hooks do. */
 export type EnvironmentScope = "server" | "session";
 

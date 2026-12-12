@@ -169,6 +169,7 @@ export type {
   TmuxSessionsChangedEvent,
   TmuxUnknownEvent,
   TmuxVersion,
+  TmuxVersionProbe,
   TmuxWindowLifecycleEvent,
   TmuxWindowPaneChangedEvent,
   TmuxWindowRenamedEvent,

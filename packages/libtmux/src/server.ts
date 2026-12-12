@@ -11,7 +11,7 @@ import {
   acquireServerGraph,
   acquireServerVersion,
 } from "./_internal/operations/acquire.js";
-import { isColdEndpoint } from "./_internal/operations/command.js";
+import { isColdEndpoint, probeVersion } from "./_internal/operations/command.js";
 import {
   getEnvironment,
   removeEnvironment,
@@ -130,6 +130,7 @@ import type {
   TmuxEventStream,
   TmuxFormatSupport,
   TmuxVersion,
+  TmuxVersionProbe,
   WatchOptions,
   HookBindingName,
   HookName,
@@ -314,7 +315,7 @@ async function checkServerVersion(runtime: RuntimeContext): Promise<DaemonGuard>
  * client while it is open, and each refuses a server built with an `engine`.
  *
  * - Alive: {@link Server.isAlive}, {@link Server.checkAlive}
- * - Version: {@link Server.version}, {@link Server.versionAtLeast}, {@link Server.formatSupport}
+ * - Version: {@link Server.version}, {@link Server.probeVersion}, {@link Server.versionAtLeast}, {@link Server.formatSupport}
  * - Daemon: {@link Server.daemonIdentity}
  * - Built from: {@link Server.socketName}, {@link Server.socketPath},
  *   {@link Server.configFile}, {@link Server.colors}, {@link Server.tmuxBin}
@@ -1311,6 +1312,22 @@ export class Server {
    */
   async version(options: SnapshotOptions = {}): Promise<TmuxVersion> {
     return (await runtimeForServer(this).capabilities.bind(options.signal)).tmuxVersion;
+  }
+
+  /**
+   * Check which tmux a new session would use, without starting a server.
+   *
+   * Each call asks the daemon. If no server is listening, the configured
+   * executable reports its version with `-V`. Both must meet the library's
+   * minimum when selected. An inaccessible socket fails the probe.
+   *
+   * ```ts
+   * const { source, version } = await server.probeVersion();
+   * console.log(source, version.raw);
+   * ```
+   */
+  probeVersion(options: SnapshotOptions = {}): Promise<TmuxVersionProbe> {
+    return probeVersion(runtimeForServer(this), options);
   }
 
   /**

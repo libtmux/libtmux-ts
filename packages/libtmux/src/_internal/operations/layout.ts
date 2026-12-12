@@ -4,9 +4,7 @@ import type { TmuxVersion } from "../../types.js";
 import type { RuntimeContext } from "../runtime/context.js";
 import { parseTmuxVersion, tmuxVersionAtLeast } from "../runtime/tmux_version.js";
 import { capabilitySince } from "../support/capabilities.js";
-import { checkDaemonVersion } from "../support/versions.js";
-import { executableTmuxVersion, isColdEndpoint } from "./command.js";
-import { connectionArguments } from "./request.js";
+import { probeVersion } from "./command.js";
 
 const classicNames = [
   "even-horizontal",
@@ -44,8 +42,6 @@ export async function validateLayouts(
       kind: "cancelled",
       subcommand: "display-message",
     });
-  const timeoutMs =
-    options.timeoutMs === undefined ? runtime.timeoutMs : (options.timeoutMs ?? undefined);
   const needsVersion: { layout: string; panes: number }[] = [];
   for (const { layout, panes } of layouts) {
     const before = layoutIsValid(layout, panes, beforeMirrors);
@@ -56,31 +52,8 @@ export async function validateLayouts(
   if (needsVersion.length === 0) return;
   // A daemon already bound for this epoch has named its version, so a builder
   // checking one layout per pane pays no round trip for the ones after the first.
-  const bound = runtime.capabilities.bound();
-  if (bound !== undefined) {
-    assertLayouts(needsVersion, bound.tmuxVersion);
-    return;
-  }
-  const endpoint = {
-    environment: runtime.connection.environment,
-    executable: runtime.connection.executable,
-    ...(options.signal === undefined ? {} : { signal: options.signal }),
-    ...(timeoutMs === undefined ? {} : { timeoutMs }),
-  };
-  let version: TmuxVersion;
-  try {
-    version = parseTmuxVersion(
-      (
-        await checkDaemonVersion(runtime.transport, {
-          ...endpoint,
-          globalArgs: connectionArguments(runtime.connection),
-        })
-      ).rawVersion,
-    );
-  } catch (error) {
-    if (!isColdEndpoint(error)) throw error;
-    version = await executableTmuxVersion(runtime, options);
-  }
+  const version =
+    runtime.capabilities.bound()?.tmuxVersion ?? (await probeVersion(runtime, options)).version;
   assertLayouts(needsVersion, version);
 }
 
