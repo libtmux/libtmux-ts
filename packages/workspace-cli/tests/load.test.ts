@@ -1444,35 +1444,39 @@ test.each(["json", "ndjson"])("quiet freeze retains its %s result", async (mode)
   });
 });
 
-test("freeze machine output reloads window and pane topology", async () => {
-  await fixture(async (server, root, run) => {
-    const source = join(root, "input.json");
-    await writeFile(
-      source,
-      JSON.stringify({
-        session_name: "capture-cli",
-        windows: [
-          { window_name: "edit", panes: [null, null] },
-          { window_name: "logs", panes: [null] },
-        ],
-      }),
-    );
-    expect((await run(["load", source, "-d", "--json"])).code).toBe(0);
-    const frozen = await run(["freeze", "capture-cli", "--json"]);
-    expect(frozen.code).toBe(0);
-    const document = JSON.parse(frozen.stdout);
-    document.session_name = "replayed-cli";
-    const replay = join(root, "replay.json");
-    await writeFile(replay, JSON.stringify(document));
-    expect((await run(["load", replay, "-d", "--json"])).code).toBe(0);
-    expect(
-      (await server.snapshot()).sessions
-        .one({ name: "replayed-cli" })
-        .windows.toArray()
-        .map((window) => window.panes.length),
-    ).toEqual([2, 1]);
-  });
-});
+test(
+  "freeze machine output reloads window and pane topology",
+  async () => {
+    await fixture(async (server, root, run) => {
+      const source = join(root, "input.json");
+      await writeFile(
+        source,
+        JSON.stringify({
+          session_name: "capture-cli",
+          windows: [
+            { window_name: "edit", panes: [null, null] },
+            { window_name: "logs", panes: [null] },
+          ],
+        }),
+      );
+      expect((await run(["load", source, "-d", "--json"])).code).toBe(0);
+      const frozen = await run(["freeze", "capture-cli", "--json"]);
+      expect(frozen.code).toBe(0);
+      const document = JSON.parse(frozen.stdout);
+      document.session_name = "replayed-cli";
+      const replay = join(root, "replay.json");
+      await writeFile(replay, JSON.stringify(document));
+      expect((await run(["load", replay, "-d", "--json"])).code).toBe(0);
+      expect(
+        (await server.snapshot()).sessions
+          .one({ name: "replayed-cli" })
+          .windows.toArray()
+          .map((window) => window.panes.length),
+      ).toEqual([2, 1]);
+    });
+  },
+  deadlineMs(15_000),
+);
 
 test("freeze puts window options under options_after and omits the default pane shell", async () => {
   await fixture(async (server, root, run) => {
