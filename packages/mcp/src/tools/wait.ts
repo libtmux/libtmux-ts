@@ -1,10 +1,4 @@
-/**
- * Waiting for a pane to say something, without polling and without hanging.
- *
- * These stream tmux's own notifications, so nothing is spent while nothing is
- * happening. The ceiling is low because the wait still spends the caller's
- * turn.
- */
+/** Match new pane output on a live stream or by comparing successive captures. */
 
 import { setTimeout as delay } from "node:timers/promises";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -26,19 +20,20 @@ import {
   MAX_RESULT_BYTES,
 } from "../policy.js";
 import { PollingScreen, type ScreenChange } from "../poll_screen.js";
-import type { ToolRegistrar } from "../register.js";
-import { boundText, fail, ok, renderBoundedText } from "../results.js";
+import { toolOffered, type ToolRegistrar } from "../register.js";
+import { boundText, ok, renderBoundedText } from "../results.js";
 import { paneCursorSchema, paneIdSchema, requestTextArray } from "../schemas.js";
 import { isFailure, requirePane, type ReadablePane } from "../target_resolution.js";
 
-type WaitOutcome =
-  | "cancelled"
-  | "matched"
-  | "no_stream"
-  | "output_lost"
-  | "pane_died"
-  | "stream_lost"
-  | "timed_out";
+const waitOutcome = z.enum([
+  "matched",
+  "timed_out",
+  "pane_died",
+  "cancelled",
+  "output_lost",
+  "stream_lost",
+]);
+type WaitOutcome = z.infer<typeof waitOutcome>;
 
 interface WaitReport {
   readonly cursor: string | null;
@@ -386,15 +381,32 @@ async function waitForOutput(
   }
 }
 
-/**
- * Turn a report into the answer a caller reads, matched or not.
- *
- * A wait that did not match also reports the pane's screen. The stream starts
- * where the wait started, so text printed before it began is not in the stream
- * at all — an agent that waits for something that already happened would
- * otherwise be told nothing twice. The screen is not matched against, so stale
- * text on it cannot satisfy a wait that should have failed.
- */
+function waitNote(report: WaitReport, describe: string, alreadyOnScreen: boolean): string {
+  switch (report.outcome) {
+    case "matched":
+      return `matched ${describe}`;
+    case "cancelled":
+      return "cancelled before it matched";
+    case "pane_died":
+      return "the pane exited before it matched";
+    case "stream_lost":
+      return `the live stream ended (${report.streamFailure ?? "connection_lost"}). Omit cursor to start again`;
+    case "output_lost":
+      return "output passed the retained tail before it could be checked. Omit cursor to start a fresh wait";
+    case "timed_out": {
+      const reason = alreadyOnScreen
+        ? `${describe} is on screen. The wait saw no new match`
+        : `no match in ${String(report.effectiveTimeoutMs)}ms`;
+      const retry =
+        report.cursor === null
+          ? "omit cursor for a fresh wait"
+          : `pass cursor=${report.cursor} to resume`;
+      return `${reason}. On retry, ${retry}`;
+    }
+  }
+}
+
+/** A miss includes the current screen so the caller can check earlier output. */
 async function renderWait(
   context: ToolContext,
   pane: ReadablePane,
@@ -405,18 +417,6 @@ async function renderWait(
   signal?: AbortSignal,
 ): Promise<CallToolResult> {
   const paneId = pane.id;
-  if (report.outcome === "no_stream") {
-    return fail({
-      hint:
-        context.hub.controlRefusal === undefined
-          ? "Use capture_pane, or start the server without LIBTMUX_MCP_LIVE=0."
-          : "Use capture_pane to read the pane on this tmux.",
-      reason:
-        context.hub.controlRefusal === undefined
-          ? `Cannot watch ${paneId}: no control-mode connection is available.`
-          : `Cannot watch ${paneId}: ${context.hub.controlRefusal}.`,
-    });
-  }
   const limit = effectiveResultLines(context.policy, maxLines);
   const output = boundText(
     report.output === "" ? [] : report.output.split("\n"),
@@ -440,30 +440,9 @@ async function renderWait(
     capture !== undefined &&
     (capture.byteClamped || capture.range.clamped || boundedScreen.omittedBytes > 0);
 
-  // A wait is deliberately blind to what was already on the screen: matching it
-  // would let text from an hour ago satisfy a wait that should have failed. But
-  // "it printed just before you asked" and "it never printed" are different
-  // answers, and only one of them is worth waiting again for — so the screen is
-  // tested here, where it changes what the caller is told rather than whether
-  // the wait matched.
   const alreadyOnScreen = screen !== "" && matches(screen) !== undefined;
-
-  const note =
-    report.outcome === "matched"
-      ? `matched ${describe}`
-      : report.outcome === "cancelled"
-        ? "cancelled before it matched"
-        : report.outcome === "stream_lost"
-          ? `the live stream ended (${report.streamFailure ?? "connection_lost"}); omit cursor to start again or use capture_pane`
-          : report.outcome === "output_lost"
-            ? "output passed the retained tail before it could be checked; omit cursor to start a fresh wait"
-            : alreadyOnScreen
-              ? `no match while waiting, but ${describe} is on the pane now — it printed before this wait began. Read it with capture_pane; wait again from cursor=${String(report.cursor)} only if you want the next one`
-              : report.outcome === "pane_died"
-                ? "the pane exited before it matched; waiting again cannot help"
-                : `no match in ${String(report.effectiveTimeoutMs)}ms — call again with cursor=${String(report.cursor)} to carry on from here`;
-
-  const outputText = renderBoundedText(output, "read again from the returned cursor");
+  const note = waitNote(report, describe, alreadyOnScreen);
+  const outputText = renderBoundedText(output, "use shorter waits to collect smaller results");
   const screenText =
     screen === ""
       ? screenClamped
@@ -501,14 +480,10 @@ async function renderWait(
 const waitOutputSchema = {
   alreadyOnScreen: z
     .boolean()
-    .describe(
-      "The pattern is on the pane now but printed before this wait began, so the wait could not match it. Read it with capture_pane rather than waiting again.",
-    ),
+    .describe("The pattern appears in the returned screen. A wait only matches new output."),
   cursor: paneCursorSchema
     .nullable()
-    .describe(
-      "Pass to capture_since or another wait; null means the live stream cannot be resumed.",
-    ),
+    .describe("Pass a cursor string to resume. If null, omit cursor to start a fresh wait."),
   droppedLines: z.number().int().describe("Output lines omitted by the result limit."),
   effectiveTimeoutMs: z.number().int().describe("The timeout actually enforced, after clamping."),
   matched: z.string().nullable().describe("The text that matched, or null."),
@@ -517,17 +492,7 @@ const waitOutputSchema = {
     .int()
     .describe("Retained output lost before this read; non-zero means the result is incomplete."),
   omittedBytes: z.number().int().describe("Output bytes omitted by the result ceiling."),
-  outcome: z
-    .enum([
-      "matched",
-      "timed_out",
-      "pane_died",
-      "no_stream",
-      "cancelled",
-      "output_lost",
-      "stream_lost",
-    ])
-    .describe("Why the wait ended. Read this rather than guessing from the output."),
+  outcome: waitOutcome.describe("Why the wait ended."),
   output: z.string().describe("The bounded tail of what the pane printed while waiting."),
   paneId: paneIdSchema,
   returnedBytes: z.number().int().describe("UTF-8 bytes returned across output and screen."),
@@ -547,7 +512,11 @@ export function registerWait(mcp: ToolRegistrar, context: ToolContext): void {
   const inputSchema = {
     cursor: paneCursorSchema
       .optional()
-      .describe("Start from a cursor an earlier capture_since or wait returned."),
+      .describe(
+        context.policy.liveEnabled
+          ? "Resume from a live cursor returned by an earlier capture or wait."
+          : "Ignored when live streaming is disabled.",
+      ),
     maxLines: z
       .number()
       .int()
@@ -571,16 +540,17 @@ export function registerWait(mcp: ToolRegistrar, context: ToolContext): void {
   };
 
   const description =
-    "Wait until a pane prints something, streaming tmux's notifications rather " +
-    "than polling. Use for output you did NOT author — another process, a person, " +
-    "a background job. For a command you wrote, use run_shell_command: it knows when the " +
-    "command ended and reports exit status, which no text match can. This discounts " +
-    "text this server itself typed into the pane, for as long as it is unsubmitted " +
-    "or was submitted within the last ten seconds, so a command you just sent cannot " +
-    "match its own echo — but a pane not yet reading input can still echo type-ahead " +
-    "back once it starts, so wait for a prompt before typing into a cold shell. " +
-    "Whatever happens you get back what the pane printed and why the wait ended — " +
-    "a timeout is never an empty answer.";
+    "Wait for new output from another process or person. " +
+    (context.policy.liveEnabled
+      ? "Uses tmux notifications on 3.7 or newer when available. Otherwise polls the pane. "
+      : "Polls the pane for visible changes. ") +
+    "Polling can miss text erased between captures and returns a null cursor. " +
+    "Check outcome after a timeout. An old match may still be on screen. " +
+    "The wait discounts this server's unsubmitted input and ten seconds of submitted echoes. " +
+    "Wait for a prompt before typing into a new shell." +
+    (toolOffered(context.policy, "run_shell_command")
+      ? " Use run_shell_command for the exit status of a command you send."
+      : "");
 
   function buildMatcher(patterns: readonly string[] | undefined, regex: boolean): MatchOutput {
     if (patterns === undefined || patterns.length === 0) {

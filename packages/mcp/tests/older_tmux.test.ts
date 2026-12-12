@@ -146,6 +146,23 @@ for (const waitFirst of [true, false]) {
   }, 15_000);
 }
 
+test("a polling timeout tells the caller to omit the cursor on retry", async () => {
+  await withPollingShell(async (client, paneId) => {
+    const marker = "LTX_RETRY";
+    const timeout = await client.callTool({
+      arguments: { paneId, patterns: [marker], timeoutMs: 150 },
+      name: "wait_for_text",
+    });
+    expect(structured<PolledWait>(timeout)).toMatchObject({ cursor: null, outcome: "timed_out" });
+    expect(JSON.stringify(timeout.content)).toContain("omit cursor");
+    expect(JSON.stringify(timeout.content)).not.toContain("cursor=null");
+
+    const retry = waitByPolling(client, paneId, marker, 4000);
+    await sendLiteral(client, paneId, "sleep 1; printf 'LTX_%s\\n' RETRY");
+    expect(await retry).toMatchObject({ cursor: null, matched: marker, outcome: "matched" });
+  });
+}, 15_000);
+
 test("polling times out when a submitted command echoes a marker but prints nothing", async () => {
   await withPollingShell(async (client, paneId) => {
     const marker = "LTX_POLL_SILENT";

@@ -161,9 +161,7 @@ export function requireLiveCursor(
   if (tail.endReason !== undefined) {
     const lost = tail.endReason === "events_dropped";
     return fail({
-      hint:
-        "Omit cursor to open a fresh stream, or use capture_pane for the rendered screen. " +
-        "Do not retry with this cursor.",
+      hint: "Omit cursor to open a fresh stream. This cursor has expired.",
       reason: lost
         ? `The live stream for pane ${paneId} lost events before this read, so its output is incomplete.`
         : `The live stream for pane ${paneId} ended before this read (${tail.endReason}).`,
