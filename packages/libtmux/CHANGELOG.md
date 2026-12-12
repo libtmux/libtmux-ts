@@ -190,6 +190,10 @@ The API reference shows the complete mapped return type of `Server.batch`. (#52)
   ranges and history offsets. The method replaces the bounded capture
   helpers from `libtmux/shell-command`. (#289)
 
+`Server.probeVersion()` reports the tmux version a new session would use
+and whether it came from the daemon or executable. The check leaves an
+empty socket alone. (#481)
+
 - The feature table identifies which calls raise `VersionTooLowError` and
   which refuse a command with `TmuxTransportError`. (#312)
 
