@@ -17,9 +17,8 @@ import type { PaneTailEndReason } from "libtmux/pane-tail";
 import type { Server } from "libtmux/server";
 import { requireActive, waitForAbort } from "./abort.js";
 import { ManagedTail, type LiveTail, type LiveTailEndReason } from "./live_tail.js";
+import { PANE_IDLE_MS } from "./policy.js";
 
-/** How long an idle connection is kept before it is closed. */
-const LINGER_MS = 30_000;
 /** How long a control client may take to reach its first ready block. */
 const CONNECT_TIMEOUT_MS = 30_000;
 
@@ -93,7 +92,7 @@ export class LiveHub {
   ) {
     this.#tmux = tmux;
     this.#connectTimeoutMs = options.connectTimeoutMs ?? CONNECT_TIMEOUT_MS;
-    this.#lingerMs = options.lingerMs ?? LINGER_MS;
+    this.#lingerMs = options.lingerMs ?? PANE_IDLE_MS;
   }
 
   /**
@@ -107,13 +106,7 @@ export class LiveHub {
     if (this.#closed) throw new Error("live connections are closed");
     requireActive(signal);
     const existing = this.#links.get(sessionId);
-    if (existing !== undefined && !existing.failed) {
-      if (existing.closeTimer !== undefined) {
-        clearTimeout(existing.closeTimer);
-        existing.closeTimer = undefined;
-      }
-      return existing;
-    }
+    if (existing !== undefined && !existing.failed) return existing;
     let opening = this.#opening.get(sessionId);
     if (opening?.abort.signal.aborted === true) opening = undefined;
     if (opening === undefined) {
@@ -258,6 +251,7 @@ export class LiveHub {
 
   #endLink(link: SessionLink, reason: LiveTailEndReason): void {
     if (link.endReason !== undefined) return;
+    if (link.closeTimer !== undefined) clearTimeout(link.closeTimer);
     link.endReason = reason;
     link.failed = true;
     for (const tail of link.tails.values()) tail.close(reason);
@@ -287,10 +281,12 @@ export class LiveHub {
       return undefined;
     }
     const existing = link.tails.get(paneId);
-    if (existing !== undefined) {
-      this.#scheduleClose(sessionId, link);
+    // A request can reach the hub before a delayed expiry timer runs.
+    if (existing !== undefined && existing.idleMs(performance.now()) < this.#lingerMs) {
+      existing.touch();
       return existing;
     }
+    existing?.close("expired");
     const tail = new ManagedTail(paneId);
     link.tails.set(paneId, tail);
     // Starts the sweep. Without this a tail created and then abandoned would
@@ -350,30 +346,27 @@ export class LiveHub {
    * mistake the replaced tail for an empty delta.
    */
   #scheduleClose(sessionId: string, link: SessionLink, delayMs = this.#lingerMs): void {
-    if (this.#closed) return;
-    if (link.listeners.size > 0) return;
-    if (link.closeTimer !== undefined) return;
+    if (this.#closed || link.failed || link.closeTimer !== undefined) return;
+    if (link.tails.size === 0 && link.listeners.size > 0) return;
     link.closeTimer = setTimeout(() => {
       link.closeTimer = undefined;
       const now = performance.now();
+      let next = this.#lingerMs;
       for (const [paneId, tail] of link.tails) {
-        if (tail.idleMs(now) >= this.#lingerMs) {
+        const remaining = this.#lingerMs - tail.idleMs(now);
+        if (remaining <= 0) {
           tail.close("expired");
           link.tails.delete(paneId);
+        } else {
+          next = Math.min(next, remaining);
         }
       }
-      if (link.listeners.size > 0) return;
       if (link.tails.size > 0) {
-        // Come back when the tail used most recently becomes eligible, rather
-        // than a whole linger from now. The timer is armed when a tail is
-        // created and a tail is read just after that, so it is always a little
-        // short of the threshold on the first sweep — and waiting another full
-        // linger each time doubled how long a connection nobody was reading
-        // stayed open.
-        const remaining = [...link.tails.values()].map((tail) => this.#lingerMs - tail.idleMs(now));
-        this.#scheduleClose(sessionId, link, Math.max(1, Math.max(...remaining)));
+        // Keep one timer for the earliest idle pane, even on a busy link.
+        this.#scheduleClose(sessionId, link, Math.ceil(next));
         return;
       }
+      if (link.listeners.size > 0) return;
       if (this.#links.get(sessionId) === link) this.#links.delete(sessionId);
       this.#endLink(link, "expired");
       void link.connected.close().catch(() => undefined);
@@ -397,7 +390,6 @@ export class LiveHub {
     this.#links.clear();
     await Promise.all(
       links.map(async (link) => {
-        if (link.closeTimer !== undefined) clearTimeout(link.closeTimer);
         this.#endLink(link, "hub_closed");
         await link.connected.close().catch(() => undefined);
       }),

@@ -39,6 +39,9 @@ export const MAX_REQUEST_ITEMS = 64;
  */
 export const DEFAULT_BLOCKING_WAIT_MS = 30_000;
 
+/** How long a pane can go without a reader before its stream expires. */
+export const PANE_IDLE_MS = 30_000;
+
 /** How long a single tmux command may run before it is killed. */
 export const DEFAULT_COMMAND_TIMEOUT_MS = 30_000;
 
