@@ -73,6 +73,9 @@ packed tarballs. (#274)
   Packing requires a nonempty core changelog section for the tagged version.
   (#306)
 
+The README and API examples use private servers. A matching socket name can
+no longer lead a copied example to stop a server you already had running. (#227)
+
 The pane-output example test waits for its control client to attach before the
 writer emits the marker. (#291)
 

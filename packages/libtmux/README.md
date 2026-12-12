@@ -121,7 +121,7 @@ More: [`examples/`](https://github.com/libtmux/libtmux-ts/tree/master/examples) 
 | What do you need?                             | What to call                                                                                                                                   |
 | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | The rows visible now or a range of scrollback | `pane.capture()` returns the rendered rows at one instant.                                                                                     |
-| The line containing a prompt or message       | `pane.waitForText(pattern, { timeoutMs })` returns the matching line on tmux 3.8+.                                                             |
+| The line containing a prompt or message       | `pane.waitForText(pattern, { timeoutMs })` returns the matching line on every supported tmux release.                                          |
 | Output produced during an action              | Target the session with `server.watch()` and await `events.ready()` before the action. Read the pane’s output events. This requires tmux 3.7+. |
 | Output since an earlier MCP read              | Seed `capture_since` and pass its cursor back. Check `streaming` and `missedBytes` before treating the result as continuous.                   |
 | The exit status of a command                  | Use `program.wait()` for a process you started, or `pane.waitForCommand()` with a shell that emits command markers. Both require tmux 3.8+.    |
@@ -870,9 +870,6 @@ terminal reader below enables bracketed paste and prints `one paste: 2 lines`
 after receiving both delimiters.
 
 ```ts
-import { mkdtemp, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Server } from "libtmux";
 
 const reader = String.raw`
@@ -887,10 +884,7 @@ const reader = String.raw`
   process.stdout.write("\x1b[?2004hready\r\n");
 `;
 
-const directory = await mkdtemp(join(tmpdir(), "ltx-paste-"));
-const socketPath = join(directory, "tmux");
-const server = new Server({ socketPath, configFile: "/dev/null" });
-try {
+await Server.withPrivate(async (server) => {
   await server.newSession({ name: "work" });
   await using app = await server.spawn([process.execPath, "-e", reader]);
   const pane = app.pane;
@@ -900,10 +894,7 @@ try {
   console.log(
     await pane.waitForText(/^one paste: 2 lines$/u, { timeoutMs: 5_000 }),
   );
-} finally {
-  if ((await readdir(directory)).includes("tmux")) await server.kill();
-  await rm(directory, { recursive: true });
-}
+});
 ```
 
 This example uses tmux 3.8 or newer for
@@ -957,25 +948,16 @@ active grid, including its alternate screen when open. Fall back to
 [`Pane.capture`][ref-pane-capture] on `UnsupportedCellCaptureError`.
 
 ```ts
-import { setTimeout as delay } from "node:timers/promises";
 import { Server, UnsupportedCellCaptureError } from "libtmux";
 
-const server = new Server({
-  socketName: `ltx-cells-${process.pid}`,
-  configFile: "/dev/null",
-});
-try {
+await Server.withPrivate(async (server) => {
   const session = await server.newSession({
     name: "cells",
     shellCommand: "printf '界\\n'; cat",
   });
   const pane = session.panes.one();
   const signal = AbortSignal.timeout(5_000);
-  let lines = await pane.capture({ signal });
-  while (!lines.includes("界")) {
-    await delay(25, undefined, { signal });
-    lines = await pane.capture({ signal });
-  }
+  await pane.waitForText("界", { signal });
 
   try {
     const { rows } = await pane.captureCells({ signal });
@@ -985,11 +967,10 @@ try {
     console.log(lead?.glyph, lead?.width, continuation?.continuation);
   } catch (error) {
     if (!(error instanceof UnsupportedCellCaptureError)) throw error;
+    const lines = await pane.capture({ signal });
     console.log(lines.join("\n")); // 界
   }
-} finally {
-  await server.kill();
-}
+});
 ```
 
 Index `rows[row][column]` from zero in terminal cells. A wide glyph's
@@ -1037,20 +1018,24 @@ await pane.customizeMode();
 ### Server-wide commands and paste buffers
 
 ```ts
-await server.hasSession("work");
-// tmux does not expand `~`.
-await server.sourceFile(`${process.env["HOME"] ?? "."}/.tmux.conf`);
-await server.listCommands();
-await server.runShell("echo hi");
-await server.ifShell("[ -d /srv ]", "display-message ok");
+import { Server } from "libtmux";
 
-await server.setBuffer("scratch", "text");
-await server.loadBuffer("scratch", await Bun.file("payload.bin").bytes());
-await server.showBuffer("scratch");
-await server.showBufferBytes("scratch");
-await server.listBuffers();
-await server.deleteBuffer("scratch");
-await server.kill();
+await Server.withPrivate(async (server) => {
+  await server.newSession({ name: "work" });
+  await server.hasSession("work");
+  await server.sourceFile("/dev/null");
+  await server.listCommands();
+  await server.runShell("echo hi");
+  await server.ifShell("[ -d /srv ]", "display-message ok");
+
+  await server.setBuffer("scratch", "text");
+  await server.loadBuffer("scratch", new TextEncoder().encode("hello"));
+  console.log((await server.showBuffer("scratch")).join("\n"));
+  // hello
+  await server.showBufferBytes("scratch");
+  await server.listBuffers();
+  await server.deleteBuffer("scratch");
+});
 ```
 
 ### [`Client.switchTo`][ref-client-switchto]: clients, and re-reading a handle
@@ -1369,8 +1354,7 @@ variables, or functions. Use [`Server.run`][ref-server-run] for an owned pane.
 ```ts
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-frames" });
-try {
+await Server.withPrivate(async (server) => {
   const session = await server.newSession({ shellCommand: "sh -i" });
   const pane = session.panes.one();
   await pane.sendKeys("project=docs", { literal: true });
@@ -1378,9 +1362,7 @@ try {
 
   result.outcome; // "completed"
   result.output; // "docs"
-} finally {
-  await server.kill();
-}
+});
 ```
 
 See the [shell command contract](docs/contracts.md#shell-commands) before
@@ -1514,14 +1496,9 @@ await Server.withPrivate(async (server) => {
 text you expect.
 
 ```ts
-import { randomUUID } from "node:crypto";
 import { Server } from "libtmux";
 
-const server = new Server({
-  socketName: `ltx-${randomUUID()}`,
-  configFile: "/dev/null",
-});
-try {
+await Server.withPrivate(async (server) => {
   const session = await server.newSession({
     name: "build",
     shellCommand: "sh",
@@ -1538,9 +1515,7 @@ try {
   const wait = { timeoutMs: 5_000 };
   const { lines: after } = await pane.waitForCapture({ present: marker }, wait);
   console.log(after.find((line) => line.includes(marker))); // build complete
-} finally {
-  await server.kill();
-}
+});
 ```
 
 Use `{ absent: "building" }` to wait for a capture without that text.
@@ -1585,11 +1560,7 @@ compare pane width and height too.
 ```ts
 import { Server } from "libtmux";
 
-const server = new Server({
-  socketName: `ltx-stable-${process.pid}`,
-  configFile: "/dev/null",
-});
-try {
+await Server.withPrivate(async (server) => {
   const session = await server.newSession({
     name: "report",
     shellCommand: "printf 'Report ready\\n'; cat",
@@ -1603,9 +1574,7 @@ try {
     timeoutMs: 5_000,
   });
   console.log(observation.lines.join("\n")); // Report ready
-} finally {
-  await server.kill();
-}
+});
 ```
 
 `stableForMs` runs from the end of the first agreeing read to the start of the
@@ -1690,15 +1659,9 @@ Use one deadline and keep each pane's matching line or typed failure. The
 helpers preserve input order, including duplicate panes.
 
 ```ts
-import { mkdtemp, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Server, waitForAllPaneText, waitForAnyPaneText } from "libtmux";
 
-const directory = await mkdtemp(join(tmpdir(), "ltx-group-wait-"));
-const socketPath = join(directory, "tmux");
-const server = new Server({ socketPath });
-try {
+await Server.withPrivate(async (server) => {
   const work = await server.newSession({
     shellCommand: "printf 'ready\\n'; sleep 30",
   });
@@ -1707,10 +1670,7 @@ try {
   const all = await waitForAllPaneText(panes, "ready", { timeoutMs: 2000 });
   if (first.outcome === "matched") first.match.observation; // "ready"
   all.outcomes[0]?.status; // "complete"
-} finally {
-  if ((await readdir(directory)).includes("tmux")) await server.kill();
-  await rm(directory, { recursive: true });
-}
+});
 ```
 
 ## Watch tmux change
@@ -1727,20 +1687,21 @@ Each `watch()` or `connect()` owns a real attached tmux client until it closes:
 - Client hooks and policy such as `destroy-unattached` see it.
 - Several watches or connections create several clients.
 
-<!-- static: reads every event until the process is interrupted -->
-
 ```ts
 import { Server } from "libtmux";
 
 await Server.withPrivate(async (server) => {
   const session = await server.newSession({ name: "work" });
   await using events = server.watch({ target: session.id });
-  await events.ready(); // attached; changes from here on are announced
-
-  for await (const event of events) {
-    if (event.kind === "window-add") console.log("opened", event.windowId);
-    if (event.kind === "output") process.stdout.write(event.data);
-  }
+  await events.ready();
+  const window = await session.newWindow({ name: "build" });
+  const opened = await events.find(
+    (event) => event.kind === "window-add" && event.windowId === window.id,
+    { timeoutMs: 5_000 },
+  );
+  if (!opened) throw new Error("No window-add for build");
+  console.log(opened.kind, window.name);
+  // window-add build
 });
 ```
 
@@ -1823,11 +1784,7 @@ requires tmux 3.7 or newer. [`Pane.capture`][ref-pane-capture] reads the screen.
 import { Server } from "libtmux";
 import { PaneTail } from "libtmux/pane-tail";
 
-const server = new Server({
-  socketName: `libtmux-tail-${process.pid}`,
-  configFile: "/dev/null",
-});
-try {
+await Server.withPrivate(async (server) => {
   const session = await server.newSession({
     name: "tail",
     shellCommand: "cat",
@@ -1848,9 +1805,7 @@ try {
   const next = tail.read(cursor);
   console.log(next.text, next.missedBytes); // x 0
   console.log(tail.read(next.cursor).text === ""); // true
-} finally {
-  await server.kill();
-}
+});
 ```
 
 Save the returned cursor for the next read of the same tail. `maxBytes` bounds
@@ -1888,24 +1843,26 @@ processes, and the API is the same [`Server`][ref-server].
 - A connection can reopen itself with `watch({ reconnect: { attempts: 3 } })`,
   which reports a `reconnected` event. It is off by default.
 
-```ts
-await server.connect(); // LibTmuxError: ... could not attach: no sessions
-```
-
-Commands remain process-boundary invocations, because control mode cannot
-delimit arbitrary alias-expanded or waiting command output truthfully:
-
-<!-- static: reads every event until the process is interrupted -->
+The connection carries notifications. Each command runs in a separate tmux
+process so aliases and commands that wait can finish independently.
 
 ```ts
-await using live = await server.connect();
+import { Server } from "libtmux";
 
-for await (const event of live.subscribe()) {
-  if (event.kind !== "window-add") continue;
-  // One atomic invocation: identity plus four listings.
+await Server.withPrivate(async (server) => {
+  const session = await server.newSession({ name: "work" });
+  await using live = await server.connect({ target: session.id });
+  await using events = live.subscribe();
+  const window = await session.newWindow({ name: "build" });
+  const opened = await events.find(
+    (event) => event.kind === "window-add" && event.windowId === window.id,
+    { timeoutMs: 5_000 },
+  );
+  if (!opened) throw new Error("No window-add for build");
   const snapshot = await live.snapshot();
   console.log(snapshot.windows.count());
-}
+  // 2
+});
 ```
 
 ### Subscribing to a format
@@ -2444,25 +2401,24 @@ failure in `cause` and reports that attempt in `outcome`.
 ```ts
 import { Server, TmuxAcquisitionError, ownPane } from "libtmux";
 
-const server = new Server({ socketName: `ltx-${crypto.randomUUID()}` });
-try {
-  const work = await server.newSession({ name: "work" });
-  await using pane = await ownPane(work.windows.one());
-  console.log(pane.value.id); // e.g. "%1"
-} catch (error) {
-  if (!(error instanceof TmuxAcquisitionError)) throw error;
-  if (error.outcome === "rollback_failed") {
-    try {
-      await error.retryCleanup();
-    } catch (cleanupError) {
-      const errors = [error, cleanupError];
-      throw new AggregateError(errors, "Acquisition and cleanup retry failed");
+await Server.withPrivate(async (server) => {
+  try {
+    const work = await server.newSession({ name: "work" });
+    await using pane = await ownPane(work.windows.one());
+    console.log(pane.value.id); // e.g. "%1"
+  } catch (error) {
+    if (!(error instanceof TmuxAcquisitionError)) throw error;
+    if (error.outcome === "rollback_failed") {
+      try {
+        await error.retryCleanup();
+      } catch (cleanupError) {
+        const errors = [error, cleanupError];
+        throw new AggregateError(errors, "Pane setup and cleanup failed");
+      }
     }
+    throw error;
   }
-  throw error;
-} finally {
-  if (await server.isAlive()) await server.kill();
-}
+});
 ```
 
 `rolled_back` means the resource was cleaned up. With `unknown`, inspect
