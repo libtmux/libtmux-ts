@@ -8,6 +8,11 @@ cannot parse the source.
 `PaneSet`, `PaneTail`, `TextFilter`, `Program`, `ActivityJournal`, `Client`, and
 `Selection`.
 `TextFilter` is exported by `libtmux/pane-tail`.
+
+For generated snapshot fields, the reader checks the inline example against
+the format generator. The same property read runs in the example suite and
+appears in the handle’s field table.
+
 `readRootApiSurface()` reads the signatures of root functions, types, and
 constants from the TypeScript syntax tree. It keeps overloads and omits
 implementation bodies.

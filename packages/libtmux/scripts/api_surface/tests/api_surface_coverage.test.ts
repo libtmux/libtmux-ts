@@ -271,6 +271,23 @@ describe("api surface coverage", () => {
     }
   });
 
+  test("uses the inline read in a generated format comment as its example", () => {
+    const [pane] = classesOf(
+      [
+        "export class Pane {",
+        "  /** `pane.id` reads `#{pane_id}`. */",
+        '  declare readonly id: DecodedFormatValue<"pane_id">;',
+        "  /** See `pane.id`. */",
+        "  declare readonly missing: string;",
+        "}",
+      ].join("\n"),
+      "pane.ts",
+    );
+    expect(pane?.members[0]?.example).toBe("pane.id;");
+    expect(pane?.members[0]?.prose).toBe("`pane.id` reads `#{pane_id}`.");
+    expect(pane?.members[1]?.example).toBeUndefined();
+  });
+
   test("collects members with an explicit public modifier", () => {
     const [entry] = classesOf(
       `export class Explicit {

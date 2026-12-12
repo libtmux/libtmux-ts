@@ -474,6 +474,10 @@ await server.windows();
 
 ### Handles read in TypeScript names
 
+Look up a field’s tmux token, decoded type and first supported version in
+the [session](docs/api.md#session-fields), [window](docs/api.md#window-fields),
+[pane](docs/api.md#pane-fields) or [client](docs/api.md#client-fields) table.
+
 tmux's own token names stay available under `format`, which is also where you
 reach fields the shortened names do not cover:
 

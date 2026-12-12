@@ -187,7 +187,22 @@ describe("generated API reference", () => {
     ]);
   });
 
-  test("gives every member one heading and anchor", async () => {
+  test("maps snapshot reads to their tmux tokens, decoded types and supported versions", async () => {
+    const api = await readFile(new URL("../../docs/api.md", import.meta.url), "utf8");
+    const lines = new Set(api.split("\n"));
+    for (const line of [
+      "[Snapshot fields](#pane-fields)",
+      "| `pane.id` | `#{pane_id}` | `PaneId` | 3.3a |",
+      "| `pane.panePid` | `#{pane_pid}` | `SafeInteger` or `null` | 3.3a |",
+      "| `window.modalPane` | `#{window_modal_pane}` | `PaneId` or `null` | 3.8 |",
+      "#### `Client.session`",
+      "| `client.clientSession` | `#{client_session}` | `string` or `null` | 3.3a |",
+    ]) {
+      expect(lines.has(line), line).toBe(true);
+    }
+  });
+
+  test("gives member headings unique anchors", async () => {
     const api = await readFile(new URL("../../docs/api.md", import.meta.url), "utf8");
     const headings = [...api.matchAll(/^#### `([^`]+)`$/gmu)].map((match) => match[1]!);
     const duplicates = headings.filter((heading, index) => headings.indexOf(heading) !== index);
