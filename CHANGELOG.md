@@ -103,6 +103,10 @@ its fixture directory. (#342)
 The Linux test suite distinguishes an exited child awaiting collection from a
 live process and verifies its cleanup. (#328)
 
+The program shutdown test waits for both the wrapper and its child to exit.
+The recovery test keeps its abandoned server out of other workers' cleanup.
+(#432, #435)
+
 The Linux integration fixtures now start with `LANG` and `LC_*` unset.
 The bootstrap client requests UTF-8 so tmux preserves the separators in
 its launch response.
