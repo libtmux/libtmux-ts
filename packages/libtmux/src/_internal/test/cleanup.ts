@@ -1,5 +1,8 @@
 import { channel } from "node:diagnostics_channel";
 
+// Bun holds a weak reference even when a listener subscribes by name.
+const cleanupFailures = channel("libtmux.test.cleanup-failure");
+
 /** Run cleanup after both successful and failed work without masking the primary failure. */
 export async function runWithCleanup<T>(
   body: () => Promise<T>,
@@ -44,5 +47,5 @@ export function reportSecondaryCleanupFailure(primary: unknown, cleanupError: un
       // Cleanup reporting falls through to the diagnostics channel.
     }
   }
-  channel("libtmux.test.cleanup-failure").publish({ cleanupError, primary });
+  cleanupFailures.publish({ cleanupError, primary });
 }
