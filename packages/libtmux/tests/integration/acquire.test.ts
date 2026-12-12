@@ -303,6 +303,72 @@ describe("server graph acquisition", () => {
     });
   }, 30_000);
 
+  for (const [fault, expectedCaptures] of [
+    ["first", 2],
+    ["last", 2],
+    ["repeated", 2],
+    ["aborted", 1],
+    ["corrupt", 1],
+    ["escaped", 1],
+    ["missing newline", 1],
+  ] as const) {
+    test(`snapshot after a short listing row (${fault})`, async () => {
+      await withServer(async (fixture) => {
+        const connection = {
+          environment: fixture.controllerEnvironment,
+          socketPath: fixture.socketPath,
+          tmuxBin: fixture.tmuxExecutable,
+        };
+        const live = new Server(connection);
+        if (fault === "first") await live.newSession({ name: "second" });
+        const raw = new NodeSpawnTransport();
+        const controller = new AbortController();
+        let captures = 0;
+        const server = new Server({
+          ...connection,
+          engine: {
+            async execute(request) {
+              const result = await raw.execute(request);
+              if (!request.commands.some(([name]) => name === "list-sessions")) return result;
+              captures += 1;
+              if (captures > 1 && fault !== "repeated") return result;
+
+              // tmux stops expanding at a field boundary but still writes the newline.
+              const bytes = result.stdout;
+              const start = bytes.indexOf(0x0a) + 1;
+              const end = bytes.indexOf(0x0a, start);
+              const cut = bytes.indexOf(0x3b, start) + 1;
+              const suffix = bytes.subarray(fault === "missing newline" ? end + 1 : end);
+              const stdout = new Uint8Array(cut + suffix.length);
+              stdout.set(bytes.subarray(0, cut));
+              stdout.set(suffix, cut);
+              if (fault === "corrupt") stdout[cut - 1] = 0x78;
+              if (fault === "escaped") stdout[cut - 2] = 0x5c;
+              if (fault === "aborted") controller.abort();
+              if (fault === "first" || fault === "last") {
+                await live.newSession({ name: "later" });
+              }
+              return { ...result, stdout };
+            },
+          },
+        });
+
+        const result = server.snapshot({ signal: controller.signal });
+        if (fault === "first" || fault === "last") {
+          const snapshot = await result;
+          expect(snapshot.sessions.exists({ name: "later" })).toBe(true);
+          const count = fault === "first" ? 3 : 2;
+          expect(snapshot.sessions.count()).toBe(count);
+          expect(snapshot.windows.count()).toBe(count);
+          expect(snapshot.panes.count()).toBe(count);
+        } else {
+          await expect(result).rejects.toMatchObject({ code: "FormatProtocolError" });
+        }
+        expect(captures).toBe(expectedCaptures);
+      });
+    }, 30_000);
+  }
+
   test("carries cancellation through snapshot and daemon acquisition", async () => {
     await withServer(async (fixture) => {
       const requests: CommandRequest[] = [];

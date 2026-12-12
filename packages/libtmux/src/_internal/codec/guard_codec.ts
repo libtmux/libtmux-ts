@@ -44,6 +44,15 @@ export interface GuardCodecCapabilities {
 
 export class FormatProtocolError extends LibTmuxError {
   static override readonly code: LibTmuxErrorCode = "FormatProtocolError";
+  readonly incompleteRow: boolean;
+
+  constructor(
+    message: string,
+    options: { readonly cause?: unknown; readonly incompleteRow?: boolean } = {},
+  ) {
+    super(message, options);
+    this.incompleteRow = options.incompleteRow === true;
+  }
 }
 
 /**
@@ -212,6 +221,25 @@ function splitEscapedBytes(source: Uint8Array, separator: number): readonly Uint
   return fields;
 }
 
+/**
+ * tmux can stop between fields when format_skip1 hits its time limit.
+ * It still prints a newline after the start guard or the last separator.
+ * An escaped separator belongs to the value.
+ */
+function stoppedBetweenFields(
+  bytes: Uint8Array,
+  start: number,
+  end: number,
+  field: number,
+): boolean {
+  if (bytes[end - 1] !== 0x0a) return false;
+  if (end - 1 === start) return true;
+  if (bytes[end - 2] !== field) return false;
+  let escaped = false;
+  for (let i = end - 3; i >= start && bytes[i] === BACKSLASH; i -= 1) escaped = !escaped;
+  return !escaped;
+}
+
 function frameBytes(
   request: GuardedFormatRequest,
   bytes: Uint8Array,
@@ -236,6 +264,11 @@ function frameBytes(
     }
     const nestedStart = indexOfBytes(bytes, recordStartGuard, payloadStart);
     if (nestedStart >= 0 && nestedStart < recordEnd) {
+      if (stoppedBetweenFields(bytes, payloadStart, nestedStart, fieldGuard)) {
+        throw new FormatProtocolError("tmux stopped expanding a listing row", {
+          incompleteRow: true,
+        });
+      }
       throw new FormatProtocolError(
         `guarded frame contains a record-start collision${framingEvidence(bytes, request.guards, offset)}`,
       );
@@ -365,8 +398,19 @@ export function demultiplexGuardedOutput(
     if (index < previous) throw new FormatProtocolError("grouped listing output is out of order");
     previous = index;
     const endGuard = bytesFor(requests[index]!.guards.recordEnd);
-    const end = indexOfBytes(bytes, endGuard, offset + starts[index]!.length);
-    if (end < 0) throw new FormatProtocolError("grouped listing output has an incomplete frame");
+    const payloadStart = offset + starts[index]!.length;
+    const end = indexOfBytes(bytes, endGuard, payloadStart);
+    if (end < 0) {
+      let boundary = bytes.length;
+      for (let i = 0; i < starts.length; i += 1) {
+        const next = indexOfBytes(bytes, starts[i]!, payloadStart);
+        if (next >= 0 && next < boundary) boundary = next;
+      }
+      const field = bytesFor(requests[index]!.guards.field)[0]!;
+      throw new FormatProtocolError("grouped listing output has an incomplete frame", {
+        incompleteRow: stoppedBetweenFields(bytes, payloadStart, boundary, field),
+      });
+    }
     let next = end + endGuard.length;
     if (next < bytes.length) {
       if (bytes[next] !== 0x0a) {
