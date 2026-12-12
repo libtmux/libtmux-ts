@@ -661,12 +661,14 @@ testControl(
         if (reading === undefined || idle === undefined) throw new Error("tails did not attach");
         const cursor = reading.cursor;
         const waiting = reading.changed(5_000);
+        const arrival = idle.changed(5_000);
         const controller = new AbortController();
         const cancelled = reading.changed(5_000, controller.signal);
         controller.abort();
         expect(await cancelled).toBe("cancelled");
         expect(await clientCount()).toBe(1);
         await idlePane.sendKeys("unread-marker", { enter: false, literal: true });
+        expect(await arrival).toBe("changed");
 
         await new Promise((resolve) => setTimeout(resolve, lingerMs * 3));
         expect(idle.endReason).toBe("expired");
