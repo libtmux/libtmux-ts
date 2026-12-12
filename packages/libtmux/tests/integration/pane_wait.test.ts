@@ -4,6 +4,8 @@ import { spawnSync } from "node:child_process";
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  CONTROL_REGISTRATION_DEADLINE_MS,
+  deadlineMs,
   prepareRunRoot,
   reapOwnedRunRoot,
   runWithCleanup,
@@ -181,12 +183,11 @@ describe("pane waits", () => {
           const pending = pane.waitForStable({
             metric: "visible-text",
             stableForMs: 600,
-            pollIntervalMs: 40,
-            timeoutMs: 5000,
+            timeoutMs: deadlineMs(5_000),
           });
           // The wait owns its control client. Observe its attachment before moving the pane.
           try {
-            const deadline = performance.now() + 2000;
+            const deadline = performance.now() + deadlineMs(CONTROL_REGISTRATION_DEADLINE_MS);
             /* eslint-disable no-await-in-loop -- Move only after the original session has its observer. */
             while (
               !(
@@ -201,13 +202,15 @@ describe("pane waits", () => {
             await pane.window!.move({ session: to, index: 1 });
             await pane.sendKeys("arrived");
             expect((await pending).observation.lines).toContain("arrived");
-            expect(await server.hasSession("from")).toBe(keepSession);
+            const after = await server.snapshot();
+            expect(after.panes.one({ id: pane.id }).session?.id).toBe(to.id);
+            expect(after.sessions.exists({ id: from.id })).toBe(keepSession);
           } finally {
             await pending.catch(() => {});
           }
         });
       },
-      10_000,
+      deadlineMs(10_000),
     );
   }
 
