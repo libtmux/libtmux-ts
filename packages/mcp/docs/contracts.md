@@ -34,7 +34,10 @@ stops startup instead of selecting a socket.
 the selected socket, which starts the server there. It needs `LIBTMUX_SOCKET` or
 `LIBTMUX_SOCKET_PATH`, and its presence without one stops startup. A server that
 already answers is left alone and gets no session. A blank value counts as
-unset.
+unset. If tmux reports a socket connection error, a requested session fails at
+startup. Without a requested session, the server still offers its tools and
+reports `serverState: "unreachable"` with unknown configuration. A missing tmux
+executable always stops startup.
 
 [`tmux://capabilities`][res-capabilities] reports what chose the socket as
 `socketProvenance`: `socket-path`, `socket-name`, or `tmux-choice` when no
