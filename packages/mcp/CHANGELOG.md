@@ -96,6 +96,10 @@ surface. (#225)
 `find_pane_by_position` returns the visible pane for every corner of a zoomed
 window. (#338)
 
+An idle pane releases its output buffer after 30 seconds without a reader.
+Watching another pane in the session no longer resets that timer. A pending
+wait keeps its pane active. Omit an expired cursor to start again. (#447)
+
 `capture_pane` and `capture_since` stop their pending tmux reads when the
 client cancels a request. This includes the initial screen used to seed a cursor
 and the screen captured when live output is unavailable.
