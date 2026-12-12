@@ -171,6 +171,10 @@ checking its permissions and location. (#297)
 MCP timing tests keep their elapsed-time bounds when the system clock changes
 during echo or program output. (#326)
 
+The last-pane test waits for the child to start before removing its pane.
+Parallel cancellation checks let other tmux clients finish reading their
+replies. (#513)
+
 `TestServer` starts ordinary owned panes in a non-login `/bin/sh` by default.
 Fixtures can supply an explicit environment for native shell startup. MCP
 staging and live-output checks wait for the observation they assert. (#341)
