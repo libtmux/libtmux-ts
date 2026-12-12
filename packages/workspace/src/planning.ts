@@ -1,4 +1,4 @@
-import type { AbortLike } from "libtmux";
+import { isTmuxEndpointError, type AbortLike } from "libtmux";
 import type { PaneId, SessionId, WindowId } from "libtmux/common";
 import type { Server } from "libtmux/server";
 import type { Session } from "libtmux/session";
@@ -101,10 +101,12 @@ export async function runningSession(
   name: string,
   acquisition: { signal?: AbortLike } = {},
 ): Promise<Session | undefined> {
-  // Server.isAlive() takes no options: it is a fixed, cheap probe with no
-  // signal to thread through until libtmux's own signature grows one.
-  if (!(await server.isAlive())) return undefined;
-  return (await server.snapshot(acquisition)).sessions.oneOrUndefined({ name });
+  try {
+    return (await server.snapshot(acquisition)).sessions.oneOrUndefined({ name });
+  } catch (error) {
+    if (isTmuxEndpointError(error) && error.endpointFailure === "absent") return undefined;
+    throw error;
+  }
 }
 
 export async function planWorkspace(

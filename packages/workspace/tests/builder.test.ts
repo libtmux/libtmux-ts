@@ -1386,6 +1386,36 @@ windows:
     }
   }, 60_000);
 
+  test("planning stops when the socket cannot be checked", async () => {
+    const parent = await makeTestDirectory("ltx-workspace-invalid-");
+    try {
+      const file = join(parent, "file");
+      await writeFile(file, "not a directory");
+      const server = new Server({ socketPath: join(file, "tmux.sock") });
+      await expect(
+        planWorkspace(server, {
+          session_name: "cold",
+          windows: [{ panes: [], window_name: "editor" }],
+        }),
+      ).rejects.toMatchObject({ endpointFailure: "unreachable" });
+    } finally {
+      await rm(parent, { force: true, recursive: true });
+    }
+  });
+
+  test("planning can reuse a socket after a known server stops", async () => {
+    await Server.withPrivate(async (server) => {
+      await server.newSession({ name: "work" });
+      await server.snapshot();
+      await server.kill();
+      const plan = await planWorkspace(server, {
+        session_name: "work",
+        windows: [{ panes: [], window_name: "editor" }],
+      });
+      expect(plan.createsSession).toBe(true);
+    });
+  }, 60_000);
+
   test("plans against a server that is not running yet", async () => {
     const parent = await makeTestDirectory("ltx-workspace-cold-");
     const server = new Server({ socketPath: join(parent, "s") });
