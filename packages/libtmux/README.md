@@ -861,9 +861,13 @@ See [group limits and cancellation](docs/contracts.md#pane-groups).
 
 ### [`Pane.pasteBuffer`][ref-pane-pastebuffer]: paste multiline text
 
-Fill a named buffer with [`Server.setBuffer`][ref-server-setbuffer]. The
-terminal reader below enables bracketed paste and prints `one paste: 2 lines`
-after receiving both delimiters.
+The example starts a terminal reader with [`Server.spawn`][ref-server-spawn],
+which requires tmux 3.8 or newer. [`Pane.waitForText`][ref-pane-waitfortext]
+can wait for a prompt on any supported tmux release.
+
+Fill a named buffer with [`Server.setBuffer`][ref-server-setbuffer]. The reader
+enables bracketed paste and prints `one paste: 2 lines` after receiving both
+delimiters.
 
 ```ts
 import { Server } from "libtmux";
@@ -892,9 +896,6 @@ await Server.withPrivate(async (server) => {
   );
 });
 ```
-
-This example uses tmux 3.8 or newer for
-[`Pane.waitForText`][ref-pane-waitfortext].
 
 More: [`Pane.pasteBuffer`][ref-pane-pastebuffer].
 
@@ -1212,9 +1213,10 @@ adopt a handed-off resource, and retry a failed disposal.
 
 ## Run a program and read its output
 
-Use `run` when the result is all you need, and `spawn` when the program needs
-keys, a live stream of its output, or a lifetime of your choosing. The later
-recipes are excerpts of
+[`Server.run`][ref-server-run] and [`Server.spawn`][ref-server-spawn] require
+[tmux 3.8 or newer](docs/contracts.md#program-runs). Use `run` for the final
+result. Use `spawn` to send keys, stream output or stop the program yourself.
+The later recipes are excerpts of
 [`examples/program/program.ts`](https://github.com/libtmux/libtmux-ts/blob/master/examples/program/program.ts).
 
 ### [`Server.run`][ref-server-run]: one call, only the output
@@ -1251,7 +1253,6 @@ await Server.withPrivate(async (server) => {
   [`Pane.sendKeys`][ref-pane-sendkeys] is the way into the pane's own shell.
 - The program runs on the tmux server's machine, which need not be this one;
   `input`, `separateStderr` and `stream: true` need it here.
-- Needs tmux 3.8 or newer. [Details](docs/contracts.md#program-runs).
 
 ### [`Server.spawn`][ref-server-spawn]: drive it, then wait
 
