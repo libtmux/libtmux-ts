@@ -1,9 +1,15 @@
 // A program's stream reads the pipe-pane copy with the run's end mark taken out.
 import { Buffer } from "node:buffer";
 import { open } from "node:fs/promises";
-import { LibTmuxError, OutputLostError, StreamLimitError } from "../../errors.js";
+import {
+  LibTmuxError,
+  OutputLostError,
+  StreamLimitError,
+  TmuxTransportError,
+} from "../../errors.js";
 import type { Program } from "../../program.js";
 import type { AbortLike } from "../../types.js";
+import { interruptible } from "../interruptible.js";
 import {
   cancelled,
   exists,
@@ -121,7 +127,7 @@ function openStream<Chunk>(
   // Keyed on the generator, which only its reader holds: the exit wait keeps the
   // generator's own scope alive for as long as the program runs.
   abandoned.register(stream, copy, copy);
-  return stream;
+  return interruptible(stream, () => copy.stop.abort());
 }
 
 /** What a dropped stream leaves to close: its exit wait, and its copy once open. */
@@ -165,14 +171,22 @@ async function* readStream<Chunk>(
   const { stop } = copy;
   const onAbort = (): void => stop.abort();
   signal?.addEventListener("abort", onAbort, { once: true });
+  if (isAborted(signal)) stop.abort();
   let ended = false;
   let lost: unknown;
-  void waitProgram(program, { signal: stop.signal }).then(
+  const exitWait = waitProgram(program, { signal: stop.signal }).then(
     () => {
       ended = true;
     },
     (error: unknown) => {
       ended = true;
+      if (
+        stop.signal.aborted &&
+        error instanceof TmuxTransportError &&
+        error.kind === "cancelled" &&
+        error.cause === stop.signal.reason
+      )
+        return;
       lost = error;
     },
   );
@@ -187,10 +201,7 @@ async function* readStream<Chunk>(
     const buffer = Buffer.alloc(64 * 1024);
     let offset = 0;
     let drainUntil = Infinity;
-    for (;;) {
-      if (isAborted(signal)) {
-        throw cancelled(signal, "the stream was cancelled; the program runs on", "replied");
-      }
+    while (!stop.signal.aborted) {
       // The copy is complete once the pane is dead and the `cat` writing it has
       // exited; a copy that never finishes is given up on after COPY_DRAIN_MS.
       // eslint-disable-next-line no-await-in-loop -- decided before the read that may be the last.
@@ -199,6 +210,7 @@ async function* readStream<Chunk>(
       do {
         // eslint-disable-next-line no-await-in-loop -- read what has arrived, in order.
         ({ bytesRead: read } = await handle.read(buffer, 0, buffer.length, offset));
+        if (stop.signal.aborted) break;
         offset += read;
         if (read > 0) {
           const bytes = marks.push(buffer.subarray(0, read));
@@ -208,15 +220,23 @@ async function* readStream<Chunk>(
           if (chunk !== undefined) yield chunk;
           if (kept.byteLength < bytes.byteLength) throw limited();
         }
-      } while (read > 0);
+      } while (read > 0 && !stop.signal.aborted);
       if (state.killing !== undefined) {
         throw new LibTmuxError("the program was killed while its output streamed");
       }
-      if (complete) break;
+      if (complete || stop.signal.aborted) break;
       if (ended && drainUntil === Infinity) drainUntil = performance.now() + COPY_DRAIN_MS;
       // Not raced with the exit wait, which would gain a reaction every poll.
       // eslint-disable-next-line no-await-in-loop -- wait for more output or the exit.
       await sleep(ended ? 5 : STREAM_POLL_MS, stop.signal);
+    }
+    if (stop.signal.aborted) {
+      await exitWait;
+      if (isAborted(signal)) {
+        throw cancelled(signal, "the stream was cancelled; the program runs on", "replied");
+      }
+      if (lost !== undefined) throw lost;
+      return;
     }
     const tail = marks.end();
     const exceeded = tail.byteLength > allowance;
@@ -234,6 +254,6 @@ async function* readStream<Chunk>(
     signal?.removeEventListener("abort", onAbort);
     stop.abort();
     abandoned.unregister(copy);
-    await handle.close();
+    await Promise.all([handle.close(), exitWait]);
   }
 }
