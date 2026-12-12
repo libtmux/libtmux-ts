@@ -282,9 +282,9 @@ resolves locally, and it never changes.
 
 ### [`Server.snapshot`][ref-server-snapshot]: read the whole server once
 
-`snapshot()` reads the server in one round of commands and returns a
-[`ServerSnapshot`][ref-serversnapshot] of [`Selection`][ref-selection]s: sessions,
-windows, panes and clients.
+`snapshot()` returns a [`ServerSnapshot`][ref-serversnapshot] with a
+[`Selection`][ref-selection] for sessions, windows, panes and clients.
+If tmux cuts a row short, the server can [repeat the whole read once](docs/contracts.md#snapshots-and-handles).
 
 ```ts
 import { Server } from "libtmux";

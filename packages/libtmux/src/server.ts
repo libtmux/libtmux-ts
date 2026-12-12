@@ -732,9 +732,9 @@ export class Server {
    *
    * The version check and the attach are two steps, as for {@link watch}.
    *
-   * Each snapshot acquisition remains one atomic tmux invocation containing
-   * its daemon identity read and all four listings. The first connected
-   * snapshot also follows the observer authentication and version probes.
+   * Each {@link snapshot} attempt reads the daemon identity and all four
+   * listings in one tmux invocation. The first connected snapshot also
+   * follows the observer authentication and version probes.
    */
   async connect(options?: ConnectOptions): Promise<ConnectedServer> {
     if (options !== undefined && "pauseAfterSeconds" in options) {
@@ -792,6 +792,10 @@ export class Server {
    * commands and an earlier snapshot keeps reporting its own instant.
    * `daemonIdentity` identifies the daemon captured with these collections.
    *
+   * If tmux stops expanding a row between fields or the daemon changes
+   * during acquisition, the server can discard the entire read and try
+   * once more. All rows in the result come from one invocation.
+   *
    * ```ts
    * const now = await server.snapshot();
    * now.daemonIdentity.pid;
@@ -805,12 +809,9 @@ export class Server {
   /**
    * Every session on the server, read now.
    *
-   * This and its three siblings each take a snapshot of their own — one daemon
-   * identity read and four listings per call — so calling several in a row
-   * describes several different instants and pays for each. Inside a loop that
-   * is an N+1: prefer one
-   * {@link snapshot} and read `sessions`, `windows`, `panes`, and `clients`
-   * off it, which is both cheaper and consistent.
+   * Each collection method takes a fresh {@link snapshot}. To see the
+   * whole server at one instant, take one snapshot and read its `sessions`,
+   * `windows`, `panes`, and `clients`.
    *
    * Save as `sessions.ts` and run `bun sessions.ts` with tmux 3.3a or newer.
    *
