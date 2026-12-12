@@ -86,9 +86,9 @@ const expectedDevDependencies = {
   // describing a newer Node would compile calls the floor cannot run. The root
   // `overrides` pins it for the whole workspace, so a manifest naming anything
   // else would name a version that does not install.
-  "@types/node": "22.20.5",
-  knip: "6.47.0",
-  oxfmt: "0.79.0",
+  "@types/node": "22.20.7",
+  knip: "6.54.0",
+  oxfmt: "0.82.0",
   oxlint: "1.94.0",
   "oxlint-tsgolint": "7.0.2008",
   typescript: "7.0.2",
@@ -98,7 +98,7 @@ const expectedDevDependencies = {
   // older one can read them, and 5.6 ships no `ES2024` lib at all.
   "typescript-floor": "npm:typescript@5.7.3",
   // Runs the Bun suites on Node against `dist`, `bun:test` answered by a shim.
-  vitest: "5.1.1",
+  vitest: "5.1.2",
   zod: "4.6.7",
 };
 
@@ -434,7 +434,9 @@ describe("package contract", () => {
     const packageManifest = await readJson<PackageManifest>("package.json");
 
     const [rootManifest, mcpManifest, workspaceManifest, cliManifest] = await Promise.all([
-      readJson<{ engines: Record<string, string> }>("../../package.json"),
+      readJson<Pick<PackageManifest, "devDependencies" | "engines" | "overrides">>(
+        "../../package.json",
+      ),
       readJson<{
         dependencies?: Record<string, string>;
         engines: Record<string, string>;
@@ -461,6 +463,9 @@ describe("package contract", () => {
     // Absent, not empty: an empty `dependencies` object is noise in a manifest.
     expect(packageManifest.dependencies ?? {}).toEqual(expectedDependencies);
     expect(packageManifest.devDependencies).toEqual(expectedDevDependencies);
+    const nodeTypes = packageManifest.devDependencies["@types/node"];
+    expect(rootManifest.devDependencies["@types/node"]).toBe(nodeTypes);
+    expect(rootManifest.overrides["@types/node"]).toBe(nodeTypes);
 
     const lockfile = await readFile(new URL("../../bun.lock", tsRoot), "utf8");
     expect(lockfile).not.toContain('"bun-types/@types/node"');
