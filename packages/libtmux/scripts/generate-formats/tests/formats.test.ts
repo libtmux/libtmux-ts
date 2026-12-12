@@ -417,7 +417,7 @@ describe("format registry", () => {
     const generatedPaths = [
       join(cliRoot, "src/_generated/format_fields.ts"),
       join(cliRoot, "src/_generated/where_fields.ts"),
-      join(cliRoot, "src/neo.ts"),
+      join(cliRoot, "src/pane.ts"),
     ];
     const readGeneratedOutputs = () =>
       Promise.all(
@@ -479,6 +479,21 @@ describe("format registry", () => {
         stderr: "",
       });
       expect(await readGeneratedOutputs()).toEqual(repaired);
+
+      const panePath = join(cliRoot, "src/pane.ts");
+      const pane = await readFile(panePath, "utf8");
+      const nullable = pane.replace(
+        'DecodedFormatValue<"pane_id">;',
+        'DecodedFormatValue<"pane_id"> | null;',
+      );
+      expect(nullable).not.toBe(pane);
+      await writeFile(panePath, nullable);
+      const stale = await runGeneratorCli(["--check"], cliRoot);
+      expect(stale.exitCode).not.toBe(0);
+      expect(stale.stderr).toContain("generated format outputs are out of date");
+      expect(await readFile(panePath, "utf8")).toBe(nullable);
+      await expect(runGeneratorCli(["--write"], cliRoot)).resolves.toMatchObject({ exitCode: 0 });
+      expect(await readFile(panePath, "utf8")).toBe(pane);
 
       const valueTypesPath = join(cliRoot, "tests/fixtures/tmux-format-value-types.json");
       const valueTypes = await readFile(valueTypesPath, "utf8");

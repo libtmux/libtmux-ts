@@ -52,7 +52,14 @@ import type {
   WindowId,
 } from "../../src/common.js";
 import type { TmuxEngine } from "../../src/engine.js";
-import type { RowWithIdentities } from "../../src/field_types.js";
+import type {
+  AliasedFields,
+  ClientAliasMap,
+  PaneAliasMap,
+  RowWithIdentities,
+  SessionAliasMap,
+  WindowAliasMap,
+} from "../../src/field_types.js";
 import {
   PaneSet,
   type PaneSetOutcome,
@@ -232,6 +239,19 @@ type _PanePlacementIds = Expect<
     { readonly session_id: SessionId; readonly window_id: WindowId }
   >
 >;
+type _ClientDecodedFields = Expect<
+  Equal<Pick<Client, keyof ClientAliasMap>, AliasedFields<Client["format"], ClientAliasMap>>
+>;
+type _PaneDecodedFields = Expect<
+  Equal<Pick<Pane, keyof PaneAliasMap>, AliasedFields<Pane["format"], PaneAliasMap>>
+>;
+type _SessionDecodedFields = Expect<
+  Equal<Pick<Session, keyof SessionAliasMap>, AliasedFields<Session["format"], SessionAliasMap>>
+>;
+type _WindowDecodedFields = Expect<
+  Equal<Pick<Window, keyof WindowAliasMap>, AliasedFields<Window["format"], WindowAliasMap>>
+>;
+
 // A de-stuttered scalar never shadows a relation or an operation.
 type _ClientSessionIsRelation = Expect<Equal<Client["session"], Session | undefined>>;
 type _ClientSessionScalar = Expect<Equal<Client["clientSession"], string | null>>;

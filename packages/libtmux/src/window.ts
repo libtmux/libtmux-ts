@@ -49,7 +49,7 @@ import {
 } from "./_internal/runtime/live_handle.js";
 import type { TmuxOptionInput, TmuxOptionMap } from "./capabilities.js";
 import type { CommandOptions } from "./common.js";
-import type { AliasedFields, RowWithIdentities, WindowAliasMap } from "./field_types.js";
+import type { DecodedFormatValue, RowWithIdentities } from "./field_types.js";
 import type { Pane } from "./pane.js";
 import type { Selection } from "./selection.js";
 import type { Server } from "./server.js";
@@ -135,7 +135,6 @@ function placementOf(window: Window): Placement {
  * {@link Window.refreshed} looks up this placement again. If it moved,
  * use {@link Server.windows} to find its new location.
  */
-// eslint-disable-next-line typescript/no-unsafe-declaration-merging -- CompleteFormatRow declaration merging exposes the frozen scalar snapshot on the nominal handle.
 export class Window {
   declare private readonly windowBrand: undefined;
   /**
@@ -146,6 +145,8 @@ export class Window {
    * ```
    */
   declare readonly server: Server;
+  /** Render the handle for logs and error messages. */
+  declare toString: () => string;
 
   private constructor() {
     throw new Error("Window cannot be constructed directly");
@@ -628,28 +629,105 @@ export class Window {
   sameTmuxIdAs(other: Window): boolean {
     return liveHandlesShareTmuxId(this, other);
   }
-}
 
-/**
- * The tmux format fields a window handle is built from, by tmux's own names.
- *
- * Read through `format` when the aliased property names on the handle are not
- * what a caller wants — a field tmux added in a later version has a token
- * here whether or not this library has given it a name.
- */
-type WindowRow = RowWithIdentities<"session_id" | "window_id" | "window_index">;
-
-export interface Window extends AliasedFields<WindowRow, WindowAliasMap> {
+  // <libtmux-generated-fields>
   /**
-   * How this handle renders in a log line, a template literal, or an error.
+   * Raw tmux values from this snapshot, keyed by format name.
    *
-   * Installed with the rest of the live-handle prototype, and declared here so
-   * the emitted types advertise it and a caller's own lint does not report the
-   * default `[object Object]`.
+   * ```ts
+   * window.format.session_id;
+   * ```
    */
-  toString(): string;
-  /** The raw tmux format row, addressed by tmux's own token names. */
-  readonly format: WindowRow;
+  declare readonly format: RowWithIdentities<"session_id" | "window_id" | "window_index">;
+  /** `window.configFiles` reads `#{config_files}`. */
+  declare readonly configFiles: DecodedFormatValue<"config_files"> | null;
+  /** `window.line` reads `#{line}`. */
+  declare readonly line: DecodedFormatValue<"line"> | null;
+  /** `window.nextSessionId` reads `#{next_session_id}`. */
+  declare readonly nextSessionId: DecodedFormatValue<"next_session_id"> | null;
+  /** `window.pid` reads `#{pid}`. */
+  declare readonly pid: DecodedFormatValue<"pid"> | null;
+  /** `window.socketPath` reads `#{socket_path}`. */
+  declare readonly socketPath: DecodedFormatValue<"socket_path"> | null;
+  /** `window.startTime` reads `#{start_time}`. */
+  declare readonly startTime: DecodedFormatValue<"start_time"> | null;
+  /** `window.uid` reads `#{uid}`. */
+  declare readonly uid: DecodedFormatValue<"uid"> | null;
+  /** `window.user` reads `#{user}`. */
+  declare readonly user: DecodedFormatValue<"user"> | null;
+  /** `window.version` reads `#{version}`. */
+  declare readonly version: DecodedFormatValue<"version"> | null;
+  /** `window.active` reads `#{window_active}`. */
+  declare readonly active: DecodedFormatValue<"window_active"> | null;
+  /** `window.activeClients` reads `#{window_active_clients}`. */
+  declare readonly activeClients: DecodedFormatValue<"window_active_clients"> | null;
+  /** `window.activeClientsList` reads `#{window_active_clients_list}`. */
+  declare readonly activeClientsList: DecodedFormatValue<"window_active_clients_list"> | null;
+  /** `window.activeSessions` reads `#{window_active_sessions}`. */
+  declare readonly activeSessions: DecodedFormatValue<"window_active_sessions"> | null;
+  /** `window.activeSessionsList` reads `#{window_active_sessions_list}`. */
+  declare readonly activeSessionsList: DecodedFormatValue<"window_active_sessions_list"> | null;
+  /** `window.activity` reads `#{window_activity}`. */
+  declare readonly activity: DecodedFormatValue<"window_activity"> | null;
+  /** `window.activityFlag` reads `#{window_activity_flag}`. */
+  declare readonly activityFlag: DecodedFormatValue<"window_activity_flag"> | null;
+  /** `window.bellFlag` reads `#{window_bell_flag}`. */
+  declare readonly bellFlag: DecodedFormatValue<"window_bell_flag"> | null;
+  /** `window.bigger` reads `#{window_bigger}`. */
+  declare readonly bigger: DecodedFormatValue<"window_bigger"> | null;
+  /** `window.cellHeight` reads `#{window_cell_height}`. */
+  declare readonly cellHeight: DecodedFormatValue<"window_cell_height"> | null;
+  /** `window.cellWidth` reads `#{window_cell_width}`. */
+  declare readonly cellWidth: DecodedFormatValue<"window_cell_width"> | null;
+  /** `window.endFlag` reads `#{window_end_flag}`. */
+  declare readonly endFlag: DecodedFormatValue<"window_end_flag"> | null;
+  /** `window.flags` reads `#{window_flags}`. */
+  declare readonly flags: DecodedFormatValue<"window_flags"> | null;
+  /** `window.windowFormat` reads `#{window_format}`. */
+  declare readonly windowFormat: DecodedFormatValue<"window_format"> | null;
+  /** `window.height` reads `#{window_height}`. */
+  declare readonly height: DecodedFormatValue<"window_height"> | null;
+  /** `window.id` reads `#{window_id}`. */
+  declare readonly id: DecodedFormatValue<"window_id">;
+  /** `window.index` reads `#{window_index}`. */
+  declare readonly index: DecodedFormatValue<"window_index">;
+  /** `window.lastFlag` reads `#{window_last_flag}`. */
+  declare readonly lastFlag: DecodedFormatValue<"window_last_flag"> | null;
+  /** `window.layout` reads `#{window_layout}`. */
+  declare readonly layout: DecodedFormatValue<"window_layout"> | null;
+  /** `window.linked` reads `#{window_linked}`. */
+  declare readonly linked: DecodedFormatValue<"window_linked"> | null;
+  /** `window.windowLinkedSessions` reads `#{window_linked_sessions}`. */
+  declare readonly windowLinkedSessions: DecodedFormatValue<"window_linked_sessions"> | null;
+  /** `window.linkedSessionsList` reads `#{window_linked_sessions_list}`. */
+  declare readonly linkedSessionsList: DecodedFormatValue<"window_linked_sessions_list"> | null;
+  /** `window.markedFlag` reads `#{window_marked_flag}`. */
+  declare readonly markedFlag: DecodedFormatValue<"window_marked_flag"> | null;
+  /** `window.modalPane` reads `#{window_modal_pane}`. */
+  declare readonly modalPane: DecodedFormatValue<"window_modal_pane"> | null;
+  /** `window.name` reads `#{window_name}`. */
+  declare readonly name: DecodedFormatValue<"window_name"> | null;
+  /** `window.offsetX` reads `#{window_offset_x}`. */
+  declare readonly offsetX: DecodedFormatValue<"window_offset_x"> | null;
+  /** `window.offsetY` reads `#{window_offset_y}`. */
+  declare readonly offsetY: DecodedFormatValue<"window_offset_y"> | null;
+  /** `window.windowPanes` reads `#{window_panes}`. */
+  declare readonly windowPanes: DecodedFormatValue<"window_panes"> | null;
+  /** `window.rawFlags` reads `#{window_raw_flags}`. */
+  declare readonly rawFlags: DecodedFormatValue<"window_raw_flags"> | null;
+  /** `window.silenceFlag` reads `#{window_silence_flag}`. */
+  declare readonly silenceFlag: DecodedFormatValue<"window_silence_flag"> | null;
+  /** `window.stackIndex` reads `#{window_stack_index}`. */
+  declare readonly stackIndex: DecodedFormatValue<"window_stack_index"> | null;
+  /** `window.startFlag` reads `#{window_start_flag}`. */
+  declare readonly startFlag: DecodedFormatValue<"window_start_flag"> | null;
+  /** `window.visibleLayout` reads `#{window_visible_layout}`. */
+  declare readonly visibleLayout: DecodedFormatValue<"window_visible_layout"> | null;
+  /** `window.width` reads `#{window_width}`. */
+  declare readonly width: DecodedFormatValue<"window_width"> | null;
+  /** `window.zoomedFlag` reads `#{window_zoomed_flag}`. */
+  declare readonly zoomedFlag: DecodedFormatValue<"window_zoomed_flag"> | null;
+  // </libtmux-generated-fields>
 }
 
 installLiveHandlePrototype(Window.prototype, WINDOW_ALIASES);

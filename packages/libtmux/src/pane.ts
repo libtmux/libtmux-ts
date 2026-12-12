@@ -78,7 +78,7 @@ import {
 import type { TmuxOptionInput, TmuxOptionMap } from "./capabilities.js";
 import type { CommandOptions } from "./common.js";
 import { LibTmuxError } from "./errors.js";
-import type { AliasedFields, PaneAliasMap, RowWithIdentities } from "./field_types.js";
+import type { DecodedFormatValue, RowWithIdentities } from "./field_types.js";
 import type { Server } from "./server.js";
 import type { Session } from "./session.js";
 import type { ShellCommandOptions, ShellCommandResult } from "./shell-command.js";
@@ -148,7 +148,6 @@ export interface PanePlans {
  * waits for matching output. To run a command and collect its exit status,
  * use {@link Pane.runCommand}.
  */
-// eslint-disable-next-line typescript/no-unsafe-declaration-merging -- CompleteFormatRow declaration merging exposes the frozen scalar snapshot on the nominal handle.
 export class Pane {
   declare private readonly paneBrand: undefined;
   /**
@@ -159,6 +158,8 @@ export class Pane {
    * ```
    */
   declare readonly server: Server;
+  /** Render the handle for logs and error messages. */
+  declare toString: () => string;
 
   private constructor() {
     throw new Error("Pane cannot be constructed directly");
@@ -1052,28 +1053,205 @@ export class Pane {
   sameTmuxIdAs(other: Pane): boolean {
     return liveHandlesShareTmuxId(this, other);
   }
-}
 
-/**
- * The tmux format fields a pane handle is built from, by tmux's own names.
- *
- * Read through `format` when the aliased property names on the handle are not
- * what a caller wants — a field tmux added in a later version has a token
- * here whether or not this library has given it a name.
- */
-type PaneRow = RowWithIdentities<"pane_id" | "session_id" | "window_id" | "window_index">;
-
-export interface Pane extends AliasedFields<PaneRow, PaneAliasMap> {
+  // <libtmux-generated-fields>
   /**
-   * How this handle renders in a log line, a template literal, or an error.
+   * Raw tmux values from this snapshot, keyed by format name.
    *
-   * Installed with the rest of the live-handle prototype, and declared here so
-   * the emitted types advertise it and a caller's own lint does not report the
-   * default `[object Object]`.
+   * ```ts
+   * pane.format.pane_id;
+   * ```
    */
-  toString(): string;
-  /** The raw tmux format row, addressed by tmux's own token names. */
-  readonly format: PaneRow;
+  declare readonly format: RowWithIdentities<
+    "pane_id" | "session_id" | "window_id" | "window_index"
+  >;
+  /** `pane.alternateOn` reads `#{alternate_on}`. */
+  declare readonly alternateOn: DecodedFormatValue<"alternate_on"> | null;
+  /** `pane.alternateSavedX` reads `#{alternate_saved_x}`. */
+  declare readonly alternateSavedX: DecodedFormatValue<"alternate_saved_x"> | null;
+  /** `pane.alternateSavedY` reads `#{alternate_saved_y}`. */
+  declare readonly alternateSavedY: DecodedFormatValue<"alternate_saved_y"> | null;
+  /** `pane.bracketPasteFlag` reads `#{bracket_paste_flag}`. */
+  declare readonly bracketPasteFlag: DecodedFormatValue<"bracket_paste_flag"> | null;
+  /** `pane.configFiles` reads `#{config_files}`. */
+  declare readonly configFiles: DecodedFormatValue<"config_files"> | null;
+  /** `pane.cursorBlinking` reads `#{cursor_blinking}`. */
+  declare readonly cursorBlinking: DecodedFormatValue<"cursor_blinking"> | null;
+  /** `pane.cursorCharacter` reads `#{cursor_character}`. */
+  declare readonly cursorCharacter: DecodedFormatValue<"cursor_character"> | null;
+  /** `pane.cursorColour` reads `#{cursor_colour}`. */
+  declare readonly cursorColour: DecodedFormatValue<"cursor_colour"> | null;
+  /** `pane.cursorFlag` reads `#{cursor_flag}`. */
+  declare readonly cursorFlag: DecodedFormatValue<"cursor_flag"> | null;
+  /** `pane.cursorShape` reads `#{cursor_shape}`. */
+  declare readonly cursorShape: DecodedFormatValue<"cursor_shape"> | null;
+  /** `pane.cursorVeryVisible` reads `#{cursor_very_visible}`. */
+  declare readonly cursorVeryVisible: DecodedFormatValue<"cursor_very_visible"> | null;
+  /** `pane.cursorX` reads `#{cursor_x}`. */
+  declare readonly cursorX: DecodedFormatValue<"cursor_x"> | null;
+  /** `pane.cursorY` reads `#{cursor_y}`. */
+  declare readonly cursorY: DecodedFormatValue<"cursor_y"> | null;
+  /** `pane.historyAdded` reads `#{history_added}`. */
+  declare readonly historyAdded: DecodedFormatValue<"history_added"> | null;
+  /** `pane.historyAllBytes` reads `#{history_all_bytes}`. */
+  declare readonly historyAllBytes: DecodedFormatValue<"history_all_bytes"> | null;
+  /** `pane.historyBytes` reads `#{history_bytes}`. */
+  declare readonly historyBytes: DecodedFormatValue<"history_bytes"> | null;
+  /** `pane.historyCollected` reads `#{history_collected}`. */
+  declare readonly historyCollected: DecodedFormatValue<"history_collected"> | null;
+  /** `pane.historyGeneration` reads `#{history_generation}`. */
+  declare readonly historyGeneration: DecodedFormatValue<"history_generation"> | null;
+  /** `pane.historyLimit` reads `#{history_limit}`. */
+  declare readonly historyLimit: DecodedFormatValue<"history_limit"> | null;
+  /** `pane.historySize` reads `#{history_size}`. */
+  declare readonly historySize: DecodedFormatValue<"history_size"> | null;
+  /** `pane.insertFlag` reads `#{insert_flag}`. */
+  declare readonly insertFlag: DecodedFormatValue<"insert_flag"> | null;
+  /** `pane.keypadCursorFlag` reads `#{keypad_cursor_flag}`. */
+  declare readonly keypadCursorFlag: DecodedFormatValue<"keypad_cursor_flag"> | null;
+  /** `pane.keypadFlag` reads `#{keypad_flag}`. */
+  declare readonly keypadFlag: DecodedFormatValue<"keypad_flag"> | null;
+  /** `pane.line` reads `#{line}`. */
+  declare readonly line: DecodedFormatValue<"line"> | null;
+  /** `pane.mouseAllFlag` reads `#{mouse_all_flag}`. */
+  declare readonly mouseAllFlag: DecodedFormatValue<"mouse_all_flag"> | null;
+  /** `pane.mouseAnyFlag` reads `#{mouse_any_flag}`. */
+  declare readonly mouseAnyFlag: DecodedFormatValue<"mouse_any_flag"> | null;
+  /** `pane.mouseButtonFlag` reads `#{mouse_button_flag}`. */
+  declare readonly mouseButtonFlag: DecodedFormatValue<"mouse_button_flag"> | null;
+  /** `pane.mouseSgrFlag` reads `#{mouse_sgr_flag}`. */
+  declare readonly mouseSgrFlag: DecodedFormatValue<"mouse_sgr_flag"> | null;
+  /** `pane.mouseStandardFlag` reads `#{mouse_standard_flag}`. */
+  declare readonly mouseStandardFlag: DecodedFormatValue<"mouse_standard_flag"> | null;
+  /** `pane.nextSessionId` reads `#{next_session_id}`. */
+  declare readonly nextSessionId: DecodedFormatValue<"next_session_id"> | null;
+  /** `pane.originFlag` reads `#{origin_flag}`. */
+  declare readonly originFlag: DecodedFormatValue<"origin_flag"> | null;
+  /** `pane.active` reads `#{pane_active}`. */
+  declare readonly active: DecodedFormatValue<"pane_active"> | null;
+  /** `pane.atBottom` reads `#{pane_at_bottom}`. */
+  declare readonly atBottom: DecodedFormatValue<"pane_at_bottom"> | null;
+  /** `pane.atLeft` reads `#{pane_at_left}`. */
+  declare readonly atLeft: DecodedFormatValue<"pane_at_left"> | null;
+  /** `pane.atRight` reads `#{pane_at_right}`. */
+  declare readonly atRight: DecodedFormatValue<"pane_at_right"> | null;
+  /** `pane.atTop` reads `#{pane_at_top}`. */
+  declare readonly atTop: DecodedFormatValue<"pane_at_top"> | null;
+  /** `pane.bg` reads `#{pane_bg}`. */
+  declare readonly bg: DecodedFormatValue<"pane_bg"> | null;
+  /** `pane.bottom` reads `#{pane_bottom}`. */
+  declare readonly bottom: DecodedFormatValue<"pane_bottom"> | null;
+  /** `pane.currentCommand` reads `#{pane_current_command}`. */
+  declare readonly currentCommand: DecodedFormatValue<"pane_current_command"> | null;
+  /** `pane.currentPath` reads `#{pane_current_path}`. */
+  declare readonly currentPath: DecodedFormatValue<"pane_current_path"> | null;
+  /** `pane.dead` reads `#{pane_dead}`. */
+  declare readonly dead: DecodedFormatValue<"pane_dead"> | null;
+  /** `pane.deadSignal` reads `#{pane_dead_signal}`. */
+  declare readonly deadSignal: DecodedFormatValue<"pane_dead_signal"> | null;
+  /** `pane.deadStatus` reads `#{pane_dead_status}`. */
+  declare readonly deadStatus: DecodedFormatValue<"pane_dead_status"> | null;
+  /** `pane.deadTime` reads `#{pane_dead_time}`. */
+  declare readonly deadTime: DecodedFormatValue<"pane_dead_time"> | null;
+  /** `pane.fg` reads `#{pane_fg}`. */
+  declare readonly fg: DecodedFormatValue<"pane_fg"> | null;
+  /** `pane.flags` reads `#{pane_flags}`. */
+  declare readonly flags: DecodedFormatValue<"pane_flags"> | null;
+  /** `pane.floatingFlag` reads `#{pane_floating_flag}`. */
+  declare readonly floatingFlag: DecodedFormatValue<"pane_floating_flag"> | null;
+  /** `pane.paneFormat` reads `#{pane_format}`. */
+  declare readonly paneFormat: DecodedFormatValue<"pane_format"> | null;
+  /** `pane.height` reads `#{pane_height}`. */
+  declare readonly height: DecodedFormatValue<"pane_height"> | null;
+  /** `pane.id` reads `#{pane_id}`. */
+  declare readonly id: DecodedFormatValue<"pane_id">;
+  /** `pane.inMode` reads `#{pane_in_mode}`. */
+  declare readonly inMode: DecodedFormatValue<"pane_in_mode"> | null;
+  /** `pane.index` reads `#{pane_index}`. */
+  declare readonly index: DecodedFormatValue<"pane_index"> | null;
+  /** `pane.inputOff` reads `#{pane_input_off}`. */
+  declare readonly inputOff: DecodedFormatValue<"pane_input_off"> | null;
+  /** `pane.keyMode` reads `#{pane_key_mode}`. */
+  declare readonly keyMode: DecodedFormatValue<"pane_key_mode"> | null;
+  /** `pane.last` reads `#{pane_last}`. */
+  declare readonly last: DecodedFormatValue<"pane_last"> | null;
+  /** `pane.lastOutputTime` reads `#{pane_last_output_time}`. */
+  declare readonly lastOutputTime: DecodedFormatValue<"pane_last_output_time"> | null;
+  /** `pane.left` reads `#{pane_left}`. */
+  declare readonly left: DecodedFormatValue<"pane_left"> | null;
+  /** `pane.marked` reads `#{pane_marked}`. */
+  declare readonly marked: DecodedFormatValue<"pane_marked"> | null;
+  /** `pane.markedSet` reads `#{pane_marked_set}`. */
+  declare readonly markedSet: DecodedFormatValue<"pane_marked_set"> | null;
+  /** `pane.modalFlag` reads `#{pane_modal_flag}`. */
+  declare readonly modalFlag: DecodedFormatValue<"pane_modal_flag"> | null;
+  /** `pane.mode` reads `#{pane_mode}`. */
+  declare readonly mode: DecodedFormatValue<"pane_mode"> | null;
+  /** `pane.outputGeneration` reads `#{pane_output_generation}`. */
+  declare readonly outputGeneration: DecodedFormatValue<"pane_output_generation"> | null;
+  /** `pane.path` reads `#{pane_path}`. */
+  declare readonly path: DecodedFormatValue<"pane_path"> | null;
+  /** `pane.pbProgress` reads `#{pane_pb_progress}`. */
+  declare readonly pbProgress: DecodedFormatValue<"pane_pb_progress"> | null;
+  /** `pane.pbState` reads `#{pane_pb_state}`. */
+  declare readonly pbState: DecodedFormatValue<"pane_pb_state"> | null;
+  /** `pane.panePid` reads `#{pane_pid}`. */
+  declare readonly panePid: DecodedFormatValue<"pane_pid"> | null;
+  /** `pane.pipe` reads `#{pane_pipe}`. */
+  declare readonly pipe: DecodedFormatValue<"pane_pipe"> | null;
+  /** `pane.pipePid` reads `#{pane_pipe_pid}`. */
+  declare readonly pipePid: DecodedFormatValue<"pane_pipe_pid"> | null;
+  /** `pane.right` reads `#{pane_right}`. */
+  declare readonly right: DecodedFormatValue<"pane_right"> | null;
+  /** `pane.searchString` reads `#{pane_search_string}`. */
+  declare readonly searchString: DecodedFormatValue<"pane_search_string"> | null;
+  /** `pane.startCommand` reads `#{pane_start_command}`. */
+  declare readonly startCommand: DecodedFormatValue<"pane_start_command"> | null;
+  /** `pane.startPath` reads `#{pane_start_path}`. */
+  declare readonly startPath: DecodedFormatValue<"pane_start_path"> | null;
+  /** `pane.synchronized` reads `#{pane_synchronized}`. */
+  declare readonly synchronized: DecodedFormatValue<"pane_synchronized"> | null;
+  /** `pane.tabs` reads `#{pane_tabs}`. */
+  declare readonly tabs: DecodedFormatValue<"pane_tabs"> | null;
+  /** `pane.title` reads `#{pane_title}`. */
+  declare readonly title: DecodedFormatValue<"pane_title"> | null;
+  /** `pane.top` reads `#{pane_top}`. */
+  declare readonly top: DecodedFormatValue<"pane_top"> | null;
+  /** `pane.tty` reads `#{pane_tty}`. */
+  declare readonly tty: DecodedFormatValue<"pane_tty"> | null;
+  /** `pane.unseenChanges` reads `#{pane_unseen_changes}`. */
+  declare readonly unseenChanges: DecodedFormatValue<"pane_unseen_changes"> | null;
+  /** `pane.width` reads `#{pane_width}`. */
+  declare readonly width: DecodedFormatValue<"pane_width"> | null;
+  /** `pane.x` reads `#{pane_x}`. */
+  declare readonly x: DecodedFormatValue<"pane_x"> | null;
+  /** `pane.y` reads `#{pane_y}`. */
+  declare readonly y: DecodedFormatValue<"pane_y"> | null;
+  /** `pane.z` reads `#{pane_z}`. */
+  declare readonly z: DecodedFormatValue<"pane_z"> | null;
+  /** `pane.zoomedFlag` reads `#{pane_zoomed_flag}`. */
+  declare readonly zoomedFlag: DecodedFormatValue<"pane_zoomed_flag"> | null;
+  /** `pane.pid` reads `#{pid}`. */
+  declare readonly pid: DecodedFormatValue<"pid"> | null;
+  /** `pane.scrollRegionLower` reads `#{scroll_region_lower}`. */
+  declare readonly scrollRegionLower: DecodedFormatValue<"scroll_region_lower"> | null;
+  /** `pane.scrollRegionUpper` reads `#{scroll_region_upper}`. */
+  declare readonly scrollRegionUpper: DecodedFormatValue<"scroll_region_upper"> | null;
+  /** `pane.socketPath` reads `#{socket_path}`. */
+  declare readonly socketPath: DecodedFormatValue<"socket_path"> | null;
+  /** `pane.startTime` reads `#{start_time}`. */
+  declare readonly startTime: DecodedFormatValue<"start_time"> | null;
+  /** `pane.synchronizedOutputFlag` reads `#{synchronized_output_flag}`. */
+  declare readonly synchronizedOutputFlag: DecodedFormatValue<"synchronized_output_flag"> | null;
+  /** `pane.uid` reads `#{uid}`. */
+  declare readonly uid: DecodedFormatValue<"uid"> | null;
+  /** `pane.user` reads `#{user}`. */
+  declare readonly user: DecodedFormatValue<"user"> | null;
+  /** `pane.version` reads `#{version}`. */
+  declare readonly version: DecodedFormatValue<"version"> | null;
+  /** `pane.wrapFlag` reads `#{wrap_flag}`. */
+  declare readonly wrapFlag: DecodedFormatValue<"wrap_flag"> | null;
+  // </libtmux-generated-fields>
 }
 
 installLiveHandlePrototype(Pane.prototype, PANE_ALIASES);
