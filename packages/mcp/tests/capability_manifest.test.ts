@@ -303,6 +303,7 @@ test("discovery describes the observation tools the caller can use", async () =>
     expect(wait?.description).toContain("3.7");
     expect(wait?.description).toMatch(/poll/iu);
     expect(wait?.description).not.toContain("run_shell_command");
+    expect(JSON.stringify(wait?.inputSchema.properties?.cursor)).toContain("30 seconds");
     expect(JSON.stringify(wait?.outputSchema)).not.toContain("no_stream");
     expect(JSON.stringify(wait?.outputSchema)).not.toContain("capture_pane");
   });
@@ -311,6 +312,7 @@ test("discovery describes the observation tools the caller can use", async () =>
     const [capture] = (await client.listTools()).tools;
     expect(capture?.description).toContain("3.7");
     expect(capture?.description).not.toContain("capture_pane");
+    expect(JSON.stringify(capture?.inputSchema.properties?.cursor)).toContain("30 seconds");
     expect(client.getInstructions()).not.toContain("wait_for_text");
   });
 
@@ -318,6 +320,7 @@ test("discovery describes the observation tools the caller can use", async () =>
     const wait = (await client.listTools()).tools.find((tool) => tool.name === "wait_for_text");
     expect(wait?.description).toContain("Poll");
     expect(wait?.description).not.toContain("notifications");
+    expect(JSON.stringify(wait?.inputSchema.properties?.cursor)).not.toContain("30 seconds");
     expect(client.getInstructions()).toContain("LIBTMUX_MCP_LIVE=0");
   });
 });

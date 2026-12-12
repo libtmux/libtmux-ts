@@ -22,7 +22,7 @@ import {
 import { PollingScreen, type ScreenChange } from "../poll_screen.js";
 import { toolOffered, type ToolRegistrar } from "../register.js";
 import { boundText, ok, renderBoundedText } from "../results.js";
-import { paneCursorSchema, paneIdSchema, requestTextArray } from "../schemas.js";
+import { paneCursorInput, paneCursorSchema, paneIdSchema, requestTextArray } from "../schemas.js";
 import { isFailure, requirePane, type ReadablePane } from "../target_resolution.js";
 
 const waitOutcome = z.enum([
@@ -514,13 +514,7 @@ const waitOutputSchema = {
 
 export function registerWait(mcp: ToolRegistrar, context: ToolContext): void {
   const inputSchema = {
-    cursor: paneCursorSchema
-      .optional()
-      .describe(
-        context.policy.liveEnabled
-          ? "Resume from a live cursor returned by an earlier capture or wait."
-          : "Ignored when live streaming is disabled.",
-      ),
+    cursor: paneCursorInput(context.policy.liveEnabled),
     maxLines: z
       .number()
       .int()

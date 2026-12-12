@@ -189,6 +189,11 @@ Call [`capture_since`][tool-capture_since] without a cursor to read the current
 screen. If `streaming` is true, pass its cursor back for new output. If
 `streaming` is false, each call reads the screen again and ignores `waitMs`.
 
+Each live pane keeps its own buffer. After 30 seconds without a reader,
+the buffer expires even if another pane in the same session is busy.
+A pending wait counts as a reader. If a capture or wait rejects an old
+cursor, omit it to start a fresh stream.
+
 A nonzero `missedBytes` means retained stream data was lost before the read; use
 `capture_pane` to recover whatever remains in tmux's bounded history. The
 capture tools read output without entering or changing a client mode.

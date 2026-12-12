@@ -914,7 +914,9 @@ capture_since  paneId=%1
 capture_since  paneId=%1  cursor=ltxc1.0123456789abcdef0123456789abcdef.4096  waitMs=10000
 ```
 
-The second call is charged only for what arrived after the opaque cursor.
+The second call reads the screen. The third returns only output after the
+cursor. After 30 seconds without a reader on this pane, omit the cursor
+and start again. Reading a different pane keeps only its own stream alive.
 
 **Do not infer success from visible text.** A compiler can print an error and a
 shell can still leave old success text on screen.

@@ -1,7 +1,12 @@
 import { PANE_CURSOR_PATTERN } from "libtmux/pane-tail";
 import { MAX_FRAMED_COMMAND_BYTES } from "libtmux/shell-command";
 import { z } from "zod";
-import { MAX_INLINE_REQUEST_BYTES, MAX_REQUEST_BYTES, MAX_REQUEST_ITEMS } from "./policy.js";
+import {
+  MAX_INLINE_REQUEST_BYTES,
+  MAX_REQUEST_BYTES,
+  MAX_REQUEST_ITEMS,
+  PANE_IDLE_MS,
+} from "./policy.js";
 
 interface InlineRequestOptions {
   readonly literalFormat?: boolean;
@@ -93,5 +98,16 @@ export const sessionIdSchema = inlineRequestText("sessionId")
 
 export const paneCursorSchema = requestText("cursor").regex(
   PANE_CURSOR_PATTERN,
-  "Expected a cursor returned by capture_since or wait_for_text.",
+  "Expected a cursor from a live capture or wait.",
 );
+
+export function paneCursorInput(live: boolean) {
+  return paneCursorSchema
+    .optional()
+    .describe(
+      live
+        ? "Resume from a live capture or wait on this pane. Omit cursor on the first call " +
+            `or after ${String(PANE_IDLE_MS / 1000)} seconds without a reader.`
+        : "Ignored while live streaming is disabled.",
+    );
+}
