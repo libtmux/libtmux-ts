@@ -41,7 +41,6 @@ import {
  *   links them all;
  * - the README and CHANGELOG tables of contents list exactly the headings
  *   each file has, in order, with the anchor GitHub would mint for each; and
- * - the MCP tool count the root README gives matches the registry; and
  * - every `bench-*` script is named by the page that reports benchmarks.
  */
 

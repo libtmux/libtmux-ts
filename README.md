@@ -11,8 +11,7 @@
 
 # libtmux for TypeScript
 
-**Typed control of tmux for Node.js, Bun, and TypeScript — immutable snapshots,
-declarative queries, and zero runtime dependencies.**
+**Read and control tmux from TypeScript or JavaScript on Node.js and Bun.**
 
 [![typescript](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml/badge.svg)](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml)
 [![libtmux](https://img.shields.io/npm/v/libtmux?label=libtmux)](https://www.npmjs.com/package/libtmux)
@@ -21,46 +20,19 @@ declarative queries, and zero runtime dependencies.**
 
 </div>
 
-Drive a running tmux server from agents, workspace launchers, test harnesses,
-and dashboards: read the whole server once into an
-[immutable snapshot][ref-server-snapshot], query it as typed data with
-[`Selection.where`][ref-selection-where], batch mutations with
-[`Server.batch`][ref-server-batch], and subscribe to events with
-[`Server.watch`][ref-server-watch].
-
-With npm:
+The library has no runtime dependencies. For the MCP server, YAML builder
+or `tmux-workspace` command, [choose a package](#packages).
 
 ```console
 $ npm install libtmux
 ```
 
-With pnpm:
-
-```console
-$ pnpm add libtmux
-```
-
-With Yarn:
-
-```console
-$ yarn add libtmux
-```
-
-With Bun:
-
-```console
-$ bun add libtmux
-```
+With Bun, run `bun add libtmux`. See [all install commands](packages/libtmux/README.md).
 
 - [Node.js](https://nodejs.org) 22 or newer, or [Bun](https://bun.sh) 1.3.14 or
   newer, in TypeScript 5.7+ or plain ESM JavaScript.
 - Runs on Linux, including WSL. macOS is supported on a best-effort basis,
   and CI coverage for it is highly limited.
-
-> Releases are numbered `0.1.N`. The API is not settled: any release may change
-> or remove exported identifiers. Pin an exact version, and read the changelog
-> of each package you use before you upgrade. The [root changelog](CHANGELOG.md)
-> summarizes each release and links the package changelogs.
 
 ## Choose a tmux version
 
@@ -71,14 +43,13 @@ $ bun add libtmux
 | [Run a program and collect its output and exit status](examples/program/README.md) | 3.8          |
 
 Calls that require a newer version raise [`VersionTooLowError`][ref-versiontoolowerror].
-Some tmux builds before 3.6 delay pane exit status.
-[Pane exit reporting](packages/libtmux/docs/contracts.md#pane-exit-reporting).
-The [capability catalog](capabilities.json) lists the minimum for each version-gated feature.
+See [feature requirements](capabilities.json) and
+[pane exit delays before tmux 3.6](packages/libtmux/docs/contracts.md#pane-exit-reporting).
 
 ## Quickstart
 
-Create a session, split a window, and read it back. The program starts a tmux
-server of its own and stops it on the way out:
+Save this as `quickstart.mjs`. It starts a private tmux server, splits the
+editor window, prints the number of panes and stops the server on exit.
 
 ```ts
 import { Server } from "libtmux";
@@ -88,241 +59,69 @@ await Server.withPrivate(async (server) => {
   const editor = await session.newWindow({ name: "editor" });
   await editor.split();
 
-  // One read of the server. Everything after it resolves locally.
   const snapshot = await server.snapshot();
   const found = snapshot.windows.where({ name: "editor" }).one();
   console.log(found.panes.length);
-  // 2
 });
 ```
 
-Save as `quickstart.ts` and run it with Node 22 (`--experimental-strip-types`
-before 22.18, or as `quickstart.mjs` in plain JavaScript):
+Run it with Node.js or Bun.
 
 ```console
-$ node --experimental-strip-types quickstart.ts
+$ node quickstart.mjs
+2
+$ bun quickstart.mjs
+2
 ```
 
-Or with Bun:
+## Query and change a session
 
-```console
-$ bun quickstart.ts
-```
-
-The [runnable quickstart](examples/quickstart) adds a pane action and a failed
-command. To read what happens next, [choose a pane observation](packages/libtmux/README.md#choose-a-pane-observation).
-
-## Find sessions, windows and panes
-
-### [`Selection.where`][ref-selection-where]: find a session by its windows
-
-[`Server.snapshot`][ref-server-snapshot] reads the server once. The resulting
-[`Selection`][ref-selection] answers queries locally. Here, `some` matches a
-session if at least one of its windows has a name starting with `log`.
-
-```ts
-import { Server } from "libtmux";
-
-await Server.withPrivate(async (server) => {
-  const session = await server.newSession({ name: "api" });
-  await session.newWindow({ name: "logs" });
-
-  const snapshot = await server.snapshot();
-  const matches = snapshot.sessions.where({
-    windows: { some: { name: { startsWith: "log" } } },
-  });
-  console.log(matches.one().name);
-  // api
-});
-```
-
-Use [`filter`][ref-selection-filter] for a predicate. To save criteria for later,
-[`encodeWhereDocument`][ref-encodewheredocument] records the model with the
-query and [`decodeWhereDocument`][ref-decodewheredocument] validates it on read.
-
-See [query examples](packages/libtmux/README.md#find-sessions-windows-and-panes)
-and the [field and operator reference](packages/libtmux/docs/criteria.md).
-
-## Refresh an object
-
-### [`Window.refreshed`][ref-window-refreshed]: read a handle again
-
-A `Session`, `Window` or `Pane` you hold is what tmux said when it was read.
-`refreshed()` reads it again and returns a new handle, and the handle you called
-it on stays as it was. [`Session`][ref-session] and [`Pane`][ref-pane] have it too.
-
-```ts
-import { Server } from "libtmux";
-
-await Server.withPrivate(async (server) => {
-  await server.newSession({ name: "work", windowName: "editor" });
-  const window = (await server.snapshot()).windows.one({ name: "editor" });
-
-  await window.rename("build");
-  console.log(window.name, (await window.refreshed()).name);
-  // editor build
-});
-```
-
-## Type into a pane
-
-### [`Pane.sendKeys`][ref-pane-sendkeys] and [`Pane.waitForText`][ref-pane-waitfortext]: type, then read
-
-[`Window.split`][ref-window-split] makes the pane and
-[`Pane.resize`][ref-pane-resize] sets its height. `sendKeys` returns when tmux
-has the keys. Wait for the first line containing `hello` with a deadline.
-
-```ts
-import { Server } from "libtmux";
-
-await Server.withPrivate(async (server) => {
-  const session = await server.newSession({ name: "work" });
-  const pane = await session.windows.one().split({ shellCommand: "cat" });
-  await pane.resize({ height: 5 });
-
-  await pane.sendKeys("hello");
-  const line = await pane.waitForText("hello", { timeoutMs: 5_000 });
-  console.log(line, (await pane.refreshed()).height);
-  // hello 5
-});
-```
-
-More: [options and hooks](packages/libtmux/README.md#options-and-hooks), from
-[`Session.setOption`][ref-session-setoption] to
-[`Server.setHook`][ref-server-sethook].
-
-## Run several commands at once
-
-### [`Server.batch`][ref-server-batch]: plan, then run
-
-[`plan`][ref-session-plan] describes a mutation without running it. `batch` runs
-the planned commands in order and resolves each to a typed handle, from one
-final snapshot:
-
-```ts
-import { Server } from "libtmux";
-
-await Server.withPrivate(async (server) => {
-  const session = await server.newSession({ name: "work" });
-  const [editor, logs] = await server.batch([
-    session.plan.newWindow({ name: "editor" }),
-    session.plan.newWindow({ name: "logs" }),
-  ]);
-  console.log(editor.name, logs.name);
-  // editor logs
-});
-```
-
-[`pipeline`][ref-server-pipeline] runs raw tmux arguments the same way, one
-result each. More:
-[batching](packages/libtmux/README.md#run-several-commands-at-once).
+- [Read the server](packages/libtmux/README.md#read-what-tmux-holds)
+  with [`Server.snapshot()`][ref-server-snapshot].
+- [Find a window by its panes](packages/libtmux/README.md#find-sessions-windows-and-panes)
+  with [`Selection.where()`][ref-selection-where].
+- [Read a window again](examples/quickstart/rename-window.ts)
+  with [`Window.refreshed()`][ref-window-refreshed].
+- [Type and wait for a reply](packages/libtmux/README.md#type-into-a-pane-and-wait)
+  with [`Pane.sendKeys()`][ref-pane-sendkeys] and [`Pane.waitForText()`][ref-pane-waitfortext].
+- [Run several changes together](packages/libtmux/README.md#run-several-commands-at-once)
+  with [`Server.batch()`][ref-server-batch].
+- [Collect output and exit status](examples/program/README.md)
+  with [`Server.run()`][ref-server-run].
 
 ## Watch tmux change
 
-### [`Server.watch`][ref-server-watch]: control mode, no polling
+Use [`Server.watch()`][ref-server-watch] to follow events and pane output.
+The [control-mode guide](packages/libtmux/docs/watch.md) explains when a
+subscription starts and how to close it.
 
-`watch()` holds one persistent `tmux -C` connection and yields each change as
-tmux announces it. This worker echoes a lowercase request in uppercase.
-
-<!-- runs: examples/watch/watch-window.ts -->
-
-```ts
-import { Server } from "libtmux";
-
-await Server.withPrivate(async (server) => {
-  const session = await server.newSession({ name: "work" });
-  const events = server.watch({
-    target: session.id,
-    signal: AbortSignal.timeout(5_000),
-  });
-  try {
-    await events.ready();
-    const worker = await session.newWindow({
-      name: "build",
-      shellCommand: "exec awk '{ print toupper($0); fflush() }'",
-    });
-    const pane = worker.panes.one();
-    let output = "";
-    for await (const event of events) {
-      if (event.kind === "window-add" && event.windowId === worker.id) {
-        console.log(event.kind);
-        await pane.sendKeys("ready", { literal: true });
-      }
-      if (event.kind !== "output" || event.paneId !== pane.id) continue;
-      output += event.data;
-      const reply = /^READY(?=\r?\n)/mu.exec(output)?.[0];
-      if (reply !== undefined) {
-        console.log(reply);
-        return;
-      }
-    }
-    throw new Error("The worker did not answer");
-  } finally {
-    await events.close();
-  }
-});
-// window-add
-// READY
-```
-
-- Needs tmux 3.7 or newer.
-- [`Server.connect`][ref-server-connect] pairs the same observer with a server's
-  commands, and [`waitFor`][ref-connected-waitfor] waits for a state to hold.
-
-More: [watching](packages/libtmux/README.md#watch-tmux-change) and the runnable
-[word-count tutorial](examples/watch/README.md#count-words-in-a-worker-pane).
+Run the [worker example](examples/watch/README.md#count-words-in-a-worker-pane)
+to send text to a pane and read its reply over a control connection.
 
 ## Packages
 
 The four packages share one release version.
 
-| Package                                              | What it is                                                                     | npm                                                                                                                                                  |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **[libtmux](packages/libtmux)**                      | The library. Server, session, window, pane and client handles over a snapshot. | [![npm](https://img.shields.io/npm/v/libtmux?label=libtmux)](https://www.npmjs.com/package/libtmux)                                                  |
-| **[@libtmux/mcp](packages/mcp)**                     | An MCP server exposing tmux to an AI agent.                                    | [![npm](https://img.shields.io/npm/v/@libtmux/mcp?label=%40libtmux%2Fmcp)](https://www.npmjs.com/package/@libtmux/mcp)                               |
-| **[@libtmux/workspace](packages/workspace)**         | Declarative workspace builder, tmuxp-shaped config.                            | [![npm](https://img.shields.io/npm/v/@libtmux/workspace?label=%40libtmux%2Fworkspace)](https://www.npmjs.com/package/@libtmux/workspace)             |
-| **[@libtmux/workspace-cli](packages/workspace-cli)** | The native [`tmux-workspace`][cli-reference] command for Node and Bun.         | [![npm](https://img.shields.io/npm/v/@libtmux/workspace-cli?label=%40libtmux%2Fworkspace-cli)](https://www.npmjs.com/package/@libtmux/workspace-cli) |
-| [examples](examples)                                 | Runnable examples, executed as tests.                                          | —                                                                                                                                                    |
+| Package                                            | Use it to                                    |
+| -------------------------------------------------- | -------------------------------------------- |
+| [`libtmux`](packages/libtmux)                      | Query and change sessions, windows and panes |
+| [`@libtmux/mcp`](packages/mcp)                     | Give an AI agent selected tmux tools         |
+| [`@libtmux/workspace`](packages/workspace)         | Build a session from data                    |
+| [`@libtmux/workspace-cli`](packages/workspace-cli) | Load, capture and convert workspace files    |
 
-### [libtmux](https://github.com/libtmux/libtmux-ts/tree/master/packages/libtmux): the library
+### [libtmux](packages/libtmux): control tmux from code
 
-[`Server`][ref-server], [`Session`][ref-session], [`Window`][ref-window],
-[`Pane`][ref-pane] and [`Client`][ref-client] handles over an immutable snapshot
-of tmux.
+The [quickstart](#quickstart) uses a private server. For a running server,
+choose [what to read](packages/libtmux/README.md#choose-a-pane-observation)
+and [how to handle errors](packages/libtmux/README.md#errors).
 
-[Documentation][core-docs] ·
-[API reference][ref-reference] ·
-[npm](https://www.npmjs.com/package/libtmux) ·
-[Changelog](packages/libtmux/CHANGELOG.md) ·
-[Quickstart](#quickstart)
+[API reference](packages/libtmux/docs/api.md) ·
+[Runnable examples](examples) · [Changelog](packages/libtmux/CHANGELOG.md)
 
-Read next: [Snapshots](packages/libtmux/README.md#read-what-tmux-holds) ·
-[Querying](packages/libtmux/README.md#find-sessions-windows-and-panes) ·
-[Operations](packages/libtmux/README.md#change-sessions-windows-and-panes) ·
-[Watching](packages/libtmux/README.md#watch-tmux-change) ·
-[Recipes](packages/libtmux/README.md#type-into-a-pane-and-wait) ·
-[Errors](packages/libtmux/README.md#errors) ·
-[API reference](packages/libtmux/docs/api.md)
+### [@libtmux/mcp](packages/mcp): connect an AI agent
 
-### [@libtmux/mcp](https://github.com/libtmux/libtmux-ts/tree/master/packages/mcp): tmux for an AI agent
-
-A stdio MCP server. Point it at a socket and an agent can list sessions, read a
-pane, send keys, and wait for output instead of polling for it.
-
-[Documentation][mcp-docs] ·
-[API reference][mcpref-reference] ·
-[Tools][mcp-tools] ·
-[npm](https://www.npmjs.com/package/@libtmux/mcp) ·
-[Changelog](packages/mcp/CHANGELOG.md)
-
-With no socket chosen it passes tmux none, so tmux picks the server: the one it
-is launched inside, otherwise its default socket:
-
-```console
-$ npx -y @libtmux/mcp@0.1.4
-```
-
-Add it to any MCP client — this is the whole configuration:
+This MCP client configuration exposes read-only tools on the `agent` socket.
+It starts a session named `work` if no server answers there.
 
 ```json
 {
@@ -330,71 +129,24 @@ Add it to any MCP client — this is the whole configuration:
     "tmux": {
       "command": "npx",
       "args": ["-y", "@libtmux/mcp@0.1.4"],
-      "env": { "LIBTMUX_SOCKET": "agent" }
+      "env": {
+        "LIBTMUX_SOCKET": "agent",
+        "LIBTMUX_START_SESSION": "work",
+        "LIBTMUX_TOOLSETS": "inspect"
+      }
     }
   }
 }
 ```
 
-<details>
-<summary>Claude Code, in one command</summary>
-
-```console
-$ claude mcp add tmux --env LIBTMUX_SOCKET=agent -- \
-    npx -y @libtmux/mcp@0.1.4
-```
-
-</details>
-
-The tools an agent reaches for first:
-
-| Tool                                          | What it does                                                       |
-| --------------------------------------------- | ------------------------------------------------------------------ |
-| [`list_sessions`][tool-list_sessions]         | Lists stable session identities and metadata                       |
-| [`capture_since`][tool-capture_since]         | Returns only pane output after a cursor                            |
-| [`wait_for_text`][tool-wait_for_text]         | Waits for bounded literal or regular-expression matches            |
-| [`run_shell_command`][tool-run_shell_command] | Runs a command through a pane and reports output and exit status   |
-| [`create_session`][mcp-tools-create_session]  | Creates a session without accepting a command or environment value |
-
-Tools are grouped in the toolsets `inspect`, `manage`, `execute` and `teardown`.
-[`tmux://capabilities`][mcp-resources-capabilities] is the one resource.
-
-Read next: [Why it exists](packages/mcp/README.md#why-this-exists) ·
-[Configuration](packages/mcp/README.md#point-it-at-a-server) ·
+[Choose tools](packages/mcp/README.md#choosing-the-right-tool) ·
 [Toolsets and trust](packages/mcp/README.md#toolsets-and-trust) ·
-[Choosing the right tool](packages/mcp/README.md#choosing-the-right-tool)
+[Changelog](packages/mcp/CHANGELOG.md)
 
-### [@libtmux/workspace](https://github.com/libtmux/libtmux-ts/tree/master/packages/workspace): declarative sessions
-
-Describe a session; apply it. Applying twice converges rather than duplicating.
-
-[Documentation][workspace-docs] ·
-[API reference][wsref-reference] ·
-[npm](https://www.npmjs.com/package/@libtmux/workspace) ·
-[Changelog](packages/workspace/CHANGELOG.md)
-
-With npm:
+### [@libtmux/workspace](packages/workspace): describe a session
 
 ```console
 $ npm install @libtmux/workspace libtmux
-```
-
-With pnpm:
-
-```console
-$ pnpm add @libtmux/workspace libtmux
-```
-
-With Yarn:
-
-```console
-$ yarn add @libtmux/workspace libtmux
-```
-
-With Bun:
-
-```console
-$ bun add @libtmux/workspace libtmux
 ```
 
 ```ts
@@ -414,19 +166,15 @@ await Server.withPrivate(async (server) => {
 });
 ```
 
-Read next: [The config shape](packages/workspace/README.md#describe-a-session) ·
-[Converging](packages/workspace/README.md#apply-it)
+[Configuration](packages/workspace/README.md#describe-a-session) ·
+[Apply changes](packages/workspace/README.md#apply-it) ·
+[Changelog](packages/workspace/CHANGELOG.md)
 
-### [@libtmux/workspace-cli](https://github.com/libtmux/libtmux-ts/tree/master/packages/workspace-cli): tmuxp workspaces from the shell
+### [@libtmux/workspace-cli](packages/workspace-cli): load a workspace
 
-[`tmux-workspace`][cli-reference] loads, captures and converts tmuxp workspace
-files on Node or Bun. Ordinary loads start no Python.
+The CLI runs on Node 22.12+ or Bun 1.3.14+. Ordinary loads run without Python.
 
-[Command reference][cli-reference] ·
-[npm](https://www.npmjs.com/package/@libtmux/workspace-cli) ·
-[Changelog](packages/workspace-cli/CHANGELOG.md)
-
-Save this document as `workspace.yaml`:
+Save this as `workspace.yaml`.
 
 ```yaml
 session_name: dev
@@ -434,11 +182,11 @@ windows:
   - window_name: editor
     layout: main-vertical
     panes:
-      - vim
-      - top
+      - cat
+      - cat
 ```
 
-Load it detached, on a socket of its own:
+Load it on a named socket. The detached session stays open after the command exits.
 
 ```console
 $ npx -y @libtmux/workspace-cli@0.1.4 load ./workspace.yaml \
@@ -446,18 +194,9 @@ $ npx -y @libtmux/workspace-cli@0.1.4 load ./workspace.yaml \
     -d
 ```
 
-Read next: [Install](packages/workspace-cli/README.md#install) ·
-[Load and capture](packages/workspace-cli/README.md#load-and-capture) ·
-[Command reference](packages/workspace-cli/docs/command-reference.md)
-
-### [examples](examples): runnable programs
-
-Reading a server, watching it, driving a pane and waiting, and building a
-workspace.
-
-```console
-$ bun test examples
-```
+[Install](packages/workspace-cli/README.md#install) ·
+[Command reference](packages/workspace-cli/docs/command-reference.md) ·
+[Changelog](packages/workspace-cli/CHANGELOG.md)
 
 ## What it leaves out
 
@@ -465,37 +204,23 @@ $ bun test examples
   [`Pane`][ref-pane] is a record of what tmux said when it was read. Read again
   with [`refreshed()`][ref-window-refreshed], or subscribe with
   [`watch()`][ref-server-watch], to see a change.
-- **A terminal emulator.** [`Pane.capture`][ref-pane-capture] and
-  [`Server.run`][ref-server-run] return the screen tmux drew rather than running
-  an in-process terminal emulator or TUI.
-- **Your tmux configuration file.** This controls a running server; nothing
-  here generates or edits `~/.tmux.conf`.
+- **A terminal emulator.** [`Pane.capture`][ref-pane-capture] reads the rows
+  tmux drew. [`Server.run`][ref-server-run] also reports how a program ended.
+- **Configuration generation.** The library leaves `~/.tmux.conf` alone.
 
 ## Support and status
 
 - **Unsettled API.** Releases are numbered `0.1.N`, and any release may change
   or remove exports. Pin an exact version and check [`CHANGELOG.md`](CHANGELOG.md).
-- **No runtime dependencies in the library.** A
-  [test](packages/libtmux/tests/unit/package_contract.test.ts) holds it.
-  `@libtmux/mcp` and `@libtmux/workspace` declare their own.
-- **Real tmux.** [CI](.github/workflows/typescript.yml) runs the suite against
-  real servers, with no mocks standing in for tmux.
-- **Tracks Python [libtmux](https://github.com/tmux-python/libtmux).** Names and
-  shapes follow it where TypeScript agrees.
+- **Integration tests.** [CI](.github/workflows/typescript.yml) runs against
+  private tmux servers on Linux.
+- **Object model.** The design follows [Python libtmux](https://github.com/tmux-python/libtmux).
 
 ## Repository
 
-```
-packages/libtmux         the library
-packages/mcp             the MCP server
-packages/workspace       the workspace builder
-packages/workspace-cli   the tmux-workspace command
-examples                 runnable examples
-```
-
-Working here: [AGENTS.md](AGENTS.md) routes to the policy for a change. Writing
-rules are in [.github/WRITING.md](.github/WRITING.md); gates, real tmux and
-releases are in [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md).
+See [the examples](examples) for runnable programs and the
+[contributor guide](.github/CONTRIBUTING.md) for local checks.
+[AGENTS.md](AGENTS.md) links the repository policies.
 
 ## AI policy
 
@@ -510,46 +235,16 @@ See the [AI policy](https://libtmux.org/en/meta/ai-policy/), also kept as
 [tmux-python/libtmux](https://github.com/tmux-python/libtmux). See
 [libtmux.org](https://libtmux.org/) for all sibling ports.
 
-[cli-reference]: https://libtmux.org/en/ts/latest/workspace/cli/
-[core-docs]: https://libtmux.org/en/ts/latest/core/
-[mcp-docs]: https://libtmux.org/en/ts/latest/mcp/
-[mcp-resources-capabilities]: https://libtmux.org/en/ts/latest/mcp/resources/capabilities/
-[mcp-tools]: https://libtmux.org/en/ts/latest/mcp/tools/
-[mcp-tools-create_session]: https://libtmux.org/en/ts/latest/mcp/tools/create_session/
-[mcpref-reference]: https://libtmux.org/en/ts/latest/mcp/reference/
-[ref-client]: https://libtmux.org/en/ts/latest/reference/client-client/
-[ref-connected-waitfor]: https://libtmux.org/en/ts/latest/reference/types-connectedserver-waitfor/
-[ref-decodewheredocument]: https://libtmux.org/en/ts/latest/reference/selection-decodewheredocument/
-[ref-encodewheredocument]: https://libtmux.org/en/ts/latest/reference/selection-encodewheredocument/
 [ref-pane]: https://libtmux.org/en/ts/latest/reference/pane-pane/
 [ref-pane-capture]: https://libtmux.org/en/ts/latest/reference/pane-pane-capture/
 [ref-pane-waitfortext]: https://libtmux.org/en/ts/latest/reference/pane-pane-waitfortext/
-[ref-pane-resize]: https://libtmux.org/en/ts/latest/reference/pane-pane-resize/
 [ref-pane-sendkeys]: https://libtmux.org/en/ts/latest/reference/pane-pane-sendkeys/
-[ref-reference]: https://libtmux.org/en/ts/latest/reference/
-[ref-selection]: https://libtmux.org/en/ts/latest/reference/selection-selection/
-[ref-selection-filter]: https://libtmux.org/en/ts/latest/reference/selection-selection-filter/
 [ref-selection-where]: https://libtmux.org/en/ts/latest/reference/selection-selection-where/
-[ref-server]: https://libtmux.org/en/ts/latest/reference/server-server/
 [ref-server-batch]: https://libtmux.org/en/ts/latest/reference/server-server-batch/
-[ref-server-connect]: https://libtmux.org/en/ts/latest/reference/server-server-connect/
-[ref-server-pipeline]: https://libtmux.org/en/ts/latest/reference/server-server-pipeline/
 [ref-server-run]: https://libtmux.org/en/ts/latest/reference/server-server-run/
-[ref-server-sethook]: https://libtmux.org/en/ts/latest/reference/server-server-sethook/
 [ref-server-snapshot]: https://libtmux.org/en/ts/latest/reference/server-server-snapshot/
 [ref-server-watch]: https://libtmux.org/en/ts/latest/reference/server-server-watch/
-[ref-serveroptions]: https://libtmux.org/en/ts/latest/reference/server-serveroptions/
 [ref-session]: https://libtmux.org/en/ts/latest/reference/session-session/
-[ref-session-plan]: https://libtmux.org/en/ts/latest/reference/session-session-plan/
-[ref-session-setoption]: https://libtmux.org/en/ts/latest/reference/session-session-setoption/
-[ref-tmuxengine]: https://libtmux.org/en/ts/latest/reference/engine-tmuxengine/
 [ref-versiontoolowerror]: https://libtmux.org/en/ts/latest/reference/errors-versiontoolowerror/
 [ref-window]: https://libtmux.org/en/ts/latest/reference/window-window/
 [ref-window-refreshed]: https://libtmux.org/en/ts/latest/reference/window-window-refreshed/
-[ref-window-split]: https://libtmux.org/en/ts/latest/reference/window-window-split/
-[tool-capture_since]: https://libtmux.org/en/ts/latest/mcp/tools/capture_since/
-[tool-list_sessions]: https://libtmux.org/en/ts/latest/mcp/tools/list_sessions/
-[tool-run_shell_command]: https://libtmux.org/en/ts/latest/mcp/tools/run_shell_command/
-[tool-wait_for_text]: https://libtmux.org/en/ts/latest/mcp/tools/wait_for_text/
-[workspace-docs]: https://libtmux.org/en/ts/latest/workspace/
-[wsref-reference]: https://libtmux.org/en/ts/latest/workspace/reference/

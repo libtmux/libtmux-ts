@@ -5,6 +5,7 @@ import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runBoundedCommand } from "../../../scripts/bounded_process/bounded_process.js";
 import { npmPack } from "../../../scripts/npm_pack/npm_pack.js";
+import { fences, steps } from "../../../scripts/readme_blocks.js";
 import { enterSandbox, resolveNode22 } from "../src/_internal/test/testkit.js";
 
 /**
@@ -114,6 +115,31 @@ const runtimeExports = Object.entries(manifest.exports).flatMap(([subpath, targe
   ];
 });
 const node = await resolveNode22();
+
+/** Node 22.0 can load ESM but has no TypeScript stripping flag. */
+async function checkQuickstart(project: string): Promise<void> {
+  const readme = await readFile(join(tsRoot, "../../README.md"), "utf8");
+  const section = readme.split(/^## Quickstart$/mu)[1]?.split(/^## /mu)[0];
+  if (!section) fail("README.md needs a Quickstart section");
+  const blocks = fences(section);
+  const program = blocks.find(({ language }) => language === "ts");
+  if (!program) fail("README.md needs a quickstart program");
+  const commands = blocks.filter(({ language }) => language === "console").flatMap(steps);
+  const file = "quickstart.mjs";
+  await writeFile(join(project, file), program.lines.join("\n"));
+  await Promise.all(
+    Object.entries({ node, bun: process.execPath }).map(async ([name, runtime]) => {
+      const command = `${name} ${file}`;
+      const step = commands.find((entry) => entry.command === command);
+      if (!step) fail(`README.md needs ${command} for the minimum supported runtime`);
+      const { stdout } = await run([runtime, file], project, RUNTIME_TIMEOUT_MILLISECONDS);
+      if (stdout.trimEnd() !== step.output.join("\n")) {
+        fail(`${command} printed ${JSON.stringify(stdout)} instead of the README output`);
+      }
+    }),
+  );
+}
+
 const tsc = resolveBinary("tsc");
 const floorTsc = floorCompiler();
 
@@ -341,6 +367,8 @@ try {
       }
     }
   }
+
+  await checkQuickstart(join(workspace, "consumer-npm"));
 
   // A server the probes left behind fails the check, whatever they printed.
   await sandbox.release();
