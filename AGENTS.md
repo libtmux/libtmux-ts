@@ -19,7 +19,8 @@ happens to install is not one a package may use.
 | `packages/mcp`           | `@libtmux/mcp`           | Serves one tmux server to Model Context Protocol clients.                                                                       |
 | `packages/workspace`     | `@libtmux/workspace`     | Builds tmux sessions from declarative YAML.                                                                                     |
 | `packages/workspace-cli` | `@libtmux/workspace-cli` | Runs the native tmux-workspace command for Node and Bun.                                                                        |
-| `examples`               | —                        | Runnable examples, used as tests. The only `private` package.                                                                   |
+| `examples`               | —                        | Private packages with runnable examples, used as tests.                                                                         |
+| `scripts/mcp_swap`       | `@libtmux/mcp-swap`      | Private tool for switching MCP clients between server builds.                                                                   |
 
 The release packages share one version and one tag.
 

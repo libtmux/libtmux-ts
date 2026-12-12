@@ -20,6 +20,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTestDirectory } from "../../../packages/libtmux/src/_internal/test/testkit.js";
 import { writeBunProgram } from "../../../packages/libtmux/tests/support/bun_program.js";
+import { RELEASE_PACKAGES } from "../../release_policy/release_policy.js";
 import {
   backupPath,
   BUILD_ENTRY,
@@ -266,6 +267,15 @@ async function waitForRecordLock(path: string): Promise<void> {
   throw new Error("record lock remained owned after its process exited");
 }
 
+test("keeps the swap utility private and outside the release set", async () => {
+  const manifest = (await Bun.file(new URL("../package.json", import.meta.url)).json()) as {
+    name: string;
+    private?: boolean;
+  };
+  expect(manifest.private).toBe(true);
+  expect(RELEASE_PACKAGES.map(({ name }) => name)).not.toContain(manifest.name);
+});
+
 describe("source specs", () => {
   test("names each stage the way its runtime is invoked", () => {
     const dev = buildSpec({ kind: "dev", repo: "/repo" });
@@ -344,7 +354,7 @@ describe("source specs", () => {
     await seed(info, originalConfig(info));
     await mkdir(dirname(emitted), { recursive: true });
     await mkdir(bin);
-    await writeTouch(join(bin, "bun"), { files: [marker, emitted] });
+    await writeTouch(join(bin, "bun"), { argsPath: marker, files: [emitted] });
 
     const result = await runSwap(
       ["use", "--source", "build", "--repo", repo, "--no-preflight", "--cli", "cursor"],
@@ -352,7 +362,16 @@ describe("source specs", () => {
     );
 
     expect(result.status).toBe(0);
-    expect(await Bun.file(marker).exists()).toBe(true);
+    expect(await Bun.file(marker).json()).toEqual([
+      "run",
+      "--cwd",
+      repo,
+      "--filter",
+      "libtmux",
+      "--filter",
+      "@libtmux/mcp",
+      "build",
+    ]);
     expect(await Bun.file(emitted).exists()).toBe(true);
     expect(await readServer(info, "libtmux")).toMatchObject({ command: "node" });
   });

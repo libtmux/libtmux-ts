@@ -1,8 +1,9 @@
 # Native MCP swap helper
 
 `mcp_swap.ts` points selected agent clients at this repository's MCP server and
-then restores the exact configuration that preceded the swap. It is a private
-contributor tool: it is not published, and it does not manage a user's configuration.
+then restores the exact configuration that preceded the swap. The private Bun
+workspace `@libtmux/mcp-swap` stays out of npm releases. Run it from the checkout
+with `bun run --cwd scripts/mcp_swap swap` or use the paths below.
 The [MCP guide](../../packages/mcp/README.md) documents the server itself;
 [its contracts](../../packages/mcp/docs/contracts.md#toolset-selection-and-the-startup-line)
 define its authority boundary.
@@ -22,9 +23,9 @@ symlink routes remain intact.
 | `build`     | Node plus `packages/mcp/dist/server.js` | Exercising the compiled package shape         |
 | `published` | `npx -y @libtmux/mcp@VERSION`           | Reproducing a registry release or dist-tag    |
 
-`dev` is the default. A live `build` swap builds `packages/mcp` before the MCP
-probe. A published probe lets `npx` resolve the requested package before any
-configuration is changed. `--dry-run` performs neither step.
+`dev` is the default. A live `build` swap builds `libtmux` and then `@libtmux/mcp`
+before the MCP probe. A published probe lets `npx` resolve the requested package
+before any configuration is changed. `--dry-run` performs neither step.
 
 ## Inspect first
 

@@ -1,0 +1,11 @@
+{
+  "name": "@libtmux/mcp-swap",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Switch local MCP clients between server builds and restore their configuration.",
+  "type": "module",
+  "scripts": {
+    "swap": "bun ./mcp_swap.ts",
+    "test": "bun test --timeout=30000 ./tests"
+  }
+}

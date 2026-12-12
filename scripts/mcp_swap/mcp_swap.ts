@@ -42,10 +42,6 @@ import {
  *   rather than a source one.
  * - `published` runs a release from the registry, for reproducing what someone
  *   else is seeing.
- *
- * Ported from the Python original in libtmux-mcp. This repository is Bun and
- * TypeScript with no Python toolchain, and the work is config editing rather
- * than anything language-specific, so it moved rather than being copied.
  */
 
 export type ConfigFormat = "json" | "jsonc" | "toml";
@@ -342,8 +338,10 @@ async function prepareSource(options: SourceOptions): Promise<void> {
     return;
   }
   if (Bun.which("bun") === null) throw new Error("build source needs bun on PATH");
+  // The server imports the core package's emitted types. Bun builds the
+  // selected workspaces in dependency order, including on a clean checkout.
   const result = await runBoundedCommand(
-    ["bun", "run", "--cwd", join(repo, "packages", "mcp"), "build"],
+    ["bun", "run", "--cwd", repo, "--filter", "libtmux", "--filter", PUBLISHED_PACKAGE, "build"],
     {
       env: { ...process.env },
       maxOutputBytes: MAX_PREPARATION_OUTPUT_BYTES,
