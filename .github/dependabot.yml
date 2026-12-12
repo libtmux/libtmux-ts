@@ -1,6 +1,6 @@
 # Keep the toolchain and the workflow pins current.
 #
-# `scripts/check-ci-config.ts` holds this file to the tree: a defined
+# `bun run ci:config` checks this file against the tree: a defined
 # ecosystem, a directory holding the manifest it reads, and a bun entry over
 # every manifest the root `workspaces` globs resolve to.
 version: 2
