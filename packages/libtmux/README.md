@@ -130,22 +130,18 @@ For session events and subscriptions, see the [control-mode guide](docs/watch.md
 
 ## Start here
 
-The API is small and the pieces stack in one order. Read them in this order and
-each one uses the last:
-
-1. **[Snapshots](#read-what-tmux-holds)** — [`server.snapshot()`][ref-server-snapshot] reads the whole server once.
-   Everything else resolves off it without talking to tmux again.
-2. **[Querying](#find-sessions-windows-and-panes)** — [`.where()`][ref-selection-where] for declarative criteria, [`.filter()`][ref-selection-filter]
-   for a predicate. Both run against the snapshot you already hold.
-3. **[Operations](#change-sessions-windows-and-panes)** — [`newWindow`][ref-session-newwindow], [`split`][ref-window-split], [`sendKeys`][ref-pane-sendkeys]: the calls
-   that change something, each resolving to a handle.
-4. **[Running several at once](#run-several-commands-at-once)** — [`plan`][ref-session-plan] and
-   [`batch`][ref-server-batch], once you are making more than a couple of changes.
-5. **[Watching](#watch-tmux-change)** — [`server.watch()`][ref-server-watch] for what changed rather than
-   what is true, and [`server.connect()`][ref-server-connect] to pair a server with that observer.
-
-A snapshot answers _what is true now_; a watch answers _what changed_. Most
-programs need the first, and reach for the second when they have to react.
+1. **[Read the server](#read-what-tmux-holds)** with [`server.snapshot()`][ref-server-snapshot].
+   Navigate the sessions, windows and panes in that snapshot without another tmux call.
+2. **[Find a handle](#find-sessions-windows-and-panes)** with [`.where()`][ref-selection-where]
+   for criteria or [`.filter()`][ref-selection-filter] for a predicate.
+3. **[Make a change](#change-sessions-windows-and-panes)** with [`newWindow`][ref-session-newwindow]
+   or [`split`][ref-window-split]. Each returns the new handle. [`sendKeys`][ref-pane-sendkeys]
+   resolves when tmux accepts the input. To check the result, [wait for text](#type-into-a-pane-and-wait).
+4. **[Run several changes](#run-several-commands-at-once)** with
+   [`plan`][ref-session-plan] and [`batch`][ref-server-batch].
+5. **[Watch for changes](#watch-tmux-change)** with [`server.watch()`][ref-server-watch].
+   Use [`server.connect()`][ref-server-connect] to share one control connection across subscriptions.
+   Commands still run in separate tmux processes.
 
 More: [`examples/observe/`](https://github.com/libtmux/libtmux-ts/blob/master/examples/observe/README.md) counts the tmux
 invocations a snapshot and a hundred queries make.
