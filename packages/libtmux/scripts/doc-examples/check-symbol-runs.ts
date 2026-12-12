@@ -16,31 +16,8 @@ import {
 } from "../api_surface/api_surface.js";
 import { packageRoot } from "../package_root.js";
 import { bindingsFor, fencedBlocks, splitForExecution, type Example } from "./example_harness.js";
-import { buildWorld, disposeWorld, type World } from "./readme_world.js";
+import { buildWorld, disposeWorld, readsTmuxEnvironment, type World } from "./readme_world.js";
 import { sweepStrayTmux } from "./tmux_sweep.js";
-
-/**
- * Execute every TSDoc symbol example against real tmux, cheaply.
- *
- * `typecheck:symbols` proves 158 one-liners compile; it has never run one.
- * Running each the way README.md's blocks run — a fresh tmux server per
- * example — is the 4.8s-a-block bill the README gate already pays, and this
- * package has six source files' worth of getters and one-line property reads
- * for which that price buys almost nothing: `pane.window?.name;` cannot
- * damage the world it reads.
- *
- * So one world is built and held open across every example in a file, in the
- * order `readApiSurface()` reports them — the order a reader meets them in
- * the source. Most examples are read-only and cost nothing to validate.
- * A cheap liveness check runs before every example, and only a check that
- * finds something missing pays for a full rebuild. It is unconditional on
- * purpose: predicting which examples damage the world from the shape of their
- * code kept being wrong, and a wrong prediction surfaces as a failure against
- * a later example that did nothing wrong. One snapshot is a few milliseconds.
- * An example that still throws fails the gate. Repeating an unclassified
- * failure against a fresh fixture would hide the shared-state defect that made
- * the first attempt fail.
- */
 
 const SOURCE_LABEL = "TSDoc symbol examples";
 
@@ -53,14 +30,6 @@ const EXCUSED = new Map<string, string>([
   // Keyed by symbol rather than by `file:line`. A line number moves with any
   // edit above it, and an excuse that stops matching its example either fails
   // the gate for nothing or excuses a different example than it names.
-  [
-    "Session.fromEnv",
-    "needs $TMUX and $TMUX_PANE pointed at this world's own socket, which the shared world does not expose",
-  ],
-  [
-    "Pane.joinTo",
-    "the shared world binds `window` to `pane`'s own window, so this joins a pane into the window it is already in",
-  ],
   [
     "Pane.waitForCommand",
     "needs a shell that marks each command's end with OSC 133, which the shared world's shell does not; examples/agent runs one",
@@ -75,22 +44,7 @@ const EXCUSED = new Map<string, string>([
   ],
 ]);
 
-/**
- * Examples that change the world get one of their own.
- *
- * Sharing keeps the examples cheap, and it works because most of them
- * only read — `pane.window?.name` cannot damage anything. Repairing the world
- * after a mutation instead of preventing the mutation from being shared was
- * measurably not enough: `Server.kill`, `Session.kill`, `Window.kill` and
- * `Pane.kill` all have examples, their damage accumulates, and the failures
- * surface far from the cause as a socket that is no longer there. Rebuilding
- * when a check notices is a race against how much has already been taken
- * apart.
- *
- * Isolating every mutation is the same rule stated once instead of a list of
- * verbs that has to stay complete. A reader costs nothing; a writer costs one
- * world, and there are few enough writers for that to be affordable.
- */
+// A killed server or detached client can break the next example's handles.
 const DESTRUCTIVE = /\b(?:kill|detach)\s*\(/u;
 
 /** Generous, and short-lived: most examples finish in well under this. */
@@ -236,7 +190,7 @@ const outcomes: Outcome[] = [];
 let leaks: readonly string[] = [];
 let strayServers: readonly string[] = [];
 let rebuildCount = 0;
-let validateOnlyCount = 0;
+let reuseCount = 0;
 const started = performance.now();
 
 try {
@@ -246,31 +200,29 @@ try {
     ((world: Record<string, unknown>) => Promise<void>) | undefined
   >;
 
-  let worldIndex = 0;
+  // Reuse a private tmux server while its topology and process environment stay intact.
   let world: World | undefined;
   let expectedWorldFingerprint = "";
-  // Always true so `pane.sendKeys(...)` examples — there are several — never
-  // race the shell's line editor the way the finding in readme_world.ts
-  // describes; every rebuild pays this once, not once per example.
-  const rebuild = async (): Promise<void> => {
+  let reusable = true;
+  const rebuild = async (code: string): Promise<World> => {
     if (world !== undefined) await disposeWorld(world).catch(() => undefined);
     // A run root per world. Reaping a fixture walks the root it lives in, so a
     // shared root races the reap of the world before it.
-    const worldRoot = join(parent, `run-${String(worldIndex)}`);
+    const worldRoot = join(parent, `run-${String(rebuildCount)}`);
     await prepareRunRoot(worldRoot);
     roots.push(worldRoot);
-    world = await buildWorld({
-      code: 'pane.sendKeys("settle");',
-      index: worldIndex,
+    const fresh = await buildWorld({
+      code,
+      sharedShell: true,
+      index: rebuildCount,
       runRoot: worldRoot,
       scratch,
     });
-    const server = world.bindings["server"] as { snapshot: () => Promise<unknown> };
+    const server = fresh.bindings["server"] as { snapshot: () => Promise<unknown> };
     expectedWorldFingerprint = worldFingerprint((await server.snapshot()) as FingerprintSnapshot);
-    worldIndex += 1;
     rebuildCount += 1;
+    return fresh;
   };
-  await rebuild();
 
   /** Whether the fixture topology still matches the world each example starts with. */
   const worldIsIntact = async (candidate: World): Promise<boolean> => {
@@ -306,25 +258,19 @@ try {
       continue;
     }
 
-    // Checked before every example rather than only after one that looks
-    // destructive: a wrong prediction surfaces as a failure against whichever
-    // later example was holding the socket.
-    const destructive = DESTRUCTIVE.test(example.code);
-    {
-      // A destructive example gets a world nobody else has a handle into, so
-      // what it destroys is only ever its own.
-      // eslint-disable-next-line no-await-in-loop -- one liveness check before the next example, not one per example.
-      const intact = destructive || world === undefined ? false : await worldIsIntact(world);
-      if (!intact) {
-        // eslint-disable-next-line no-await-in-loop -- rebuilding is what "not intact" means.
-        await rebuild();
-      } else {
-        validateOnlyCount += 1;
-      }
+    // An attached example changes TMUX and TMUX_PANE until its world is disposed.
+    const needsOwnWorld = DESTRUCTIVE.test(example.code) || readsTmuxEnvironment(example.code);
+    // eslint-disable-next-line no-await-in-loop -- check the previous example's fixture before sharing it.
+    if (!needsOwnWorld && reusable && world !== undefined && (await worldIsIntact(world))) {
+      reuseCount += 1;
+    } else {
+      // eslint-disable-next-line no-await-in-loop -- create the fixture before running this example.
+      world = await rebuild(example.code);
     }
+    reusable = !needsOwnWorld;
 
     const run = module_[`example${String(index)}`];
-    if (run === undefined || world === undefined) {
+    if (run === undefined) {
       outcomes.push({
         detail: "no function was generated for this example",
         origin,
@@ -333,10 +279,8 @@ try {
       continue;
     }
 
-    // Read at call time so a rebuild never leaves handles into the world it
-    // already disposed.
+    const { bindings } = world;
     const attempt = async (): Promise<Error | undefined> => {
-      const bindings = world?.bindings ?? {};
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         return await Promise.race([
@@ -417,8 +361,7 @@ process.stdout.write(
   `${SOURCE_LABEL}: ${String(ran.length)} executed, ${String(excused.length)} excused, ` +
     `${String(examples.length)} total in ${elapsedMs.toFixed(0)}ms ` +
     `(${(elapsedMs / examples.length).toFixed(1)}ms/example)\n` +
-    `  world rebuilds: ${String(rebuildCount)}, liveness checks that found no damage: ${String(validateOnlyCount)}, ` +
-    `unpredicted retries: 0\n`,
+    `  world rebuilds: ${String(rebuildCount)}, world reuses: ${String(reuseCount)}\n`,
 );
 for (const outcome of excused) {
   process.stdout.write(`  excused ${outcome.origin}: ${outcome.detail ?? ""}\n`);
