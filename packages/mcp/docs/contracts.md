@@ -100,29 +100,24 @@ same, so a pane id is never read against another server.
 
 ## Waits, timeouts, and live connections
 
-With live connections disabled, [`wait_for_text`][tool-wait_for_text] stays in
-the selected surface but returns a `no_stream` tool error;
-[`capture_since`][tool-capture_since] returns a bounded capture with
-`streaming: false`.
+Live observation needs tmux 3.7 or newer. When `LIBTMUX_MCP_LIVE=0` or the
+stream cannot open, [`wait_for_text`][tool-wait_for_text] polls the pane.
+[`capture_since`][tool-capture_since] returns a bounded screen capture,
+`streaming: false` and `effectiveTimeoutMs: 0`. Neither fallback returns a
+cursor string. Omit `cursor` on the next call.
 
-Cancelling a request stops its wait. An over-large tool timeout is never an
-error: it is clamped, and every result reports the `effectiveTimeoutMs` it
-actually used. The command timeout is capped at JavaScript's timer range.
+`wait_for_text` reports the effective timeout after applying the server
+ceiling. Cancelling the request stops the wait. The command timeout is capped
+at JavaScript's timer range.
 
-**A wait that fails is still an answer.** Every wait reports why it ended —
-`matched`, `timed_out`, `pane_died`, `cancelled`, `output_lost`,
-`stream_lost` — along with everything the pane printed, what it shows now, and
-a cursor to carry on from. A wait that cannot start, because the server has no
-live stream, is a tool error with a hint, not an outcome.
-
-There is no result that leaves an agent with nothing but "no". Cancel the
-request and the wait stops there and then, rather than holding its connection
-for the rest of a deadline nobody is waiting on.
-
-For `watch-until`, carry the returned cursor into the next capture after a
-timeout. A `pane_died` outcome means retrying cannot produce more output; a
-pane that exits mid-wait ends it that way on the stream and on the poll below
-3.7 alike, and `stream_lost` means the stream ended while its pane lives.
+| Outcome       | Next step                                                                      |
+| ------------- | ------------------------------------------------------------------------------ |
+| `matched`     | Read `matched` and the bounded output.                                         |
+| `timed_out`   | Check `alreadyOnScreen` and `screen`. Pass a returned cursor string to resume. |
+| `pane_died`   | The pane exited. A new wait needs a live pane.                                 |
+| `cancelled`   | The caller stopped the wait.                                                   |
+| `output_lost` | Check `missedBytes`. Omit the cursor to start a fresh wait.                    |
+| `stream_lost` | Check `streamFailure`. Omit the cursor to start a new stream.                  |
 
 ## Tool route migration
 
@@ -142,7 +137,7 @@ Routes removed or renamed since the previous alpha migrate as follows:
 | `get_pane`                                                                                   | [`get_pane_info`][tool-get_pane_info]                                                                                                                                                |
 | `whoami`                                                                                     | `list_panes` exposes caller and watched panes; inspect one with `get_pane_info`                                                                                                      |
 | `server_info`                                                                                | [`get_server_info`][tool-get_server_info]                                                                                                                                            |
-| `observe`                                                                                    | Use [`snapshot_pane`][tool-snapshot_pane] once, or seed [`capture_since`][tool-capture_since] without a cursor and reuse the cursor it returns                                       |
+| `observe`                                                                                    | Use [`snapshot_pane`][tool-snapshot_pane] once, or seed [`capture_since`][tool-capture_since] without a cursor and reuse any returned cursor string                                  |
 | `run_command`                                                                                | [`run_shell_command`][tool-run_shell_command]                                                                                                                                        |
 | `build_workspace`                                                                            | Compose [`create_session`][tool-create_session], [`create_window`][tool-create_window], [`split_window`][tool-split_window], layout, title, and selection tools                      |
 | `new_session`                                                                                | `create_session`                                                                                                                                                                     |
@@ -180,10 +175,6 @@ may perform an equivalent action.
 
 ## Reading panes and limits
 
-**Reading twice costs less than reading once.**
-[`capture_since`][tool-capture_since] hands back a cursor; pass it next time and
-you are charged only for what arrived since.
-
 Use [`search_panes`][tool-search_panes] to discover which pane contains a value
 without capturing every pane. Once the pane is known,
 [`capture_pane`][tool-capture_pane] reads its rendered screen; negative `start`
@@ -194,15 +185,16 @@ position, scroll position, and pane metadata in one MCP response. Its metadata
 and content come from separate tmux requests, so do not treat them as an atomic
 view.
 
-For repeated observation, seed `capture_since` without a cursor and pass its
-opaque cursor back on later calls.
+Call [`capture_since`][tool-capture_since] without a cursor to read the current
+screen. If `streaming` is true, pass its cursor back for new output. If
+`streaming` is false, each call reads the screen again and ignores `waitMs`.
 
 A nonzero `missedBytes` means retained stream data was lost before the read; use
 `capture_pane` to recover whatever remains in tmux's bounded history. The
 capture tools read output without entering or changing a client mode.
 
-A pane keeps `history-limit` lines and `capture_since` keeps a bounded buffer,
-so output larger than either is gone before anything asks for it.
+Once output leaves both tmux history and the retained stream, these tools
+cannot recover it.
 
 Search is one bounded operation even when it spans the whole socket: at most 200
 panes, 20,000 captured lines, 256 KiB of matched input, and five seconds of
@@ -582,7 +574,7 @@ The retired prompts remain available as explicit tool workflows:
 | Previous prompt   | Current workflow                                                                                                                                                                                                                                                                  |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `run-and-check`   | [`run_shell_command`][tool-run_shell_command]                                                                                                                                                                                                                                     |
-| `watch-until`     | Seed `capture_since` without a cursor, then reuse its cursor with `capture_since` or `wait_for_text`                                                                                                                                                                              |
+| `watch-until`     | Pass a cursor string from `capture_since` to `wait_for_text`. Omit `cursor` if it is null                                                                                                                                                                                         |
 | `diagnose-pane`   | `get_pane_info`, `capture_pane` or `snapshot_pane`, [`show_option`][tool-show_option], [`show_hooks`][tool-show_hooks], and [`show_environment`][tool-show_environment]                                                                                                           |
 | `build-workspace` | [`create_session`][tool-create_session], [`create_window`][tool-create_window], [`split_window`][tool-split_window], [`select_layout`][tool-select_layout], [`set_pane_title`][tool-set_pane_title], [`select_window`][tool-select_window], and [`select_pane`][tool-select_pane] |
 
@@ -647,8 +639,8 @@ hidden tool or alter batch authority.
 
 ## What the surface leaves out
 
-[`capture_since`][tool-capture_since] reports a pane's byte stream in the order
-it was written.
+On a live stream, [`capture_since`][tool-capture_since] reports new output
+in write order.
 
 A program that draws by moving the cursor — a progress bar, a full-screen TUI —
 reads jumbled there, because resolving cursor addressing would mean emulating a
@@ -657,13 +649,11 @@ terminal.
 [`capture_pane`][tool-capture_pane] reads tmux's rendered grid and is the answer
 when that matters.
 
-There are no dynamic topology resources, subscriptions, prompts, background
-jobs, generic option or environment mutation, public buffer management, or
-host-command tools: programs run only inside tmux panes, through
-`run_shell_command` and `run_program`.
-
-The typed surface covers the bounded tmux operations an agent needs without
-creating a second scripting language beside tmux itself.
+The server offers no dynamic topology resources, subscriptions, prompts,
+generic option or environment writer, public buffer management or direct
+host-command tool. `run_shell_command`, `run_program` and `start_program`
+execute commands in tmux panes. Keep the `programId` from `start_program`
+to read or stop that program through the same MCP server.
 
 [mcpref-mcp-policy-policy]: https://libtmux.org/en/ts/latest/mcp/reference/mcp-policy-policy/
 [ref-server-server]: https://libtmux.org/en/ts/latest/reference/server-server/
