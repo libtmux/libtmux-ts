@@ -22,8 +22,10 @@ what the fixtures produce. `build` runs the check first. The command takes
 exactly one of `--check` or `--write` and refuses anything else without writing.
 
 The tests cover tokens, scopes, version floors, the generated `Where` types
-and snapshot field declarations. They also check that repeated runs produce
-the same files and that invalid arguments and check mode leave files intact.
+and snapshot field declarations. Each fixture passes its source directory to
+`generateFormats`. The public `field_types.ts` and the private `_generated/`
+directory both belong there. The tests check that repeated runs produce the
+same files and that invalid arguments and check mode leave files intact.
 
 ```console
 $ bun test packages/libtmux/scripts/generate-formats
