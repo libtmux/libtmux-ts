@@ -90,6 +90,10 @@ The Linux Bun checks now allow 35 minutes for runner setup and package tests.
 - The documentation check covers the workspace CLI’s Bun floor and platform
   statement and the nested control-mode benchmark. (#310)
 
+The site’s API reference includes `Server` and its methods again. The docs
+parser skipped the class when it reached the typed `await using` declaration
+in `Server.withPrivate`. (#428)
+
 The Linux and Node test suites now verify command deadlines independently of a
 fresh client’s initial tmux version probe. (#311)
 
