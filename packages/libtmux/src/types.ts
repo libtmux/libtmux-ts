@@ -1836,7 +1836,22 @@ export interface ArmedPaneTextMatch {
  * scope exit even when the loop throws. The events are consumed, not replayed,
  * so a stream is iterated once.
  */
-export interface TmuxEventStream extends AsyncIterable<TmuxEvent>, AsyncDisposable {
+export interface TmuxEventStream extends AsyncDisposable {
+  /**
+   * Take the single reader. Its `return()` ends pending reads and waits for
+   * cleanup. A subscription leaves its shared connection open.
+   *
+   * ```ts
+   * if (await server.versionAtLeast("3.7")) {
+   *   await using events = server.watch({ target: session.id });
+   *   await events.ready();
+   *   const reader = events[Symbol.asyncIterator]();
+   *   await Promise.all([reader.next(), reader.return()]);
+   * }
+   * ```
+   */
+  [Symbol.asyncIterator](): AsyncGenerator<TmuxEvent, void, undefined>;
+
   /**
    * Register a literal text match before sending input to a pane.
    *
