@@ -12,7 +12,7 @@ import {
   deadlineMs,
 } from "./deadlines.js";
 import {
-  EmptyDaemonEvidenceError,
+  UnavailableDaemonEvidenceError,
   assertExactProcessLaunch,
   controllerEnvironment,
   preflightReservation,
@@ -423,7 +423,7 @@ async function discoverLaunchingDaemon(
   return preflightReservation(capability);
 }
 
-/** Confirm the recorded process exited when its proc evidence disappears or reads empty. */
+/** An unavailable socket or proc entry alone cannot establish that the daemon exited. */
 async function checkDaemonEvidence(
   daemon: DaemonIdentity,
   check: () => Promise<unknown>,
@@ -433,7 +433,7 @@ async function checkDaemonEvidence(
     return true;
   } catch (error) {
     const unavailable =
-      error instanceof EmptyDaemonEvidenceError ||
+      error instanceof UnavailableDaemonEvidenceError ||
       isErrno(error, "ENOENT") ||
       isErrno(error, "ESRCH");
     if (unavailable && (await awaitProcessExit(daemon, deadlineMs(DAEMON_REAPED_DEADLINE_MS)))) {

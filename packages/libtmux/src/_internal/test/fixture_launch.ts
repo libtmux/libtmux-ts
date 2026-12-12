@@ -3,6 +3,7 @@ import { chmod, lstat, mkdir, readFile, readdir, rmdir, unlink } from "node:fs/p
 import { basename, dirname, join } from "node:path";
 import { tmuxCommand } from "../transport/invocation.js";
 import { NodeSpawnTransport } from "../transport/node_spawn_transport.js";
+import { endpointFailure } from "../transport/refusal.js";
 import { deadlineMs, FIXTURE_PROBE_DEADLINE_MS } from "./deadlines.js";
 import {
   assertControllerCurrent,
@@ -209,11 +210,11 @@ function assertLaunchAttempt(attempt: LaunchAttemptCapability): {
   return { capability, snapshot };
 }
 
-/** Linux can return an empty proc file while the recorded daemon is exiting. */
-export class EmptyDaemonEvidenceError extends Error {}
+/** Lost evidence during shutdown still requires proof that the recorded process exited. */
+export class UnavailableDaemonEvidenceError extends Error {}
 
 function assertNulTerminated(bytes: Uint8Array, label: string): void {
-  if (bytes.length === 0) throw new EmptyDaemonEvidenceError(`${label} is empty`);
+  if (bytes.length === 0) throw new UnavailableDaemonEvidenceError(`${label} is empty`);
   if (bytes.at(-1) !== 0) throw new Error(`${label} has invalid NUL framing`);
 }
 
@@ -253,7 +254,12 @@ export async function assertExactProcessLaunch(
   daemon: DaemonIdentity,
 ): Promise<void> {
   const observed = await readDaemonIdentity(daemon.pid);
-  if (observed === undefined || !sameDaemonIdentity(observed, daemon)) {
+  if (observed === undefined) {
+    throw new UnavailableDaemonEvidenceError(
+      `daemon identity mismatch for PID ${String(daemon.pid)}`,
+    );
+  }
+  if (!sameDaemonIdentity(observed, daemon)) {
     throw new Error(`daemon identity mismatch for PID ${String(daemon.pid)}`);
   }
   if (daemon.executablePath !== record.controller.executablePath) {
@@ -294,7 +300,7 @@ export async function validateGenerationAuthority(
   await assertControllerCurrent(record.controller);
   const daemon = await readDaemonIdentity(daemonPid);
   if (daemon === undefined) {
-    throw new Error("tmux daemon identity is missing after launch");
+    throw new UnavailableDaemonEvidenceError("tmux daemon identity is missing after launch");
   }
   await assertExactProcessLaunch(record, daemon);
   let beforeMetadata: Awaited<ReturnType<typeof lstat>>;
@@ -302,7 +308,10 @@ export async function validateGenerationAuthority(
     beforeMetadata = await lstat(record.socketPath);
   } catch (error) {
     if (isErrno(error, "ENOENT"))
-      throw new Error("fixture socket is missing during generation validation", { cause: error });
+      throw new UnavailableDaemonEvidenceError(
+        "fixture socket is missing during generation validation",
+        { cause: error },
+      );
     throw error;
   }
   const before = socketIdentityFromMetadata(beforeMetadata);
@@ -334,7 +343,13 @@ export async function validateGenerationAuthority(
     timeoutMs: deadlineMs(FIXTURE_PROBE_DEADLINE_MS),
   });
   const output = new TextDecoder("utf-8", { fatal: true }).decode(result.stdout);
-  if (result.exitCode !== 0) throw new Error("fixture generation validation request failed");
+  if (result.exitCode !== 0) {
+    const failure = endpointFailure(result);
+    const message = "fixture generation validation request failed";
+    if (failure === "absent" || failure === "exited")
+      throw new UnavailableDaemonEvidenceError(message);
+    throw new Error(message);
+  }
   if (output === `${mismatchMarker}\n`) {
     throw new ForeignSocketEvidenceError("fixture socket server generation mismatch");
   }
