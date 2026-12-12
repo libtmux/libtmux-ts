@@ -516,7 +516,7 @@ async function oldTmuxRig() {
   const python = join(bin, "python");
   await writeFile(
     python,
-    '#!/bin/sh\ncase "$*" in *importlib.metadata*) echo 1.74.0; exit 0;; esac\ntouch "$WORKSPACE_TEST_MARKER"\nexit 0\n',
+    '#!/bin/sh\ncase "$*" in *importlib.metadata*) echo ok; exit 0;; esac\ntouch "$WORKSPACE_TEST_MARKER"\nexit 0\n',
     { mode: 0o700 },
   );
   return {
@@ -545,6 +545,32 @@ test("an extension load refuses a tmux below 3.3a before Python starts it", asyn
   expect(await Bun.file(rig.log).exists()).toBe(false);
 });
 
+test("shell and extension loads reject the wrong tmuxp before starting tmux", async () => {
+  const rig = await oldTmuxRig();
+  const metadata = join(root, "tmuxp-1.74.0.dist-info");
+  await mkdir(metadata);
+  await writeFile(join(metadata, "METADATA"), "Name: tmuxp\nVersion: 1.74.0\n");
+  await writeFile(
+    join(root, "ext.json"),
+    JSON.stringify({ session_name: "ext", windows: [{}], plugins: ["demo.Plugin"] }),
+  );
+  const env = {
+    ...rig.env,
+    PYTHONPATH: root,
+    TMUX_WORKSPACE_PYTHON: process.env.LIBTMUX_TEST_PYTHON || "python3",
+  };
+  for (const args of [
+    ["shell", "-c", "print(1)", "-S", join(root, "none.sock")],
+    ["load", "ext.json", "-d"],
+  ]) {
+    const result = await run(args, env);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain(`requires tmuxp ${manifest.config.tmuxp}`);
+    expect(result.stderr).toContain("found tmuxp 1.74.0");
+  }
+  expect(await Bun.file(rig.log).exists()).toBe(false);
+});
+
 test("shell refuses a tmux below 3.3a before tmuxp starts it", async () => {
   const rig = await oldTmuxRig();
   const result = await run(
@@ -566,7 +592,7 @@ test("shell at a cold endpoint judges the executable and starts no daemon", asyn
   const python = join(bin, "python");
   await writeFile(
     python,
-    '#!/bin/sh\ncase "$*" in *importlib.metadata*) echo 1.74.0; exit 0;; esac\nexit 0\n',
+    '#!/bin/sh\ncase "$*" in *importlib.metadata*) echo ok; exit 0;; esac\nexit 0\n',
     { mode: 0o700 },
   );
   // A configuration that would keep a daemon alive if tmux were started to read it.

@@ -233,7 +233,7 @@
         "    panes: [{}]"
       ],
       "status": "difference",
-      "difference": "Accepted. Loading runs the plugins through tmuxp 1.74.0 in a Python the TMUX_WORKSPACE_PYTHON variable names, and refuses with script_failed without one."
+      "difference": "Accepted. Loading runs the plugins through tmuxp 1.84.0 in a Python the TMUX_WORKSPACE_PYTHON variable names, and refuses with script_failed without one."
     },
     {
       "id": "config",

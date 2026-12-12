@@ -57,6 +57,9 @@
     "string-width": "9.0.0",
     "yaml": "2.9.1"
   },
+  "config": {
+    "tmuxp": "1.84.0"
+  },
   "engines": {
     "bun": ">=1.3.14",
     "node": ">=22.12.0"
