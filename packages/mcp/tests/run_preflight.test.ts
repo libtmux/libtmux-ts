@@ -48,26 +48,20 @@ function frameId(source: string): string {
   );
 }
 
-// A shell's trailer removes the directory a script was saved into; these fakes run none.
+// A failed preflight assertion may interrupt a run before it sees a marker.
 const staged = new Set<string>();
 afterEach(async () => {
   await Promise.all([...staged].map((path) => rm(path, { force: true, recursive: true })));
   staged.clear();
 });
 
-/**
- * A fake of the server-side delivery `deliverFramedScript` uses. The framed
- * script now travels through `loadBuffer`, not through the pane's
- * `send-keys` args, so a fixture that needs the run's id reads it back with
- * `source()` instead of parsing what was typed.
- */
+// Read the frame id from the buffer the shell sources.
 function fakeBuffers(): {
   readonly source: () => string;
   readonly tmux: {
     versionAtLeast: (minimum: string) => Promise<boolean>;
     deleteBuffer: (name: string) => Promise<void>;
     loadBuffer: (name: string, data: string | Uint8Array) => Promise<void>;
-    runShell: (command: string) => Promise<readonly string[]>;
     saveBuffer: (name: string, path: string) => Promise<void>;
   };
 } {
@@ -80,7 +74,6 @@ function fakeBuffers(): {
       loadBuffer: async (_name, data) => {
         captured = typeof data === "string" ? data : Buffer.from(data).toString("utf8");
       },
-      runShell: async () => [],
       saveBuffer: async (_name, path) => {
         staged.add(dirname(path));
       },
