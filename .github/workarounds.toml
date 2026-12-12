@@ -1,0 +1,7 @@
+[[workaround]]
+id = "docs-typed-using"
+path = "packages/libtmux/src/server.ts"
+owner = "libtmux/docs"
+issue = "https://github.com/libtmux/docs/pull/454"
+issue_only = true
+reason_no_lock = "The docs workflow pins the parser. Put the type back on the resource when that pin supports typed using declarations."

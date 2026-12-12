@@ -507,7 +507,8 @@ export class Server {
   ): Promise<Result> {
     const directory = await mkdtemp(join(tmpdir(), "ltx-"));
     const socketPath = join(directory, "s");
-    await using scope: AsyncDisposable & { server?: Server } = {
+    // The site parser skips Server if the type goes on `await using` (docs-typed-using).
+    const cleanup: AsyncDisposable & { server?: Server } = {
       async [Symbol.asyncDispose](): Promise<void> {
         try {
           if (this.server && (await readdir(directory)).includes("s")) {
@@ -523,6 +524,7 @@ export class Server {
         }
       },
     };
+    await using scope = cleanup;
     scope.server = new Server({
       configFile: "/dev/null",
       socketPath,
