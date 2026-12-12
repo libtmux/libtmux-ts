@@ -82,6 +82,12 @@ A timeout leaves unread scripts available until the command settles. (#439)
 immutable capture. Each position identifies the line and UTF-16 offset in that
 capture, including native trailing padding. (#173)
 
+`isTmuxEndpointError` identifies command and transport errors with an
+`endpointFailure` of `"absent"`, `"exited"` or `"unreachable"`.
+`isServerGone` accepts the first two. `Server.hasSession` propagates
+ambiguous failures. Cancelling `Server.spawn` during the version check
+now reports `delivery: "not_started"`. (#497)
+
 `Pane.captureRows` returns physical rows with tmux's history-entry time on
 tmux 3.8 or newer. (#319)
 
