@@ -292,6 +292,36 @@ function expectCapabilityRows(
   }
 }
 
+test("discovery describes the observation tools the caller can use", async () => {
+  await withClient({ LIBTMUX_TOOLSETS: "" }, async (client) => {
+    expect(client.getInstructions()).not.toContain("Live observation");
+  });
+
+  await withClient({ LIBTMUX_TOOLSETS: "", LIBTMUX_TOOLS: "wait_for_text" }, async (client) => {
+    const [wait] = (await client.listTools()).tools;
+    expect(client.getInstructions()).toContain("1 structured tool is enabled");
+    expect(wait?.description).toContain("3.7");
+    expect(wait?.description).toMatch(/poll/iu);
+    expect(wait?.description).not.toContain("run_shell_command");
+    expect(JSON.stringify(wait?.outputSchema)).not.toContain("no_stream");
+    expect(JSON.stringify(wait?.outputSchema)).not.toContain("capture_pane");
+  });
+
+  await withClient({ LIBTMUX_TOOLSETS: "", LIBTMUX_TOOLS: "capture_since" }, async (client) => {
+    const [capture] = (await client.listTools()).tools;
+    expect(capture?.description).toContain("3.7");
+    expect(capture?.description).not.toContain("capture_pane");
+    expect(client.getInstructions()).not.toContain("wait_for_text");
+  });
+
+  await withClient({ LIBTMUX_MCP_LIVE: "0", LIBTMUX_TOOLSETS: "inspect" }, async (client) => {
+    const wait = (await client.listTools()).tools.find((tool) => tool.name === "wait_for_text");
+    expect(wait?.description).toContain("Poll");
+    expect(wait?.description).not.toContain("notifications");
+    expect(client.getInstructions()).toContain("LIBTMUX_MCP_LIVE=0");
+  });
+});
+
 test("one manifest governs every toolset subset, selection, metadata, and reporting", async () => {
   expect(() => resolvePolicy({ LIBTMUX_SAFETY: "readonly" })).toThrow(
     /LIBTMUX_SAFETY.*LIBTMUX_TOOLSETS/u,
