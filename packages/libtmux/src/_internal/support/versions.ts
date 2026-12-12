@@ -192,10 +192,26 @@ export function interpretProbe(result: RawCommandResult, marker: string): ProbeO
       reading: { daemon: { pid: pid!, startTime: start! }, rawVersion: version! },
     };
   }
-  if (result.exitCode !== 0 && absentEndpoint(stderr)) return { kind: "absent", reason: stderr };
+  if (
+    result.exitCode === 1 &&
+    result.signal === null &&
+    result.stdout.length === 0 &&
+    absentEndpoint(stderr)
+  ) {
+    return { kind: "absent", reason: stderr };
+  }
   const older = olderThanProbe(stderr);
   if (older !== undefined) throw belowMinimum(older);
   throw probeFailure(stderr === "" ? `it exited with status ${String(result.exitCode)}` : stderr);
+}
+
+/** Ask this endpoint directly, even if a previous call reached a daemon. */
+export async function probeDaemon(
+  transport: CommandTransport,
+  endpoint: EndpointRequest,
+): Promise<ProbeOutcome> {
+  const { marker, request } = daemonProbe(endpoint);
+  return interpretProbe(await transport.execute(request), marker);
 }
 
 /** Read a live daemon afresh and refuse one below the floor; an absent endpoint is an error. */
@@ -203,8 +219,7 @@ export async function checkDaemonVersion(
   transport: CommandTransport,
   endpoint: EndpointRequest,
 ): Promise<DaemonReading> {
-  const { marker, request } = daemonProbe(endpoint);
-  const outcome = interpretProbe(await transport.execute(request), marker);
+  const outcome = await probeDaemon(transport, endpoint);
   if (outcome.kind === "absent") throw probeFailure(outcome.reason);
   requireCoreVersion(outcome.reading.rawVersion);
   return outcome.reading;
@@ -246,6 +261,17 @@ function isDaemonProbe(request: CommandRequest): string | undefined {
   if (request.commands.length !== 1 || name !== "run-shell" || flag !== "-C") return undefined;
   if (command.length !== 3 || format === undefined || !PROBE_PREFIX.test(format)) return undefined;
   return format.slice(0, format.indexOf("#"));
+}
+
+function checkCancellation(request: CommandRequest): void {
+  if (request.signal?.aborted === true) {
+    throw new TmuxTransportError("command cancelled during the tmux version check", {
+      ...(request.signal.reason === undefined ? {} : { cause: request.signal.reason }),
+      delivery: "not_started",
+      kind: "cancelled",
+      subcommand: request.commands[0][0],
+    });
+  }
 }
 
 function unavailable(request: CommandRequest, error: TmuxTransportError): TmuxTransportError {
@@ -295,6 +321,7 @@ export class VersionCheckTransport implements CommandTransport {
 
   async execute(input: CommandRequest): Promise<RawCommandResult> {
     const request = snapshotInvocationRequest(input);
+    checkCancellation(request);
     if (isDiagnostic(request.globalArgs)) return this.#inner.execute(request);
     const probing = isDaemonProbe(request);
     if (probing !== undefined) return this.#relayProbe(request, probing);
@@ -302,14 +329,7 @@ export class VersionCheckTransport implements CommandTransport {
       request.timeoutMs === undefined ? undefined : performance.now() + request.timeoutMs;
     let spent = false;
     const budget = (): { readonly timeoutMs?: number } => {
-      if (request.signal?.aborted === true) {
-        throw new TmuxTransportError("command cancelled during the tmux version check", {
-          ...(request.signal.reason === undefined ? {} : { cause: request.signal.reason }),
-          delivery: "not_started",
-          kind: "cancelled",
-          subcommand: request.commands[0][0],
-        });
-      }
+      if (spent) checkCancellation(request);
       if (deadline === undefined || !spent)
         return request.timeoutMs === undefined ? {} : { timeoutMs: request.timeoutMs };
       const remaining = Math.ceil(deadline - performance.now());
