@@ -44,8 +44,10 @@ snapshot.panes.where({ active: { nope: 1 } });
 // @ts-expect-error a relation quantifier misspelt
 snapshot.windows.where({ session: { iz: { name: "x" } } });
 
-// @ts-expect-error a field belonging to a different event member
-if (event.kind === "exit") void event.paneId;
+if (event.kind === "exit") {
+  // @ts-expect-error a field belonging to a different event member
+  type _ExitPane = typeof event.paneId;
+}
 
 // @ts-expect-error a Selection is immutable and ordered, not an Array
 snapshot.panes.push(pane);
@@ -55,33 +57,29 @@ pane.id = "%9";
 
 // Narrowing on the discriminant reaches the member's fields without a cast.
 if (event.kind === "output") {
-  const data: string = event.data;
-  const paneId: string = event.paneId;
-  void data;
-  void paneId;
+  const _data: string = event.data;
+  const _paneId: string = event.paneId;
 }
 
-async function findOutput(): Promise<void> {
+export async function findOutput(): Promise<void> {
   const output = await stream.find(
     (candidate): candidate is TmuxOutputEvent => candidate.kind === "output",
   );
   if (output !== undefined) {
-    void output.data;
+    const _data: string = output.data;
     // @ts-expect-error output events have no window id.
-    void output.windowId;
+    type _OutputWindow = typeof output.windowId;
   }
 }
 
 // The ordinary surface resolves with no ambient types in scope.
-void session.activePane;
-void commandOptions.stdin;
-void joinOptions.vertical;
-void setOptionOptions.append;
-void findOutput;
+export const activePane = session.activePane;
+export const stdin = commandOptions.stdin;
+export const vertical = joinOptions.vertical;
+export const append = setOptionOptions.append;
 void pane.toString();
 void snapshot.panes.where({ currentCommand: "vim" }).one();
 void snapshot.sessions.filter((candidate) => candidate.name !== null);
-const narrowedSessions: Selection<Session> = mixed.filter(
+export const narrowedSessions: Selection<Session> = mixed.filter(
   (candidate): candidate is Session => candidate instanceof Session,
 );
-void narrowedSessions;
