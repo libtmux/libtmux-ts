@@ -452,7 +452,15 @@ async function inspectFramedScript(
 ): Promise<void> {
   const previous = new Set(await readdir(root));
   const release = join(root, "inspected");
-  const command = `while [ ! -f ${shellQuote(release)} ]; do sleep 0.05; done`;
+  // Keep the source line unread until inspection. The shell stays in the foreground
+  // while its wait builtin blocks on the background job.
+  const keys = `while [ ! -f ${shellQuote(release)} ]; do sleep 0.05; done & wait`;
+  const held = await client.callTool({
+    arguments: { keys, literal: true, paneId },
+    name: "send_keys",
+  });
+  expect(held.isError, resultText(held)).not.toBe(true);
+  const command = "true";
   const run = client.callTool({
     arguments: { command, paneId, timeoutMs: READINESS_DEADLINE_MS },
     name: "run_shell_command",
@@ -473,21 +481,11 @@ async function inspectFramedScript(
   );
   const reply = await run;
   expect(reply.isError, resultText(reply)).not.toBe(true);
+  expect(reply.structuredContent).toMatchObject({ exitStatus: 0, outcome: "completed" });
 }
 
-/**
- * `save-buffer` writes its target however the umask says — world-readable
- * under an ordinary 022 — so the command text a caller runs, secrets
- * included, must never sit somewhere another local user's shell can reach
- * it by name. `deliverFramedScript` writes the script into a fresh
- * `mkdtemp` directory, whose mode is 0700 unconditionally on POSIX —
- * nobody but this user can even traverse into it, which is what has to
- * hold, not the file's own mode.
- */
-// Uses its own TMPDIR, isolated from the real `os.tmpdir()`: another test
-// file's own legitimate `run_shell_command` dispatch, running concurrently
-// against the shared real temp directory, is indistinguishable here from a
-// second directory this call made — a collision no narrower window fixes.
+// A private parent protects the script even if save-buffer writes it with mode 0644.
+// Give each run its own TMPDIR so concurrent tests cannot share a target.
 testBuffers(
   "run_shell_command's framed script lives in a directory private to this user",
   async () => {

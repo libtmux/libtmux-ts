@@ -52,45 +52,31 @@ describe("command framing", () => {
     return { id, source };
   }
 
-  // A shell's trailer removes the directory a script was saved into; these fakes run none.
+  // A failed assertion can leave a staged dispatch waiting for its first marker.
   const staged = new Set<string>();
   afterEach(async () => {
     await Promise.all([...staged].map((path) => rm(path, { force: true, recursive: true })));
     staged.clear();
   });
 
-  /**
-   * A fake of the three-command server-side delivery `deliverFramedScript`
-   * uses (`loadBuffer`/`saveBuffer`/`deleteBuffer`), plus `runShell` for its
-   * one cleanup path. The framed script itself now travels through
-   * `loadBuffer`, not through the pane's `send-keys` args, so a fixture reads
-   * it back with `source()` instead of parsing what was typed.
-   */
+  // The script travels through loadBuffer. Only the short source line reaches send-keys.
   function fakeBuffers(): {
-    readonly ranShell: string[];
     readonly source: () => string;
     readonly tmux: {
       versionAtLeast: (minimum: string) => Promise<boolean>;
       deleteBuffer: (name: string) => Promise<void>;
       loadBuffer: (name: string, data: string | Uint8Array) => Promise<void>;
-      runShell: (command: string) => Promise<readonly string[]>;
       saveBuffer: (name: string, path: string) => Promise<void>;
     };
   } {
     let captured = "";
-    const ranShell: string[] = [];
     return {
-      ranShell,
       source: () => captured,
       tmux: {
         versionAtLeast: async () => true,
         deleteBuffer: async () => undefined,
         loadBuffer: async (_name, data) => {
           captured = typeof data === "string" ? data : Buffer.from(data).toString("utf8");
-        },
-        runShell: async (command) => {
-          ranShell.push(command);
-          return [];
         },
         saveBuffer: async (_name, path) => {
           staged.add(dirname(path));
@@ -169,10 +155,6 @@ describe("command framing", () => {
     return beforeMarker;
   }
 
-  // `deliverFramedScript` writes the framed script to a tmux buffer and types
-  // only a short `. <path>` line, never the ~1KB frame() output itself: typing
-  // it as one literal send-keys line would let a heavy line editor (zsh with
-  // syntax-highlighting/autosuggestion plugins) redraw on every byte.
   test("dispatches a short sourcing line, not the framed script itself", async () => {
     const tail = new PaneTail("%1");
     const buffers = fakeBuffers();
@@ -182,6 +164,11 @@ describe("command framing", () => {
       id: "%1",
       cmd: async (_command: string, args: readonly string[]) => {
         sent.push(args.join(" "));
+        const [directory] = staged;
+        if (directory === undefined) throw new Error("expected a staged directory");
+        const info = await stat(directory);
+        expect(info.isDirectory()).toBe(true);
+        expect(info.mode & 0o077).toBe(0);
         const { id } = dispatchedFrame(buffers.source());
         tail.append(`${id}_S\nresult\n${id}_E 0 ${id}_D\n`);
       },
@@ -205,20 +192,9 @@ describe("command framing", () => {
     expect(dispatched.replaceAll(dispatchedPath, "").length).toBeLessThan(100);
     expect(dispatchedPath.endsWith(`/${id}.sh`)).toBe(true);
 
-    // The script sourced from that path is the framed command, plus a
-    // trailer — appended outside `frame()`, not inside it — that removes the
-    // file's own private directory only once the sourced group has exited.
-    const directory = dispatchedPath.slice(0, dispatchedPath.length - `/${id}.sh`.length);
-    expect(source.endsWith(`; command rm -rf -- '${directory}'`)).toBe(true);
     expect(source).toContain("printf '%bX'");
-
-    // The directory is real (created by `mkdtemp`), so it exists and — this
-    // being the security property in question — no other user can even
-    // traverse into it, whatever mode `save-buffer` gives the file inside.
-    const info = await stat(directory);
-    expect(info.isDirectory()).toBe(true);
-    expect(info.mode & 0o077).toBe(0);
-    await rm(directory, { force: true, recursive: true });
+    expect(source).not.toContain("command rm -rf");
+    expect(existsSync(dirname(dispatchedPath))).toBe(false);
   });
 
   test("types the script itself when the pane cannot read the file", async () => {
@@ -254,17 +230,12 @@ describe("command framing", () => {
     // The retry carries the frame the file would have held.
     expect(sent[1]).toContain("printf '%bX'");
 
-    // Nothing sourced the script, so its trailer never ran and this process
-    // removes the directory it made.
+    expect(sent[1]).not.toContain("command rm -rf");
     const directory = /\. '([^']+)\/ltx[0-9a-f]+\.sh'/u.exec(sent[0] ?? "")?.[1];
     if (directory === undefined) throw new Error("expected a sourcing line");
     expect(existsSync(directory)).toBe(false);
   });
 
-  // An operator's TMPDIR is not this process's to trust: a `'` inside it can
-  // break naive `'${path}'` interpolation in the sourcing line and the
-  // trailer's `rm -rf`. This runs the dispatched line through a real shell
-  // exactly as tmux would type it, so a broken quote shows up here.
   test("quotes a TMPDIR apostrophe so the dispatched line never opens an unterminated quote", async () => {
     const shell = Bun.which("sh");
     if (shell === null) throw new Error("no POSIX sh on PATH for this test");
@@ -280,14 +251,18 @@ describe("command framing", () => {
 
     const tail = new PaneTail("%1");
     let bufferContent = "";
-    const dispatched: (readonly string[])[] = [];
     const pane = {
       format: { session_id: "$1" },
       id: "%1",
       cmd: async (_command: string, args: readonly string[]) => {
-        dispatched.push(args);
-        const { id } = dispatchedFrame(bufferContent);
-        tail.append(`${id}_S\nresult\n${id}_E 0 ${id}_D\n`);
+        const [flag, separator, keysLine] = args;
+        expect(flag).toBe("-l");
+        expect(separator).toBe("--");
+        if (keysLine === undefined) throw new Error("expected a sourcing line");
+        const sourced = spawnSync(shell, ["-c", keysLine], { encoding: "utf8" });
+        expect(sourced.stderr).toBe("");
+        expect(sourced.status).toBe(0);
+        tail.append(sourced.stdout);
       },
     } as unknown as Pane;
     const context = {
@@ -309,27 +284,7 @@ describe("command framing", () => {
       const result = await runFramedCommand(context, pane, "true", 500);
       expect(result.outcome).toBe("completed");
 
-      // The literal keystrokes tmux would type into the pane: `-l`, the `--`
-      // guard against reading the sourcing line as another flag, then the
-      // sourcing line the caller's shell actually reads.
-      const [flag, separator, keysLine] = dispatched[0] ?? [];
-      expect(flag).toBe("-l");
-      expect(separator).toBe("--");
-      if (keysLine === undefined) throw new Error("expected a dispatched sourcing line");
-
-      // Run exactly what tmux would type, through a real shell: an unescaped
-      // `'` in the path leaves this unterminated (a syntax error, not a
-      // hang, since `-c` requires a complete command) and the script — the
-      // trailer included — never runs.
-      const sourced = spawnSync(shell, ["-c", `${keysLine}printf 'RC=%s\\n' "$?"`], {
-        encoding: "utf8",
-      });
-      expect(sourced.stderr).toBe("");
-      expect(sourced.status).toBe(0);
-      expect(sourced.stdout).toContain("RC=0");
-
-      // The sourced trailer's own `rm -rf` removed its directory: nothing
-      // this run's `mkdtemp` created is left inside the quoted TMPDIR.
+      expect(result.exitStatus).toBe(0);
       expect(await readdir(quotedRoot)).toEqual([]);
     } finally {
       if (originalTmpdir === undefined) delete process.env.TMPDIR;
@@ -618,7 +573,7 @@ describe("command framing", () => {
               elapsed.mockReturnValue(6_200);
               wall.mockReturnValue(96_000);
             } else {
-              // Release a monitor that missed the liveness check without running a shell trailer.
+              // Release a monitor that missed the liveness check.
               this.append(`${id}_E 0 ${id}_D\n`);
             }
           }
@@ -662,7 +617,7 @@ describe("command framing", () => {
 
   test("keeps a cancelled command unsettled after its payload starts", async () => {
     const controller = new AbortController();
-    const tail = new PaneTail("%1");
+    const tail = new ParkingTail("%1");
     const buffers = fakeBuffers();
     let id = "";
     const pane = {
@@ -671,7 +626,6 @@ describe("command framing", () => {
       cmd: async () => {
         id = dispatchedFrame(buffers.source()).id;
         tail.append(`${id}_S\n`);
-        controller.abort();
       },
     } as unknown as Pane;
     const context = {
@@ -681,7 +635,13 @@ describe("command framing", () => {
       tmux: buffers.tmux,
     } as unknown as ToolContext;
 
-    const result = await runFramedCommand(context, pane, "touch STARTED", 1_000, controller.signal);
+    const running = runFramedCommand(context, pane, "touch STARTED", 5_000, controller.signal);
+    await tail.parked;
+    const [directory] = staged;
+    if (directory === undefined) throw new Error("expected a staged directory");
+    const presentWhileRunning = existsSync(directory);
+    controller.abort();
+    const result = await running;
     expect(result.pending?.interruptiblePid).toBeUndefined();
     let settled = false;
     void result.settled.then(() => {
@@ -696,6 +656,7 @@ describe("command framing", () => {
     tail.append(`${id}_E 0 ${id}_D\n`);
     await result.settled;
     expect(settled).toBe(true);
+    expect(presentWhileRunning).toBe(false);
   });
 
   test("a cancel during the running pane check ends the call at once", async () => {
@@ -954,19 +915,18 @@ describe("command framing", () => {
 
     if (!started) {
       await expect(running).rejects.toMatchObject({ delivery });
-      // The dispatch line never reached the pane, so the sourced script's
-      // own trailing cleanup will never run either — this is the one path
-      // where something else has to remove the private directory it was
-      // written to. `deliverFramedScript` made that directory itself, so it
-      // removes it directly rather than through a tmux round trip.
-      const trailer = /; command rm -rf -- '([^']+)'$/u.exec(buffers.source())?.[1];
-      if (trailer === undefined) throw new Error("expected an rm -rf trailer");
-      await expect(stat(trailer)).rejects.toMatchObject({ code: "ENOENT" });
+      const [directory] = staged;
+      if (directory === undefined) throw new Error("expected a staged directory");
+      await expect(stat(directory)).rejects.toMatchObject({ code: "ENOENT" });
       return;
     }
     const result = await running;
     expect(result).toMatchObject({ commandStarted: true, delivery, outcome: "cancelled" });
+    const [directory] = staged;
+    if (directory === undefined) throw new Error("expected a staged directory");
+    expect(existsSync(directory)).toBe(true);
     expect(await settlesBeforeMarker(result, tail, id)).toBe(false);
+    expect(existsSync(directory)).toBe(false);
   });
 
   test("does not release a timed-out command from an unauthenticated missing-pane snapshot", async () => {
