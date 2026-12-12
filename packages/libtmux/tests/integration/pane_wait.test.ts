@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { rejects } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -222,10 +223,11 @@ describe("pane waits", () => {
         signal: caller.signal,
       });
       caller.abort(reason);
-      await expect(pending).rejects.toMatchObject({ kind: "cancelled", cause: reason });
-      await expect(
+      await rejects(pending, { kind: "cancelled", cause: reason });
+      await rejects(
         pane.waitForStable({ metric: "visible-text", stableForMs: 2_000, timeoutMs: 100 }),
-      ).rejects.toBeInstanceOf(WaitTimeoutError);
+        WaitTimeoutError,
+      );
       expect(await server.hasSession("cancel-stability")).toBe(true);
     });
   }, 40_000);
@@ -411,8 +413,8 @@ describe("pane waits", () => {
     await withServer(async (server) => {
       if (supported) return;
       const pane = await paneRunning(server, "old", "sleep 30");
-      await expect(pane.waitForExit()).rejects.toBeInstanceOf(VersionTooLowError);
-      await expect(pane.waitForCommand()).rejects.toBeInstanceOf(VersionTooLowError);
+      await rejects(pane.waitForExit(), VersionTooLowError);
+      await rejects(pane.waitForCommand(), VersionTooLowError);
     });
   }, 40_000);
 
@@ -447,9 +449,7 @@ describe("pane waits", () => {
         });
         expect(performance.now() - started).toBeLessThan(1000);
         // A dead pane will finish no command, so a command wait on it rejects.
-        await expect(pane.waitForCommand({ timeoutMs: 10_000 })).rejects.toBeInstanceOf(
-          LibTmuxError,
-        );
+        await rejects(pane.waitForCommand({ timeoutMs: 10_000 }), LibTmuxError);
       });
     },
     40_000,
@@ -491,7 +491,7 @@ describe("pane waits", () => {
     async () => {
       await withServer(async (server) => {
         const pane = await paneRunning(server, "slow", "sleep 30");
-        await expect(pane.waitForExit({ timeoutMs: 300 })).rejects.toBeInstanceOf(WaitTimeoutError);
+        await rejects(pane.waitForExit({ timeoutMs: 300 }), WaitTimeoutError);
         const stop = new AbortController();
         setTimeout(() => stop.abort(new Error("enough")), 300);
         const aborted = await pane
@@ -596,7 +596,7 @@ describe("pane waits", () => {
         const waiting = pane.waitForCommand({ timeoutMs: 20_000 });
         await new Promise((resolve) => setTimeout(resolve, 300));
         await server.cmd("kill-pane", ["-t", pane.id]);
-        await expect(waiting).rejects.toBeInstanceOf(ObjectNotFoundError);
+        await rejects(waiting, ObjectNotFoundError);
       });
     },
     40_000,
@@ -683,9 +683,7 @@ describe("pane waits", () => {
     async () => {
       await withDelayedTextPane("wait-for.*-E.*pane-activity", async (pane, trace) => {
         const started = performance.now();
-        await expect(
-          pane.waitForText("already visible", { timeoutMs: 500 }),
-        ).rejects.toBeInstanceOf(WaitTimeoutError);
+        await rejects(pane.waitForText("already visible", { timeoutMs: 500 }), WaitTimeoutError);
         expect(performance.now() - started).toBeLessThan(1_500);
         expect(await readFile(trace, "utf8")).toContain("pane-activity");
       });
@@ -696,25 +694,19 @@ describe("pane waits", () => {
   test.concurrent("a text wait gives up, is cancelled, and stops at a dead pane", async () => {
     await withServer(async (server) => {
       const pane = await paneRunning(server, "quiet", "sleep 30");
-      await expect(pane.waitForText("never", { timeoutMs: 300 })).rejects.toBeInstanceOf(
-        WaitTimeoutError,
-      );
+      await rejects(pane.waitForText("never", { timeoutMs: 300 }), WaitTimeoutError);
       const cancelled = await pane
         .waitForText("never", { signal: AbortSignal.timeout(300) })
         .catch((error: unknown) => error);
       expect(cancelled).toBeInstanceOf(TmuxTransportError);
       expect(cancelled).toMatchObject({ delivery: "replied", kind: "cancelled" });
       await pane.kill();
-      await expect(pane.waitForText("never", { timeoutMs: 2_000 })).rejects.toBeInstanceOf(
-        ObjectNotFoundError,
-      );
+      await rejects(pane.waitForText("never", { timeoutMs: 2_000 }), ObjectNotFoundError);
       const dying = await server.newSession({ name: "dying", shellCommand: "sleep 0.3" });
       await server.cmd("set-option", ["-w", "-t", "=dying:", "remain-on-exit", "on"]);
       const dead = dying.activePane;
       if (dead === undefined) throw new Error("a new session has a pane");
-      await expect(dead.waitForText("never", { timeoutMs: 10_000 })).rejects.toBeInstanceOf(
-        LibTmuxError,
-      );
+      await rejects(dead.waitForText("never", { timeoutMs: 10_000 }), LibTmuxError);
       // No waiter outlives the waits that armed it.
       const socket = server.socketPath ?? "";
       expect(socket).not.toBe("");
@@ -774,14 +766,14 @@ describe("native events", () => {
         const earlyReason = new Error("consumer stopped during registration");
         const pending = server.armEvent("@before-registration", { signal: early.signal });
         early.abort(earlyReason);
-        await expect(pending).rejects.toMatchObject({ kind: "cancelled", cause: earlyReason });
+        await rejects(pending, { kind: "cancelled", cause: earlyReason });
 
         const controller = new AbortController();
         await using wait = await server.armEvent("@cancelled", { signal: controller.signal });
         expect(await server.cmd("wait-for", ["-E", "-l", "@cancelled"])).toHaveLength(1);
         const reason = new Error("consumer stopped waiting");
         controller.abort(reason);
-        await expect(wait.result).rejects.toMatchObject({ kind: "cancelled", cause: reason });
+        await rejects(wait.result, { kind: "cancelled", cause: reason });
         await wait.close();
         expect(await server.cmd("wait-for", ["-E", "-l", "@cancelled"])).toEqual([]);
       });
@@ -797,7 +789,7 @@ describe("native events", () => {
         const [client] = await server.cmd("wait-for", ["-E", "-l", "@forced-wake"]);
         if (client === undefined) throw new Error("the native waiter did not register");
         await server.cmd("wait-for", ["-E", "-w", client, "@forced-wake"]);
-        await expect(wait.result).rejects.toThrow(/before an event arrived/u);
+        await rejects(wait.result, /before an event arrived/u);
       });
     },
     40_000,
@@ -811,7 +803,7 @@ describe("native events", () => {
         await server.fireEvent("@rejected");
         expect(await server.cmd("wait-for", ["-E", "-l", "@rejected"])).toHaveLength(1);
         await server.kill();
-        await expect(wait.result).rejects.toThrow(/before a matching event arrived/u);
+        await rejects(wait.result, /before a matching event arrived/u);
       });
     },
     40_000,
@@ -841,11 +833,9 @@ describe("native events", () => {
         const pane = await paneRunning(server, "removed", "sleep 30");
         await using wait = await server.armEvent("@removed", { timeoutMs: 5000 });
         await pane.kill();
-        await expect(server.fireEvent("@removed", { target: pane.id })).rejects.toBeInstanceOf(
-          ObjectNotFoundError,
-        );
+        await rejects(server.fireEvent("@removed", { target: pane.id }), ObjectNotFoundError);
         await wait.close();
-        await expect(wait.result).rejects.toMatchObject({ kind: "cancelled" });
+        await rejects(wait.result, { kind: "cancelled" });
       });
     },
     40_000,
@@ -911,7 +901,7 @@ describe("format monitors", () => {
         const reason = new Error("consumer stopped sampling");
         await using pending = await monitor.arm({ signal: cancelled.signal });
         cancelled.abort(reason);
-        await expect(pending.result).rejects.toMatchObject({ kind: "cancelled", cause: reason });
+        await rejects(pending.result, { kind: "cancelled", cause: reason });
         await monitor.replace({ format: "new }:#{@phase}", target: { pane: pane.id } });
         expect(
           (await server.showFormatMonitors(at)).find(({ name }) => name === monitor.name),
