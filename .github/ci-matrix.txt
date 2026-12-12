@@ -25,8 +25,7 @@ supported 3.7a
 supported 3.7b
 supported 3.7c
 supported 3.8
-
-preview release_3.8a
+supported 3.8a
 
 development master
 

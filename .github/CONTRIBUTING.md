@@ -364,8 +364,7 @@ Probe before you commit. `~/.local/share/libtmux-tmux-matrix` holds the
 supported range as `<version>/bin/tmux` prefixes; point `LIBTMUX_TMUX_BUILDS`
 at it for `test:compat`.
 
-To install local tmux matrix releases (`3.0a` through `3.8`, `preview`, or git
-refs) on Linux or macOS, use
+To install a tmux release on Linux or macOS, use
 [libtmux/mise-tmux](https://github.com/libtmux/mise-tmux) (`v0.1.0`) with
 `mise`, for example:
 
@@ -456,10 +455,10 @@ and tmux rejects the command.
 
 ### Running CI against any tmux
 
-Pushes, pull requests, and tag releases run the `tmux` job on the oldest and the
-newest released tmux, 3.3a and 3.8. Every release in the table, the
-`release_3.8a` branch, and tmux master run when `typescript.yml` is dispatched
-with `scope=full`.
+Pushes to `master`, pull requests, and tag releases test the oldest supported
+tmux in the `tmux` job and the newest in the Bun and Node jobs. Dispatch
+`typescript.yml` with `scope=full` to test every supported release, any
+preview branches, and tmux master.
 `.github/ci-matrix.txt` lists the releases and Bun versions, and
 `scripts/ci_plan/plan-ci.ts` turns it into the workflow's matrices. The `required` job
 is the one check that passes only when every planned job did.

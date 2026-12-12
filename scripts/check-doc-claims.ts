@@ -404,12 +404,7 @@ for (const { depth, file } of tablesOfContents) {
   }
 }
 
-// The tmux badge is the one version claim a reader takes at face value, so it
-// is pinned to the manifest that decides what CI runs rather than to someone's
-// memory. The badge names the range's tagged ends: `release_3.8a` has no tag
-// yet and `master` is a moving branch, neither a release a reader can install,
-// so both run with the whole table and neither is in the claim. Everything
-// between the ends is in the manifest, which is what this compares against.
+// Full CI also runs branch builds. Only tagged releases set the badge range.
 const ciMatrix = parseCiMatrix(
   await Bun.file(join(repositoryRoot, ".github/ci-matrix.txt")).text(),
 );
