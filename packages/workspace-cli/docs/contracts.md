@@ -97,9 +97,13 @@ calling tmux because supported tmux versions do not implement that legacy flag.
 
 ## Pane readiness
 
-Pane readiness waits apply before sending commands, whatever the pane's shell
-is. Empty panes skip the wait, including with
-`workspace_builder_options.pane_readiness: always`.
+Before sending commands to the default shell, `load` checks whether the
+cursor has left the top left corner of the pane. After two seconds it warns
+and sends the commands anyway. Set `workspace_builder_options.pane_readiness`
+to `never` to skip this check.
+
+Both `auto` and `always` skip panes with no commands to send and panes started
+with an explicit `shell` or `window_shell`.
 
 ## Command settings
 

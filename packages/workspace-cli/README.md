@@ -232,7 +232,8 @@ How [`load`][cli-load] treats a window's [`layout`][wsconfig-layouts], its
 - **[Default layout](docs/contracts.md#differences-from-tmuxp).** A window with
   no `layout` tiles its panes. tmuxp halves the last pane instead.
 - **[Pane readiness](docs/contracts.md#pane-readiness).** `load` waits for the
-  pane before sending its commands, whatever the shell. Empty panes skip it.
+  default shell before sending commands. Empty panes and panes started with
+  `shell` or `window_shell` skip this wait.
 - **[Window index](docs/contracts.md#window-index-reservation).** Explicit
   `window_index` values take their slots first. `null` leaves the index free.
 - **[Colors](docs/contracts.md#terminal-color-flags).** `load -2` forces

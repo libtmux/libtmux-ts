@@ -591,13 +591,6 @@ async function create(
       value,
       context.signal ? { signal: context.signal } : undefined,
     );
-  // Every shell echoes what arrives before its line editor owns the terminal,
-  // so a pane is waited for whatever its default-shell is.
-  const wait =
-    spec.readiness !== "never" &&
-    spec.windows.some((window) =>
-      window.panes.some((pane) => !pane.shell && pane.commands.length > 0),
-    );
   result.completed_stages.push("session-options");
   result.stage = "window-allocation";
   const current = (await server.snapshot(acquisition)).sessions.one({ id: session.id });
@@ -700,7 +693,12 @@ async function create(
         window_id: window.id,
         pane_index: paneIndex + 1,
       });
-      if (paneSpec.commands.length > 0 && !paneSpec.shell && wait && !(await ready(pane, context)))
+      if (
+        spec.readiness !== "never" &&
+        paneSpec.commands.length > 0 &&
+        !paneSpec.shell &&
+        !(await ready(pane, context))
+      )
         await output.event("warning", {
           input_index: inputIndex,
           pane_id: pane.id,
