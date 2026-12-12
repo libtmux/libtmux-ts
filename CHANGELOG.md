@@ -80,6 +80,10 @@ packed tarballs. (#274)
   Packing requires a nonempty core changelog section for the tagged version.
   (#306)
 
+The API examples now move a pane to a different window and look up the
+current session from inside tmux. The guide shows how to check the result of
+`Pane.sendKeys`. (#456)
+
 The pane-output example test waits for its control client to attach before the
 writer emits the marker. (#291)
 
