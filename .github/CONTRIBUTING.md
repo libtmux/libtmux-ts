@@ -263,8 +263,10 @@ in their one `typecheck`.
 `packages/mcp` and `packages/workspace` each run `typecheck`, `test` and
 `test:package`. `packages/workspace-cli` runs `typecheck`, `test`, and
 `test:install`. Its installed-package suite uses Node 22 and Bun. CLI
-completion tests require bash, fish, and zsh. CI provisions an isolated `tmuxp==1.74.0` runtime for optional
-Python extension tests through `LIBTMUX_TEST_PYTHON` and `TMUX_WORKSPACE_PYTHON`.
+completion tests require bash, fish, and zsh. Python shell and extension tests
+need Python 3.11 or newer with `tmuxp==1.84.0`. Point `LIBTMUX_TEST_PYTHON`
+and `TMUX_WORKSPACE_PYTHON` at that interpreter. CI reads `config.tmuxp`
+from the workspace CLI manifest and runs the consumer suite on Python 3.15.
 The native commands do not need Python. `examples` runs `typecheck` and `test`:
 every example is a
 package of its own, and the umbrella runs each sibling, so adding one adds no
