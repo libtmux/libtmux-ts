@@ -395,11 +395,11 @@ describe("event stream lifetime", () => {
   test("refuses a second iteration rather than splitting the events", async () => {
     const sink = createEventStream(() => Promise.resolve(), 4);
     sink.finish(undefined);
-    for await (const _ of sink.stream) void _;
+    for await (const _event of sink.stream) break;
 
     await expect(
       (async () => {
-        for await (const _ of sink.stream) void _;
+        for await (const _event of sink.stream) break;
       })(),
     ).rejects.toThrow(/only be iterated once/u);
   });

@@ -8,10 +8,8 @@ import {
   compileBoundedRegex,
   decodeWhereDocument,
   encodeWhereDocument,
-  type PaneWhere,
   type SessionWhere,
   type WhereDocumentV1,
-  type WindowWhere,
 } from "../../src/selection.js";
 import { builtModuleUrl, runModule } from "../support/runtime_build.js";
 import { createRichProjectedHarness, createSessionHarness } from "../support/selection_fixtures.js";
@@ -2008,6 +2006,3 @@ describe("typed criteria values", () => {
     expect(typed).toEqual(written);
   });
 });
-
-void ({} as PaneWhere);
-void ({} as WindowWhere);

@@ -367,7 +367,6 @@ describe("option reads", () => {
       await session.setHook("after-new-window", "display-message only");
 
       expect((await session.showHooks()).get("after-new-window")).toEqual(["display-message only"]);
-      void server;
     });
   }, 30_000);
 

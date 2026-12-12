@@ -81,7 +81,7 @@ describe("a daemon below the core floor", () => {
       version: () => server.version(),
       probeVersion: () => server.probeVersion(),
       watch: async () => {
-        for await (const event of server.watch()) void event;
+        for await (const _event of server.watch()) break;
       },
     };
     const started = performance.now();

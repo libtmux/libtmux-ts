@@ -11,8 +11,7 @@ import { parseWorkspace } from "../src/config.js";
 import { OWNERSHIP_OPTION } from "../src/ownership.js";
 
 const WORKSPACE = { session_name: "validated", windows: [{}] } satisfies WorkspaceInput;
-const NORMALIZED_WORKSPACE: Workspace = parseWorkspace(WORKSPACE);
-void NORMALIZED_WORKSPACE;
+const _normalizedWorkspace: Workspace = parseWorkspace(WORKSPACE);
 
 function serverThatMustStayUnreached(): {
   readonly invocations: () => number;
