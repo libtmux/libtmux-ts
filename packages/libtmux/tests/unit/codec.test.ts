@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { FORMAT_FIELD_TOKENS } from "../../src/_generated/format_fields.js";
-import { ParsedFormatRow } from "../../src/_internal/codec/format_types.js";
 import {
   FormatProtocolError,
   GuardCodec,
@@ -13,6 +12,7 @@ import {
 } from "../../src/_internal/codec/guarded_listing.js";
 import { deriveTmuxCapabilities } from "../../src/_internal/runtime/capabilities.js";
 import { TmuxConnection } from "../../src/_internal/runtime/connection.js";
+import { parseWindowId } from "../../src/_internal/runtime/ids.js";
 import { parseTmuxVersion } from "../../src/_internal/runtime/tmux_version.js";
 import type { ConnectionAlias, DaemonEpoch } from "../../src/common.js";
 import { LibTmuxError } from "../../src/errors.js";
@@ -358,6 +358,9 @@ describe("guarded format codec", () => {
     const rows = codec.decode(request, bytes);
 
     expect(rows).toHaveLength(1);
+    expect(Object.isFrozen(rows)).toBe(true);
+    expect(Object.isFrozen(rows[0])).toBe(true);
+    expect(Object.getPrototypeOf(rows[0]!)).toBe(Object.prototype);
     expect(rows[0]?.session_name).toBe("alpha␞beta\nsecond line");
     expect(rows[0]?.session_group).toBe("");
     expect(rows[0]?.pane_x).toBeNull();
@@ -381,8 +384,8 @@ describe("guarded format codec", () => {
     const rows = codec.decode(request, bytes);
 
     expect(rows.map(({ window_id, window_name }) => ({ window_id, window_name }))).toEqual([
-      { window_id: "@1", window_name: "first\nwindow" },
-      { window_id: "@2", window_name: "second" },
+      { window_id: parseWindowId("@1"), window_name: "first\nwindow" },
+      { window_id: parseWindowId("@2"), window_name: "second" },
     ]);
   });
 
@@ -548,11 +551,5 @@ describe("guarded format codec", () => {
       expect((error as Error).name).toBe("FormatProtocolError");
       expect((error as Error).constructor.name).not.toBe("ZodError");
     }
-  });
-
-  test("refuses direct construction of ParsedFormatRow", () => {
-    expect(() => Reflect.construct(ParsedFormatRow, [])).toThrow(
-      "ParsedFormatRow cannot be constructed directly",
-    );
   });
 });

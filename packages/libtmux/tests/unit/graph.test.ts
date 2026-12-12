@@ -171,6 +171,21 @@ describe("normalized entity and winlink graph", () => {
     expect(graphRecordForRef(graph, forged)).toBeUndefined();
   });
 
+  test("accepts plain data rows and rejects custom row prototypes", () => {
+    const row = completeFormatRow({ session_id: "$1" });
+    const read = () =>
+      normalizeGraph({
+        capture: capture(),
+        sources: [source("sessions", "list-sessions", [row])],
+      });
+
+    expect(read().sessions).toHaveLength(1);
+    Object.setPrototypeOf(row, null);
+    expect(read().sessions).toHaveLength(1);
+    Object.setPrototypeOf(row, {});
+    expect(read).toThrow(/supported data prototype/);
+  });
+
   test("normalizes one linked window into one entity and ordered contextual edges", () => {
     const graph = normalizeGraph({
       capture: capture(),

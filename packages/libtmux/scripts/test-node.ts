@@ -109,7 +109,6 @@ import { NodeSpawnTransport } from ${moduleUrl("dist/_internal/transport/node_sp
 // timed-out mutation is safe to retry has to be able to name this type, so the
 // emitted lane proves it is reachable the way a consumer reaches it.
 import { Server, TmuxTransportError } from ${moduleUrl("dist/index.js")};
-import { ParsedFormatRow } from ${moduleUrl("dist/_internal/codec/format_types.js")};
 
 const executable = ${executableLiteral};
 const echoFixture = fileURLToPath(${echoFixture});
@@ -155,7 +154,7 @@ const baselineFrame = new TextEncoder().encode(
 );
 const publicRows = baselineCodec.decode(baselineRequest, baselineFrame);
 assert.equal(publicRows.length, 1);
-assert.ok(publicRows[0] instanceof ParsedFormatRow);
+assert.equal(Object.getPrototypeOf(publicRows[0]), Object.prototype);
 // Derived: a decoded row carries every field the registry knows, and the
 // vocabulary grows when tmux does.
 assert.equal(Object.keys(publicRows[0]).length, FORMAT_FIELD_TOKENS.length);

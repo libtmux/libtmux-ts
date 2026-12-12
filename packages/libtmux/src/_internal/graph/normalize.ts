@@ -11,7 +11,7 @@ import type {
   WindowRef,
 } from "../../common.js";
 import { QueryValidationError } from "../../errors.js";
-import { ParsedFormatRow, type ListCommand } from "../codec/format_types.js";
+import type { ListCommand } from "../codec/format_types.js";
 import {
   validatePopulatedFormatIdentities,
   type CompleteFormatRow,
@@ -190,12 +190,7 @@ function copyCompleteFormatRow(value: unknown): RawCompleteFormatRow {
   if (
     isArray ||
     prototype !== finalPrototype ||
-    (prototype !== Object.prototype &&
-      prototype !== null &&
-      prototype !== ParsedFormatRow.prototype) ||
-    (finalPrototype !== Object.prototype &&
-      finalPrototype !== null &&
-      finalPrototype !== ParsedFormatRow.prototype)
+    (prototype !== Object.prototype && prototype !== null)
   ) {
     return invalidNormalization("captured format row must use a supported data prototype");
   }
