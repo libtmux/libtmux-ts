@@ -50,6 +50,29 @@ test("class and interface examples remain available to all documentation gates",
   }
 });
 
+test("a root type guard keeps the parameter and return type up to the function body", async () => {
+  const root = await mkdtemp(join(tmpdir(), "ltx-api-guard-"));
+  try {
+    await mkdir(join(root, "src"));
+    await writeFile(join(root, "src/index.ts"), 'export { isReady } from "./native.js";\n');
+    const signature = [
+      "function isReady(value: unknown, options: {",
+      "  readonly strict: boolean;",
+      "}): value is Error & {",
+      "  readonly ready: true;",
+      "}",
+    ].join("\n");
+    await writeFile(
+      join(root, "src/native.ts"),
+      `/**\n * Check readiness.\n */\nexport ${signature} {\n  return false;\n}\n`,
+    );
+    const [entry] = await readRootApiSurface(root);
+    expect(entry?.signatures).toEqual([`${signature};`]);
+  } finally {
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
 function isError(value: unknown): boolean {
   let prototype: unknown = value;
   while (typeof prototype === "function") {

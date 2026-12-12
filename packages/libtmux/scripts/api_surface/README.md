@@ -5,9 +5,12 @@ and both example gates use the same input. TypeDoc's bundled TypeScript
 cannot parse the source.
 
 `readApiSurface()` returns the members of `Server`, `Session`, `Window`, `Pane`,
-`PaneTail`, `TextFilter`, `Program`, `Client`, and `Selection`.
+`PaneSet`, `PaneTail`, `TextFilter`, `Program`, `ActivityJournal`, `Client`, and
+`Selection`.
 `TextFilter` is exported by `libtmux/pane-tail`.
-`readRootApiSurface()` returns the root functions and aliases.
+`readRootApiSurface()` reads the signatures of root functions, types, and
+constants from the TypeScript syntax tree. It keeps overloads and omits
+implementation bodies.
 
 `requireSymbolExamples` and `requireRootExamples` enforce example coverage.
 `generate-api-docs.ts` and the `doc-examples` checks share this module.
