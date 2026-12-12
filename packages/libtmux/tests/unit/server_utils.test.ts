@@ -69,6 +69,7 @@ describe("server utility requests", () => {
   test.each([
     "no server running on /tmp/ltx-absent/socket\n",
     "error connecting to /tmp/ltx-absent/socket (No such file or directory)\n",
+    "error connecting to /tmp/ltx-absent/socket (Connection refused)\n",
   ])("hasSession reads a cold socket as no session: %s", async (reason) => {
     const engine = checkedEngine((request) =>
       Promise.resolve({
@@ -84,6 +85,7 @@ describe("server utility requests", () => {
   test.each([
     "error connecting to /tmp/ltx-private/socket (Permission denied)",
     "no current target",
+    "no server running on /tmp/ltx-absent/socket\nsecond failure",
   ])("hasSession raises a non-cold failure to list sessions: %s", async (reason) => {
     const engine = checkedEngine((request) =>
       Promise.resolve({
@@ -93,8 +95,105 @@ describe("server utility requests", () => {
       }),
     );
 
-    await expect(new Server({ engine }).hasSession("work")).rejects.toThrow(reason);
+    await expect(new Server({ engine }).hasSession("work")).rejects.toMatchObject({
+      stderr: reason.split("\n"),
+    });
   });
+
+  test.each([
+    { exitCode: 2, signal: null, stdout: "" },
+    { exitCode: 1, signal: null, stdout: "work\n" },
+    { exitCode: 1, signal: "SIGTERM", stdout: "" },
+  ])("hasSession rejects an ambiguous absence (%j)", async ({ exitCode, signal, stdout }) => {
+    const engine = checkedEngine((request) =>
+      Promise.resolve({
+        ...success(request),
+        exitCode,
+        signal,
+        stderr: new TextEncoder().encode("no server running on /tmp/ltx-absent/socket\n"),
+        stdout: new TextEncoder().encode(stdout),
+      }),
+    );
+
+    await expect(new Server({ engine }).hasSession("work")).rejects.toMatchObject({
+      exitCode,
+      signal,
+      stderr: ["no server running on /tmp/ltx-absent/socket"],
+    });
+  });
+
+  test.each([
+    ["no server running on /tmp/missing", "absent"],
+    ["server exited unexpectedly", "exited"],
+    ["error connecting to /tmp/private (Permission denied)", "unreachable"],
+  ] as const)(
+    "exposes the original socket failure on a direct command and a snapshot: %s",
+    async (reason, failure) => {
+      const engine = checkedEngine((request) =>
+        Promise.resolve({
+          ...success(request),
+          exitCode: 1,
+          stderr: new TextEncoder().encode(reason + "\n"),
+        }),
+      );
+      const server = new Server({ engine });
+      await server.version();
+      await expect(server.cmd("has-session", ["-t", "=work"])).rejects.toMatchObject({
+        endpointFailure: failure,
+        stderr: [reason],
+        stdout: [reason],
+      });
+      await expect(server.snapshot()).rejects.toMatchObject({
+        delivery: failure === "exited" ? "indeterminate" : "not_started",
+        endpointFailure: failure,
+      });
+    },
+  );
+
+  test("keeps an engine error distinct from a missing server during the version check", async () => {
+    const issue = new TypeError("engine failed before launching tmux");
+    const engine = { execute: () => Promise.reject(issue) };
+    await expect(new Server({ engine }).probeVersion()).rejects.toBe(issue);
+    await expect(new Server({ engine }).snapshot()).rejects.toBe(issue);
+  });
+
+  test.each(["daemon", "executable", "shutdown"] as const)(
+    "keeps the original transport evidence during the %s check",
+    async (sourceName) => {
+      const source = new TmuxTransportError("client interrupted", {
+        cause: new Error("pipe closed"),
+        delivery: "indeterminate",
+        kind: "pipe",
+        signal: "SIGTERM",
+        stderr: new TextEncoder().encode("client interrupted"),
+      });
+      const engine = {
+        execute(request: TmuxInvocationRequest) {
+          if (sourceName === "executable" && !request.globalArgs.includes("-V")) {
+            return Promise.resolve({
+              ...success(request),
+              exitCode: 1,
+              stderr: new TextEncoder().encode("no server running on /tmp/ltx-gone\n"),
+            });
+          }
+          return Promise.reject(source);
+        },
+      };
+      const server = new Server({ engine });
+      const attempt = sourceName === "shutdown" ? server.kill() : server.probeVersion();
+      const failure = await attempt.catch((error: unknown) => error);
+      expect(failure).toMatchObject({
+        delivery: "not_started",
+        kind: "pipe",
+        endpointFailure: "unreachable",
+      });
+      expect(failure).toBeInstanceOf(TmuxTransportError);
+      if (!(failure instanceof TmuxTransportError)) throw failure;
+      expect(failure.cause).toBe(source.cause);
+      expect(failure.signal).toBe(source.signal);
+      expect(failure.stderr).toEqual(source.stderr);
+    },
+  );
 
   test("forwards setHook command controls to the engine", async () => {
     const requests: TmuxInvocationRequest[] = [];

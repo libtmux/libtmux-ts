@@ -1,5 +1,4 @@
-import { LibTmuxError } from "../../errors.js";
-import { isServerGone } from "./command.js";
+import { isServerGone, LibTmuxError } from "../../errors.js";
 
 // tmux skips its exit-unattached check while exit-empty is off.
 export const EXIT_UNATTACHED_FORMAT = "#{&&:#{exit-empty},#{exit-unattached}}";

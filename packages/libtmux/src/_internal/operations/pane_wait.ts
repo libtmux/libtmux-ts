@@ -2,6 +2,7 @@
 import type { PaneId } from "../../common.js";
 import type { DaemonGuard } from "../../engine.js";
 import {
+  isServerGone,
   LibTmuxError,
   PaneCaptureWaitError,
   TmuxCommandError,
@@ -33,7 +34,7 @@ import {
 import { parseTmuxVersion } from "../runtime/tmux_version.js";
 import { hasCapability } from "../support/capabilities.js";
 import { timerDuration } from "../timing.js";
-import { isServerGone, runCommands, type PinnedCommandOptions } from "./command.js";
+import { runCommands, type PinnedCommandOptions } from "./command.js";
 import { armNativeEvent, eventFields, requireEventCapability } from "./events.js";
 import { capturePane, samplePaneScreen, sendKeys } from "./pane_io.js";
 import {

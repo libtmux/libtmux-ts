@@ -4,13 +4,8 @@ import type { DaemonGuard } from "../../engine.js";
 import { LibTmuxError, TmuxTransportError } from "../../errors.js";
 import type { AbortLike } from "../../types.js";
 import { connectionArguments } from "../operations/request.js";
-import {
-  daemonProbe,
-  interpretProbe,
-  probeFailure,
-  requireCoreVersion,
-} from "../support/versions.js";
-import type { CommandTransport, RawCommandResult } from "../transport/types.js";
+import { checkDaemonVersion } from "../support/versions.js";
+import type { CommandTransport } from "../transport/types.js";
 import type { TmuxConnection } from "./connection.js";
 import { parseTmuxVersion, type TmuxVersion } from "./tmux_version.js";
 
@@ -167,7 +162,7 @@ export class LazyCapabilityBinding implements CapabilityBinding {
   }
 
   async #probe(daemonEpoch: DaemonEpoch, signal: AbortLike): Promise<TmuxCapabilities> {
-    const { marker, request } = daemonProbe({
+    const { daemon, rawVersion } = await checkDaemonVersion(this.#transport, {
       environment: this.#connection.environment,
       executable: this.#connection.executable,
       globalArgs: connectionArguments(this.#connection),
@@ -176,24 +171,6 @@ export class LazyCapabilityBinding implements CapabilityBinding {
       // hangs every caller before any of their own deadlines apply.
       ...(this.#timeoutMs === undefined ? {} : { timeoutMs: this.#timeoutMs }),
     });
-    let result: RawCommandResult;
-    try {
-      result = await this.#transport.execute(request);
-    } catch (error) {
-      if (error instanceof TmuxTransportError && error.kind === "cancelled") throw error;
-      const detail = error instanceof Error && error.message !== "" ? `: ${error.message}` : "";
-      throw probeFailure(detail.replace(/^: /u, ""), {
-        cause: error,
-        ...(error instanceof TmuxTransportError ? { kind: error.kind } : {}),
-      });
-    }
-
-    const outcome = interpretProbe(result, marker);
-    if (outcome.kind === "absent") {
-      throw probeFailure(outcome.reason);
-    }
-    const { daemon, rawVersion } = outcome.reading;
-    requireCoreVersion(rawVersion);
 
     let capabilities: TmuxCapabilities;
     try {

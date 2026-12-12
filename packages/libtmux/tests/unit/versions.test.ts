@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isColdEndpoint, isServerGone } from "../../src/_internal/operations/command.js";
+import { isColdEndpoint } from "../../src/_internal/operations/command.js";
 import { releaseAtLeast } from "../../src/_internal/runtime/tmux_version.js";
 import {
   VersionCheckTransport,
@@ -14,7 +14,10 @@ import type {
   RawCommandResult,
 } from "../../src/_internal/transport/types.js";
 import {
+  isServerGone,
+  isTmuxEndpointError,
   LibTmuxError,
+  TmuxCommandError,
   TmuxServerRestartedError,
   TmuxTransportError,
   VersionTooLowError,
@@ -288,7 +291,7 @@ describe("version probe", () => {
     expect((caught as Error).message).toBe("cannot reach tmux: something unexpected");
   });
 
-  test("recognizes a daemon exit during an in-flight probe or guarded listing", () => {
+  test("recognizes a daemon exit during an in-flight probe", () => {
     const { marker, request: probe } = daemonProbe({ executable: "tmux", globalArgs: [] });
     let failure: unknown;
     try {
@@ -299,8 +302,31 @@ describe("version probe", () => {
 
     expect(failure).toBeInstanceOf(TmuxTransportError);
     expect(isColdEndpoint(failure)).toBe(false);
+    expect(isTmuxEndpointError(failure)).toBe(true);
+    expect(isTmuxEndpointError({ endpointFailure: "absent" })).toBe(false);
+    expect(
+      isTmuxEndpointError(
+        new TmuxCommandError({
+          args: ["list-panes"],
+          exitCode: 1,
+          stderr: ["no server running on /tmp/x"],
+        }),
+      ),
+    ).toBe(false);
     expect(isServerGone(failure)).toBe(true);
-    expect(isServerGone(new LibTmuxError("server exited unexpectedly"))).toBe(true);
+    expect(
+      isServerGone(
+        new TmuxCommandError({
+          args: ["list-panes"],
+          exitCode: 1,
+          stderr: ["server exited unexpectedly"],
+        }),
+      ),
+    ).toBe(false);
+    expect(isServerGone(new LibTmuxError("server exited unexpectedly"))).toBe(false);
+    expect(isColdEndpoint(new LibTmuxError("cannot reach tmux: no server running on /tmp/x"))).toBe(
+      false,
+    );
     expect(isServerGone(new LibTmuxError("tmux command failed with status 1"))).toBe(false);
     expect(
       isServerGone(

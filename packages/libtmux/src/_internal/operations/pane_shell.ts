@@ -1,5 +1,10 @@
 import { stripVTControlCharacters } from "node:util";
-import { LibTmuxError, TmuxObjectNotFoundError, TmuxServerRestartedError } from "../../errors.js";
+import {
+  isServerGone,
+  LibTmuxError,
+  TmuxObjectNotFoundError,
+  TmuxServerRestartedError,
+} from "../../errors.js";
 import type { Pane } from "../../pane.js";
 import {
   runFramedShellCommand,
@@ -10,7 +15,6 @@ import {
 } from "../../shell-command.js";
 import type { AbortLike } from "../../types.js";
 import { runtimeForHandle } from "../runtime/live_handle.js";
-import { isServerGone } from "./command.js";
 
 const TRANSCRIPT_BYTES = 256 * 1024;
 // eslint-disable-next-line no-control-regex -- OSC is bounded by terminal control bytes.

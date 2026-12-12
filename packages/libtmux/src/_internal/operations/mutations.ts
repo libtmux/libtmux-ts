@@ -13,7 +13,13 @@ import type {
 import type { Window } from "../../window.js";
 import { decodeBackslashReplace } from "../codec/backslash_replace.js";
 import type { RuntimeContext } from "../runtime/context.js";
-import { daemonProbe, interpretProbe, requireCoreVersion } from "../support/versions.js";
+import {
+  daemonProbe,
+  interpretProbe,
+  probeDaemon,
+  requireCoreVersion,
+} from "../support/versions.js";
+import { endpointFailure } from "../transport/refusal.js";
 import { runCommand } from "./command.js";
 import {
   planKill,
@@ -114,21 +120,20 @@ export async function killServer(runtime: RuntimeContext): Promise<void> {
     }
     return { timeoutMs };
   };
-  const probe = async (options: { timeoutMs?: number }) => {
-    const { marker, request } = daemonProbe({
-      environment: runtime.connection.environment,
-      executable: runtime.connection.executable,
-      globalArgs: connectionArguments(runtime.connection),
-      ...options,
-    });
-    return { marker, result: await runtime.endpointTransport.execute(request) };
+  const endpoint = {
+    environment: runtime.connection.environment,
+    executable: runtime.connection.executable,
+    globalArgs: connectionArguments(runtime.connection),
   };
 
-  const before = await probe(budget("not_started"));
-  const original = interpretProbe(before.result, before.marker);
+  const original = await probeDaemon(runtime.endpointTransport, {
+    ...endpoint,
+    ...budget("not_started"),
+  });
   if (original.kind === "absent") {
     throw new TmuxCommandError({
       args: ["kill-server"],
+      endpointFailure: "absent",
       exitCode: 1,
       stderr: [original.reason],
       stdout: [],
@@ -143,14 +148,14 @@ export async function killServer(runtime: RuntimeContext): Promise<void> {
   for (;;) {
     const remaining = budget("replied");
     try {
+      const { marker, request } = daemonProbe({ ...endpoint, ...remaining });
       // eslint-disable-next-line no-await-in-loop -- shutdown observations are sequential.
-      const { marker, result } = await probe(remaining);
+      const result = await runtime.endpointTransport.execute(request);
       const stderr = decodeBackslashReplace(result.stderr).trimEnd();
       const closing =
         result.signal === null &&
         result.stdout.length === 0 &&
-        ((result.exitCode === 1 && stderr === "server exited unexpectedly") ||
-          (result.exitCode === 0 && stderr === ""));
+        (endpointFailure(result, stderr) === "exited" || (result.exitCode === 0 && stderr === ""));
       if (!closing) {
         const current = interpretProbe(result, marker);
         if (

@@ -4,7 +4,6 @@ import { spawn, spawnSync } from "node:child_process";
 import { access, mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isServerGone } from "../../src/_internal/operations/command.js";
 import { leaseTimer } from "../../src/_internal/operations/program_lease.js";
 import {
   prepareRunRoot,
@@ -15,6 +14,7 @@ import {
 } from "../../src/_internal/test/testkit.js";
 import { NodeSpawnTransport } from "../../src/_internal/transport/node_spawn_transport.js";
 import {
+  isServerGone,
   LibTmuxError,
   ObjectNotFoundError,
   OutputLostError,
@@ -894,9 +894,9 @@ describe("program runs", () => {
   );
 
   testProgram(
-    "a spawn aborted before it starts removes what it made",
+    "a cancelled spawn distinguishes the version check from creating its pane",
     async () => {
-      await withServer(async (server) => {
+      await withServer(async (server, _directory, fixture) => {
         const early = new AbortController();
         early.abort(new Error("enough"));
         const refused = await server
@@ -905,12 +905,31 @@ describe("program runs", () => {
         expect(refused).toBeInstanceOf(TmuxTransportError);
         expect(refused).toMatchObject({ delivery: "not_started", kind: "cancelled" });
 
-        // Aborted while the pane is made: setup notices before it waits for the start.
+        const probing = new AbortController();
+        const reading = server.spawn(["sleep", "30"], { signal: probing.signal });
+        probing.abort(new Error("stop during the version check"));
+        await expect(reading).rejects.toMatchObject({
+          cause: probing.signal.reason,
+          delivery: "not_started",
+          kind: "cancelled",
+        });
+        expect(await programSessions(server)).toBe(0);
+
         const late = new AbortController();
-        const starting = server.spawn(["sleep", "30"], { signal: late.signal });
-        late.abort(new Error("enough"));
-        const cut = await starting.catch((error: unknown) => error);
-        expect(cut).toMatchObject({ delivery: "indeterminate", kind: "cancelled" });
+        const observed = new Server({
+          environment: fixture.controllerEnvironment,
+          onInvocation: ({ commands: [command] }) => {
+            if (command?.[0] === "new-session") late.abort(new Error("session created"));
+          },
+          socketPath: fixture.socketPath,
+          tmuxBin: fixture.tmuxExecutable,
+        });
+        const starting = observed.spawn(["sleep", "30"], { signal: late.signal });
+        await expect(starting).rejects.toMatchObject({
+          delivery: "indeterminate",
+          kind: "cancelled",
+        });
+        expect(late.signal.aborted).toBe(true);
         expect(await programSessions(server)).toBe(0);
       });
     },
