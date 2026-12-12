@@ -946,15 +946,17 @@ read it once to explain the surface it received, without probing tmux.
 
 ### `_meta`: what each tool says about itself
 
-Each advertised tool carries `_meta["com.git-pull.libtmux-mcp/capability"]`. The
-row declares its process reach, effects, possible outputs, input literalization,
-and whether it can amplify future pane input.
+Read `name`, `title`, `description`, `annotations`, `inputSchema` and
+`outputSchema` directly from each tool in `tools/list`. The tool's
+`_meta["com.git-pull.libtmux-mcp/capability"]` adds its toolset, process reach,
+effects, possible outputs and controls on input. The matching row in
+`tmux://capabilities` includes both sets of fields.
 
 - Process reach is one of `none`, `configured-process`, `pane-input`,
-  `pane-command`, or `pane-program`. No public tool has `host-command` reach,
-  meaning this server starts no process itself; `pane-command` and
-  `pane-program` still run arbitrary programs on the tmux server's machine, with
-  your user's authority.
+  `pane-command`, or `pane-program`. This server launches tmux clients. No tool
+  runs a caller's command directly on the MCP host. The `pane-command` and
+  `pane-program` tools run arbitrary programs in tmux with the tmux user's
+  permissions.
 - Effects are `observe`, `change`, and `delete`. Output classes distinguish tmux
   metadata, terminal content, process environment, and configured commands.
 - [Capability disclosure](docs/contracts.md#capability-disclosure).

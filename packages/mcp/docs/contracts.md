@@ -556,10 +556,10 @@ The report includes `schemaVersion`, `frozen`, the selected toolsets and exact
 effective tool names, and a socket record with selector, selection provenance,
 server state, configuration provenance, and namespace boundary.
 
-Its boundary record states that socket selection is process-wide, resources are
-static, and host-command execution is absent: this server starts no process
-itself. `run_shell_command` and `run_program` still run arbitrary programs in
-tmux panes, with the tmux user's authority.
+Socket selection applies to the whole process and resources are static. The
+server launches tmux clients. A tool cannot run a caller's command directly on
+the MCP host. Tools such as `run_shell_command` and `run_program` can run
+arbitrary programs in tmux panes with the tmux user's permissions.
 
 A client can read this once to explain the surface it received without probing
 tmux or reconstructing launch arguments.
@@ -597,9 +597,15 @@ topology.
 
 ## Capability disclosure
 
-Each advertised tool carries `_meta["com.git-pull.libtmux-mcp/capability"]`. The
-row declares its process reach, effects, possible outputs, input literalization,
-and whether it can amplify future pane input.
+In `tools/list`, read `name`, `title`, `description`, `annotations`, `inputSchema`
+and `outputSchema` from the tool. Its
+`_meta["com.git-pull.libtmux-mcp/capability"]` adds the toolset, process reach,
+effects, nested tools, output classes, input controls and flags for sensitive
+output, untrusted content and amplification of future pane input.
+
+Each row of `tmux://capabilities` combines those fields under the same tool
+name. Its input and output schemas match the ones in `tools/list`, including
+which objects accept extra keys.
 
 Every tool also uses the same conservative MCP annotations: non-read-only,
 potentially destructive, non-idempotent, and open-world.
