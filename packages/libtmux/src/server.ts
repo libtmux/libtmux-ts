@@ -666,10 +666,17 @@ export class Server {
    * affects client listings, attachment state, hooks, and related policy.
    *
    * ```ts
-   * await using events = server.watch();
-   * for await (const event of events) {
-   *   if (event.kind === "window-add") console.log(event.windowId);
-   * }
+   * import { ownWindow } from "libtmux";
+   *
+   * await using events = server.watch({ target: session.id });
+   * await events.ready();
+   * await using build = await ownWindow(session, { name: "build" });
+   * const opened = await events.find(
+   *   (e) => e.kind === "window-add" && e.windowId === build.value.id,
+   *   { timeoutMs: 2_000 },
+   * );
+   * if (!opened) throw new Error("No window-add for build");
+   * console.log(opened.kind);
    * ```
    *
    * Requires a daemon of tmux 3.7 or newer: earlier servers can crash or hang
@@ -709,12 +716,17 @@ export class Server {
    * {@link watch} until it closes.
    *
    * ```ts
-   * await using live = await server.connect();
-   * for await (const event of live.subscribe()) {
-   *   if (event.kind === "window-add") {
-   *     console.log((await live.snapshot()).windows.count());
-   *   }
-   * }
+   * import { ownWindow } from "libtmux";
+   *
+   * await using live = await server.connect({ target: session.id });
+   * await using events = live.subscribe();
+   * await using build = await ownWindow(session, { name: "build" });
+   * const opened = await events.find(
+   *   (e) => e.kind === "window-add" && e.windowId === build.value.id,
+   *   { timeoutMs: 2_000 },
+   * );
+   * if (!opened) throw new Error("No window-add for build");
+   * console.log((await live.snapshot()).windows.count());
    * ```
    *
    * Requires a daemon of tmux 3.7 or newer, and rejects with
