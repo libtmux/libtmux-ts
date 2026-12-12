@@ -155,6 +155,10 @@
         "yaml": "2.9.1",
       },
     },
+    "scripts/mcp_swap": {
+      "name": "@libtmux/mcp-swap",
+      "version": "0.0.0",
+    },
   },
   "trustedDependencies": [],
   "overrides": {
@@ -208,6 +212,8 @@
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
 
     "@libtmux/mcp": ["@libtmux/mcp@workspace:packages/mcp"],
+
+    "@libtmux/mcp-swap": ["@libtmux/mcp-swap@workspace:scripts/mcp_swap"],
 
     "@libtmux/workspace": ["@libtmux/workspace@workspace:packages/workspace"],
 
