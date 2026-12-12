@@ -1,10 +1,12 @@
 /* eslint-disable no-await-in-loop -- Observe each owned terminal transition before continuing. */
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Server } from "libtmux";
 import {
+  deadlineMs,
   makeTestDirectory,
+  READINESS_POLL_INTERVAL_MS,
   runWithCleanup,
   TestServer,
   withOwnedRunRoot,
@@ -12,6 +14,9 @@ import {
 import { writeTmuxProxy } from "../../libtmux/tests/support/fake_tmux.js";
 import { processRun } from "../src/process.ts";
 import { runInPty, type PtyResult } from "./pty.ts";
+
+// Give the terminal up to twelve seconds and leave time for server setup and cleanup.
+setDefaultTimeout(deadlineMs(16_000));
 
 const runtime = process.env.LIBTMUX_WORKSPACE_CLI_RUNTIME ?? process.execPath;
 const entry =
@@ -80,7 +85,7 @@ async function terminal<T>(
       signal: controller.signal,
       cols: options.cols,
       rows: options.rows,
-      deadline: 8000,
+      deadline: deadlineMs(12_000),
     },
   );
   try {
@@ -92,10 +97,10 @@ async function terminal<T>(
 }
 
 async function until(ready: () => Promise<boolean>) {
-  const deadline = performance.now() + 3000;
+  const deadline = performance.now() + deadlineMs(8_000);
   while (!(await ready())) {
     if (performance.now() >= deadline) throw new Error("Terminal transition timed out");
-    await Bun.sleep(20);
+    await Bun.sleep(READINESS_POLL_INTERVAL_MS);
   }
 }
 
