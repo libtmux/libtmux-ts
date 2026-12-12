@@ -80,6 +80,10 @@ The [word-count
 example](examples/watch/README.md#count-words-in-a-worker-pane) sends a
 request to a worker window and reads its reply through a control-mode stream. (#270)
 
+Copied README examples start and stop their own private tmux servers.
+The `Server.watch` and `Server.connect` examples create the windows they
+wait for and clean them up on exit. (#434)
+
 [Standalone programs](examples/README.md#run-one-capability) exercise typed
 navigation, key input, program completion, window management and layout on
 private tmux servers. (#270)
