@@ -5,11 +5,9 @@
  * artifact a Node consumer loads, with `bun:test` answered by a vitest shim.
  * `LTX_NODE_SUITE` picks `unit` or `integration`.
  *
- * What does not run here is listed with its reason. Each is a gate over the
- * repository rather than over the library, or needs Bun as the tool it drives;
- * none is a library test that fails on Node. A renamed test drops out of the
- * name list and runs here, so a stale entry fails loudly rather than skipping
- * quietly.
+ * Each excluded file checks the repository or runs Bun as the program under
+ * test. Vitest selects every test in the remaining files, including table
+ * cases whose names contain line breaks from tmux diagnostics.
  */
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
@@ -25,16 +23,7 @@ const REPOSITORY_GATES: Readonly<Record<string, string>> = {
   "unit/typescript_api": "the tsc runner the gates share",
 };
 
-const REPOSITORY_TESTS: Readonly<Record<string, string>> = {
-  "CLI accepts exactly one explicit mode and rejected forms never write": "the format generator",
-  "root reference types are type-only exports and helpers are values": "compiles with tsc",
-  "writes exact relation metadata and only the delimited cyclic interfaces": "compiles with tsc",
-};
-
 const suite = process.env.LTX_NODE_SUITE ?? "unit";
-const escaped = Object.keys(REPOSITORY_TESTS).map((name) =>
-  name.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&"),
-);
 
 export default defineConfig({
   resolve: {
@@ -52,6 +41,5 @@ export default defineConfig({
     include: [`tests/${suite}/**/*.test.ts`],
     pool: "forks",
     setupFiles: ["./tests/support/sandbox_preload.ts"],
-    testNamePattern: new RegExp(`^(?!.*(?:${escaped.join("|")})).*$`, "u"),
   },
 });
