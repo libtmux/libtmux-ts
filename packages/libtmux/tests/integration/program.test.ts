@@ -933,7 +933,7 @@ describe("program runs", () => {
         const probing = new AbortController();
         const reading = server.spawn(["sleep", "30"], { signal: probing.signal });
         probing.abort(new Error("stop during the version check"));
-        await expect(reading).rejects.toMatchObject({
+        expect(await reading.catch((error: unknown) => error)).toMatchObject({
           cause: probing.signal.reason,
           delivery: "not_started",
           kind: "cancelled",
@@ -952,7 +952,7 @@ describe("program runs", () => {
           tmuxBin: fixture.tmuxExecutable,
         });
         const starting = observed.spawn(["sleep", "30"], { signal: late.signal });
-        await expect(starting).rejects.toMatchObject({
+        expect(await starting.catch((error: unknown) => error)).toMatchObject({
           delivery: "indeterminate",
           kind: "cancelled",
         });
