@@ -63,6 +63,17 @@ The text and structured responses use the same native values. (#276)
 MCP tools reject unknown argument names before running a call. Tool discovery
 and batched reads advertise the same strict input schemas. (#302)
 
+`wait_for_text` explains how to retry after a polling timeout. Omit
+`cursor` when the result contains `null`. Pass a cursor string to resume
+a live wait. Discovery now describes both modes. (#441)
+
+**Breaking.** The output schema drops `no_stream`, an outcome the tool
+never returned.
+
+Before: Generated clients could include a `no_stream` case.
+
+After: Regenerate the client or remove that case.
+
 `search_panes` documents its session filter and how to read a pane in a
 particular window. (#314)
 
