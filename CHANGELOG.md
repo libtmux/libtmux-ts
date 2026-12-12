@@ -152,6 +152,9 @@ even when its old session stays open. (#457)
 The Linux test harness waits for an exiting tmux process before it releases
 its fixture directory. (#342)
 
+The package check waits for the analyzer child to start before testing
+that a timeout closes both output pipes. (#501)
+
 The Linux test suite distinguishes an exited child awaiting collection from a
 live process and verifies its cleanup. (#328)
 
