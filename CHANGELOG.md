@@ -48,6 +48,10 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+`tmuxCatalogue("3.8a")` and `Server.capabilities()` now identify the
+[tmux 3.8a release](https://github.com/tmux/tmux/releases/tag/3.8a).
+CI tests 3.3a and 3.8a on pull requests. (#425)
+
 Linux test fixtures now finish cleanup when another worker has already
 removed the same run’s empty owner escrow. (#412)
 

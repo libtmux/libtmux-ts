@@ -176,6 +176,7 @@ describe("tmux capabilities", () => {
     expect(floor.commands["switch-mode"]).toBeUndefined();
     expect(recent.commands["switch-mode"]?.since).toBe("3.8");
     expect(Object.isFrozen(recent.options["remain-on-exit"]?.choices)).toBe(true);
+    expect(tmuxCatalogue("3.8a").release).toBe("3.8a");
     expect(tmuxCatalogue("next-3.8").release).toBe("3.7c");
     expect(() => tmuxCatalogue("3.2")).toThrow(RangeError);
   });
