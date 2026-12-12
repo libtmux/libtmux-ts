@@ -7,7 +7,7 @@ import { scalarText, privatePath, resolveWorkspace } from "./documents.ts";
 import { CliError, colorEnabled, emitJson, OperationOutput, styled, write } from "./output.ts";
 import type { Request } from "./parser.ts";
 import { processRun, tokenize } from "./process.ts";
-import { requireSupportedTmux, requireSupportedTmuxp } from "./supported.ts";
+import { requireSupportedTmuxp } from "./supported.ts";
 
 function tty(context: CLIContext): boolean {
   return Boolean((context.stdin as { isTTY?: boolean }).isTTY);
@@ -122,7 +122,7 @@ export async function shell(request: Request, context: CLIContext): Promise<numb
         ? { socketName: request.values.socket_name }
         : {}),
   });
-  await requireSupportedTmux(selected, context);
+  await selected.probeVersion(context.signal ? { signal: context.signal } : {});
   const args = [
     python,
     "-u",

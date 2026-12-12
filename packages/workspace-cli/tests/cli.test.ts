@@ -503,13 +503,13 @@ test("load logging records preflight errors and honors the selected severity", a
   ).toBe(true);
 });
 
-async function oldTmuxRig() {
+async function oldTmuxRig(name = "tmux") {
   const bin = join(root, "bin");
   await mkdir(bin);
   const log = join(root, "tmux.log");
-  const config: OldTmuxConfig = { log };
+  const config: OldTmuxConfig = { log, name };
   const tmux = await writeBunProgram(
-    join(bin, "tmux"),
+    join(bin, name),
     new URL("./fixtures/old_tmux.ts", import.meta.url),
     config,
   );
@@ -531,8 +531,8 @@ async function oldTmuxRig() {
   };
 }
 
-test("an extension load refuses a tmux below 3.3a before Python starts it", async () => {
-  const rig = await oldTmuxRig();
+test("an extension refuses an old tmux even when its executable name contains a space", async () => {
+  const rig = await oldTmuxRig("my tmux");
   await writeFile(
     join(root, "ext.json"),
     JSON.stringify({ session_name: "ext", windows: [{}], plugins: ["demo.Plugin"] }),
