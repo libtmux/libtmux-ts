@@ -495,6 +495,12 @@ describe("program runs", () => {
         expect(streamed).not.toContain("libtmux-ran-");
         await expect(unstarted.wait()).rejects.toBeInstanceOf(ProgramStartError);
         await expect(unstarted.wait()).rejects.toMatchObject({ reason: "not-found" });
+
+        const reader = unstarted.stream();
+        expect((await reader.next()).value).toContain("ltx-no-such-program");
+        const failure = reader.next().catch((error: unknown) => error);
+        await reader.return();
+        expect(await failure).toBe(ended);
       });
     },
     40_000,
@@ -928,6 +934,108 @@ describe("program runs", () => {
       });
     },
     40_000,
+  );
+
+  for (const method of ["stream", "streamBytes"] as const) {
+    testProgram(
+      `return interrupts idle ${method} reads and throw stops a second reader`,
+      async () => {
+        await withServer(async (server) => {
+          await using program = await server.spawn(["cat"], { stream: true });
+          const iterator = program[method]({ signal: AbortSignal.timeout(5_000) });
+          await using other = program[method]({ signal: AbortSignal.timeout(10_000) });
+          const echo = other.next();
+          const disposed = program[method]({ signal: AbortSignal.timeout(5_000) });
+          const last = disposed.next();
+          await disposed[Symbol.asyncDispose]();
+          expect((await last).done).toBe(true);
+          const done = { done: true, value: undefined } as const;
+          expect(await Promise.all([iterator.next(), iterator.next(), iterator.return()])).toEqual([
+            done,
+            done,
+            done,
+          ]);
+          await program.pane.sendKeys("x", { enter: false });
+          expect((await echo).value).toEqual(
+            method === "stream" ? "x" : new TextEncoder().encode("x"),
+          );
+          const reason = new Error("stop reading");
+          const read = other.next();
+          const thrown = other.throw(reason).catch((error: unknown) => error);
+          expect(await read).toEqual(done);
+          expect(await thrown).toBe(reason);
+        });
+      },
+      30_000,
+    );
+  }
+
+  testProgram(
+    "return waits for the program's in-flight exit check to finish",
+    async () => {
+      await withServer(async (_server, directory, fixture) => {
+        const log = join(directory, "commands");
+        const tmux = fixture.tmuxExecutable;
+        const tmuxBin = await writeTmuxProxy(join(directory, "tmux-exit"), { tmux });
+        const status = "pane_dead_status";
+        let cancelled: unknown;
+        const server = new Server({
+          environment: fixture.controllerEnvironment,
+          socketPath: fixture.socketPath,
+          tmuxBin,
+          onInvocation({ commands, error }) {
+            if (commands.flat().some((arg) => arg.includes(status))) cancelled = error;
+          },
+        });
+        await using program = await server.spawn(["sh", "-c", "echo ready; exec cat"], {
+          stream: true,
+        });
+        await writeFile(log, "");
+        await writeTmuxProxy(tmuxBin, {
+          tmux,
+          log,
+          rules: [{ when: status, sleepSeconds: 15, passThrough: true }],
+        });
+        try {
+          const iterator = program.stream({ signal: AbortSignal.timeout(10_000) });
+          expect((await iterator.next()).value).toContain("ready");
+          const started = async () => (await readFile(log, "utf8")).includes(status);
+          expect(await eventually(started, Boolean, 5_000)).toBe(true);
+          await iterator.return();
+          expect(cancelled).toMatchObject({ kind: "cancelled" });
+        } finally {
+          await writeTmuxProxy(tmuxBin, { tmux });
+        }
+      });
+    },
+    30_000,
+  );
+
+  testProgram(
+    "return and abort interrupt reads with more output already on disk",
+    async () => {
+      await withServer(async (server) => {
+        await using program = await server.spawn(["head", "-c", "140000", "/dev/zero"], {
+          stream: true,
+        });
+        await program.wait();
+        const bytes = program.streamBytes();
+        expect((await bytes.next()).done).toBe(false);
+        const next = bytes.next();
+        await bytes.return();
+        expect((await next).done).toBe(true);
+
+        const controller = new AbortController();
+        const text = program.stream({ signal: controller.signal });
+        expect((await text.next()).done).toBe(false);
+        controller.abort(new Error("stop"));
+        await expect(text.next()).rejects.toMatchObject({
+          cause: controller.signal.reason,
+          kind: "cancelled",
+        });
+      });
+    },
+    30_000,
   );
 
   testProgram(

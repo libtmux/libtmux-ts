@@ -230,6 +230,14 @@ value. (#172)
 
 ### Fixed
 
+- `Server.watch` and `ConnectedServer.subscribe` let callers end a pending
+  read with `return()`, `throw()` or async disposal. Closing an unread watch
+  detaches its client. Closing a subscription leaves its siblings open. (#430)
+
+- `Program.stream` and `Program.streamBytes` close a pending reader without
+  waiting for the next write. Aborting a reader also stops it between chunks
+  when the output file still has data. (#430)
+
 - `Server.run` and `Server.spawn` search the program's working directory when
   `PATH` is empty or ends in an empty component. (#332)
 

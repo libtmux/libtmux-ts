@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createEventStream } from "../../src/_internal/control/stream.js";
 import { parsePaneId } from "../../src/_internal/runtime/ids.js";
 import { TmuxTransportError } from "../../src/errors.js";
 import { ActivityJournal, type TmuxInvocationReport } from "../../src/index.js";
@@ -133,34 +134,17 @@ test("classifies cancellation by actual delivery and evicts by encoded byte size
 });
 
 test("closing a subscription preserves its last reported queue loss", async () => {
-  let closeSource: () => void = () => {};
-  const stopped = new Promise<void>((resolve) => {
-    closeSource = resolve;
-  });
-  const stream: import("../../src/types.js").TmuxEventStream = {
-    dropped: 3,
-    async ready() {},
-    async armTextMatch() {
-      return Promise.reject(new Error("unused"));
-    },
-    async close() {
-      closeSource();
-    },
-    async [Symbol.asyncDispose]() {},
-    async find() {
-      return undefined;
-    },
-    [Symbol.asyncIterator]() {
-      return {
-        async next() {
-          await stopped;
-          return { done: true, value: undefined };
-        },
-      };
-    },
-  };
+  const sink = createEventStream(() => Promise.resolve(), 1, undefined, 1);
   const journal = new ActivityJournal({ source: "terminal" });
-  const result = journal.consume(stream);
+  const result = journal.consume(sink.stream);
+  for (let i = 0; i < 3; i++) {
+    sink.push({
+      kind: "output",
+      paneId: parsePaneId("%1"),
+      data: "ab",
+      bytes: Uint8Array.of(97, 98),
+    });
+  }
   await journal.close();
   await result;
   expect(journal.read().entries).toMatchObject([

@@ -6,6 +6,7 @@ import type {
   TmuxEvent,
   TmuxEventStream as PublicEventStream,
 } from "../../types.js";
+import { interruptible } from "../interruptible.js";
 import { parsePaneId } from "../runtime/ids.js";
 import { timerDuration } from "../timing.js";
 import { PaneTextMatch } from "./text_match.js";
@@ -128,7 +129,7 @@ class BufferedEventStream implements PublicEventStream {
    */
   #ended: "closed" | "finished" | undefined;
   #failure: Error | undefined;
-  #iterated = false;
+  #reader: symbol | undefined;
   #pending: (() => void) | undefined;
 
   constructor(
@@ -245,9 +246,18 @@ class BufferedEventStream implements PublicEventStream {
     pending?.();
   }
 
-  async *[Symbol.asyncIterator](): AsyncIterator<TmuxEvent> {
-    if (this.#iterated) throw new Error("a tmux event stream can only be iterated once");
-    this.#iterated = true;
+  [Symbol.asyncIterator](): AsyncGenerator<TmuxEvent, void, undefined> {
+    const reader = Symbol("event stream reader");
+    return interruptible(this.#read(reader), () => {
+      this.#reader ??= reader;
+      if (this.#reader === reader) return this.close();
+    });
+  }
+
+  async *#read(reader: symbol): AsyncGenerator<TmuxEvent, void, undefined> {
+    if (this.#reader !== undefined)
+      throw new Error("a tmux event stream can only be iterated once");
+    this.#reader = reader;
     try {
       for (;;) {
         while (this.#buffer.size > 0) yield this.#buffer.shift()!;
