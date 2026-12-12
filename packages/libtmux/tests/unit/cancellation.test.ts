@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFile, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -9,6 +9,7 @@ import {
 } from "../../src/_internal/test/testkit.js";
 import { NodeSpawnTransport } from "../../src/_internal/transport/node_spawn_transport.js";
 import { TmuxTransportError } from "../../src/_internal/transport/types.js";
+import { waitForMarker } from "../support/converge.js";
 
 const ignoreSigtermFixture = fileURLToPath(
   new URL("../fixtures/ignore_sigterm.mjs", import.meta.url),
@@ -22,32 +23,6 @@ const detachedHolderEnvironment = Object.freeze({
   ...process.env,
   BUN_FEATURE_FLAG_NO_ORPHANS: "0",
 });
-
-/**
- * Wait for a marker to carry usable content, not merely to exist.
- *
- * Both fixtures write their markers with `writeFileSync`, which creates the
- * file before the bytes land. Waiting only for existence therefore reads zero
- * bytes often enough to matter on a loaded runner, and a PID that was about to
- * be valid gets rejected as "holder PID is invalid" — which is how this file
- * failed in CI rather than through any of the timing bounds it asserts.
- */
-async function waitForMarker(
-  path: string,
-  isComplete: (content: string) => boolean = (content) => content.length > 0,
-  // A marker that is coming arrives in a few polls; the cap is here to fail one
-  // that is never coming, so it has to outlast a loaded machine's node startup.
-  attempts = 400,
-): Promise<string> {
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
-    // eslint-disable-next-line no-await-in-loop -- one poll at a time, by design.
-    const content = await readFile(path, "utf8").catch(() => undefined);
-    if (content !== undefined && isComplete(content)) return content;
-    // eslint-disable-next-line no-await-in-loop -- the interval between polls is the point.
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-  throw new Error(`marker at ${path} never carried usable content`);
-}
 
 async function readHolderIdentity(path: string): Promise<ProcessIdentity> {
   const rawPid = (await waitForMarker(path, (content) => holderPid.test(content.trim()))).trim();

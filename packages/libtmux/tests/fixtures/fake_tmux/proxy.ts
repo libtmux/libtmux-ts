@@ -5,6 +5,8 @@ import { execProgram } from "../../support/bun_program.js";
 export interface ProxyRule {
   /** A regular expression tested against the arguments joined by spaces. */
   readonly when: string;
+  /** Record only matching invocations, before the delay. */
+  readonly log?: string;
   readonly stderr?: string;
   readonly exit?: number;
   /** Apply this rule only after the test creates the file. */
@@ -35,6 +37,7 @@ export default async function proxy(config: ProxyConfig, argv: readonly string[]
       new RegExp(candidate.when, "u").test(line),
   );
   if (rule !== undefined) {
+    if (rule.log !== undefined) appendFileSync(rule.log, `${line}\n`);
     if (rule.linkSocketTo !== undefined) {
       const index = argv.findIndex((argument) => argument.startsWith("-S"));
       const flag = argv[index];
