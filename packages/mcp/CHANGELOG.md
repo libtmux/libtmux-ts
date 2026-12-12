@@ -84,6 +84,10 @@ waiting for a cleanup process to exit. (#439)
 backward. If the pane dies while a timed-out command still owns a staged
 script, cleanup checks pane liveness on its usual cadence. (#327)
 
+`wait_for_text`, `capture_since` and `read_program` keep their time limits
+when the system clock changes. Search, input echo suppression and idle pane
+expiry also measure elapsed time. (#445)
+
 `get_server_info` returns `libraryFeatures` and `libraryWorkarounds` in text
 and structured results. The version, daemon PID and counts come from one
 snapshot. `tools/list` and `tmux://capabilities` describe the configured MCP
