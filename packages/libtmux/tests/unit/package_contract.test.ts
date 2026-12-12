@@ -90,7 +90,7 @@ const expectedDevDependencies = {
   knip: "6.54.0",
   oxfmt: "0.82.0",
   oxlint: "1.94.0",
-  "oxlint-tsgolint": "7.0.2008",
+  "oxlint-tsgolint": "7.0.2009",
   typescript: "7.0.2",
   // The oldest TypeScript a consumer may hold. Aliased rather than a second
   // `typescript` entry because `test:install` compiles its fixture with both:
@@ -104,8 +104,7 @@ const expectedDevDependencies = {
 
 const tsRoot = new URL("../..", import.meta.url);
 const tsRootPath = fileURLToPath(tsRoot);
-const bunTlsCompatibility: BunConnectionOptions = { key: [{ pem: "test key" }] };
-void bunTlsCompatibility;
+const _bunTlsCompatibility: BunConnectionOptions = { key: [{ pem: "test key" }] };
 
 const canonicalNumber = /^(?:0|[1-9][0-9]*)$/u;
 const semverIdentifier = /^[0-9A-Za-z-]+$/u;
