@@ -114,65 +114,34 @@ command. To read what happens next, [choose a pane observation](packages/libtmux
 
 ## Find sessions, windows and panes
 
-### [`Server.snapshot`][ref-server-snapshot]: read the server once
+### [`Selection.where`][ref-selection-where]: find a session by its windows
 
-`new Server()` reaches the server your own `tmux` command does. A snapshot
-reads it once, then answers every query without another tmux call:
+[`Server.snapshot`][ref-server-snapshot] reads the server once. The resulting
+[`Selection`][ref-selection] answers queries locally. Here, `some` matches a
+session if at least one of its windows has a name starting with `log`.
 
 ```ts
 import { Server } from "libtmux";
 
-const server = new Server();
-const snapshot = await server.snapshot();
+await Server.withPrivate(async (server) => {
+  const session = await server.newSession({ name: "api" });
+  await session.newWindow({ name: "logs" });
 
-const editors = snapshot.panes.where({ currentCommand: "vim" });
-console.log(editors.count(), editors.at(0)?.session?.name);
-```
-
-### [`Selection.where`][ref-selection-where]: criteria as data
-
-[`.where()`][ref-selection-where] takes declarative, serializable criteria;
-[`.filter()`][ref-selection-filter] takes an ordinary predicate. They are
-[never overloaded into each other](packages/libtmux/README.md#find-sessions-windows-and-panes).
-
-```ts
-// Equality, string operators, AND/OR/NOT, and regular expressions as data.
-snapshot.sessions.where({
-  AND: [
-    { name: { startsWith: "prod" } },
-    { windows: { some: { name: { regex: { pattern: "^log", flags: "" } } } } },
-  ],
+  const snapshot = await server.snapshot();
+  const matches = snapshot.sessions.where({
+    windows: { some: { name: { startsWith: "log" } } },
+  });
+  console.log(matches.one().name);
+  // api
 });
-
-// Quantifiers over relations: some / every / none, and is / isNot.
-snapshot.windows.where({ session: { is: { name: "work" } } });
-
-// Case-insensitive when you ask for it.
-snapshot.sessions.where({ name: { contains: "API", mode: "insensitive" } });
 ```
 
-More: [every field and operator](packages/libtmux/docs/criteria.md).
+Use [`filter`][ref-selection-filter] for a predicate. To save criteria for later,
+[`encodeWhereDocument`][ref-encodewheredocument] records the model with the
+query and [`decodeWhereDocument`][ref-decodewheredocument] validates it on read.
 
-### [`Selection`][ref-selection]: immutable, ordered, iterable
-
-It is not an `Array`:
-
-```ts
-selection.length;
-selection.at(-1);
-selection.toArray();
-[...selection];
-
-selection.one({ name: "work" }); // throws NoMatchError / MultipleMatchesError
-selection.oneOrUndefined({ name: "work" });
-selection.exists({ name: "work" });
-```
-
-### [`encodeWhereDocument`][ref-encodewheredocument]: store a query
-
-Criteria are data. `encodeWhereDocument` writes a model-tagged query;
-[`decodeWhereDocument`][ref-decodewheredocument] validates one read from a
-config file, MCP call, or CLI.
+See [query examples](packages/libtmux/README.md#find-sessions-windows-and-panes)
+and the [field and operator reference](packages/libtmux/docs/criteria.md).
 
 ## Refresh an object
 
@@ -185,17 +154,14 @@ it on stays as it was. [`Session`][ref-session] and [`Pane`][ref-pane] have it t
 ```ts
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-refresh" });
-try {
+await Server.withPrivate(async (server) => {
   await server.newSession({ name: "work", windowName: "editor" });
   const window = (await server.snapshot()).windows.one({ name: "editor" });
 
   await window.rename("build");
   console.log(window.name, (await window.refreshed()).name);
   // editor build
-} finally {
-  await server.kill();
-}
+});
 ```
 
 ## Type into a pane
@@ -209,8 +175,7 @@ has the keys. Wait for the first line containing `hello` with a deadline.
 ```ts
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-pane" });
-try {
+await Server.withPrivate(async (server) => {
   const session = await server.newSession({ name: "work" });
   const pane = await session.windows.one().split({ shellCommand: "cat" });
   await pane.resize({ height: 5 });
@@ -219,9 +184,7 @@ try {
   const line = await pane.waitForText("hello", { timeoutMs: 5_000 });
   console.log(line, (await pane.refreshed()).height);
   // hello 5
-} finally {
-  await server.kill();
-}
+});
 ```
 
 More: [options and hooks](packages/libtmux/README.md#options-and-hooks), from
@@ -239,21 +202,15 @@ final snapshot:
 ```ts
 import { Server } from "libtmux";
 
-const server = new Server({ socketName: "libtmux-batch" });
-try {
+await Server.withPrivate(async (server) => {
   const session = await server.newSession({ name: "work" });
   const [editor, logs] = await server.batch([
     session.plan.newWindow({ name: "editor" }),
     session.plan.newWindow({ name: "logs" }),
   ]);
-  const [pane] = await server.batch([editor.plan.split()]);
-
-  await pane.sendKeys("echo hello");
   console.log(editor.name, logs.name);
   // editor logs
-} finally {
-  await server.kill();
-}
+});
 ```
 
 [`pipeline`][ref-server-pipeline] runs raw tmux arguments the same way, one
@@ -270,67 +227,42 @@ tmux announces it. This worker echoes a lowercase request in uppercase.
 <!-- runs: examples/watch/watch-window.ts -->
 
 ```ts
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Server } from "libtmux";
 
-const directory = await mkdtemp(join(tmpdir(), "ltx-watch-example-"));
-const server = new Server({
-  socketPath: join(directory, "s"),
-  configFile: "/dev/null",
-  environment: { ...process.env, SHELL: "/bin/sh" },
-});
-try {
+await Server.withPrivate(async (server) => {
   const session = await server.newSession({ name: "work" });
-  const events = server.watch({ target: session.id });
+  const events = server.watch({
+    target: session.id,
+    signal: AbortSignal.timeout(5_000),
+  });
   try {
     await events.ready();
-
     const worker = await session.newWindow({
       name: "build",
       shellCommand: "exec awk '{ print toupper($0); fflush() }'",
     });
     const pane = worker.panes.one();
-    let opened = false;
     let output = "";
-    let reply: string | undefined;
-    const deadline = setTimeout(() => void events.close(), 5_000);
-    try {
-      for await (const event of events) {
-        if (
-          !opened &&
-          event.kind === "window-add" &&
-          event.windowId === worker.id
-        ) {
-          opened = true;
-          console.log(event.kind);
-          await pane.sendKeys("ready", { literal: true });
-        } else if (
-          opened &&
-          event.kind === "output" &&
-          event.paneId === pane.id
-        ) {
-          output += event.data;
-          reply = /^READY(?=\r?\n)/mu.exec(output)?.[0];
-          if (reply !== undefined) break;
-        }
+    for await (const event of events) {
+      if (event.kind === "window-add" && event.windowId === worker.id) {
+        console.log(event.kind);
+        await pane.sendKeys("ready", { literal: true });
       }
-    } finally {
-      clearTimeout(deadline);
+      if (event.kind !== "output" || event.paneId !== pane.id) continue;
+      output += event.data;
+      const reply = /^READY(?=\r?\n)/mu.exec(output)?.[0];
+      if (reply !== undefined) {
+        console.log(reply);
+        return;
+      }
     }
-    if (!opened) throw new Error("The worker window did not open");
-    if (reply === undefined) throw new Error("The worker did not answer");
-    console.log(reply);
-    // window-add
-    // READY
+    throw new Error("The worker did not answer");
   } finally {
     await events.close();
   }
-} finally {
-  if (await server.isAlive()) await server.kill();
-  await rm(directory, { recursive: true, force: true });
-}
+});
+// window-add
+// READY
 ```
 
 - Needs tmux 3.7 or newer.
@@ -361,44 +293,8 @@ of tmux.
 [Documentation][core-docs] ·
 [API reference][ref-reference] ·
 [npm](https://www.npmjs.com/package/libtmux) ·
-[Changelog](packages/libtmux/CHANGELOG.md)
-
-With npm:
-
-```console
-$ npm install libtmux
-```
-
-With pnpm:
-
-```console
-$ pnpm add libtmux
-```
-
-With Yarn:
-
-```console
-$ yarn add libtmux
-```
-
-With Bun:
-
-```console
-$ bun add libtmux
-```
-
-```ts
-import { Server } from "libtmux";
-
-await Server.withPrivate(async (server) => {
-  const session = await server.newSession({ name: "work" });
-  const editor = await session.newWindow({ name: "editor" });
-  await editor.split();
-
-  await editor.panes.at(0)?.sendKeys("echo hello");
-  const lines = await editor.panes.at(0)?.capture();
-});
-```
+[Changelog](packages/libtmux/CHANGELOG.md) ·
+[Quickstart](#quickstart)
 
 Read next: [Snapshots](packages/libtmux/README.md#read-what-tmux-holds) ·
 [Querying](packages/libtmux/README.md#find-sessions-windows-and-panes) ·
@@ -506,14 +402,15 @@ import { applyWorkspace } from "@libtmux/workspace";
 import { Server } from "libtmux";
 
 await Server.withPrivate(async (server) => {
-  const devPane = { shell_command: "bun dev", focus: true };
-  await applyWorkspace(server, {
+  const session = await applyWorkspace(server, {
     session_name: "api",
     windows: [
-      { window_name: "editor", panes: ["vim", "git status"] },
-      { window_name: "server", panes: [devPane] },
+      { window_name: "editor", panes: ["cat"] },
+      { window_name: "server", panes: ["cat", "cat"] },
     ],
   });
+  console.log(session.name, session.windows.length);
+  // api 2
 });
 ```
 

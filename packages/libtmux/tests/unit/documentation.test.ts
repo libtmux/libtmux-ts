@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import {
+  fencedBlocks,
   readGuideDocuments,
   readGuideExamples,
   splitForExecution,
@@ -27,6 +28,18 @@ async function guideText(): Promise<string> {
 }
 
 describe("Guide coverage", () => {
+  test("recipes avoid killing a server selected by socket name", async () => {
+    const readme = await readFile(new URL("../../../../README.md", import.meta.url), "utf8");
+    const examples = [
+      ...fencedBlocks(readme, (line) => `root README.md:${String(line)}`),
+      ...(await readGuideExamples()),
+    ];
+    const shared = examples.filter(
+      ({ code }) => /\bsocketName\s*:/u.test(code) && /\bserver\.kill\(/u.test(code),
+    );
+    expect(shared.map(({ origin }) => origin)).toEqual([]);
+  });
+
   test("shows every operation in a TypeScript example", async () => {
     const blocks = (await readGuideExamples()).map(({ code }) => code).join("\n");
 

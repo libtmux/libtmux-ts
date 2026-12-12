@@ -73,6 +73,10 @@ packed tarballs. (#274)
   Packing requires a nonempty core changelog section for the tagged version.
   (#306)
 
+README examples that stop a server now use private sockets. The API examples
+for `Server.watch` and `Server.connect` create and close their own windows.
+(#227)
+
 The pane-output example test waits for its control client to attach before the
 writer emits the marker. (#291)
 

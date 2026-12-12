@@ -430,26 +430,13 @@ async function checkServerVersion(runtime: RuntimeContext): Promise<DaemonGuard>
  * printed, or {@link Server.pipeline}, which runs several in order and is not
  * atomic.
  *
- * Save this complete program as `server.ts`. With Bun 1.4.2 or newer,
- * tmux 3.3a or newer, and `libtmux` installed, run `bun run server.ts`.
- * It creates and stops a private tmux server. A failed operation or cleanup
- * exits with an error; a cleanup error names the retained socket directory.
+ * Save as `server.ts` and run `bun server.ts` with tmux 3.3a or newer.
  *
  * ```ts
  * import { strict as assert } from "node:assert";
- * import { mkdtemp, readdir, rm } from "node:fs/promises";
- * import { tmpdir } from "node:os";
- * import { join } from "node:path";
  * import { Server } from "libtmux";
  *
- * const directory = await mkdtemp(join(tmpdir(), "ltx-example-"));
- * const server = new Server({
- *   socketPath: join(directory, "tmux.sock"),
- *   configFile: "/dev/null",
- *   timeoutMs: 5_000,
- * });
- * const failures: unknown[] = [];
- * try {
+ * await Server.withPrivate(async (server) => {
  *   assert.equal(await server.hasSession("work"), false);
  *   const session = await server.newSession({
  *     name: "work",
@@ -462,23 +449,7 @@ async function checkServerVersion(runtime: RuntimeContext): Promise<DaemonGuard>
  *   assert.equal(snapshot.windows.count(), 1);
  *   assert.equal(snapshot.panes.count(), 1);
  *   console.log("work: 1 session, 1 window, 1 pane");
- * } catch (error) {
- *   failures.push(error);
- * } finally {
- *   try {
- *     if ((await readdir(directory)).includes("tmux.sock")) {
- *       await server.kill();
- *     }
- *     await rm(directory, { recursive: true });
- *   } catch (error) {
- *     failures.push(
- *       new Error(`Cleanup failed; inspect ${directory}`, { cause: error }),
- *     );
- *   }
- * }
- * if (failures.length > 0) {
- *   throw new AggregateError(failures, "Example failed");
- * }
+ * });
  * ```
  *
  * @throws TypeError if both `socketName` and `socketPath` are given.
@@ -695,10 +666,17 @@ export class Server {
    * affects client listings, attachment state, hooks, and related policy.
    *
    * ```ts
-   * await using events = server.watch();
-   * for await (const event of events) {
-   *   if (event.kind === "window-add") console.log(event.windowId);
-   * }
+   * import { ownWindow } from "libtmux";
+   *
+   * await using events = server.watch({ target: session.id });
+   * await events.ready();
+   * await using build = await ownWindow(session, { name: "build" });
+   * const opened = await events.find(
+   *   (e) => e.kind === "window-add" && e.windowId === build.value.id,
+   *   { timeoutMs: 2_000 },
+   * );
+   * if (!opened) throw new Error("No window-add for build");
+   * console.log(opened.kind);
    * ```
    *
    * Requires a daemon of tmux 3.7 or newer: earlier servers can crash or hang
@@ -738,12 +716,17 @@ export class Server {
    * {@link watch} until it closes.
    *
    * ```ts
-   * await using live = await server.connect();
-   * for await (const event of live.subscribe()) {
-   *   if (event.kind === "window-add") {
-   *     console.log((await live.snapshot()).windows.count());
-   *   }
-   * }
+   * import { ownWindow } from "libtmux";
+   *
+   * await using live = await server.connect({ target: session.id });
+   * await using events = live.subscribe();
+   * await using build = await ownWindow(session, { name: "build" });
+   * const opened = await events.find(
+   *   (e) => e.kind === "window-add" && e.windowId === build.value.id,
+   *   { timeoutMs: 2_000 },
+   * );
+   * if (!opened) throw new Error("No window-add for build");
+   * console.log((await live.snapshot()).windows.count());
    * ```
    *
    * Requires a daemon of tmux 3.7 or newer, and rejects with
@@ -831,26 +814,13 @@ export class Server {
    * {@link snapshot} and read `sessions`, `windows`, `panes`, and `clients`
    * off it, which is both cheaper and consistent.
    *
-   * Save this complete program as `sessions.ts`. With Bun 1.4.2 or newer,
-   * tmux 3.3a or newer, and `libtmux` installed, run `bun run sessions.ts`.
-   * It creates and stops a private tmux server. A failed operation or cleanup
-   * exits with an error; a cleanup error names the retained socket directory.
+   * Save as `sessions.ts` and run `bun sessions.ts` with tmux 3.3a or newer.
    *
    * ```ts
    * import { strict as assert } from "node:assert";
-   * import { mkdtemp, readdir, rm } from "node:fs/promises";
-   * import { tmpdir } from "node:os";
-   * import { join } from "node:path";
    * import { Server, NoMatchError } from "libtmux";
    *
-   * const directory = await mkdtemp(join(tmpdir(), "ltx-example-"));
-   * const server = new Server({
-   *   socketPath: join(directory, "tmux.sock"),
-   *   configFile: "/dev/null",
-   *   timeoutMs: 5_000,
-   * });
-   * const failures: unknown[] = [];
-   * try {
+   * await Server.withPrivate(async (server) => {
    *   await server.newSession({ name: "prod-api", shellCommand: "cat" });
    *   await server.newSession({ name: "dev-api", shellCommand: "cat" });
    *   const sessions = await server.sessions();
@@ -873,23 +843,7 @@ export class Server {
    *     if (!(error instanceof NoMatchError)) throw error;
    *     console.log("missing:", error.code);
    *   }
-   * } catch (error) {
-   *   failures.push(error);
-   * } finally {
-   *   try {
-   *     if ((await readdir(directory)).includes("tmux.sock")) {
-   *       await server.kill();
-   *     }
-   *     await rm(directory, { recursive: true });
-   *   } catch (error) {
-   *     failures.push(
-   *       new Error(`Cleanup failed; inspect ${directory}`, { cause: error }),
-   *     );
-   *   }
-   * }
-   * if (failures.length > 0) {
-   *   throw new AggregateError(failures, "Example failed");
-   * }
+   * });
    * ```
    */
   async sessions(): Promise<Selection<Session>> {
@@ -899,26 +853,13 @@ export class Server {
   /**
    * Every window on the server, including each placement of a linked window.
    *
-   * Save this complete program as `windows.ts`. With Bun 1.4.2 or newer,
-   * tmux 3.3a or newer, and `libtmux` installed, run `bun run windows.ts`.
-   * It creates and stops a private tmux server. A failed operation or cleanup
-   * exits with an error; a cleanup error names the retained socket directory.
+   * Save as `windows.ts` and run `bun windows.ts` with tmux 3.3a or newer.
    *
    * ```ts
    * import { strict as assert } from "node:assert";
-   * import { mkdtemp, readdir, rm } from "node:fs/promises";
-   * import { tmpdir } from "node:os";
-   * import { join } from "node:path";
    * import { Server, MultipleMatchesError } from "libtmux";
    *
-   * const directory = await mkdtemp(join(tmpdir(), "ltx-example-"));
-   * const server = new Server({
-   *   socketPath: join(directory, "tmux.sock"),
-   *   configFile: "/dev/null",
-   *   timeoutMs: 5_000,
-   * });
-   * const failures: unknown[] = [];
-   * try {
+   * await Server.withPrivate(async (server) => {
    *   const session = await server.newSession({
    *     name: "home",
    *     windowName: "editor",
@@ -955,23 +896,7 @@ export class Server {
    *       .sort()
    *       .join(", "),
    *   );
-   * } catch (error) {
-   *   failures.push(error);
-   * } finally {
-   *   try {
-   *     if ((await readdir(directory)).includes("tmux.sock")) {
-   *       await server.kill();
-   *     }
-   *     await rm(directory, { recursive: true });
-   *   } catch (error) {
-   *     failures.push(
-   *       new Error(`Cleanup failed; inspect ${directory}`, { cause: error }),
-   *     );
-   *   }
-   * }
-   * if (failures.length > 0) {
-   *   throw new AggregateError(failures, "Example failed");
-   * }
+   * });
    * ```
    */
   async windows(): Promise<Selection<Window>> {
@@ -981,26 +906,13 @@ export class Server {
   /**
    * Every pane on the server.
    *
-   * Save this complete program as `panes.ts`. With Bun 1.4.2 or newer,
-   * tmux 3.3a or newer, and `libtmux` installed, run `bun run panes.ts`.
-   * It creates and stops a private tmux server. A failed operation or cleanup
-   * exits with an error; a cleanup error names the retained socket directory.
+   * Save as `panes.ts` and run `bun panes.ts` with tmux 3.3a or newer.
    *
    * ```ts
    * import { strict as assert } from "node:assert";
-   * import { mkdtemp, readdir, rm } from "node:fs/promises";
-   * import { tmpdir } from "node:os";
-   * import { join } from "node:path";
    * import { Server, PaneDirection } from "libtmux";
    *
-   * const directory = await mkdtemp(join(tmpdir(), "ltx-example-"));
-   * const server = new Server({
-   *   socketPath: join(directory, "tmux.sock"),
-   *   configFile: "/dev/null",
-   *   timeoutMs: 5_000,
-   * });
-   * const failures: unknown[] = [];
-   * try {
+   * await Server.withPrivate(async (server) => {
    *   const session = await server.newSession({
    *     name: "work",
    *     windowName: "editor",
@@ -1021,23 +933,7 @@ export class Server {
    *     assert.equal(item.window?.name, "editor");
    *     console.log("location:", item.session?.name, item.window?.name);
    *   }
-   * } catch (error) {
-   *   failures.push(error);
-   * } finally {
-   *   try {
-   *     if ((await readdir(directory)).includes("tmux.sock")) {
-   *       await server.kill();
-   *     }
-   *     await rm(directory, { recursive: true });
-   *   } catch (error) {
-   *     failures.push(
-   *       new Error(`Cleanup failed; inspect ${directory}`, { cause: error }),
-   *     );
-   *   }
-   * }
-   * if (failures.length > 0) {
-   *   throw new AggregateError(failures, "Example failed");
-   * }
+   * });
    * ```
    */
   async panes(): Promise<Selection<Pane>> {
@@ -1536,26 +1432,14 @@ export class Server {
   /**
    * Create a detached session and resolve it as a handle.
    *
-   * Save this complete program as `new-session.ts`. With Bun 1.4.2 or newer,
-   * tmux 3.3a or newer, and `libtmux` installed, run `bun run new-session.ts`.
-   * It creates and stops a private tmux server. A failed operation or cleanup
-   * exits with an error; a cleanup error names the retained socket directory.
+   * Save as `new-session.ts` and run `bun new-session.ts` with tmux 3.3a or newer.
    *
    * ```ts
    * import { strict as assert } from "node:assert";
-   * import { mkdtemp, readdir, rm } from "node:fs/promises";
-   * import { tmpdir } from "node:os";
-   * import { join } from "node:path";
    * import { Server } from "libtmux";
    *
-   * const directory = await mkdtemp(join(tmpdir(), "ltx-example-"));
-   * const server = new Server({
-   *   socketPath: join(directory, "tmux.sock"),
-   *   configFile: "/dev/null",
-   *   timeoutMs: 5_000,
-   * });
-   * const failures: unknown[] = [];
-   * try {
+   * await Server.withPrivate(async (server) => {
+   *   const directory = process.cwd();
    *   const session = await server.newSession({
    *     name: "work",
    *     windowName: "editor",
@@ -1581,23 +1465,7 @@ export class Server {
    *       .sort()
    *       .join(", "),
    *   );
-   * } catch (error) {
-   *   failures.push(error);
-   * } finally {
-   *   try {
-   *     if ((await readdir(directory)).includes("tmux.sock")) {
-   *       await server.kill();
-   *     }
-   *     await rm(directory, { recursive: true });
-   *   } catch (error) {
-   *     failures.push(
-   *       new Error(`Cleanup failed; inspect ${directory}`, { cause: error }),
-   *     );
-   *   }
-   * }
-   * if (failures.length > 0) {
-   *   throw new AggregateError(failures, "Example failed");
-   * }
+   * });
    * ```
    */
   newSession(options?: NewSessionOptions): Promise<Session> {
