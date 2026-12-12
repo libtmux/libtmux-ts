@@ -4,7 +4,7 @@
  * scenarios (S1-S6 from the echo contract) live in `echo_contract.test.ts`;
  * this is the inner loop for the logic those scenarios exercise end to end.
  */
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import type { Pane } from "libtmux";
 import {
   liveEcho,
@@ -64,6 +64,21 @@ test("noteKeyDispatch tracks literal fallback text and clears on submit", () => 
   const after = liveEcho(pane, identity);
   expect(after.pending).toBe("");
   expect(after.recent).toEqual(["echo MARKER"]);
+});
+
+test("submitted lines stop masking output after ten elapsed seconds", () => {
+  const pane = freshPane();
+  const elapsed = spyOn(performance, "now").mockReturnValue(0);
+  try {
+    noteKeyDispatch(pane, identity, "echo one", true);
+    noteLiteralWrite(pane, identity, "echo two", true);
+    expect(liveEcho(pane, identity).recent).toEqual(["echo one", "echo two\n"]);
+
+    elapsed.mockReturnValue(10_001);
+    expect(liveEcho(pane, identity).recent).toEqual([]);
+  } finally {
+    elapsed.mockRestore();
+  }
 });
 
 test("BSpace erases exactly, including overflow into an earlier call's text", () => {

@@ -17,7 +17,7 @@ export type LiveTail = Pick<PaneTail, "changed" | "cursor" | "cursorProblem" | "
 /** A buffer fed by the hub's shared link, with an idle clock for its readers. */
 export class ManagedTail implements LiveTail {
   readonly #buffer: PaneTail;
-  #lastRead = Date.now();
+  #lastRead = performance.now();
   #waiting = 0;
   #retired: RetiredTailReason | undefined;
 
@@ -48,7 +48,7 @@ export class ManagedTail implements LiveTail {
   }
 
   async changed(timeoutMs: number, signal?: AbortLike): Promise<PaneTailChange> {
-    this.#lastRead = Date.now();
+    this.#lastRead = performance.now();
     this.#waiting += 1;
     try {
       return await this.#buffer.changed(timeoutMs, signal);
@@ -62,7 +62,7 @@ export class ManagedTail implements LiveTail {
   }
 
   read(cursor?: string): PaneTailRead {
-    this.#lastRead = Date.now();
+    this.#lastRead = performance.now();
     return this.#buffer.read(cursor);
   }
 

@@ -26,7 +26,7 @@ export class SearchMatchBudget {
     maximum: number = SEARCH_MATCH_BYTES,
     maximumLines: number = SEARCH_MATCH_LINES,
     maximumMilliseconds: number = SEARCH_MATCH_MILLISECONDS,
-    now: () => number = Date.now,
+    now: () => number = () => performance.now(),
   ) {
     if (
       !Number.isSafeInteger(maximum) ||

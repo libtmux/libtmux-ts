@@ -211,7 +211,7 @@ export function noteKeyDispatch(
   enter: boolean,
 ): void {
   const state = stateFor(paneId, identity);
-  const now = Date.now();
+  const now = performance.now();
   applyEffect(state, classifyKey(keys), now);
   if (enter) endLine(state, now);
 }
@@ -224,7 +224,7 @@ export function noteLiteralWrite(
   enter: boolean,
 ): void {
   const state = stateFor(paneId, identity);
-  const now = Date.now();
+  const now = performance.now();
   const whole = text + (enter ? "\n" : "");
   state.pending += whole;
   state.pendingCaptured = false;
@@ -260,7 +260,7 @@ export function liveEchoRecords(
   if (state === undefined || state.identityKey !== identityKey(identity)) {
     return { pending: "", recent: [] };
   }
-  pruneRecent(state, Date.now());
+  pruneRecent(state, performance.now());
   return { pending: state.pending, recent: state.recent };
 }
 

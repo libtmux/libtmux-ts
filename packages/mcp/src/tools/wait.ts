@@ -264,8 +264,8 @@ async function waitForOutput(
   const identity = await readServerAuthority(context.tmux, options.signal);
   const recentSoFar = new Set<string>();
   const from = options.cursor ?? tail.cursor;
-  const deadline = Date.now() + options.timeoutMs;
-  let askedAlive = Date.now();
+  const deadline = performance.now() + options.timeoutMs;
+  let askedAlive = performance.now();
   // Whether a genuine push notification — not the first read after subscribe,
   // where a screen-at-entry replay is indistinguishable from fresh bytes by
   // timing alone — has arrived on this stream yet.
@@ -313,7 +313,7 @@ async function waitForOutput(
         streamFailure: null,
       };
     }
-    const remaining = deadline - Date.now();
+    const remaining = Math.ceil(deadline - performance.now());
     if (remaining <= 0) {
       // A dead pane and a quiet one look the same from the stream, and only one
       // of them is worth waiting on again.
@@ -358,13 +358,17 @@ async function waitForOutput(
       };
     }
     if (change === "changed") freshOutputSeen = true;
-    if (change === "changed" || change === "cancelled" || Date.now() - askedAlive < LIVENESS_MS) {
+    if (
+      change === "changed" ||
+      change === "cancelled" ||
+      performance.now() - askedAlive < LIVENESS_MS
+    ) {
       continue;
     }
 
     // Nothing arrived, and a pane that has died will never make anything
     // arrive. Waiting out the deadline reports the death long after it mattered.
-    askedAlive = Date.now();
+    askedAlive = performance.now();
     // eslint-disable-next-line no-await-in-loop -- only a wait hearing nothing pays this.
     if (!(await paneExists(context, pane, options.signal))) {
       const last = tail.read(from);
