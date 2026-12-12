@@ -16,12 +16,11 @@ import type { Session } from "./session.js";
 import type { Window } from "./window.js";
 
 /**
- * One client attached to a tmux server, as a handle rather than a copy of it.
+ * A client observed by {@link Server.clients}.
  *
- * Reached from {@link Server.clients}; the constructor throws. A client is the
- * shortest-lived thing here — it goes away when its terminal does — so
- * {@link Client.session} reports `undefined` once it has detached, and every
- * other read reflects the moment the handle was made.
+ * The session, window and pane belong to the snapshot that produced this
+ * handle. Detaching the client leaves those values intact. To see who
+ * is still attached, read {@link Server.clients} again.
  */
 // eslint-disable-next-line typescript/no-unsafe-declaration-merging -- CompleteFormatRow declaration merging exposes the frozen scalar snapshot on the nominal handle.
 export class Client {
@@ -40,7 +39,7 @@ export class Client {
   }
 
   /**
-   * The session this client is attached to, if it is still attached.
+   * The session this client was attached to when tmux reported it.
    *
    * ```ts
    * client.session?.name;
@@ -51,7 +50,7 @@ export class Client {
   }
 
   /**
-   * The window placement this client currently shows.
+   * The window placement this client showed in the snapshot.
    *
    * ```ts
    * client.window?.name;
@@ -62,7 +61,7 @@ export class Client {
   }
 
   /**
-   * The pane this client currently has active.
+   * The active pane this client showed in the snapshot.
    *
    * ```ts
    * client.pane?.id;
@@ -73,7 +72,9 @@ export class Client {
   }
 
   /**
-   * This client, read again at a new instant.
+   * Read the client with this name in a new snapshot.
+   *
+   * @throws LibTmuxError if the server no longer lists that client.
    *
    * ```ts
    * const later = await client.refreshed();

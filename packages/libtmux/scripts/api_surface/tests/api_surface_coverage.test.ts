@@ -50,6 +50,16 @@ test("class and interface examples remain available to all documentation gates",
   }
 });
 
+test("a lint directive preserves the class introduction but a separate comment does not", () => {
+  const source = (line: string) =>
+    classesOf(`/**\n * A frozen pane.\n */\n${line}\nexport class Pane {}`, "pane.ts")[0]?.prose;
+
+  expect(source("// eslint-disable-next-line typescript/no-unsafe-declaration-merging")).toBe(
+    "A frozen pane.",
+  );
+  expect(source("// Another declaration follows.")).toBe("");
+});
+
 test("a root type guard keeps the parameter and return type up to the function body", async () => {
   const root = await mkdtemp(join(tmpdir(), "ltx-api-guard-"));
   try {

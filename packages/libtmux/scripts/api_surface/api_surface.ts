@@ -132,6 +132,7 @@ function docAbove(
   index: number,
 ): { end: number; start: number } | undefined {
   let end = index - 1;
+  while (/^\s*\/\/\s*eslint-disable-next-line\b/u.test(lines[end] ?? "")) end -= 1;
   while (end >= 0 && (lines[end] ?? "").trim() === "") end -= 1;
   if (end < 0 || !(lines[end] ?? "").trimEnd().endsWith("*/")) return undefined;
   let start = end;
@@ -414,16 +415,6 @@ export function rootExportNames(index: string): readonly RootSpecifier[] {
   return names;
 }
 
-/** A doc comment above a line, stepping over directive comments such as eslint-disable. */
-function docAboveDirectives(
-  lines: readonly string[],
-  index: number,
-): { end: number; start: number } | undefined {
-  let at = index;
-  while ((lines[at - 1] ?? "").trim().startsWith("//")) at -= 1;
-  return docAbove(lines, at);
-}
-
 function moduleFile(from: string): string {
   return join("src", from.replace(/^\.\//u, "").replace(/\.js$/u, ".ts"));
 }
@@ -461,7 +452,7 @@ export async function readRootExports(root: string = packageRoot): Promise<reado
     for (const [index, line] of lines.entries()) {
       const match = rootDeclaration.exec(line);
       if ((match?.[2] ?? localAlias.exec(line)?.[1]) !== declaredName) continue;
-      const doc = docAboveDirectives(lines, index);
+      const doc = docAbove(lines, index);
       const block = doc === undefined ? [] : lines.slice(doc.start, doc.end + 1);
       // A one-line `/** … */` has no leader lines for `readDoc` to strip.
       const read =
