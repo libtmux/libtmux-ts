@@ -2642,6 +2642,18 @@ It checks the socket on each call. The result pairs `version` with its `source`,
 `"daemon"` for a live server or `"executable"` for the tmux that would start one.
 The probe leaves an empty socket alone.
 
+```ts
+import { Server } from "libtmux";
+
+await Server.withPrivate(async (server) => {
+  const before = await server.probeVersion();
+  console.log(before.source, before.version.raw); // executable and its version
+  await server.newSession({ name: "work" });
+  const after = await server.probeVersion();
+  console.log(after.source, after.version.raw); // daemon and its version
+});
+```
+
 - `raw` is tmux's own string, so a development form such as `next-3.8` survives
   the parsed fields.
 - Versions rank `next-X.Y` below `X.Y-rc`, below `X.Y`, below `X.Ya`, so a
