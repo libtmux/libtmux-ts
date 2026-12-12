@@ -195,6 +195,8 @@ export {
 } from "./pane_tail.js";
 
 export {
+  isServerGone,
+  isTmuxEndpointError,
   LibTmuxError,
   type LibTmuxErrorCode,
   MultipleMatchesError,
@@ -205,6 +207,7 @@ export {
   QueryValidationError,
   TmuxBatchError,
   TmuxCommandError,
+  type TmuxEndpointFailure,
   TmuxServerRestartedError,
   TmuxTransportError,
   type TmuxTransportErrorKind,

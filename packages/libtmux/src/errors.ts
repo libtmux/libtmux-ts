@@ -119,6 +119,9 @@ function formatQuery(query: Query): string {
     .join(", ");
 }
 
+/** What the tmux client established about the server during a failed invocation. */
+export type TmuxEndpointFailure = "absent" | "exited" | "unreachable";
+
 /**
  * What a failed `tmux` invocation reported, before it is turned into a message.
  *
@@ -128,7 +131,10 @@ function formatQuery(query: Query): string {
 export interface TmuxCommandFailureOptions extends ExceptionOptions {
   /** The full argument vector, without the connection flags. */
   readonly args: readonly string[];
+  readonly endpointFailure?: TmuxEndpointFailure;
   readonly exitCode: number;
+  /** The signal reported by the engine, if the process was interrupted. */
+  readonly signal?: string | null;
   readonly stderr: readonly string[];
   /** Whatever the command printed before it failed. */
   readonly stdout?: readonly string[];
@@ -271,6 +277,14 @@ export class TmuxTransportError extends LibTmuxError {
   readonly #stdout: Uint8Array;
   /** How far the command got before this failure. */
   readonly delivery: DeliveryStatus;
+  /**
+   * What a failed connection established about the socket.
+   *
+   * `"absent"` means no server was listening. A server that exited during
+   * the request reports `"exited"`. With `"unreachable"` the server's state
+   * is unknown. Other transport errors leave this field undefined.
+   */
+  readonly endpointFailure: TmuxEndpointFailure | undefined;
   /** Which part of reaching tmux failed. */
   readonly kind: TmuxTransportErrorKind;
   /**
@@ -288,6 +302,7 @@ export class TmuxTransportError extends LibTmuxError {
       ...(options.subcommand === undefined ? {} : { subcommand: options.subcommand }),
     });
     this.delivery = options.delivery;
+    this.endpointFailure = options.endpointFailure;
     this.kind = options.kind;
     this.signal = options.signal;
     this.#stderr = new Uint8Array(options.stderr ?? []);
@@ -313,6 +328,7 @@ export class TmuxTransportError extends LibTmuxError {
  */
 export interface TmuxTransportErrorOptions extends ExceptionOptions {
   readonly delivery: DeliveryStatus;
+  readonly endpointFailure?: TmuxEndpointFailure;
   readonly kind: TmuxTransportErrorKind;
   readonly signal?: string | null;
   readonly stderr?: Uint8Array;
@@ -642,7 +658,11 @@ export class TmuxCommandError extends LibTmuxError {
   static override readonly code: LibTmuxErrorCode = "TmuxCommandError";
 
   readonly args: readonly string[];
+  /** A connection failure established before adapting the command's output. */
+  readonly endpointFailure: TmuxEndpointFailure | undefined;
   readonly exitCode: number;
+  /** The signal that interrupted the command, or null for an ordinary exit. */
+  readonly signal: string | null;
   readonly stderr: readonly string[];
   /**
    * Whatever the command printed before it failed.
@@ -660,7 +680,9 @@ export class TmuxCommandError extends LibTmuxError {
       subcommand,
     });
     this.args = Object.freeze([...options.args]);
+    this.endpointFailure = options.endpointFailure;
     this.exitCode = options.exitCode;
+    this.signal = options.signal ?? null;
     this.stderr = Object.freeze([...options.stderr]);
     this.stdout = Object.freeze([...(options.stdout ?? [])]);
     this.target = options.target;
@@ -670,6 +692,58 @@ export class TmuxCommandError extends LibTmuxError {
   stderrIncludes(phrase: string): boolean {
     return this.stderr.some((line) => line.includes(phrase));
   }
+}
+
+/**
+ * Narrow a command or transport error to a known failure to reach the server.
+ *
+ * An empty socket permits a first session. An exit during a command or an
+ * inaccessible socket cannot establish whether that command ran.
+ *
+ * ```ts
+ * import { isTmuxEndpointError } from "libtmux";
+ * try {
+ *   await server.snapshot();
+ * } catch (error) {
+ *   if (!isTmuxEndpointError(error)) throw error;
+ *   console.log(error.endpointFailure, error.message);
+ * }
+ * ```
+ */
+export function isTmuxEndpointError(error: unknown): error is (
+  | TmuxTransportError
+  | TmuxCommandError
+) & {
+  readonly endpointFailure: TmuxEndpointFailure;
+} {
+  return (
+    (error instanceof TmuxTransportError || error instanceof TmuxCommandError) &&
+    error.endpointFailure !== undefined
+  );
+}
+
+/**
+ * Check whether tmux reported an empty socket or an exit during the command.
+ *
+ * A timeout or an inaccessible socket leaves the server's state unknown.
+ * Check `error.endpointFailure === "absent"` if only an empty socket
+ * permits the next operation.
+ *
+ * ```ts
+ * import { isServerGone } from "libtmux";
+ * try {
+ *   await server.snapshot();
+ * } catch (error) {
+ *   if (!isServerGone(error)) throw error;
+ *   console.log("The server stopped");
+ * }
+ * ```
+ */
+export function isServerGone(error: unknown): boolean {
+  return (
+    isTmuxEndpointError(error) &&
+    (error.endpointFailure === "absent" || error.endpointFailure === "exited")
+  );
 }
 
 /** @deprecated Use {@link LibTmuxError}. Exported in 0.1.x; no removal is scheduled. */

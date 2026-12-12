@@ -2343,6 +2343,7 @@ await Server.withPrivate(async (server) => {
     error.args; // the argument vector
     error.exitCode;
     error.stderr; // tmux's own lines
+    error.endpointFailure; // connection state, when tmux reported one
     error.target; // the -t target, when there was one
   }
 });
@@ -2370,6 +2371,13 @@ try {
 }
 ```
 
+- [`isTmuxEndpointError(error)`](docs/api.md#istmuxendpointerror) narrows
+  a caught value to a `TmuxTransportError` or `TmuxCommandError` with a
+  known `endpointFailure`. Its value can be
+  `"absent"` when no server is listening, `"exited"` when it exited during
+  the command, or `"unreachable"` when its state is unknown. Other failures
+  leave the field undefined. [`isServerGone(error)`](docs/api.md#isservergone)
+  accepts the first two cases. Only `"absent"` confirms an empty socket.
 - For a mutation, `"not_started"` confirms that retrying can be done without
   duplicating the command. A timeout after dispatch may be `"indeterminate"`
   because tmux could have applied the change.
