@@ -71,6 +71,9 @@ command or ignores its failure. (#511)
 - Full CI runs exercise the daemon refusal tests against tmux 3.2a in the
   supported floor lane. (#308)
 
+Workspace CLI tests allow time to attach to the last workspace and to
+reload a frozen session on a busy host. (#489)
+
 The workspace CLI test checks that a slow read still returns the ID of the
 session a Python extension built. (#483)
 
