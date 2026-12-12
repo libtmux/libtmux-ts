@@ -58,6 +58,17 @@ After: read those fields directly from the tool, for example
 `tool.outputSchema`. The capability metadata still carries the toolset,
 effects and input controls. The resource keeps the full row. (#436)
 
+When live observation is unavailable, `wait_for_text` polls the screen.
+Discovery and the guide now describe this fallback. A polling timeout tells
+you to omit `cursor` on retry. Passing `null` fails input validation.
+
+**Breaking.** The output schema no longer lists `no_stream`, an outcome
+the tool never returned.
+
+Before: generated clients could include a `no_stream` case.
+
+After: remove that case. Check for a null cursor before resuming a wait. (#440)
+
 `list_panes` and `get_pane_info` report pane geometry in window coordinates.
 The text and structured responses use the same native values. (#276)
 

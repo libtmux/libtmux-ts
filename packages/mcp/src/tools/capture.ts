@@ -1,17 +1,10 @@
-/**
- * Reading what panes show, and reading it again cheaply.
- *
- * `capture_pane` answers what is on screen now. `capture_since` answers what changed,
- * which is the question an agent asks repeatedly — and the one a re-capture
- * answers by charging for the whole screen every time. When live connections
- * are disabled, `capture_since` deliberately falls back to that bounded re-capture.
- */
+/** Read a rendered pane or follow new output from a live cursor. */
 
 import { z } from "zod";
 import { requireActive } from "../abort.js";
 import { requireLiveCursor, type ToolContext } from "../context.js";
 import { effectiveResultLines, MAX_RESULT_BYTES } from "../policy.js";
-import type { ToolRegistrar } from "../register.js";
+import { toolOffered, type ToolRegistrar } from "../register.js";
 import { boundText, fail, ok, renderBoundedText, tailBytes, tailLines } from "../results.js";
 import { paneCursorSchema, paneIdSchema } from "../schemas.js";
 import { isFailure, requirePane } from "../target_resolution.js";
@@ -21,6 +14,10 @@ const SEED_LINES = 100;
 
 export function registerCapture(mcp: ToolRegistrar, context: ToolContext): void {
   const live = context.policy.liveEnabled;
+  const canCapture = toolOffered(context.policy, "capture_pane");
+  const narrow = canCapture
+    ? "use capture_pane with a narrower range"
+    : "raise maxLines up to the server limit";
 
   mcp.registerTool(
     "capture_pane",
@@ -28,8 +25,8 @@ export function registerCapture(mcp: ToolRegistrar, context: ToolContext): void 
       description:
         "The text a pane is showing, or its scrollback. Negative `start` reaches " +
         "back into history (-100 is a hundred lines above the top of the screen)." +
-        (live
-          ? " For repeated reads of the same pane use capture_since instead — it returns only what is new."
+        (live && toolOffered(context.policy, "capture_since")
+          ? " For repeated reads on tmux 3.7 or newer, use capture_since with its returned cursor."
           : ""),
       inputSchema: {
         end: z
@@ -132,16 +129,13 @@ export function registerCapture(mcp: ToolRegistrar, context: ToolContext): void 
     "capture_since",
     {
       description: live
-        ? "What a pane has printed since you last looked. Call it once with no " +
-          "cursor to start watching and get the current screen; keep the cursor it " +
-          "returns and pass it back each time after that, and you are charged only " +
-          "for what is new. This is the tool for watching a build, a log, or a test " +
-          "run — not a capture_pane loop. Set waitMs to block until something " +
-          "arrives rather than returning empty. Reports the stream in the order it " +
-          "was written, so a program that draws by moving the cursor (a progress " +
-          "bar, a full-screen TUI) reads jumbled here — capture_pane renders those."
-        : "A bounded capture of what a pane is showing now. Live streaming is disabled, " +
-          "so this does not wait or return deltas; each call reads the current screen.",
+        ? "On tmux 3.7 or newer, omit cursor to read the screen. Pass the returned cursor " +
+          "to read new output in write order. Set waitMs to wait for more. " +
+          "Without a live stream, each call returns a bounded screen capture and a null cursor." +
+          (canCapture
+            ? " Use capture_pane for a rendered view of progress bars and full-screen programs."
+            : "")
+        : "Read the current screen. Live streaming is disabled. Each call returns immediately with a null cursor.",
       inputSchema: {
         cursor: paneCursorSchema
           .optional()
@@ -165,7 +159,7 @@ export function registerCapture(mcp: ToolRegistrar, context: ToolContext): void 
           .describe(
             live
               ? "Wait up to this long for new output before answering. Default 0."
-              : "Ignored while live streaming is disabled; effectiveTimeoutMs is 0.",
+              : "Ignored while live streaming is disabled. effectiveTimeoutMs is 0.",
           ),
       },
       outputSchema: {
@@ -220,19 +214,11 @@ export function registerCapture(mcp: ToolRegistrar, context: ToolContext): void 
       // deciding it on whether a tail happened to exist handed the second
       // caller the whole retained buffer and told it it had not been seeded.
       const seeding = cursor === undefined;
-      // The knob exists so an operator can stop this server opening control
-      // clients at all — a constrained host, a client limit, a shared tmux.
-      // run_shell_command and wait_for_text consult it; this opened one anyway, and
-      // then reported streaming:true, which is accurate and so useless for
-      // noticing. The capture fallback below is already written for this.
       const tail = context.policy.liveEnabled
         ? await context.hub.tail(sessionId, paneId, extra.signal)
         : undefined;
       requireActive(extra.signal);
 
-      // No control connection: answer with a capture rather than an error, and
-      // say so, so the caller knows the cursor it gets back is not a stream
-      // position it can trust for deltas.
       if (tail === undefined) {
         const limit = effectiveResultLines(context.policy, maxLines);
         const captured = await pane.captureBounded({
@@ -256,7 +242,7 @@ export function registerCapture(mcp: ToolRegistrar, context: ToolContext): void 
             streaming: false,
             text: bounded.text,
           },
-          renderBoundedText(bounded, "use capture_pane with a narrower range"),
+          renderBoundedText(bounded, narrow),
         );
       }
 
@@ -292,7 +278,7 @@ export function registerCapture(mcp: ToolRegistrar, context: ToolContext): void 
             streaming: true,
             text: bounded.text,
           },
-          `${renderBoundedText(bounded, "use capture_pane with a narrower range")}\n\n[watching ${paneId}; pass cursor=${seededCursor} next time]`,
+          `${renderBoundedText(bounded, narrow)}\n\n[watching ${paneId}; pass cursor=${seededCursor} next time]`,
         );
       }
 
@@ -325,7 +311,7 @@ export function registerCapture(mcp: ToolRegistrar, context: ToolContext): void 
       const missed =
         delta.missedBytes === 0
           ? ""
-          : `\n[${String(delta.missedBytes)} bytes scrolled past before this read; capture_pane for the whole screen]`;
+          : `\n[${String(delta.missedBytes)} bytes scrolled past before this read. Omit cursor for a fresh screen]`;
 
       return ok(
         {
