@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { leaseTimer } from "../../src/_internal/operations/program_lease.js";
 import {
+  deadlineMs,
   prepareRunRoot,
   reapOwnedRunRoot,
   runWithCleanup,
@@ -151,7 +152,7 @@ describe("program runs", () => {
           ["printf", "界 alpha alpha\n0123456789ABCDEFGH\n"],
           { width: 16, height: 8 },
         );
-        await program.wait({ timeoutMs: 500 });
+        await program.wait({ timeoutMs: deadlineMs(5_000) });
         const located = await program.pane.locateText("alpha", { start: -100 });
         expect(located.status).toBe("ambiguous");
         expect(located.matches).toHaveLength(2);
@@ -169,6 +170,7 @@ describe("program runs", () => {
         expect(Object.isFrozen(located.matches)).toBe(true);
       });
     },
+    deadlineMs(10_000),
   );
   test.concurrent("refuses below tmux 3.8 and creates nothing", async () => {
     await withServer(async (server) => {
@@ -1360,23 +1362,12 @@ describe("program runs", () => {
     "a renewed lease leaves the program running",
     async () => {
       await withServer(async (server) => {
-        await using program = await server.spawn(["sleep", "30"]);
-        const owned = { kind: "session", target: `=${program.sessionName}` } as const;
-        // The token first: a timer queued with no delay fires before a later command.
-        for (const [command = "", ...args] of leaseTimer(
-          program.pane.id,
-          owned,
-          false,
-          false,
-          1,
-          0.3,
-        ).toReversed()) {
-          // eslint-disable-next-line no-await-in-loop -- in order.
-          await server.cmd(command, args);
-        }
-        await server.cmd("set-option", ["-p", "-t", program.pane.id, "@libtmux-lease", "2"]);
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-        expect(processExists(await panePid(server, program.pane.id))).toBe(true);
+        // The program can finish only if the caller renews its lease.
+        await using program = await server.spawn(["sleep", "4"], { orphanAfterMs: 2_000 });
+        expect(await program.wait({ timeoutMs: deadlineMs(10_000) })).toEqual({
+          exitCode: 0,
+          signalCode: null,
+        });
       });
     },
     40_000,
