@@ -8,7 +8,7 @@
   "inputs": [
     {
       "path": "tests/types/stress.test.ts",
-      "sha256": "51acebf7751b2b1863ce526f21936221e2ba1d68bc124d86d237cf3f5be2ee04"
+      "sha256": "d5aca92bb36bcd950a1319be6203a676df2bbe1fe8da2e5180e4e476a0329a10"
     },
     {
       "path": "tests/types/tsconfig.performance.json",

@@ -9,11 +9,9 @@ import type {
 import type { CompleteFormatRow } from "../../src/_internal/codec/schemas.js";
 import type { Equal, Expect } from "./assert.js";
 
-const validSnapshotDestination: FormatFieldRecord["snapshotDestination"] = "raw-row";
-void validSnapshotDestination;
+const _validSnapshotDestination: FormatFieldRecord["snapshotDestination"] = "raw-row";
 // @ts-expect-error Snapshot destinations are a closed policy vocabulary.
-const invalidSnapshotDestination: FormatFieldRecord["snapshotDestination"] = "arbitrary";
-void invalidSnapshotDestination;
+const _invalidSnapshotDestination: FormatFieldRecord["snapshotDestination"] = "arbitrary";
 
 type _GeneratedFormatToken = Expect<Equal<(typeof FORMAT_FIELD_TOKENS)[number], FormatFieldName>>;
 // @ts-expect-error The generated format inventory is readonly.

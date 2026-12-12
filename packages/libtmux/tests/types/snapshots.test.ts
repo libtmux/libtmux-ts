@@ -77,13 +77,7 @@ const winlinkRef = createWinlinkRef({
 });
 const nextRecord = createGraphRecordRef(sourceId, 1);
 void createGraphSourceId("source");
-void sessionRef.id;
-void windowRef.id;
-void paneRef.id;
-void winlinkRef.windowIndex;
-void nextRecord.ordinal;
-void graph.records;
-void projection.members;
+type _RecordRefReturn = Expect<Equal<typeof nextRecord, GraphRecordRef>>;
 
 // @ts-expect-error Existing Window brands cannot be supplied as Session IDs.
 createLogicalRef({ connection, epoch, id: windowId, kind: "session" });
@@ -94,13 +88,11 @@ createWinlinkRef({ connection, epoch, sessionId: paneId, windowId, windowIndex: 
 // @ts-expect-error Existing Session brands cannot be supplied as Window IDs.
 createWinlinkRef({ connection, epoch, sessionId, windowId: sessionId, windowIndex: "1" });
 // @ts-expect-error Graph source identities are nominal.
-const plainSource: GraphSourceId = "source";
-void plainSource;
+const _plainSource: GraphSourceId = "source";
 // @ts-expect-error Graph record references are readonly.
 recordRef.ordinal = 2;
 // @ts-expect-error Graph record references are nominal, not matching plain records.
-const structuralRecord: GraphRecordRef = { ordinal: 0, source: sourceId };
-void structuralRecord;
+const _structuralRecord: GraphRecordRef = { ordinal: 0, source: sourceId };
 // @ts-expect-error Logical references are readonly.
 sessionRef.id = sessionId;
 // @ts-expect-error Winlink references are readonly.
@@ -193,7 +185,7 @@ if (adjacency.cardinality === "many") {
   adjacency.target = replacementOneTarget;
 }
 // @ts-expect-error NormalizedGraph is nominal rather than a structural placeholder.
-const structuralGraph: NormalizedGraph = {
+const _structuralGraph: NormalizedGraph = {
   capture: graph.capture,
   clients: graph.clients,
   panes: graph.panes,
@@ -203,16 +195,14 @@ const structuralGraph: NormalizedGraph = {
   windows: graph.windows,
   winlinks: graph.winlinks,
 };
-void structuralGraph;
 // @ts-expect-error SelectionProjection is nominal rather than a structural placeholder.
-const structuralProjection: SelectionProjection = {
+const _structuralProjection: SelectionProjection = {
   capture: projection.capture,
   entities: projection.entities,
   members: projection.members,
   records: projection.records,
   winlinks: projection.winlinks,
 };
-void structuralProjection;
 
 type _SerializedKeys = Expect<
   Equal<keyof SerializedLogicalRef, "connection" | "epoch" | "id" | "kind">

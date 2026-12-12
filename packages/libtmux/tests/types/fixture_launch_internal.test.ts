@@ -34,71 +34,67 @@ const base = {
 };
 const bootstrapArgv = ["/usr/bin/tmux", "-f", "/dev/null"] as const;
 
-void ({
+const _options = {
   launchExecutable: "/tmp/tmux-launch-wrapper",
   requestObserver: (_request: TestServerRequestSnapshot) => undefined,
   runRoot: "/tmp/run",
   tmuxExecutable: "/usr/bin/tmux",
-} satisfies TestServerOptions);
+} satisfies TestServerOptions;
 
-void ({ ...base, phase: "reserved" } satisfies FixtureRecord);
-void ({ ...base, bootstrapArgv, generation, phase: "launching" } satisfies FixtureRecord);
-void ({
+declare function acceptRecord(record: FixtureRecord): void;
+
+acceptRecord({ ...base, phase: "reserved" });
+acceptRecord({ ...base, bootstrapArgv, generation, phase: "launching" });
+acceptRecord({
   ...base,
   bootstrapArgv,
   daemon,
   generation,
   phase: "running",
   socketIdentity,
-} satisfies FixtureRecord);
+});
 
 // @ts-expect-error reserved records cannot carry launch generation authority.
-void ({ ...base, generation, phase: "reserved" } satisfies FixtureRecord);
+acceptRecord({ ...base, generation, phase: "reserved" });
 
 // @ts-expect-error reserved records cannot carry bootstrap argv authority.
-void ({ ...base, bootstrapArgv, phase: "reserved" } satisfies FixtureRecord);
+acceptRecord({ ...base, bootstrapArgv, phase: "reserved" });
 
 // @ts-expect-error reserved records cannot carry socket unlink authority.
-void ({ ...base, phase: "reserved", socketIdentity } satisfies FixtureRecord);
+acceptRecord({ ...base, phase: "reserved", socketIdentity });
 
 // @ts-expect-error reserved records cannot carry daemon authority.
-void ({ ...base, daemon, phase: "reserved" } satisfies FixtureRecord);
+acceptRecord({ ...base, daemon, phase: "reserved" });
 
 // @ts-expect-error launching records require the immutable generation.
-void ({ ...base, bootstrapArgv, phase: "launching" } satisfies FixtureRecord);
+acceptRecord({ ...base, bootstrapArgv, phase: "launching" });
 
 // @ts-expect-error launching records require the immutable bootstrap argv.
-void ({ ...base, generation, phase: "launching" } satisfies FixtureRecord);
+acceptRecord({ ...base, generation, phase: "launching" });
 
 // @ts-expect-error launching records cannot carry daemon authority.
-void ({ ...base, bootstrapArgv, daemon, generation, phase: "launching" } satisfies FixtureRecord);
+acceptRecord({ ...base, bootstrapArgv, daemon, generation, phase: "launching" });
 
-void ({
+acceptRecord({
   ...base,
   bootstrapArgv,
   generation,
   phase: "launching",
   // @ts-expect-error launching records cannot carry socket unlink authority.
   socketIdentity,
-} satisfies FixtureRecord);
+});
 
-void ({
-  ...base,
-  bootstrapArgv,
-  generation,
-  phase: "running",
-  socketIdentity,
-  // @ts-expect-error running records require daemon identity.
-} satisfies FixtureRecord);
+// @ts-expect-error running records require daemon identity.
+acceptRecord({ ...base, bootstrapArgv, generation, phase: "running", socketIdentity });
 
 // @ts-expect-error running records require socket identity.
-void ({ ...base, bootstrapArgv, daemon, generation, phase: "running" } satisfies FixtureRecord);
+acceptRecord({ ...base, bootstrapArgv, daemon, generation, phase: "running" });
 
 // @ts-expect-error running records require the immutable launch generation.
-void ({ ...base, bootstrapArgv, daemon, phase: "running", socketIdentity } satisfies FixtureRecord);
+acceptRecord({ ...base, bootstrapArgv, daemon, phase: "running", socketIdentity });
 
 // @ts-expect-error running records require the immutable bootstrap argv.
-void ({ ...base, daemon, generation, phase: "running", socketIdentity } satisfies FixtureRecord);
+acceptRecord({ ...base, daemon, generation, phase: "running", socketIdentity });
 
 void beginFixtureLaunch(capability, { bootstrapArgv, generation });
 void rollbackFixtureLaunchNotStarted(attempt);
@@ -144,7 +140,7 @@ void beginFixtureLaunch(capability, { bootstrapArgv, controller, generation });
 void beginFixtureLaunch(capability, { bootstrapArgv, generation, tmuxExecutable: "tmux" });
 
 // @ts-expect-error fixture v3 records do not persist the legacy executable field.
-void ({ ...base, phase: "reserved", tmuxExecutable: "tmux" } satisfies FixtureRecord);
+acceptRecord({ ...base, phase: "reserved", tmuxExecutable: "tmux" });
 
 // @ts-expect-error rollback requires the exact opaque launch-attempt capability.
 void rollbackFixtureLaunchNotStarted(capability);

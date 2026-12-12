@@ -114,10 +114,10 @@ type _RootDecodeDocument = Expect<
 type _RootEncodeDocument = Expect<
   Equal<typeof import("../../src/index.js").encodeWhereDocument, typeof encodeWhereDocument>
 >;
-declare const decodedPaneDocument: Extract<WhereDocumentV1, { readonly model: "pane" }>;
-void decodedPaneDocument.where.title;
+type DecodedPaneCriteria = Extract<WhereDocumentV1, { readonly model: "pane" }>["where"];
+type _Title = Expect<Equal<DecodedPaneCriteria["title"], PaneWhere["title"]>>;
 // @ts-expect-error Decoded documents expose criteria names, not wire names.
-void decodedPaneDocument.where.pane_title;
+type _WireTitle = DecodedPaneCriteria["pane_title"];
 type _Regex = Expect<
   Equal<RegexCriteriaData, { readonly flags: "" | "m" | "s" | "ms"; readonly pattern: string }>
 >;
@@ -575,9 +575,3 @@ windows.where({ index: "3" });
 panes.where({ panePid: "banana" });
 // @ts-expect-error a flag encodes to "0" or "1"; nothing else is a flag.
 panes.where({ active: "yes" });
-
-void sessionCriteria;
-void windowCriteria;
-void paneCriteria;
-void sessionDocument;
-void windowDocument;
