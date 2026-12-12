@@ -84,6 +84,32 @@ function endedBeforeMatch(name: string, cause?: TmuxCommandError): LibTmuxError 
   });
 }
 
+/**
+ * A second signal can remove a pending wake. Hold the channel while
+ * signalling so the unlock removes it with or without a previous wake.
+ */
+function channelLock(channel: string) {
+  return {
+    lock: [
+      ["wait-for", "-L", channel],
+      ["wait-for", "-S", channel],
+    ],
+    unlock: ["wait-for", "-U", channel],
+  } as const;
+}
+
+/** Once both clients stop, discard any pending signal on their private channel. */
+export async function clearWaitChannel(
+  runtime: RuntimeContext,
+  channel: string,
+  daemon?: DaemonGuard,
+): Promise<void> {
+  const { lock, unlock } = channelLock(channel);
+  await runCommands(runtime, [...lock, unlock], { daemon, timeoutMs: 1_000 }).catch(
+    () => undefined,
+  );
+}
+
 /** A command list signals the latch and installs its waiter in the same native queue turn. */
 export async function armNativeEvent(
   runtime: RuntimeContext,
@@ -95,16 +121,9 @@ export async function armNativeEvent(
   const channel = `libtmux-event-${randomUUID()}`;
   const { filter, timeoutMs } = options;
   const lifetime = checkShutdown && filter !== undefined ? `${channel}-lifetime` : undefined;
-  // A native flush clears ordinary channels as well as event waiters. Signal
-  // our locked channel so a successful unlock also removes it.
-  const lock =
-    lifetime === undefined
-      ? []
-      : [
-          ["wait-for", "-L", lifetime],
-          ["wait-for", "-S", lifetime],
-        ];
-  const unlock = lifetime === undefined ? undefined : ["wait-for", "-U", lifetime];
+  // A native flush clears ordinary channels as well as event waiters.
+  const guard = lifetime === undefined ? undefined : channelLock(lifetime);
+  const unlock = guard?.unlock;
   const receipt = lifetime === undefined ? undefined : uniqueUnknownCommand("event-delivered");
   const received = (stderr: readonly string[]): boolean =>
     receipt !== undefined && stderr.includes(`unknown command: ${receipt}`);
@@ -122,7 +141,7 @@ export async function armNativeEvent(
   const lines = runCommandsResult(
     runtime,
     [
-      ...lock,
+      ...(guard?.lock ?? []),
       ["wait-for", "-S", channel],
       ["wait-for", "-E", "-v", ...(filter === undefined ? [] : ["-F", filter]), "--", name],
       ...(unlock === undefined ? [] : [unlock]),
@@ -168,19 +187,7 @@ export async function armNativeEvent(
   } catch (error) {
     const firstError = failure ?? error;
     await close();
-    // Both clients have ended. A signal that arrived just before cancellation can
-    // still be waiting on the daemon, so consume it before returning.
-    await runCommands(
-      runtime,
-      [
-        ["wait-for", "-S", channel],
-        ["wait-for", channel],
-      ],
-      {
-        daemon,
-        timeoutMs: 1000,
-      },
-    ).catch(() => undefined);
+    await clearWaitChannel(runtime, channel, daemon);
     throw firstError;
   }
   return { lines, close };
