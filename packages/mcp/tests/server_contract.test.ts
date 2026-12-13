@@ -641,24 +641,49 @@ testControl(
         const beforeSession = before.sessions.find((session) => session.id === created.session.id);
         expect(beforeSession).toMatchObject({ attachedClients: 0, humanAttachedClients: 0 });
 
-        const waiting = client.callTool({
-          arguments: { paneId: created.paneId, patterns: ["NEVER-MATCHES-D2"], timeoutMs: 3_000 },
-          name: "wait_for_text",
-        });
-        // Let the control connection actually attach before reading its effect.
-        await new Promise((resolve) => setTimeout(resolve, 300));
+        const controller = new AbortController();
+        const waiting = client.callTool(
+          {
+            arguments: { paneId: created.paneId, patterns: ["NEVER-MATCHES-D2"], timeoutMs: 8_000 },
+            name: "wait_for_text",
+          },
+          undefined,
+          { signal: controller.signal },
+        );
+        try {
+          const deadline = performance.now() + 5_000;
+          let attached = "";
+          while (performance.now() < deadline) {
+            // eslint-disable-next-line no-await-in-loop -- poll tmux directly for control attachment.
+            const clients = await fixture.executeText([
+              "list-clients",
+              "-t",
+              created.session.id,
+              "-F",
+              "#{client_name}",
+            ]);
+            attached = clients.stdout.join("").trim();
+            if (attached !== "") break;
+            // eslint-disable-next-line no-await-in-loop -- pace attachment checks.
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          expect(attached).not.toBe("");
 
-        const during = structured<{
-          sessions: readonly {
-            attachedClients: number;
-            humanAttachedClients: number;
-            id: string;
-          }[];
-        }>(await client.callTool({ arguments: {}, name: "list_sessions" }));
-        const duringSession = during.sessions.find((session) => session.id === created.session.id);
-        expect(duringSession).toMatchObject({ attachedClients: 1, humanAttachedClients: 0 });
-
-        await waiting;
+          const during = structured<{
+            sessions: readonly {
+              attachedClients: number;
+              humanAttachedClients: number;
+              id: string;
+            }[];
+          }>(await client.callTool({ arguments: {}, name: "list_sessions" }));
+          const duringSession = during.sessions.find(
+            (session) => session.id === created.session.id,
+          );
+          expect(duringSession).toMatchObject({ attachedClients: 1, humanAttachedClients: 0 });
+        } finally {
+          controller.abort();
+          await waiting.catch(() => undefined);
+        }
       });
     });
   },
