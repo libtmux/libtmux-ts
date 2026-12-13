@@ -246,6 +246,30 @@ describe("server graph acquisition", () => {
     });
   }, 30_000);
 
+  test("daemonIdentity sees a restart without listing server objects", async () => {
+    await withRestartableServer(async ({ controller }) => {
+      const listed: string[] = [];
+      const server = new Server({
+        onInvocation: ({ commands }) => {
+          for (const [name] of commands) {
+            if (name?.startsWith("list-")) listed.push(name);
+          }
+        },
+        socketPath: controller.socketPath!,
+        tmuxBin: process.env.LIBTMUX_TMUX_BIN ?? "tmux",
+      });
+
+      const before = await server.daemonIdentity();
+      expect(before).toEqual((await controller.snapshot()).daemonIdentity);
+      await restartServer(controller, "after");
+      const after = await server.daemonIdentity();
+      expect(after).not.toEqual(before);
+      expect(after).toEqual((await controller.snapshot()).daemonIdentity);
+      expect(Object.isFrozen(after)).toBe(true);
+      expect(listed).toEqual([]);
+    });
+  }, 30_000);
+
   test("issues one listing per model regardless of topology", async () => {
     await withServer(async (server) => {
       for (const name of ["editor", "shell", "logs"]) {

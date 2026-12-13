@@ -325,6 +325,18 @@ before.sessions.length; // unchanged
 (await server.snapshot()).sessions.length; // includes "later"
 ```
 
+To check whether the same daemon still answers on this socket, compare
+the snapshot's pid and start time with [`server.daemonIdentity()`][ref-server-daemonidentity].
+This call reads both fields without listing any objects.
+
+```ts
+const { pid, startTime } = snapshot.daemonIdentity;
+const current = await server.daemonIdentity();
+if (current.pid !== pid || current.startTime !== startTime) {
+  console.log("tmux restarted");
+}
+```
+
 ### [`Server.sessions`][ref-server-sessions] and its siblings: one snapshot each
 
 [`windows()`][ref-server-windows], [`panes()`][ref-server-panes] and
@@ -2992,6 +3004,7 @@ MIT
 [ref-server-clients]: https://libtmux.org/en/ts/latest/reference/server-server-clients/
 [ref-server-cmd]: https://libtmux.org/en/ts/latest/reference/server-server-cmd/
 [ref-server-connect]: https://libtmux.org/en/ts/latest/reference/server-server-connect/
+[ref-server-daemonidentity]: https://libtmux.org/en/ts/latest/reference/server-server-daemonidentity/
 [ref-server-isalive]: https://libtmux.org/en/ts/latest/reference/server-server-isalive/
 [ref-server-newsession]: https://libtmux.org/en/ts/latest/reference/server-server-newsession/
 [ref-server-panes]: https://libtmux.org/en/ts/latest/reference/server-server-panes/
