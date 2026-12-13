@@ -185,6 +185,9 @@ versions with `libtmux/mise-tmux`. (#278)
 version refusal on older servers and executes programs on tmux 3.8 and newer.
 (#296)
 
+The workspace CLI test gives both loads time to finish before checking
+that the second load kept the added window and the other session. (#530)
+
 The CLI tests cover a successful workspace load that warns while its shell is
 still starting. (#300)
 
