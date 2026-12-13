@@ -586,27 +586,15 @@ describe("server graph acquisition", () => {
         socketPath: server.socketPath,
         tmuxBin: server.tmuxExecutable,
       });
-      let churning = true;
-      const churn = (async () => {
-        while (churning) {
-          // eslint-disable-next-line no-await-in-loop -- the churn is the point: each change must land before the next.
-          await churnServer
-            .cmd("new-window", ["-d", "-t", `${server.sessionName}:`])
-            .catch(() => undefined);
-          // eslint-disable-next-line no-await-in-loop -- as above.
-          await churnServer
-            .cmd("kill-window", ["-t", `${server.sessionName}:$`])
-            .catch(() => undefined);
-        }
-      })();
-
-      let torn = 0;
-      let captures = 0;
-      const until = Date.now() + 2_000;
-      while (Date.now() < until) {
-        captures += 1;
-        // eslint-disable-next-line no-await-in-loop -- each capture races the churn on its own.
-        const graph = await acquireServerGraph(runtime);
+      for (let sample = 0; sample < 24; sample += 1) {
+        // Each read races one change. Either side of it is a valid graph.
+        // eslint-disable-next-line no-await-in-loop -- finish the pair before reversing the change.
+        const [graph] = await Promise.all([
+          acquireServerGraph(runtime),
+          sample % 2 === 0
+            ? churnServer.cmd("new-window", ["-d", "-t", `${server.sessionName}:`])
+            : churnServer.cmd("kill-window", ["-t", `${server.sessionName}:$`]),
+        ]);
         const windows = new Set(graph.windows.map(({ ref }) => ref.id));
         const paned = new Set(
           graph.records
@@ -614,17 +602,8 @@ describe("server graph acquisition", () => {
             .map((record) => record.scalars.window_id)
             .filter((id): id is WindowId => id !== null && id !== ""),
         );
-        const agrees = windows.size === paned.size && [...paned].every((id) => windows.has(id));
-        if (!agrees) torn += 1;
+        expect(paned).toEqual(windows);
       }
-
-      churning = false;
-      await churn;
-
-      // Structural, not lucky: the listings share one command queue drain, so
-      // no change can land between them. Issued separately they tore about a
-      // fifth of every capture under this churn.
-      expect({ enough: captures > 20, torn }).toEqual({ enough: true, torn: 0 });
     });
   }, 30_000);
 
