@@ -3,7 +3,7 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { BunConnectionOptions } from "node:tls";
 import { fileURLToPath } from "node:url";
-import { makeTestDirectory } from "../../src/_internal/test/testkit.js";
+import { deadlineMs, makeTestDirectory } from "../../src/_internal/test/testkit.js";
 
 interface PackageManifest {
   author: string;
@@ -143,13 +143,15 @@ async function readJson<T>(relativePath: string): Promise<T> {
 }
 
 async function runBoundedCommand(command: readonly string[], cwd: string) {
+  const timeoutMs = deadlineMs(10_000);
+  const killAfterMs = deadlineMs(10_500);
   const child = Bun.spawn([...command], { cwd, stderr: "pipe", stdout: "pipe" });
   let deadlineReached = false;
   const terminate = setTimeout(() => {
     deadlineReached = true;
     child.kill("SIGTERM");
-  }, 10_000);
-  const kill = setTimeout(() => child.kill("SIGKILL"), 10_500);
+  }, timeoutMs);
+  const kill = setTimeout(() => child.kill("SIGKILL"), killAfterMs);
   try {
     const [exitCode, stdout, stderr] = await Promise.all([
       child.exited,
@@ -583,17 +585,11 @@ describe("package contract", () => {
     expect(lintFixture.files).toEqual(["../../support/bun-tooling.d.ts"]);
   });
 
-  test("proves the exact type-aware no-floating-promises diagnostic", async () => {
-    const process = Bun.spawn(["bun", "scripts/check-type-aware-lint.ts"], {
-      cwd: tsRootPath,
-      stderr: "pipe",
-      stdout: "pipe",
-    });
-    const [exitCode, stdout, stderr] = await Promise.all([
-      process.exited,
-      new Response(process.stdout).text(),
-      new Response(process.stderr).text(),
-    ]);
+  async function checkLintDiagnostic(): Promise<void> {
+    const { exitCode, stdout, stderr } = await runBoundedCommand(
+      ["bun", "scripts/check-type-aware-lint.ts"],
+      tsRootPath,
+    );
 
     expect(exitCode).toBe(0);
     expect(stderr).toBe("");
@@ -607,9 +603,15 @@ describe("package contract", () => {
     expect(harness).toContain('entry.severity !== "error"');
     expect(harness).toContain("fileURLToPath");
     expect(tsRootPath).not.toContain("%20");
-  });
+  }
 
-  test("emits self-contained public declarations", async () => {
+  test(
+    "proves the exact type-aware no-floating-promises diagnostic",
+    checkLintDiagnostic,
+    deadlineMs(12_500),
+  );
+
+  async function checkDeclarations(): Promise<void> {
     const temporary = await makeTestDirectory("ltx5-declarations-");
     const outputDirectory = join(temporary, "types");
     const configPath = join(temporary, "tsconfig.json");
@@ -840,5 +842,7 @@ void import("libtmux/_internal/codec/guard_codec.js");
     } finally {
       await rm(temporary, { force: true, recursive: true });
     }
-  }, 25_000);
+  }
+
+  test("emits self-contained public declarations", checkDeclarations, deadlineMs(25_000));
 });
