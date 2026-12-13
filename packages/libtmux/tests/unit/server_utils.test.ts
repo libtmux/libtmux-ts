@@ -176,6 +176,80 @@ describe("server utility requests", () => {
     expect(executions).toBe(0);
   });
 
+  test("a fresh probe checks the selected executable after a cached daemon exits", async () => {
+    const requests: TmuxInvocationRequest[] = [];
+    const engine = checkedEngine(
+      (request) => {
+        requests.push(request);
+        return Promise.resolve({
+          ...success(request),
+          stdout: new TextEncoder().encode("my tmux 3.3a\n"),
+        });
+      },
+      {
+        probe: (request) => {
+          requests.push(request);
+          if (requests.length === 1) return answerVersionProbe(request, "3.8");
+          return {
+            ...success(request),
+            exitCode: 1,
+            stderr: new TextEncoder().encode("no server running on /tmp/ltx-gone\n"),
+          };
+        },
+      },
+    );
+    const server = new Server({ engine, tmuxBin: "/bin/my tmux" });
+    expect((await server.version()).raw).toBe("3.8");
+    const controller = new AbortController();
+    expect(await server.probeVersion({ signal: controller.signal })).toMatchObject({
+      source: "executable",
+      version: { raw: "3.3a" },
+    });
+    expect(requests).toHaveLength(3);
+    expect(requests[1]?.globalArgs).toContain("-N");
+    expect(requests[2]?.globalArgs).toEqual(["-V"]);
+    expect(requests[2]?.executable).toBe("/bin/my tmux");
+    expect(requests[1]?.signal).toBe(controller.signal);
+    expect(requests[2]?.signal).toBe(controller.signal);
+    controller.abort();
+    await expect(server.probeVersion({ signal: controller.signal })).rejects.toMatchObject({
+      kind: "cancelled",
+      delivery: "not_started",
+    });
+    expect(requests).toHaveLength(3);
+  });
+
+  test("cancelling a daemon probe prevents the executable fallback", async () => {
+    const controller = new AbortController();
+    const reason = new Error("caller stopped probing");
+    const commands: string[] = [];
+    const engine = checkedEngine(
+      (request) => {
+        commands.push("executable");
+        return Promise.resolve(success(request));
+      },
+      {
+        probe: (request) => {
+          commands.push("daemon");
+          controller.abort(reason);
+          return {
+            ...success(request),
+            exitCode: 1,
+            stderr: new TextEncoder().encode("no server running on /tmp/ltx-gone\n"),
+          };
+        },
+      },
+    );
+    await expect(
+      new Server({ engine }).probeVersion({ signal: controller.signal }),
+    ).rejects.toMatchObject({
+      kind: "cancelled",
+      delivery: "not_started",
+      cause: reason,
+    });
+    expect(commands).toEqual(["daemon"]);
+  });
+
   test("layout version probes honor the daemon, engine and command controls", async () => {
     const probes: TmuxInvocationRequest[] = [];
     const engine = checkedEngine((request) => Promise.resolve(success(request)), {
@@ -204,6 +278,7 @@ describe("server utility requests", () => {
   test.each([
     "no server running on /tmp/ltx-absent/socket\n",
     "error connecting to /tmp/ltx-absent/socket (No such file or directory)\n",
+    "error connecting to /tmp/ltx-absent/socket (Connection refused)\n",
   ])("layout cold fallback retains the selected engine: %s", async (reason) => {
     const seen: string[] = [];
     const engine = checkedEngine(

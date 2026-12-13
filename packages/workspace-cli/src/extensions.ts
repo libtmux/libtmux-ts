@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 /* eslint-disable no-await-in-loop -- Import roots are validated before any builder runs. */
 import {
-  TmuxCommandError,
   VersionTooLowError,
   type DaemonIdentity,
   type Server,
@@ -16,7 +15,7 @@ import { privatePath, type Document } from "./documents.ts";
 import { expand, normalize, workspaceName } from "./normalize.ts";
 import { CliError, type OperationOutput, write } from "./output.ts";
 import { processRun } from "./process.ts";
-import { requireSupportedTmux, requireSupportedTmuxp } from "./supported.ts";
+import { requireSupportedTmuxp } from "./supported.ts";
 import { serverEnvironment, type LoadResult } from "./tmux.ts";
 
 export type ExtensionSpec = { data: Document; name: string };
@@ -177,25 +176,9 @@ function sameDaemon(left: DaemonIdentity, right: DaemonIdentity): boolean {
 }
 
 async function baseline(server: Server, context: CLIContext): Promise<ServerSnapshot | undefined> {
-  const signal = context.signal;
-  try {
-    await server.cmd("list-sessions", [], signal ? { signal } : {});
-  } catch (error) {
-    if (
-      error instanceof TmuxCommandError &&
-      error.exitCode === 1 &&
-      !error.stdout.length &&
-      error.stderr.length === 1 &&
-      /^(?:no server running on .+|error connecting to .+ \((?:No such file or directory|Connection refused)\))$/.test(
-        error.stderr[0]!,
-      )
-    ) {
-      await requireSupportedTmux(server, context);
-      return undefined;
-    }
-    throw error;
-  }
-  return server.snapshot(signal ? { signal } : {});
+  const options = context.signal ? { signal: context.signal } : {};
+  const { source } = await server.probeVersion(options);
+  return source === "daemon" ? server.snapshot(options) : undefined;
 }
 
 export async function buildExtension(

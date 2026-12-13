@@ -667,7 +667,7 @@ control-mode methods need tmux 3.7, each shows up in tmux as an attached
 client while it is open, and each refuses a server built with an `engine`.
 
 - Alive: [`Server.isAlive`](#serverisalive), [`Server.checkAlive`](#servercheckalive)
-- Version: [`Server.version`](#serverversion), [`Server.versionAtLeast`](#serverversionatleast), [`Server.formatSupport`](#serverformatsupport)
+- Version: [`Server.version`](#serverversion), [`Server.probeVersion`](#serverprobeversion), [`Server.versionAtLeast`](#serverversionatleast), [`Server.formatSupport`](#serverformatsupport)
 - Daemon: [`Server.daemonIdentity`](#serverdaemonidentity)
 - Built from: [`Server.socketName`](#serversocketname), [`Server.socketPath`](#serversocketpath),
   [`Server.configFile`](#serverconfigfile), [`Server.colors`](#servercolors), [`Server.tmuxBin`](#servertmuxbin)
@@ -807,7 +807,7 @@ await Server.withPrivate(async (server) => {
 
 @throws TypeError if both `socketName` and `socketPath` are given.
 
-[`withPrivate`](#serverwithprivate) · [`withConnection`](#serverwithconnection) · [`colors`](#servercolors) · [`configFile`](#serverconfigfile) · [`socketName`](#serversocketname) · [`socketPath`](#serversocketpath) · [`tmuxBin`](#servertmuxbin) · [`watch`](#serverwatch) · [`connect`](#serverconnect) · [`snapshot`](#serversnapshot) · [`sessions`](#serversessions) · [`windows`](#serverwindows) · [`panes`](#serverpanes) · [`daemonIdentity`](#serverdaemonidentity) · [`clients`](#serverclients) · [`showOptions`](#servershowoptions) · [`showResolvedOptions`](#servershowresolvedoptions) · [`setOption`](#serversetoption) · [`unsetOption`](#serverunsetoption) · [`saveBuffer`](#serversavebuffer) · [`showGlobalOptions`](#servershowglobaloptions) · [`setGlobalOption`](#serversetglobaloption) · [`unsetGlobalOption`](#serverunsetglobaloption) · [`armEvent`](#serverarmevent) · [`fireEvent`](#serverfireevent) · [`createFormatMonitor`](#servercreateformatmonitor) · [`showFormatMonitors`](#servershowformatmonitors) · [`showHooks`](#servershowhooks) · [`setHook`](#serversethook) · [`unsetHook`](#serverunsethook) · [`validateLayouts`](#servervalidatelayouts) · [`capabilities`](#servercapabilities) · [`version`](#serverversion) · [`versionAtLeast`](#serverversionatleast) · [`formatSupport`](#serverformatsupport) · [`showEnvironment`](#servershowenvironment) · [`getEnvironment`](#servergetenvironment) · [`setEnvironment`](#serversetenvironment) · [`unsetEnvironment`](#serverunsetenvironment) · [`removeEnvironment`](#serverremoveenvironment) · [`newSession`](#servernewsession) · [`kill`](#serverkill) · [`hasSession`](#serverhassession) · [`sourceFile`](#serversourcefile) · [`listCommands`](#serverlistcommands) · [`loadBuffer`](#serverloadbuffer) · [`setBuffer`](#serversetbuffer) · [`showBuffer`](#servershowbuffer) · [`showBufferBytes`](#servershowbufferbytes) · [`listBuffers`](#serverlistbuffers) · [`deleteBuffer`](#serverdeletebuffer) · [`runShell`](#serverrunshell) · [`spawn`](#serverspawn) · [`run`](#serverrun) · [`ifShell`](#serverifshell) · [`isAlive`](#serverisalive) · [`checkAlive`](#servercheckalive) · [`raiseIfDead`](#serverraiseifdead) · [`cmd`](#servercmd) · [`pipeline`](#serverpipeline) · [`batch`](#serverbatch)
+[`withPrivate`](#serverwithprivate) · [`withConnection`](#serverwithconnection) · [`colors`](#servercolors) · [`configFile`](#serverconfigfile) · [`socketName`](#serversocketname) · [`socketPath`](#serversocketpath) · [`tmuxBin`](#servertmuxbin) · [`watch`](#serverwatch) · [`connect`](#serverconnect) · [`snapshot`](#serversnapshot) · [`sessions`](#serversessions) · [`windows`](#serverwindows) · [`panes`](#serverpanes) · [`daemonIdentity`](#serverdaemonidentity) · [`clients`](#serverclients) · [`showOptions`](#servershowoptions) · [`showResolvedOptions`](#servershowresolvedoptions) · [`setOption`](#serversetoption) · [`unsetOption`](#serverunsetoption) · [`saveBuffer`](#serversavebuffer) · [`showGlobalOptions`](#servershowglobaloptions) · [`setGlobalOption`](#serversetglobaloption) · [`unsetGlobalOption`](#serverunsetglobaloption) · [`armEvent`](#serverarmevent) · [`fireEvent`](#serverfireevent) · [`createFormatMonitor`](#servercreateformatmonitor) · [`showFormatMonitors`](#servershowformatmonitors) · [`showHooks`](#servershowhooks) · [`setHook`](#serversethook) · [`unsetHook`](#serverunsethook) · [`validateLayouts`](#servervalidatelayouts) · [`capabilities`](#servercapabilities) · [`version`](#serverversion) · [`probeVersion`](#serverprobeversion) · [`versionAtLeast`](#serverversionatleast) · [`formatSupport`](#serverformatsupport) · [`showEnvironment`](#servershowenvironment) · [`getEnvironment`](#servergetenvironment) · [`setEnvironment`](#serversetenvironment) · [`unsetEnvironment`](#serverunsetenvironment) · [`removeEnvironment`](#serverremoveenvironment) · [`newSession`](#servernewsession) · [`kill`](#serverkill) · [`hasSession`](#serverhassession) · [`sourceFile`](#serversourcefile) · [`listCommands`](#serverlistcommands) · [`loadBuffer`](#serverloadbuffer) · [`setBuffer`](#serversetbuffer) · [`showBuffer`](#servershowbuffer) · [`showBufferBytes`](#servershowbufferbytes) · [`listBuffers`](#serverlistbuffers) · [`deleteBuffer`](#serverdeletebuffer) · [`runShell`](#serverrunshell) · [`spawn`](#serverspawn) · [`run`](#serverrun) · [`ifShell`](#serverifshell) · [`isAlive`](#serverisalive) · [`checkAlive`](#servercheckalive) · [`raiseIfDead`](#serverraiseifdead) · [`cmd`](#servercmd) · [`pipeline`](#serverpipeline) · [`batch`](#serverbatch)
 
 ### Properties
 
@@ -1569,6 +1569,23 @@ server's capabilities, so asking repeatedly costs nothing after the first.
 ```ts
 const version = await server.version();
 version.major; // 3
+```
+
+#### `Server.probeVersion`
+
+```ts
+probeVersion(options: SnapshotOptions = {}): Promise<TmuxVersionProbe>
+```
+
+Check which tmux a new session would use, without starting a server.
+
+Each call asks the daemon. If no server is listening, the configured
+executable reports its version with `-V`. Both must meet the library's
+minimum when selected. An inaccessible socket fails the probe.
+
+```ts
+const { source, version } = await server.probeVersion();
+console.log(source, version.raw);
 ```
 
 #### `Server.versionAtLeast`
@@ -5147,6 +5164,7 @@ described by its doc comment in the file named here.
 | `TmuxSessionsChangedEvent`      | interface | The set of sessions changed.                                                                                                                                                                           | `src/types.ts`            |
 | `TmuxUnknownEvent`              | interface | A notification this version of the package does not model.                                                                                                                                             | `src/types.ts`            |
 | `TmuxVersion`                   | interface | The tmux version a server is running.                                                                                                                                                                  | `src/types.ts`            |
+| `TmuxVersionProbe`              | interface | The version a new session would use, and which tmux reported it.                                                                                                                                       | `src/types.ts`            |
 | `TmuxWindowLifecycleEvent`      | interface | A window was added, closed, or linked into or out of a session.                                                                                                                                        | `src/types.ts`            |
 | `TmuxWindowPaneChangedEvent`    | interface | The active pane of a window changed.                                                                                                                                                                   | `src/types.ts`            |
 | `TmuxWindowRenamedEvent`        | interface | A window was renamed.                                                                                                                                                                                  | `src/types.ts`            |

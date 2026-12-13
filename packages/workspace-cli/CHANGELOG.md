@@ -41,6 +41,9 @@ Before: The selected interpreter needed `tmuxp==1.74.0`.
 After: Install `tmuxp==1.84.0` on Python 3.11 or newer and set
 `TMUX_WORKSPACE_PYTHON` to that interpreter.
 
+Python extension loads accept tmux 3.3a when the executable name contains
+a space. (#481)
+
 - `load` accepts implicit windows and unwrapped pane command mappings.
   `search` finds command text in those mappings and in before commands. (#335)
 

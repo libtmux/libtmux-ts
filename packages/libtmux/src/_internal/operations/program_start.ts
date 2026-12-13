@@ -26,14 +26,7 @@ import { lastObservedDaemon, type RuntimeContext } from "../runtime/context.js";
 import { requireOnServer } from "../runtime/live_handle.js";
 import { capabilitySince, hasCapability } from "../support/capabilities.js";
 import { acquireServerGraph } from "./acquire.js";
-import {
-  executableTmuxVersion,
-  isColdEndpoint,
-  isServerGone,
-  literalFormat,
-  runCommand,
-  runCommands,
-} from "./command.js";
+import { probeVersion, isServerGone, literalFormat, runCommand, runCommands } from "./command.js";
 import { detachedServerError, EXIT_UNATTACHED_FORMAT } from "./detached_session.js";
 import {
   cancelled,
@@ -471,14 +464,16 @@ async function confirmStarted(
 }
 
 /** Refuse a tmux below 3.8; on a cold socket, the executable that will start the server answers. */
-async function requireProgramRun(runtime: RuntimeContext, mayStart: boolean): Promise<void> {
-  const tmuxVersion = await runtime.capabilities.bind().then(
-    ({ tmuxVersion: daemon }) => daemon,
-    async (error: unknown) => {
-      if (!mayStart || !isColdEndpoint(error)) throw error;
-      return executableTmuxVersion(runtime);
-    },
-  );
+async function requireProgramRun(
+  runtime: RuntimeContext,
+  mayStart: boolean,
+  signal?: AbortLike,
+): Promise<void> {
+  const tmuxVersion =
+    runtime.capabilities.bound()?.tmuxVersion ??
+    (mayStart
+      ? (await probeVersion(runtime, signal === undefined ? {} : { signal })).version
+      : (await runtime.capabilities.bind(signal)).tmuxVersion);
   if (hasCapability("program-run", tmuxVersion)) return;
   throw new VersionTooLowError({
     criteriaName: "program run",
@@ -533,7 +528,7 @@ export async function spawnProgram(
   const placement = requireSpawn(argv, spawn);
   if (spawn.from !== undefined) requireOnServer(spawn.from, server, "from");
   if (isAborted(signal)) throw cancelled(signal, "the start was cancelled", "not_started");
-  await requireProgramRun(runtime, spawn.from === undefined);
+  await requireProgramRun(runtime, spawn.from === undefined, signal);
   // Set once the pane is read: a version check's cached answer can name a server that has
   // since exited, as one does when the last run removed its only session.
   const pin: DaemonPin = { daemon: undefined };

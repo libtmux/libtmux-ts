@@ -6,15 +6,24 @@ import {
   TmuxServerRestartedError,
   TmuxTransportError,
 } from "../../errors.js";
-import type { TmuxVersion } from "../../types.js";
+import type { TmuxVersionProbe } from "../../types.js";
 import { lastObservedDaemon, observeDaemonRefusal } from "../runtime/context.js";
 import type { RuntimeContext } from "../runtime/context.js";
-import { parseTmuxVersion } from "../runtime/tmux_version.js";
-import { executableProbe, executableVersion, requireCoreVersion } from "../support/versions.js";
+import {
+  executableProbe,
+  executableVersion,
+  probeDaemon,
+  requireCoreVersion,
+} from "../support/versions.js";
 import { reachesUnboundedCommand } from "../transport/bounded_transport.js";
 import { carriesTmuxId } from "../transport/daemon_guard.js";
 import type { CommandScheduling, RawCommandResult } from "../transport/types.js";
-import { adaptRawResult, prepareCommandRequest, prepareInvocationRequest } from "./request.js";
+import {
+  adaptRawResult,
+  connectionArguments,
+  prepareCommandRequest,
+  prepareInvocationRequest,
+} from "./request.js";
 
 /** Encode a literal for a tmux argument that expands formats. */
 export function literalFormat(value: string): string {
@@ -198,27 +207,30 @@ export async function runCommandsResult(
   return result;
 }
 
-/** The configured executable's own version: the tmux a command on a cold socket starts. */
-export async function executableTmuxVersion(
+/** Check the daemon or, only when the socket is empty, the executable that would start it. */
+export async function probeVersion(
   runtime: RuntimeContext,
   options: CommandOptions = {},
-): Promise<TmuxVersion> {
+): Promise<TmuxVersionProbe> {
   const timeoutMs =
     options.timeoutMs === undefined ? runtime.timeoutMs : (options.timeoutMs ?? undefined);
-  const own = executableVersion(
-    await runtime.transport.execute(
-      executableProbe({
-        environment: runtime.connection.environment,
-        executable: runtime.connection.executable,
-        globalArgs: [],
-        ...(options.signal === undefined ? {} : { signal: options.signal }),
-        ...(timeoutMs === undefined ? {} : { timeoutMs }),
-      }),
-    ),
-    runtime.connection.executable,
-  );
-  requireCoreVersion(own);
-  return parseTmuxVersion(own);
+  const endpoint = {
+    environment: runtime.connection.environment,
+    executable: runtime.connection.executable,
+    globalArgs: connectionArguments(runtime.connection),
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+  };
+  const outcome = await probeDaemon(runtime.transport, endpoint);
+  if (outcome.kind === "daemon") {
+    return Object.freeze({
+      source: "daemon",
+      version: requireCoreVersion(outcome.reading.rawVersion),
+    });
+  }
+  const result = await runtime.transport.execute(executableProbe(endpoint));
+  const version = requireCoreVersion(executableVersion(result, endpoint.executable));
+  return Object.freeze({ source: "executable", version });
 }
 
 function endpointFailureReason(error: unknown): string {

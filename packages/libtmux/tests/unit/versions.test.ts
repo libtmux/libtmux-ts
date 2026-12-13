@@ -243,6 +243,14 @@ describe("version probe", () => {
     expect(() =>
       interpretProbe(answer(probe, 1, "error connecting to /tmp/x (Permission denied)\n"), marker),
     ).toThrow(/cannot reach tmux: error connecting to/u);
+    const missing = "no server running on /tmp/x\n";
+    for (const failure of [
+      answer(probe, 2, missing),
+      answer(probe, 1, missing, "partial reply\n"),
+      { ...answer(probe, 1, missing), signal: "SIGTERM" },
+    ]) {
+      expect(() => interpretProbe(failure, marker)).toThrow(/cannot reach tmux/u);
+    }
     expect(() => interpretProbe(answer(probe, 0, "", "3.7\n"), marker)).toThrow(
       /cannot reach tmux/u,
     );

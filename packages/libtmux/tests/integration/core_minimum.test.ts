@@ -79,6 +79,7 @@ describe("a daemon below the core floor", () => {
       setBuffer: () => server.setBuffer("effect", "data"),
       snapshot: () => server.snapshot(),
       version: () => server.version(),
+      probeVersion: () => server.probeVersion(),
       watch: async () => {
         for await (const event of server.watch()) void event;
       },
@@ -113,6 +114,7 @@ describe("a daemon below the core floor", () => {
     const client = spawnSync("tmux", ["-V"], { env });
     expect(client.status).toBe(0);
 
+    await expect(server.probeVersion()).rejects.toBeInstanceOf(VersionTooLowError);
     await expect(server.newSession({ name: "effect" })).rejects.toBeInstanceOf(VersionTooLowError);
     expect(tmux(rejected!, socket, env, "list-sessions", "-F", "#{session_name}").out.trim()).toBe(
       "sentinel",
@@ -170,6 +172,19 @@ describe("a daemon below the core floor", () => {
 });
 
 describe("version check", () => {
+  test("probes the executable without starting a server, then detects a live daemon", async () => {
+    const { env, socket } = await endpoint();
+    const server = new Server({ environment: env, socketPath: socket, configFile: "/dev/null" });
+    const cold = await server.probeVersion();
+    expect(cold.source).toBe("executable");
+    await expect(server.version()).rejects.toThrow("cannot reach tmux");
+    expect(existsSync(socket)).toBe(false);
+
+    start("tmux", socket, env);
+    expect(await server.probeVersion()).toEqual({ source: "daemon", version: cold.version });
+    expect(await server.version()).toEqual(cold.version);
+  });
+
   /**
    * A daemon with both hooks set and a server that has read nothing from it.
    *
