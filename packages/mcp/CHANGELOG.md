@@ -45,6 +45,18 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 
 ## Unreleased
 
+`tmux://capabilities` and `tools/list` agree on the output schema for each
+tool, including which nested objects reject extra keys. (#437)
+
+**Breaking.** `tools/list` sends the schemas and description once. The
+capability metadata retains the toolset, effects and input controls.
+
+Before: Read `name`, `title`, `description`, `annotations`, `inputSchema`
+and `outputSchema` from `tool._meta["com.git-pull.libtmux-mcp/capability"]`.
+
+After: Read those fields on the tool itself, for example `tool.outputSchema`.
+The `tmux://capabilities` resource still returns the full row.
+
 `list_panes` and `get_pane_info` report pane geometry in window coordinates.
 The text and structured responses use the same native values. (#276)
 

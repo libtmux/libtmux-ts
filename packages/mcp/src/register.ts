@@ -432,11 +432,14 @@ export function toolOffered(policy: Policy, name: PublicToolName): boolean {
   );
 }
 
-function schemaJson(schema: ZodRawShapeCompat | AnySchema | undefined): JsonSchema {
+function schemaJson(
+  schema: ZodRawShapeCompat | AnySchema | undefined,
+  pipeStrategy: "input" | "output",
+): JsonSchema {
   const normalized = normalizeObjectSchema(schema);
   return normalized === undefined
     ? Object.freeze({ properties: Object.freeze({}), type: "object" })
-    : Object.freeze(toJsonSchemaCompat(normalized, { pipeStrategy: "input", strictUnions: true }));
+    : Object.freeze(toJsonSchemaCompat(normalized, { pipeStrategy, strictUnions: true }));
 }
 
 function propertyNames(schema: JsonSchema): readonly string[] {
@@ -592,7 +595,7 @@ export class ToolRegistry {
       config.inputSchema instanceof z.ZodObject
         ? config.inputSchema.strict()
         : z.strictObject(config.inputSchema as z.ZodRawShape);
-    const inputSchema = schemaJson(nativeInputSchema);
+    const inputSchema = schemaJson(nativeInputSchema, "input");
     const description = controlledDescription(seed, config.description);
     const sdkConfig = Object.freeze({
       ...config,
@@ -617,7 +620,7 @@ export class ToolRegistry {
         ...(seed.nestedAuthority ?? []),
       ]) as readonly PublicToolName[],
       outputClasses: Object.freeze([...seed.outputClasses]),
-      outputSchema: schemaJson(config.outputSchema),
+      outputSchema: schemaJson(config.outputSchema, "output"),
       processReach: seed.processReach,
       register: (mcp: McpServer, resolvedDefinition: ToolDefinition): RegisteredTool =>
         mcp.registerTool(
@@ -626,7 +629,7 @@ export class ToolRegistry {
             ...sdkConfig,
             _meta: {
               ...sdkConfig._meta,
-              [CAPABILITY_META_KEY]: capabilityRow(resolvedDefinition),
+              [CAPABILITY_META_KEY]: capabilityMetadata(resolvedDefinition),
             },
             description: resolvedDefinition.description,
           },
@@ -766,6 +769,19 @@ export class ResolvedToolRegistry {
 }
 
 function capabilityRow(definition: ToolDefinition): Readonly<Record<string, unknown>> {
+  const { annotations, description, inputSchema, name, outputSchema, title } = definition;
+  return Object.freeze({
+    annotations,
+    description,
+    inputSchema,
+    name,
+    outputSchema,
+    title,
+    ...capabilityMetadata(definition),
+  });
+}
+
+function capabilityMetadata(definition: ToolDefinition): Readonly<Record<string, unknown>> {
   const properties = definition.inputSchema.properties;
   const inputLiteralization = Object.freeze(
     Object.fromEntries(
@@ -791,18 +807,12 @@ function capabilityRow(definition: ToolDefinition): Readonly<Record<string, unkn
   );
   return Object.freeze({
     amplifiesFutureInput: definition.amplifiesFutureInput,
-    annotations: definition.annotations,
-    description: definition.description,
-    inputSchema: definition.inputSchema,
     inputLiteralization,
     mayExposeSecrets: definition.mayExposeSecrets,
     mayReturnUntrustedContent: definition.mayReturnUntrustedContent,
-    name: definition.name,
     nestedAuthority: definition.nestedAuthority,
     outputClasses: definition.outputClasses,
-    outputSchema: definition.outputSchema,
     processReach: definition.processReach,
-    title: definition.title,
     tmuxEffects: definition.tmuxEffects,
     toolset: definition.toolset,
   });

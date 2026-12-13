@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { TmuxEngine } from "libtmux/engine";
 import { Server } from "libtmux/server";
 import type { ToolContext } from "../src/context.js";
@@ -272,6 +273,25 @@ test("discovery and calls reject unknown top-level tool arguments", async () => 
   );
 });
 
+function expectCapabilityRows(
+  tools: readonly Tool[],
+  rows: readonly { readonly name: string }[],
+): void {
+  for (const tool of tools) {
+    const metadata = tool._meta?.["com.git-pull.libtmux-mcp/capability"];
+    if (typeof metadata !== "object" || metadata === null) {
+      throw new Error(`Missing capabilities for ${tool.name}`);
+    }
+    const { annotations, description, inputSchema, name, outputSchema, title } = tool;
+    const fields = { annotations, description, inputSchema, name, outputSchema, title };
+    expect(
+      rows.find((entry) => entry.name === name),
+      name,
+    ).toEqual({ ...metadata, ...fields });
+    for (const key of Object.keys(fields)) expect(metadata, name).not.toHaveProperty(key);
+  }
+}
+
 test("one manifest governs every toolset subset, selection, metadata, and reporting", async () => {
   expect(() => resolvePolicy({ LIBTMUX_SAFETY: "readonly" })).toThrow(
     /LIBTMUX_SAFETY.*LIBTMUX_TOOLSETS/u,
@@ -373,10 +393,7 @@ test("one manifest governs every toolset subset, selection, metadata, and report
       };
       expect(report.effectiveTools).toEqual(listedNames);
       expect(report.tools.map(({ name }) => name)).toEqual(listedNames);
-      for (const tool of tools) {
-        const metadata = tool._meta?.["com.git-pull.libtmux-mcp/capability"];
-        expect(metadata, tool.name).toEqual(report.tools.find(({ name }) => name === tool.name));
-      }
+      expectCapabilityRows(tools, report.tools);
       const readBatch = report.tools.find(({ name }) => name === "call_read_tools_batch") as
         | { readonly nestedAuthority?: readonly string[] }
         | undefined;
@@ -632,6 +649,7 @@ test("target inventory pins an unselected socket and commandless spawn schemas",
       });
       expect(report.effectiveTools).toEqual([...SOURCE_CATALOG_ORDER]);
       expect(report.tools.map(({ name }) => name)).toEqual([...SOURCE_CATALOG_ORDER]);
+      expectCapabilityRows(tools, report.tools);
       expect(
         report.tools
           .filter(({ amplifiesFutureInput }) => amplifiesFutureInput)
