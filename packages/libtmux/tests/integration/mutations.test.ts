@@ -944,6 +944,8 @@ describe("lifecycle mutations", () => {
         const only = (await server.snapshot()).sessions.one();
 
         await expect(server.batch([only.plan.kill()])).resolves.toEqual([undefined]);
+        // The batch reply can precede the last listener closing.
+        await waitForProcessExit(fixture.daemonIdentity.pid);
         await expect(server.hasSession(fixture.sessionName)).resolves.toBe(false);
       });
     }, 40_000);
