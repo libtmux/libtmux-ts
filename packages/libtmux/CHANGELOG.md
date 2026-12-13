@@ -313,6 +313,10 @@ value. (#172)
 - `showOptions`, `showGlobalOptions`, and `showResolvedOptions` preserve
   literal spaces and trailing asterisks in user option names. (#303)
 
+- `Server.run` and `Server.spawn` check the shared directory before the
+  program’s lease starts. A slow check no longer costs the caller its pane,
+  even with `maxInFlight: 1`. (#532)
+
 - `Server.run` preserves a leading U+FEFF in `stderr` when
   `separateStderr` is set. (#334)
 
