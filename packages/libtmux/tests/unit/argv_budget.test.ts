@@ -2,9 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { GuardCodec } from "../../src/_internal/codec/guard_codec.js";
 import { executeGuardedListGroup } from "../../src/_internal/codec/guarded_listing.js";
 import { ACQUISITION_LISTINGS } from "../../src/_internal/operations/acquire.js";
+import { showPaneUserOption } from "../../src/_internal/operations/options.js";
 import { prepareInvocationRequest } from "../../src/_internal/operations/request.js";
 import { deriveTmuxCapabilities } from "../../src/_internal/runtime/capabilities.js";
 import { TmuxConnection } from "../../src/_internal/runtime/connection.js";
+import { createRuntimeContext } from "../../src/_internal/runtime/context.js";
+import { guardRequest } from "../../src/_internal/transport/daemon_guard.js";
 import {
   MAX_PACKED_ARGV_BYTES,
   MAX_PACKED_ARGV_COUNT,
@@ -103,6 +106,42 @@ describe("acquisition argv budget", () => {
     // Measured against real servers: a packed command of 16364 bytes is
     // accepted by 3.2a and 3.7c alike, and 16365 fails.
     expect(MAX_PACKED_ARGV_BYTES).toBe(16_364);
+  });
+
+  test("local option groups fit both limits including a daemon guard", async () => {
+    const requests: CommandRequest[] = [];
+    const daemon = { pid: "2147483647", startTime: "2147483647", generation: "a".repeat(32) };
+    const runtime = createRuntimeContext({
+      connection: new TmuxConnection({ executable: "tmux", socketName: "budget" }),
+      connectionAlias: "budget" as ConnectionAlias,
+      daemonEpoch: 0 as DaemonEpoch,
+      transport: {
+        execute(request) {
+          requests.push(request);
+          return Promise.resolve({
+            cmd: ["tmux"],
+            exitCode: 0,
+            signal: null,
+            stderr: new Uint8Array(),
+            stdout: new Uint8Array(),
+          });
+        },
+      },
+    });
+    const ids = Array.from({ length: 65 }, (_, i) => `%${String(4_294_967_295 - i)}`);
+    const name = "@" + "x".repeat(127);
+    const capture = { daemon, tmuxVersion: "3.8" };
+    await showPaneUserOption(runtime, ids, name, capture);
+    await showPaneUserOption(runtime, ids.slice(0, 2), name + "x", capture);
+    expect(requests.map(({ commands }) => commands.length)).toEqual([64, 1, 1, 1]);
+    for (const request of requests) {
+      expect(request.daemonGuard).toEqual(daemon);
+      expect(request.globalArgs).toContain("-N");
+      for (const invocation of [request, guardRequest(request).request]) {
+        expect(packedCommandBytes(invocation)).toBeLessThanOrEqual(MAX_PACKED_ARGV_BYTES);
+        expect(packedCommandCount(invocation)).toBeLessThanOrEqual(MAX_PACKED_ARGV_COUNT);
+      }
+    }
   });
 
   test("counts arguments too, because tmux refuses on either bound", () => {

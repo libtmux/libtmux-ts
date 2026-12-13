@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { rejects } from "node:assert/strict";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -10,7 +11,7 @@ import {
 import { NodeSpawnTransport } from "../../src/_internal/transport/node_spawn_transport.js";
 import type { TmuxInvocationRequest } from "../../src/engine.js";
 import * as libtmux from "../../src/index.js";
-import { testControl } from "../support/tmux_release.js";
+import { testControl, tmuxReaches } from "../support/tmux_release.js";
 
 async function withFixture(body: (fixture: TestServer) => Promise<void>): Promise<void> {
   await withOwnedRunRoot("ltx-lifecycle-", async (runRoot) => {
@@ -200,6 +201,73 @@ describe("resource ownership", () => {
       const borrowed = fixtureServer(fixture);
       expect(await borrowed.hasSession("inspect")).toBe(true);
       expect(await borrowed.hasSession("borrowed")).toBe(true);
+    });
+  }, 60_000);
+
+  test("pane identity reads every local value and excludes inherited matches", async () => {
+    await withFixture(async (fixture) => {
+      const reads: number[] = [];
+      const server = fixtureServer(fixture, {
+        onInvocation: ({ commands }) => {
+          const count = commands.filter(([name]) => name === "show-options").length;
+          if (count !== 0) reads.push(count);
+        },
+      });
+      const window = (await server.windows()).one();
+      await window.resize({ height: 120, width: 100 });
+      const first = window.panes.one();
+      const split = () => first.plan.split({ vertical: true, size: "10%" });
+      const [empty, trimmed, prefixed, literal, worker] = await server.batch([
+        split(),
+        split(),
+        split(),
+        split(),
+        split(),
+      ]);
+      const identity = { option: "@role", value: 'build "λ"\\n\n%0 worker\n' };
+      await window.setOption(identity.option, identity.value);
+      await empty.setOption(identity.option, "");
+      await trimmed.setOption(identity.option, identity.value.trimEnd());
+      await prefixed.setOption(identity.option, "other\n" + identity.value);
+      await literal.setOption(identity.option, "#{pane_id}");
+      await worker.setOption(identity.option, identity.value);
+      const expected = tmuxReaches("3.8") ? [6] : [1, 1, 1, 1, 1, 1];
+
+      const reused = await libtmux.findOrCreatePane(window, identity);
+      expect(reused.created).toBe(false);
+      expect(reused.value.id).toBe(worker.id);
+      expect(reads.splice(0)).toEqual(expected);
+
+      await first.setOption(identity.option, identity.value);
+      await rejects(libtmux.findOrCreatePane(window, identity), libtmux.MultipleMatchesError);
+      expect(reads.splice(0)).toEqual(expected);
+
+      await first.unsetOption(identity.option);
+      await worker.unsetOption(identity.option);
+      const result = await libtmux.findOrCreatePane(window, identity);
+      if (!result.created) throw new Error("an inherited value matched a pane");
+      await using owner = result.owner;
+      expect(reads).toEqual(expected);
+      expect((await owner.value.showOptions()).get(identity.option)).toBe(identity.value);
+    });
+  }, 60_000);
+
+  test("cancelling a pane lookup after an option read prevents a split", async () => {
+    await withFixture(async (fixture) => {
+      const controller = new AbortController();
+      const server = fixtureServer(fixture, {
+        onInvocation: ({ commands }) => {
+          if (commands.some(([name]) => name === "show-options")) controller.abort();
+        },
+      });
+      const window = (await server.windows()).one();
+      await window.split();
+      const identity = { option: "@role", value: "worker" };
+      await rejects(libtmux.findOrCreatePane(window, identity, { signal: controller.signal }), {
+        kind: "cancelled",
+        delivery: "not_started",
+      });
+      expect((await server.panes()).length).toBe(2);
     });
   }, 60_000);
 
