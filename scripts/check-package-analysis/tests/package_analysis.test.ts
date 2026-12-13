@@ -1,27 +1,16 @@
 import { expect, test } from "bun:test";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTestDirectory } from "../../../packages/libtmux/src/_internal/test/testkit.js";
 import {
   killIfRunning,
   processExists,
+  waitForMarker,
   waitForProcessExit,
 } from "../../../packages/libtmux/tests/support/converge.js";
 
 const checker = fileURLToPath(new URL("../check-package-analysis.ts", import.meta.url));
-
-async function waitForMarker(path: string): Promise<string> {
-  const deadline = performance.now() + 10_000;
-  while (performance.now() < deadline) {
-    // eslint-disable-next-line no-await-in-loop -- the marker makes analyzer startup observable.
-    const content = await readFile(path, "utf8").catch(() => undefined);
-    if (content !== undefined && /^[1-9]\d*$/u.test(content.trim())) return content.trim();
-    // eslint-disable-next-line no-await-in-loop -- marker polling is sequential and bounded.
-    await Bun.sleep(5);
-  }
-  throw new Error("package analyzer descendant did not publish its PID");
-}
 
 test.skipIf(process.platform === "win32")(
   "bounds an analyzer descendant that keeps its output pipes open",
@@ -47,12 +36,15 @@ Bun.spawn = (command, options) => {
   return child;
 };
 globalThis.setTimeout = (callback, delay, ...arguments_) => {
-  const scaled = analyzerStarted && delay === 60_000
-    ? 250
-    : analyzerStarted && delay === 65_000
-      ? 500
-      : delay;
-  return schedule(callback, scaled, ...arguments_);
+  const timer = schedule(callback, delay, ...arguments_);
+  if (analyzerStarted && delay === 60_000) {
+    // The test closes stdin once the descendant owns both output pipes.
+    void Bun.stdin.text().then(() => {
+      clearTimeout(timer);
+      callback(...arguments_);
+    });
+  }
+  return timer;
 };
 `,
     );
@@ -60,17 +52,19 @@ globalThis.setTimeout = (callback, delay, ...arguments_) => {
       nodePreload,
       `
 import { spawn } from "node:child_process";
-import { writeFileSync } from "node:fs";
 
 if (process.argv.some((argument) => argument.includes("publint"))) {
-  const descendant = spawn(
+  spawn(
     process.execPath,
     ["-e", ${JSON.stringify(
-      'process.on("SIGTERM", () => {}); setTimeout(() => process.exit(0), 4_000);',
-    )}],
+      [
+        'process.on("SIGTERM", () => {});',
+        'require("node:fs").writeFileSync(process.argv[1], process.pid + "\\n");',
+        "setTimeout(() => process.exit(0), 4_000);",
+      ].join("\n"),
+    )}, ${JSON.stringify(marker)}],
     { stdio: ["ignore", "inherit", "inherit"] },
   );
-  writeFileSync(${JSON.stringify(marker)}, String(descendant.pid));
   setInterval(() => {}, 60_000);
 }
 `,
@@ -97,6 +91,7 @@ if (process.argv.some((argument) => argument.includes("publint"))) {
         BUN_FEATURE_FLAG_NO_ORPHANS: "0",
         NODE_OPTIONS: `--import=${nodePreload}`,
       },
+      stdin: "pipe",
       stderr: "pipe",
       stdout: "pipe",
     });
@@ -108,18 +103,20 @@ if (process.argv.some((argument) => argument.includes("publint"))) {
     let descendantPid = 0;
 
     try {
-      try {
-        descendantPid = Number(await waitForMarker(marker));
-      } catch (error) {
-        const [exitCode, stdout, stderr] = await completion;
+      const ready = await waitForMarker(marker, (text) => /^[1-9]\d*\n$/u.test(text), 10_000).then(
+        (pid) => ({ pid: Number(pid) }),
+        (cause: unknown) => ({ cause }),
+      );
+      if ("pid" in ready) descendantPid = ready.pid;
+      const startedAt = performance.now();
+      await analysis.stdin.end();
+      const [exitCode, stdout, stderr] = await completion;
+      if ("cause" in ready) {
         throw new Error(
-          `${(error as Error).message}; checker exited ${String(exitCode)}\n${stdout}${stderr}`,
-          { cause: error },
+          `Analyzer child did not report its PID. Checker exited ${String(exitCode)}\n${stdout}${stderr}`,
+          { cause: ready.cause },
         );
       }
-      const startedAt = performance.now();
-      const [exitCode, stdout, stderr] = await completion;
-
       expect(exitCode).not.toBe(0);
       expect(stdout).toBe("");
       expect(stderr).toContain("publint exceeded 60000ms");
