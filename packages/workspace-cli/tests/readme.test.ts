@@ -169,17 +169,24 @@ async function saveFixtures(world: World, markdown: string, file: string): Promi
   return saved;
 }
 
-function commandsIn(markdown: string, file: string): readonly { command: string; line: number }[] {
-  return fences(markdown, file)
-    .filter((fence) => fence.language === "console")
-    .flatMap((fence) => steps(fence))
-    .filter(({ command }) => runnable(command));
-}
-
 for (const file of documents) {
   test(`${file} commands run as printed`, async () => {
     const markdown = await readFile(join(repositoryRoot, file), "utf8");
-    const commands = commandsIn(markdown, file);
+    const printed = fences(markdown, file)
+      .filter((fence) => fence.language === "console")
+      .flatMap((fence) => steps(fence));
+    const commands = printed.filter(({ command }) => runnable(command));
+
+    // A named socket can serve sessions the example did not create.
+    const inline = Array.from(markdown.matchAll(/`(tmux [^`\n]+)`/gu), (match) => match[1]!);
+    const shown = [...inline, ...printed.map(({ command }) => command)];
+    for (const command of shown) {
+      const args = words(command);
+      if (args[0] !== "tmux") continue;
+      const action = args[1] === "-L" || args[1] === "-S" ? args[3] : args[1];
+      expect(action, command).not.toBe("kill-server");
+    }
+
     // A document that stops showing commands would otherwise pass by running
     // nothing, which is what a broken extraction looks like too.
     expect(commands.length, `${file} shows no tmux-workspace command`).toBeGreaterThan(0);

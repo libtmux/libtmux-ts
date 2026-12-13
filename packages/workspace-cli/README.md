@@ -48,8 +48,10 @@ windows:
       - top
 ```
 
-[`load`][cli-load] builds it detached, on a tmux socket of its own so the demo
-stays off the server you already use ([why sockets][topic-socket-and-servers]):
+[`load`][cli-load] leaves the session running in the background. Choose a
+[socket name][topic-socket-and-servers] you control. If a server already uses
+`workspace-cli-demo`, the command connects to it. To start a separate server,
+use an unused name throughout these examples.
 
 ```console
 $ tmux-workspace load ./workspace.yaml \
@@ -58,11 +60,12 @@ $ tmux-workspace load ./workspace.yaml \
     --json
 ```
 
-It creates the `dev` session and prints one [JSON result][wsref-output] that
-names the session and the windows and panes it made.
+Read `results[0].reused` in the [JSON result][wsref-output]. On success,
+`false` means `load` created `dev`. A value of `true` means `dev` already
+existed. Either way, the server can have other sessions.
 
-Join the session with `tmux -L workspace-cli-demo attach`. Remove the demo
-server with `tmux -L workspace-cli-demo kill-server`.
+To attach, run the same command without `-d` and `--json`. When you finish,
+close only the panes you created. Leave a reused session running.
 
 ## Install
 
@@ -162,8 +165,9 @@ $ tmux-workspace load ./workspace.yaml \
     --json
 ```
 
-The result names `dev-copy` and sets `reused` to false. Run the Quick start
-command again and `load` reuses `dev` instead of building a second session.
+The result names `dev-copy`. If that session already exists, `load` compares
+it with the file and sets `reused` to `true`. Running the Quick start again
+does the same for `dev`.
 
 Without `-d`, `load` attaches your terminal to the session. [Reuse, append and
 attach](#reuse-append-and-attach) has the rules.

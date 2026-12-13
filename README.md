@@ -186,7 +186,8 @@ windows:
       - cat
 ```
 
-Load it on a named socket. The detached session stays open after the command exits.
+Use a socket name you control. If `workspace-cli-demo` already names a
+server, `load` uses it. The detached session stays open after the command exits.
 
 ```console
 $ npx -y @libtmux/workspace-cli@0.1.4 load ./workspace.yaml \
