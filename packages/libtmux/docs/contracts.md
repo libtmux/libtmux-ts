@@ -589,6 +589,13 @@ bytes differently.
   list. `ended` is false while the pane is live. Once it ends, `lostEnd`
   reports a missing end mark even if the last visible line looks complete.
   Use `wait()` for the exit status.
+- `Program.output()` and `Server.run()` check the status fields and the
+  markers around each screen. If a field is invalid or the reply ends
+  early, they read both again within the original capture deadline.
+  They never rerun the program. Two incomplete replies raise
+  `TmuxTransportError` with `kind` of `protocol` and `delivery` of
+  `replied`. Check the program's effects before running it again.
+  These checks cannot detect missing lines between intact markers.
 - The result's `text` and `Server.run`'s `output` include scrollback and
   join wrapped lines. tmux keeps tabs and trailing spaces and applies
   colors and cursor movement. The capture drops blank lines at the end

@@ -183,6 +183,128 @@ describe("program runs", () => {
   }, 40_000);
 
   testProgram(
+    "output stops reading when the capture transport times out",
+    async () => {
+      await withServer(async (_owner, _directory, fixture) => {
+        const native = new NodeSpawnTransport();
+        const timeout = new TmuxTransportError("capture timed out", {
+          delivery: "indeterminate",
+          kind: "timeout",
+          subcommand: "capture-pane",
+        });
+        let reading = false;
+        let calls = 0;
+        const server = new Server({
+          environment: fixture.controllerEnvironment,
+          socketPath: fixture.socketPath,
+          tmuxBin: fixture.tmuxExecutable,
+          engine: {
+            execute(request) {
+              if (reading) calls++;
+              if (request.commands.some(([name]) => name === "capture-pane")) throw timeout;
+              return native.execute(request);
+            },
+          },
+        });
+        await using program = await server.spawn(["echo", "ready"]);
+        await program.wait({ timeoutMs: 10_000 });
+        reading = true;
+        const error = await program.output().catch((failure: unknown) => failure);
+        reading = false;
+        expect(error).toBe(timeout);
+        expect(calls).toBe(1);
+      });
+    },
+    40_000,
+  );
+
+  for (const [method, damage, twice] of [
+    ["output", "header", false],
+    ["run", "screen", false],
+    ["output", "missing", true],
+    ["run", "header", true],
+    ["output", "history", true],
+    ["output", "state", true],
+    ["output", "screen", true],
+  ] as const) {
+    testProgram(
+      `${method} checks the entire capture after a short reply (${damage})`,
+      async () => {
+        await withServer(async (owner, _directory, fixture) => {
+          const native = new NodeSpawnTransport();
+          let launches = 0;
+          let captures = 0;
+          const server = new Server({
+            environment: fixture.controllerEnvironment,
+            socketPath: fixture.socketPath,
+            tmuxBin: fixture.tmuxExecutable,
+            engine: {
+              async execute(request) {
+                if (request.commands.some(([name]) => name === "respawn-pane")) launches++;
+                const result = await native.execute(request);
+                if (!request.commands.some(([name]) => name === "capture-pane")) return result;
+                captures++;
+                if (captures > 1 && !twice) return result;
+                const reply = new TextDecoder().decode(result.stdout);
+                const end = reply.indexOf("\n");
+                if (damage === "missing") expect(reply).toMatch(/0\t1\t\t%\d+\nlast/u);
+                else expect(reply).toContain("first\nlast");
+                let partial: string;
+                switch (damage) {
+                  case "header":
+                    partial = `0\t${reply.slice(end).replace("last", "old")}`;
+                    break;
+                  case "missing":
+                    partial = reply.slice(end + 1);
+                    break;
+                  case "screen":
+                    partial = reply.slice(0, reply.indexOf("last"));
+                    break;
+                  case "history":
+                    partial = `?\t${reply.slice(reply.indexOf("\t") + 1)}`;
+                    break;
+                  case "state":
+                    partial = reply.replace("\t1\t", "\t?\t");
+                    break;
+                }
+                return { ...result, stdout: new TextEncoder().encode(partial) };
+              },
+            },
+          });
+          // Ordinary output can look like a status row for this very pane.
+          const script =
+            damage === "missing"
+              ? 'printf "0\\t1\\t\\t%s\\nlast\\n" "$TMUX_PANE"; exit 7'
+              : "echo first; echo last; exit 7";
+          const argv = ["sh", "-c", script];
+          const read = async () => {
+            if (method === "run") return server.run(argv);
+            await using program = await server.spawn(argv);
+            expect((await program.wait({ timeoutMs: 10_000 })).exitCode).toBe(7);
+            return await program.output();
+          };
+          const result = await read().catch((error: unknown) => error);
+          expect(launches).toBe(1);
+          expect(captures).toBe(2);
+          if (twice) {
+            expect(result).toBeInstanceOf(TmuxTransportError);
+            expect(result).toMatchObject({ kind: "protocol", delivery: "replied" });
+          } else {
+            expect(result).toMatchObject({ lostEnd: false, lostStart: false });
+            expect(result).toMatchObject(
+              method === "run"
+                ? { exitCode: 7, output: "first\nlast" }
+                : { ended: true, text: "first\nlast" },
+            );
+          }
+          expect(await programSessions(owner)).toBe(0);
+        });
+      },
+      40_000,
+    );
+  }
+
+  testProgram(
     "run returns an exit and output without listing unrelated panes",
     async () => {
       await withServer(async (fixtureServer, _directory, fixture) => {
