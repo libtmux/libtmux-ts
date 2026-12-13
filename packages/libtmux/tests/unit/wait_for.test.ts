@@ -10,19 +10,15 @@ test("a hard deadline supervises one pending snapshot", async () => {
     closed = true;
     return Promise.resolve();
   });
-  let rejectSnapshot!: (reason: Error) => void;
-  const pending = new Promise<number>((_resolve, reject) => {
-    rejectSnapshot = reject;
-  });
-  const lateFailure = setTimeout(() => rejectSnapshot(new Error("late snapshot failure")), 75);
+  const pending = Promise.withResolvers<number>();
   let snapshots = 0;
   const started = performance.now();
   const failure = await waitForSnapshot({
     matches: () => false,
-    options: { pollIntervalMs: 1, timeoutMs: 25 },
+    options: { pollIntervalMs: 1, timeoutMs: 250 },
     snapshot: () => {
       snapshots += 1;
-      return pending;
+      return pending.promise;
     },
     subscribe: () => sink.stream,
   }).then(
@@ -35,8 +31,8 @@ test("a hard deadline supervises one pending snapshot", async () => {
   expect(snapshots).toBe(1);
   expect(closed).toBe(true);
 
-  await new Promise((resolve) => setTimeout(resolve, 75));
-  clearTimeout(lateFailure);
+  // The deadline has already closed the stream. The late failure is still handled.
+  pending.reject(new Error("late snapshot failure"));
 }, 2_000);
 
 test("rejects timer values outside the platform range before subscribing", async () => {

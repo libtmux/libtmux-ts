@@ -93,6 +93,43 @@ function shellEngine(onInvocation: (argv: readonly string[]) => void): TmuxEngin
   };
 }
 
+function interruptAfterSubmit(
+  command: "capture-pane" | "send-keys",
+  first: "cancelled" | "timed_out",
+  reason: Error,
+) {
+  const caller = new AbortController();
+  const timeoutMs = 2_000;
+  const transport = shellEngine(() => undefined);
+  const engine: TmuxEngine = {
+    async execute(request) {
+      const result = await transport.execute(request);
+      if (!request.commands.some(([name]) => name === command)) return result;
+
+      const signal = request.signal;
+      if (signal === undefined || signal.aborted) {
+        throw new Error(`${command} needs a live signal after submission`);
+      }
+      if (first === "cancelled") {
+        caller.abort(reason);
+        // Keep the reply pending until the deadline has also passed.
+        await delay(timeoutMs + 100);
+      } else {
+        await new Promise<void>((resolve) => {
+          signal.addEventListener("abort", () => resolve(), { once: true });
+        });
+        caller.abort(reason);
+      }
+      throw new TmuxTransportError(`lost the reply to ${command}`, {
+        cause: signal.reason,
+        delivery: "written",
+        kind: "cancelled",
+      });
+    },
+  };
+  return { engine, signal: caller.signal, timeoutMs };
+}
+
 async function withServer(body: (fixture: TestServer) => Promise<void>): Promise<void> {
   const parent = await makeTestDirectory("ltx-engine-");
   const published = process.env.LIBTMUX_TEST_RUN_ROOT;
@@ -225,59 +262,20 @@ describe("a supplied engine", () => {
     "group wait keeps its first stop (%s) while an engine releases its read",
     async (first) => {
       await withServer(async (fixture) => {
-        const transport = shellEngine(() => undefined);
-        const entered = Promise.withResolvers<void>();
-        const stopping = Promise.withResolvers<void>();
-        const release = Promise.withResolvers<void>();
-        const caller = new AbortController();
         const reason = new Error("the caller cancelled");
-        const deadlineMs = 350;
+        const { engine, signal, timeoutMs } = interruptAfterSubmit("capture-pane", first, reason);
         const server = new Server({
-          engine: {
-            async execute(request) {
-              if (!request.commands.some(([name]) => name === "capture-pane")) {
-                return transport.execute(request);
-              }
-              await transport.execute(request);
-              entered.resolve();
-              const signal = request.signal;
-              if (signal === undefined) throw new Error("the group supplied no cancellation");
-              await new Promise<void>((resolve) => {
-                if (signal.aborted) resolve();
-                else signal.addEventListener("abort", () => resolve(), { once: true });
-              });
-              stopping.resolve();
-              await release.promise;
-              throw new TmuxTransportError("the submitted capture was cancelled", {
-                cause: signal.reason,
-                delivery: "written",
-                kind: "cancelled",
-              });
-            },
-          },
+          engine,
           environment: fixture.controllerEnvironment,
           socketPath: fixture.socketPath,
           tmuxBin: fixture.tmuxExecutable,
         });
         const pane = (await server.newSession({ shellCommand: "sleep 30" })).panes.one();
-        const waiting = waitForAllPaneText([pane, pane], "nothing", {
+        const result = await waitForAllPaneText([pane, pane], "nothing", {
           concurrency: 1,
-          signal: caller.signal,
-          timeoutMs: deadlineMs,
+          signal,
+          timeoutMs,
         });
-        try {
-          await entered.promise;
-          if (first === "cancelled") {
-            caller.abort(reason);
-            await delay(deadlineMs + 100);
-          } else {
-            await stopping.promise;
-            caller.abort(reason);
-          }
-        } finally {
-          release.resolve();
-        }
-        const result = await waiting;
         expect(result.outcome).toBe(first);
         expect(result.outcomes[0]).toMatchObject({ delivery: "written", status: "unknown" });
         const queued = result.outcomes[1];
@@ -392,55 +390,17 @@ describe("a supplied engine", () => {
     "framed command keeps its first stop (%s) during dispatch cleanup",
     async (first) => {
       await withServer(async (fixture) => {
-        const transport = shellEngine(() => undefined);
-        const entered = Promise.withResolvers<void>();
-        const stopping = Promise.withResolvers<void>();
-        const release = Promise.withResolvers<void>();
-        const caller = new AbortController();
-        const cause = new Error("the caller stopped");
-        const timeoutMs = 400;
+        const reason = new Error("the caller cancelled");
+        const { engine, signal, timeoutMs } = interruptAfterSubmit("send-keys", first, reason);
         const server = new Server({
-          engine: {
-            async execute(request) {
-              if (!request.commands.some(([name]) => name === "send-keys")) {
-                return transport.execute(request);
-              }
-              await transport.execute(request);
-              entered.resolve();
-              const signal = request.signal;
-              if (signal === undefined) throw new Error("the dispatch supplied no cancellation");
-              await new Promise<void>((resolve) => {
-                if (signal.aborted) resolve();
-                else signal.addEventListener("abort", () => resolve(), { once: true });
-              });
-              stopping.resolve();
-              await release.promise;
-              throw new TmuxTransportError("the submitted dispatch did not get a reply", {
-                cause: signal.reason,
-                delivery: "written",
-                kind: "cancelled",
-              });
-            },
-          },
+          engine,
           environment: fixture.controllerEnvironment,
           socketPath: fixture.socketPath,
           tmuxBin: fixture.tmuxExecutable,
         });
         const pane = (await server.newSession({ shellCommand: "exec /bin/sh -i" })).panes.one();
-        const running = pane.runCommand("printf applied", { signal: caller.signal, timeoutMs });
-        try {
-          await entered.promise;
-          if (first === "cancelled") {
-            caller.abort(cause);
-            await delay(timeoutMs + 100);
-          } else {
-            await stopping.promise;
-            caller.abort(cause);
-          }
-        } finally {
-          release.resolve();
-        }
-        expect(await running).toMatchObject({
+        const result = await pane.runCommand("printf applied", { signal, timeoutMs });
+        expect(result).toMatchObject({
           commandStarted: true,
           delivery: "written",
           outcome: first,

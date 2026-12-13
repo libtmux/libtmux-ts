@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { access } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
+import { setInterval as ticks } from "node:timers/promises";
 import { procStatExited } from "../../src/_internal/test/testkit.js";
 
 /**
@@ -114,6 +115,25 @@ export async function waitForPathPresent(path: string, timeoutMs = TIMEOUT_MS): 
     // eslint-disable-next-line no-await-in-loop -- presence observation is bounded and sequential.
     await new Promise((resolve) => setTimeout(resolve, INTERVAL_MS));
   }
+}
+
+/** Creating a log or PID file can precede the first complete record. */
+export async function waitForMarker(
+  path: string,
+  isComplete: (content: string) => boolean = (content) => content.length > 0,
+  timeoutMs = 2_000,
+): Promise<string> {
+  const deadline = performance.now() + timeoutMs;
+  for await (const _ of ticks(INTERVAL_MS)) {
+    try {
+      const content = await readFile(path, "utf8");
+      if (isComplete(content)) return content;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    if (performance.now() >= deadline) break;
+  }
+  throw new Error(`marker at ${path} never carried usable content`);
 }
 
 export async function closeChildWithin(

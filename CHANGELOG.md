@@ -235,6 +235,9 @@ private server. A refused shutdown leaves its address available. (#273)
 The workspace CLI editor fixture publishes its complete PID before the test
 interrupts the CLI and checks that the editor exits on Linux. (#344)
 
+Cancellation tests wait for tmux to receive a command. The snapshot test
+checks that a late read failure leaves the stream closed. (#479)
+
 The Linux program lease tests wait for the pane process to exit after tmux
 removes its private session or window. (#405)
 

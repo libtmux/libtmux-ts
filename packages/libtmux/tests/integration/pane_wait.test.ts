@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { rejects } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFile, rm } from "node:fs/promises";
+import { readFile, rm, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import {
   CONTROL_REGISTRATION_DEADLINE_MS,
@@ -24,6 +24,7 @@ import {
 import { waitForAllPaneText, waitForAnyPaneText } from "../../src/index.js";
 import type { Pane } from "../../src/pane.js";
 import { Server } from "../../src/server.js";
+import { waitForMarker } from "../support/converge.js";
 import { writeTmuxProxy } from "../support/fake_tmux.js";
 import { tmuxReaches } from "../support/tmux_release.js";
 
@@ -109,8 +110,7 @@ async function withDelayedTextPane(
       );
       const trace = join(directory, "trace");
       const tmuxBin = await writeTmuxProxy(join(directory, "tmux"), {
-        log: trace,
-        rules: [{ passThrough: true, sleepSeconds: 2.5, when: command }],
+        rules: [{ log: trace, passThrough: true, sleepSeconds: 5, when: command }],
         tmux: server.tmuxBin,
       });
       const socketPath = server.socketPath;
@@ -659,25 +659,27 @@ describe("pane waits", () => {
   test("honours the deadline and cancellation during a delayed text capture", async () => {
     await withDelayedTextPane("capture-pane", async (pane, trace) => {
       const started = performance.now();
-      await expect(pane.waitForText("absent", { timeoutMs: 500 })).rejects.toBeInstanceOf(
-        WaitTimeoutError,
-      );
-      expect(performance.now() - started).toBeLessThan(1_500);
+      await rejects(pane.waitForText("absent", { timeoutMs: 2_000 }), WaitTimeoutError);
+      expect(performance.now() - started).toBeLessThan(3_000);
       expect((await readFile(trace, "utf8")).match(/capture-pane/gu)).toHaveLength(1);
+      await unlink(trace);
 
       const controller = new AbortController();
       const reason = new Error("caller stopped the capture");
-      const cancelledAt = performance.now();
-      const timer = setTimeout(() => controller.abort(reason), 500);
+      const pending = pane
+        .waitForText("already visible", { signal: controller.signal, timeoutMs: 10_000 })
+        .catch((error: unknown) => error);
       try {
-        await expect(
-          pane.waitForText("already visible", { signal: controller.signal, timeoutMs: 5_000 }),
-        ).rejects.toMatchObject({ cause: reason, kind: "cancelled" });
+        await waitForMarker(trace, (line) => line.endsWith("\n"), deadlineMs(3_000));
+        const cancelledAt = performance.now();
+        controller.abort(reason);
+        expect(await pending).toMatchObject({ cause: reason, kind: "cancelled" });
+        expect(performance.now() - cancelledAt).toBeLessThan(1_000);
       } finally {
-        clearTimeout(timer);
+        controller.abort(reason);
+        await pending;
       }
-      expect(performance.now() - cancelledAt).toBeLessThan(1_500);
-      expect((await readFile(trace, "utf8")).match(/capture-pane/gu)).toHaveLength(2);
+      expect((await readFile(trace, "utf8")).match(/capture-pane/gu)).toHaveLength(1);
     });
   }, 40_000);
 
@@ -686,8 +688,8 @@ describe("pane waits", () => {
     async () => {
       await withDelayedTextPane("wait-for.*-E.*pane-activity", async (pane, trace) => {
         const started = performance.now();
-        await rejects(pane.waitForText("already visible", { timeoutMs: 500 }), WaitTimeoutError);
-        expect(performance.now() - started).toBeLessThan(1_500);
+        await rejects(pane.waitForText("already visible", { timeoutMs: 2_000 }), WaitTimeoutError);
+        expect(performance.now() - started).toBeLessThan(3_000);
         expect(await readFile(trace, "utf8")).toContain("pane-activity");
       });
     },
