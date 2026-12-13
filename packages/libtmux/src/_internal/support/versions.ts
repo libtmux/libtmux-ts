@@ -8,6 +8,7 @@ import {
 } from "../../errors.js";
 import { decodeBackslashReplace } from "../codec/backslash_replace.js";
 import { parseTmuxVersion, releaseAtLeast, type TmuxVersion } from "../runtime/tmux_version.js";
+import { DaemonGuardRefusal, sameDaemon } from "../transport/daemon_guard.js";
 import { guardFeatures } from "../transport/features.js";
 import { flattenInvocation } from "../transport/invocation.js";
 import {
@@ -342,6 +343,53 @@ function unavailable(request: CommandRequest, error: TmuxTransportError): TmuxTr
   });
 }
 
+async function checkedInvocation(
+  transport: CommandTransport,
+  request: CommandRequest,
+  version: string,
+  live: boolean,
+): Promise<
+  | { readonly result: RawCommandResult }
+  | { readonly refusal: TmuxServerRestartedError; readonly canRecheck: boolean }
+> {
+  const refusal = uniqueUnknownCommand("version");
+  const condition = `#{==:#{version},${version}}`;
+  const fenced = snapshotInvocationRequest({
+    ...request,
+    commands: [["if-shell", "-F", condition, "", refusal], ...request.commands],
+    globalArgs: live ? [...request.globalArgs, "-N"] : request.globalArgs,
+  });
+  let result: RawCommandResult;
+  try {
+    result = await transport.execute(fenced);
+  } catch (error) {
+    if (
+      error instanceof DaemonGuardRefusal &&
+      error.matches(fenced.commands[0]) &&
+      error.delivery === "not_started" &&
+      request.daemonGuard !== undefined &&
+      request.daemonGuard.generation === undefined
+    ) {
+      return { refusal: error, canRecheck: true };
+    }
+    throw error;
+  }
+  const refused = refusedUnknownCommand(refusal, result, request.commands[0][0]);
+  if (
+    refused ||
+    (result.exitCode === 1 && clientRefusedDaemon(decodeBackslashReplace(result.stderr).trimEnd()))
+  ) {
+    return {
+      canRecheck: refused,
+      refusal: new TmuxServerRestartedError(
+        "tmux changed after its version was checked; the requested operation did not run",
+        { subcommand: request.commands[0][0] },
+      ),
+    };
+  }
+  return { result };
+}
+
 /**
  * Check each invocation against the daemon that will run it, before it runs.
  *
@@ -353,7 +401,7 @@ function unavailable(request: CommandRequest, error: TmuxTransportError): TmuxTr
  * client executable reports a supported release. `-V` and `-h` pass through.
  */
 export class VersionCheckTransport implements CommandTransport {
-  readonly #checked = new Map<string, string>();
+  readonly #checked = new Map<string, DaemonReading>();
   readonly #inner: CommandTransport;
 
   constructor(inner: CommandTransport) {
@@ -367,7 +415,7 @@ export class VersionCheckTransport implements CommandTransport {
       const outcome = interpretProbe(result, marker);
       if (outcome.kind === "daemon") {
         requireCoreVersion(outcome.reading.rawVersion);
-        this.#checked.set(endpointKey(request), outcome.reading.rawVersion);
+        this.#checked.set(endpointKey(request), outcome.reading);
       }
     } catch {
       // The caller that asked for the probe reports what it could not read.
@@ -390,16 +438,17 @@ export class VersionCheckTransport implements CommandTransport {
 
     const key = endpointKey(request);
     const starts = commandsStartServer(request.commands);
-    let version = starts ? undefined : this.#checked.get(key);
-    let live = version !== undefined;
+    let reading = starts ? undefined : this.#checked.get(key);
+    let version = reading?.rawVersion;
+
     if (version === undefined) {
       const outcome = await probeDaemon(this.#inner, { ...request, ...budget() }, request);
       spent = true;
       if (outcome.kind === "daemon") {
         requireCoreVersion(outcome.reading.rawVersion);
         version = outcome.reading.rawVersion;
-        live = true;
-        this.#checked.set(key, version);
+        reading = outcome.reading;
+        this.#checked.set(key, reading);
       } else if (!starts) {
         // No daemon is listening and this command cannot start one. The
         // failure it would report is the probe's own.
@@ -418,27 +467,23 @@ export class VersionCheckTransport implements CommandTransport {
 
     guardFeatures(parseTmuxVersion(version), request.commands);
 
-    const refusal = uniqueUnknownCommand("version");
-    const condition = `#{==:#{version},${version}}`;
-    const fenced = snapshotInvocationRequest({
-      ...request,
-      commands: [["if-shell", "-F", condition, "", refusal], ...request.commands],
-      globalArgs: live ? [...request.globalArgs, "-N"] : request.globalArgs,
-      ...budget(),
-    });
-    const result = await this.#inner.execute(fenced);
-    if (
-      refusedUnknownCommand(refusal, result, request.commands[0][0]) ||
-      (result.exitCode === 1 &&
-        clientRefusedDaemon(decodeBackslashReplace(result.stderr).trimEnd()))
-    ) {
+    // A slow format can expand to an empty condition on the original daemon.
+    // Only a refusal before dispatch permits another check, on the same budget.
+    const expected = request.daemonGuard ?? reading?.daemon;
+    const dispatch = async (attempt: CommandRequest) => {
+      const outcome = await checkedInvocation(
+        this.#inner,
+        { ...attempt, ...budget() },
+        version,
+        reading !== undefined,
+      );
+      if ("result" in outcome) return outcome;
+
       this.#checked.delete(key);
-      // A replacement below the floor is refused with the reason and the
-      // remedy, not left for the next call to discover. The probe spends what
-      // is left of the caller's deadline, and a cancellation stays one.
       spent = true;
+      let replaced: ProbeOutcome;
       try {
-        const replaced = await probeDaemon(this.#inner, { ...request, ...budget() }, request);
+        replaced = await probeDaemon(this.#inner, { ...request, ...budget() }, request);
         if (replaced.kind === "daemon") requireCoreVersion(replaced.reading.rawVersion);
       } catch (error) {
         if (error instanceof VersionTooLowError) throw error;
@@ -447,12 +492,39 @@ export class VersionCheckTransport implements CommandTransport {
           (error.kind === "cancelled" || error.kind === "timeout")
         )
           throw error;
+        throw outcome.refusal;
       }
-      throw new TmuxServerRestartedError(
-        "tmux changed after its version was checked; the requested operation did not run",
-        { subcommand: request.commands[0][0] },
-      );
+      if (
+        !outcome.canRecheck ||
+        expected === undefined ||
+        expected.generation !== undefined ||
+        replaced.kind !== "daemon" ||
+        replaced.reading.rawVersion !== version ||
+        !sameDaemon(expected, replaced.reading.daemon)
+      ) {
+        throw outcome.refusal;
+      }
+      reading = replaced.reading;
+      this.#checked.set(key, reading);
+      return { refusal: outcome.refusal, daemon: expected };
+    };
+
+    let outcome = await dispatch(request);
+    if ("refusal" in outcome && request.stdin === undefined) {
+      // Even a name-only command must reach the daemon we just checked.
+      outcome = await dispatch({ ...request, daemonGuard: outcome.daemon });
     }
-    return { ...result, cmd: Object.freeze([request.executable, ...flattenInvocation(request)]) };
+    if ("refusal" in outcome) {
+      throw new TmuxTransportError("tmux could not confirm the command on the original daemon", {
+        cause: outcome.refusal,
+        delivery: "not_started",
+        kind: "protocol",
+        subcommand: request.commands[0][0],
+      });
+    }
+    return {
+      ...outcome.result,
+      cmd: Object.freeze([request.executable, ...flattenInvocation(request)]),
+    };
   }
 }
