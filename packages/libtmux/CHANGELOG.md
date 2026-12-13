@@ -100,6 +100,11 @@ through a rename. Reusing its old name no longer puts the new session or
 window at risk. After an incomplete creation reply, the client leaves any
 unidentified pane in place. (#559)
 
+`Server.run()` and `Server.spawn()` no longer report `not_started` when
+tmux refuses a wait, read or cleanup after launch. Check the program's
+effects before retrying a command that may already have run. A failed
+startup wait also clears its pending signal. (#563)
+
 `isTmuxEndpointError` identifies command and transport errors with an
 `endpointFailure` of `"absent"`, `"exited"` or `"unreachable"`.
 `isServerGone` accepts the first two. `Server.hasSession` propagates
