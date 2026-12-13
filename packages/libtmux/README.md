@@ -2425,10 +2425,17 @@ try {
   await pane.kill();
 } catch (error) {
   if (error instanceof TmuxServerRestartedError) {
-    error.delivery; // always "not_started" — a refused command never ran
+    // tmux refused this pane command before it ran.
+    console.log(error.delivery); // "not_started"
   }
 }
 ```
+
+For `server.run()` and `server.spawn()`, check `delivery` before you retry.
+Only `"not_started"` rules out a launch. With `"indeterminate"`, the
+program may have run. With `"replied"`, tmux acknowledged the launch
+before a later read reached a different daemon.
+[Starting the program](docs/contracts.md#starting-the-program)
 
 - Reading a stale handle's captured fields still works; only commands are
   refused.

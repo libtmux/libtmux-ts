@@ -295,7 +295,7 @@ What each outcome looks like to a caller:
 | `run`'s `timeoutMs` passed                                         | `timedOut`, with the output so far                                                                                     |
 | `argv[0]` cannot run, or `startDirectory` cannot be entered        | `ProgramStartError` from `run`, `wait()` and `stream()`, with `reason` and a shell's `exitCode`, 127 or 126            |
 | `signal` fired                                                     | `TmuxTransportError` of kind `cancelled`, whose `delivery` says whether it had started                                 |
-| tmux had not started the program after ten seconds                 | `LibTmuxError`; the pane is removed unless `keep` is set                                                               |
+| tmux did not confirm the launch within ten seconds                 | `LibTmuxError`. The program may have run. The pane is removed unless `keep` is set.                                    |
 | The pane was killed from outside, its server with it or not        | `ObjectNotFoundError` from `wait()`, `output()` and `run`; the program is hung up, and one that ignores SIGHUP runs on |
 | The caller died                                                    | tmux ends the program within `orphanAfterMs`                                                                           |
 | `input`, `stream` or `separateStderr` with a tmux server elsewhere | `ServerNotLocalError`, before the program starts                                                                       |
@@ -323,6 +323,20 @@ What a run does not do:
   has the run.
 
 ### Starting the program
+
+`Server.run` reads the exit and screen directly from the pane it created.
+`Server.spawn` also takes a snapshot to return a `Program.pane` with its
+session and window. Both keep the creating daemon's identity for launch,
+lease renewal and cleanup.
+
+If tmux restarts, check `delivery` on `TmuxServerRestartedError` before
+retrying a program that changes files.
+
+- `"not_started"` means the launch was refused.
+- `"indeterminate"` means tmux may have run the command before the new
+  daemon refused the acknowledgment.
+- `"replied"` means tmux acknowledged the launch before a later read
+  reached the replacement.
 
 - The session's one pane starts with a placeholder that exits at once and stays
   as a dead pane, so its id exists before the program does.
