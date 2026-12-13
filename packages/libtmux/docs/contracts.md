@@ -1121,10 +1121,25 @@ are the refused commands, the releases they affect, and what happens there:
 - Names containing `:` or `.`: exactly 3.7. tmux answers "invalid window name"
   and changes nothing.
 
-The regular test suite checks the library's refusal before dispatch. End-to-end
-clipboard qualification on a fixed tmux release is opt-in. It needs an attached
-terminal that advertises clipboard support and answers the terminal query.
-A detached test cannot observe that exchange.
+The regular suite checks the clipboard refusal on older daemons.
+`refresh-client -l` raises `VersionTooLowError` with `delivery: "not_started"`
+below tmux 3.6a. The [feature table](../README.md#features-above-the-floor)
+lists the error for each guarded operation.
+
+On tmux 3.6a or newer, run the attached clipboard test from a checkout with
+Bun and the `xterm-256color` terminfo entry. It stays opt-in because it needs
+a pseudoterminal and a clipboard-capable terminal description.
+
+```console
+$ LIBTMUX_TEST_CLIPBOARD=1 bun test \
+    packages/libtmux/tests/integration/optional_features.test.ts \
+    -t 'an attached terminal'
+```
+
+The test attaches a client to a private server. Bun answers the terminal's
+OSC 52 query with a random string. The test checks the string in a tmux paste
+buffer, detaches the client and prints the Bun and tmux versions, terminal
+name and query count. It never reads the system clipboard.
 
 On exact tmux 3.7 the guard refuses a direct `break-pane` that has no `-n` and
 a direct `break-pane -n NAME` that has no `-P`. It accepts `break-pane -n NAME
