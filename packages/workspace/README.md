@@ -68,9 +68,8 @@ or newer.
 Runs on Linux, including WSL. macOS is supported on a best-effort basis,
 and CI coverage for it is highly limited.
 
-This builds a session called `api` with two windows, or converges it when it
-already exists. The program starts a tmux server of its own and stops it on the
-way out:
+This builds a session called `api` with two windows. `Server.withPrivate`
+starts a private tmux server and stops it when the callback returns.
 
 ```ts
 import { applyWorkspace } from "@libtmux/workspace";
@@ -92,9 +91,9 @@ await Server.withPrivate(async (server) => {
 ```
 
 [`applyWorkspace`][wsref-applyworkspace] resolves to the
-[`Session`][ref-session] it built or converged. Run it again and nothing is
-duplicated. Drop `socketName` to build on the server your own `tmux` command
-reaches.
+[`Session`][ref-session] it built or updated. To keep the session on your own
+tmux server, pass `new Server()` to `applyWorkspace` outside the private scope.
+Applying the same workspace to that server again reuses the session.
 
 ## Describe a session
 
@@ -291,15 +290,17 @@ says whether this package created the session. What an apply would add is in
 If tmux rejects an operation after an apply has started,
 [`applyWorkspace`][wsref-applyworkspace] throws it.
 
-A workspace that fails the schema throws `ZodError`, and a bad option throws
-`TypeError`. Both happen before tmux changes.
+An invalid workspace throws `ZodError`. Invalid options passed as the third
+argument to `applyWorkspace` throw `TypeError`. Both checks precede any change
+to tmux. A window option that tmux rejects can fail later, during the apply.
 
 - [`completed`][wsref-workspaceapplyerror-completed] is a frozen list of
   [milestones][wsref-workspaceapplymilestone]: the high-level work that
   finished.
 - [`failed`][wsref-workspaceapplyerror-failed] names the
   [stage][wsref-workspaceapplystage] that stopped. When a pruning batch fails,
-  `cause` contains a `TmuxBatchError` with the number of acknowledged commands.
+  `cause` contains a `TmuxBatchError`. Its `applied` count tells you how many
+  commands tmux acknowledged and its `cause` describes the failure.
 - [`requiresReplan`][wsref-workspaceapplyerror-requiresreplan] is always `true`:
   rediscover tmux structure before deciding what to do next.
 
@@ -307,66 +308,44 @@ Use `paneInputDelivery` to inspect startup inputs for each pane ID the apply
 resolved. Each entry follows the declaration order for that placement, with
 `shell_command_before` first.
 
-This example fixes a window option, reapplies the topology, and explicitly
-replays its one startup input after confirming it was unsent. It prints `recovered`
-after observing the shell's marker.
+This example removes a rejected window option and applies the workspace
+again. It replays the one startup command only after checking that the
+first apply left it unsent. A line containing just `recovered` confirms
+that the shell ran the command.
 
 ```ts
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import { WorkspaceApplyError, applyWorkspace } from "@libtmux/workspace";
-import { Server, TmuxBatchError } from "libtmux";
+import { Server } from "libtmux";
 
-const directory = await mkdtemp(join(tmpdir(), "workspace-input-"));
-const server = new Server({
-  socketPath: join(directory, "tmux"),
-  configFile: "/dev/null",
-});
-const marker = join(directory, "ready");
-const quotedMarker = "'" + marker.replaceAll("'", "'\\''") + "'";
-const input = `echo recovered > ${quotedMarker}`;
+const input = "printf '\\nrecovered\\n'";
 const window = { window_name: "main", panes: [input] };
 const workspace = { session_name: "recover", windows: [window] };
 
-try {
-  try {
-    await applyWorkspace(server, {
-      ...workspace,
-      windows: [{ ...window, options: { "not-a-real-option": "bad" } }],
-    });
-    throw new Error("expected the window option to fail");
-  } catch (error) {
-    if (!(error instanceof WorkspaceApplyError)) throw error;
-    if (error.cause instanceof TmuxBatchError) {
-      error.cause.applied; // how many pruning commands replied successfully
-      error.cause.cause; // the underlying failure
-    }
+await Server.withPrivate(
+  async (server) => {
+    try {
+      await applyWorkspace(server, {
+        ...workspace,
+        windows: [{ ...window, options: { "not-a-real-option": "bad" } }],
+      });
+      throw new Error("expected the window option to fail");
+    } catch (error) {
+      if (!(error instanceof WorkspaceApplyError)) throw error;
 
-    const session = await applyWorkspace(server, workspace);
-    const pane = session.windows.one().panes.one();
-    if (error.paneInputDelivery[pane.id]?.[0]?.inputs[0] !== "unsent")
-      throw error;
-    await applyWorkspace(server, workspace, { commands: "always" });
+      const session = await applyWorkspace(server, workspace);
+      const pane = session.windows.one().panes.one();
+      if (error.paneInputDelivery[pane.id]?.[0]?.inputs[0] !== "unsent")
+        throw error;
+      await applyWorkspace(server, workspace, { commands: "always" });
 
-    for (let i = 0; i < 100; i += 1) {
-      const output = await readFile(marker, "utf8").catch(() => "");
-      if (output.trim() === "recovered") {
-        console.log(output.trim());
-        break;
-      }
-      if (i === 99) throw new Error("startup input produced no marker");
-      await sleep(20);
+      const line = await pane.waitForText(/^recovered$/u, {
+        timeoutMs: 10_000,
+      });
+      console.log(line);
     }
-  }
-} finally {
-  try {
-    await server.kill();
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
-}
+  },
+  { environment: { ...process.env, SHELL: "/bin/sh", ENV: "/dev/null" } },
+);
 ```
 
 Inspect `indeterminate` inputs before considering a resend. An
