@@ -45,6 +45,10 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 
 ## Unreleased
 
+Server instructions name `input literalization` on `tmux://capabilities` in
+place of `input sinks`, matching the `inputLiteralization` field on each
+tool row. (#600)
+
 `tmux://capabilities` and `tools/list` agree on the output schema for each
 tool, including which nested objects reject extra keys. (#437)
 

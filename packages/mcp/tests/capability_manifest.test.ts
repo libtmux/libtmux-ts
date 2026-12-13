@@ -6,6 +6,7 @@ import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { TmuxEngine } from "libtmux/engine";
 import { Server } from "libtmux/server";
 import type { ToolContext } from "../src/context.js";
+import { buildInstructions } from "../src/instructions.js";
 import { MAX_INLINE_REQUEST_BYTES, MAX_RESULT_BYTES, resolvePolicy } from "../src/policy.js";
 import type { ToolRegistrar } from "../src/register.js";
 import { createTmuxMcpServer, serverFromEnvironment } from "../src/server.js";
@@ -1340,4 +1341,16 @@ test("the capability report names what chose the socket", async () => {
       server,
     );
   }
+});
+
+test("server instructions describe input literalization rather than input sinks", async () => {
+  const instructions = buildInstructions(resolvePolicy({ LIBTMUX_MCP_LIVE: "0" }));
+  expect(instructions).toContain("input literalization");
+  expect(instructions).not.toContain("input sinks");
+
+  await withClient({ LIBTMUX_MCP_LIVE: "0" }, async (client) => {
+    const advertised = client.getInstructions();
+    expect(advertised).toContain("input literalization");
+    expect(advertised).not.toContain("input sinks");
+  });
 });
