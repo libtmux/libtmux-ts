@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { rejects } from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { access, mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -168,8 +169,8 @@ describe("program runs", () => {
   test.concurrent("refuses below tmux 3.8 and creates nothing", async () => {
     await withServer(async (server) => {
       if (supported) return;
-      await expect(server.run(["true"])).rejects.toBeInstanceOf(VersionTooLowError);
-      await expect(server.spawn(["true"])).rejects.toBeInstanceOf(VersionTooLowError);
+      await rejects(server.run(["true"]), VersionTooLowError);
+      await rejects(server.spawn(["true"]), VersionTooLowError);
       expect(await programSessions(server)).toBe(0);
     });
   }, 40_000);
@@ -341,7 +342,7 @@ describe("program runs", () => {
     async () => {
       await withServer(async (server) => {
         const program = await server.spawn(["sleep", "30"]);
-        await expect(program.wait({ timeoutMs: 200 })).rejects.toBeInstanceOf(WaitTimeoutError);
+        await rejects(program.wait({ timeoutMs: 200 }), WaitTimeoutError);
         // An abort mid-wait wakes the loop; its next read must not report the abort as unsent.
         const cancelled = await program
           .wait({ signal: AbortSignal.timeout(300) })
@@ -363,9 +364,7 @@ describe("program runs", () => {
       await withServer(async (server) => {
         await using program = await server.spawn(["sleep", "30"]);
         await server.cmd("kill-session", ["-t", `=${program.sessionName}`]);
-        await expect(program.wait({ timeoutMs: 5_000 })).rejects.toBeInstanceOf(
-          ObjectNotFoundError,
-        );
+        await rejects(program.wait({ timeoutMs: 5_000 }), ObjectNotFoundError);
       });
     },
     40_000,
@@ -417,25 +416,21 @@ describe("program runs", () => {
     "rejects an empty argv and a bad variable name before tmux sees them",
     async () => {
       await withServer(async (server) => {
-        await expect(server.run([""])).rejects.toBeInstanceOf(TypeError);
-        await expect(server.run(["true"], { environment: { "A=B": "x" } })).rejects.toBeInstanceOf(
-          TypeError,
-        );
+        await rejects(server.run([""]), TypeError);
+        await rejects(server.run(["true"], { environment: { "A=B": "x" } }), TypeError);
         // A caller without types can pass anything.
         const loose = server as unknown as {
           run(argv: unknown, options?: unknown): Promise<unknown>;
           spawn(argv: unknown, options?: unknown): Promise<unknown>;
         };
-        await expect(loose.run(["echo", 1])).rejects.toThrow(
+        await rejects(
+          loose.run(["echo", 1]),
           new TypeError("argv[1] must be a string, not number"),
         );
-        await expect(loose.spawn([null])).rejects.toThrow(
-          new TypeError("argv[0] must be a string, not null"),
-        );
-        await expect(loose.run("echo hi")).rejects.toThrow(
-          new TypeError("argv must be an array of strings"),
-        );
-        await expect(loose.run(["true"], { startDirectory: 5 })).rejects.toThrow(
+        await rejects(loose.spawn([null]), new TypeError("argv[0] must be a string, not null"));
+        await rejects(loose.run("echo hi"), new TypeError("argv must be an array of strings"));
+        await rejects(
+          loose.run(["true"], { startDirectory: 5 }),
           new TypeError("startDirectory must be a string, not number"),
         );
         expect(await programSessions(server)).toBe(0);
@@ -493,8 +488,8 @@ describe("program runs", () => {
         expect(ended).toBeInstanceOf(ProgramStartError);
         expect(streamed).toContain("ltx-no-such-program: not found");
         expect(streamed).not.toContain("libtmux-ran-");
-        await expect(unstarted.wait()).rejects.toBeInstanceOf(ProgramStartError);
-        await expect(unstarted.wait()).rejects.toMatchObject({ reason: "not-found" });
+        await rejects(unstarted.wait(), ProgramStartError);
+        await rejects(unstarted.wait(), { reason: "not-found" });
 
         const reader = unstarted.stream();
         expect((await reader.next()).value).toContain("ltx-no-such-program");
@@ -523,18 +518,14 @@ describe("program runs", () => {
     "refuses a bad size, limit, or timeout before anything is created",
     async () => {
       await withServer(async (server) => {
-        await expect(server.run(["true"], { width: 0 })).rejects.toBeInstanceOf(TypeError);
-        await expect(server.run(["true"], { historyLimit: Number.NaN })).rejects.toBeInstanceOf(
-          TypeError,
-        );
+        await rejects(server.run(["true"], { width: 0 }), TypeError);
+        await rejects(server.run(["true"], { historyLimit: Number.NaN }), TypeError);
         // tmux's own ceiling, INT_MAX, refused here rather than after the session exists.
-        await expect(server.run(["true"], { historyLimit: 2 ** 31 })).rejects.toBeInstanceOf(
-          TypeError,
-        );
-        await expect(server.run(["true"], { timeoutMs: -1 })).rejects.toBeInstanceOf(TypeError);
+        await rejects(server.run(["true"], { historyLimit: 2 ** 31 }), TypeError);
+        await rejects(server.run(["true"], { timeoutMs: -1 }), TypeError);
         // A cast past the type: nothing would read a spawn's stderr file.
         const runOnly = { separateStderr: true } as SpawnOptions;
-        await expect(server.spawn(["true"], runOnly)).rejects.toBeInstanceOf(TypeError);
+        await rejects(server.spawn(["true"], runOnly), TypeError);
         expect(await programSessions(server)).toBe(0);
       });
     },
@@ -600,7 +591,7 @@ describe("program runs", () => {
         const program = await server.spawn(["sleep", "30"]);
         await Promise.all([program.kill(), program.kill(), program.kill()]);
         expect(await server.hasSession(program.sessionName)).toBe(false);
-        await expect(program.output()).rejects.toBeInstanceOf(ObjectNotFoundError);
+        await rejects(program.output(), ObjectNotFoundError);
       });
     },
     40_000,
@@ -618,7 +609,7 @@ describe("program runs", () => {
         await program.kill();
         expect(await programSessions(server)).toBe(0);
         const stream = program.stream();
-        await expect(stream.next()).rejects.toBeInstanceOf(LibTmuxError);
+        await rejects(stream.next(), LibTmuxError);
       });
     },
     40_000,
@@ -790,7 +781,7 @@ describe("program runs", () => {
           tmuxBin,
         });
 
-        await expect(server.run(["true"])).rejects.toMatchObject({
+        await rejects(server.run(["true"]), {
           code: "TmuxCommandError",
           exitCode: 1,
           stderr: ["server exited unexpectedly"],
@@ -911,9 +902,10 @@ describe("program runs", () => {
           });
         }
 
-        await expect(
+        await rejects(
           server.run(argv, { startDirectory: directory, environment: { PATH: empty } }),
-        ).rejects.toMatchObject({ reason: "not-found", exitCode: 127 });
+          { reason: "not-found", exitCode: 127 },
+        );
       });
     },
     40_000,
@@ -1029,7 +1021,7 @@ describe("program runs", () => {
         const text = program.stream({ signal: controller.signal });
         expect((await text.next()).done).toBe(false);
         controller.abort(new Error("stop"));
-        await expect(text.next()).rejects.toMatchObject({
+        await rejects(text.next(), {
           cause: controller.signal.reason,
           kind: "cancelled",
         });
@@ -1107,7 +1099,7 @@ describe("program runs", () => {
         const reading = (async () => {
           for await (const chunk of program.streamBytes()) chunks.push(chunk);
         })();
-        await expect(reading).rejects.toBeInstanceOf(StreamLimitError);
+        await rejects(reading, StreamLimitError);
         expect(Buffer.concat(chunks)).toEqual(Buffer.from([0xef, 0xbb]));
         expect((await program.wait()).exitCode).toBe(0);
       });
@@ -1129,7 +1121,7 @@ describe("program runs", () => {
             controller.abort();
           }
         })();
-        await expect(cancelled).rejects.toMatchObject({ kind: "cancelled" });
+        await rejects(cancelled, { kind: "cancelled" });
         const restarted = program.streamBytes();
         expect((await restarted.next()).done).toBe(false);
         await restarted.return();
@@ -1170,7 +1162,7 @@ describe("program runs", () => {
             }
           }
         })();
-        await expect(reading).rejects.toBeInstanceOf(ObjectNotFoundError);
+        await rejects(reading, ObjectNotFoundError);
         await removed;
       });
     },
@@ -1188,7 +1180,7 @@ describe("program runs", () => {
             if (chunk.includes("one")) killing ??= program.kill();
           }
         })();
-        await expect(reading).rejects.toBeInstanceOf(LibTmuxError);
+        await rejects(reading, LibTmuxError);
         await killing;
         expect(await programSessions(server)).toBe(0);
       });
@@ -1477,11 +1469,9 @@ setInterval(() => undefined, 1000);`,
           expect(bystander?.id).toBe(program.pane.id);
           // The first Server reads the new daemon, so a raw id guarded by what it last saw would pass.
           const current = (await server.panes()).one({ id: program.pane.id });
-          await expect(program.output()).rejects.toBeInstanceOf(TmuxServerRestartedError);
+          await rejects(program.output(), TmuxServerRestartedError);
           expect((await current.refreshed()).id).toBe(current.id);
-          await expect(program.wait({ timeoutMs: 500 })).rejects.toBeInstanceOf(
-            TmuxServerRestartedError,
-          );
+          await rejects(program.wait({ timeoutMs: 500 }), TmuxServerRestartedError);
           expect((await current.refreshed()).id).toBe(current.id);
           // Past a renewal: none may lease the bystander, whose timer would kill it.
           await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -1629,7 +1619,7 @@ setInterval(() => undefined, 1000);`,
         const reading = (async () => {
           for await (const chunk of streamed.stream()) text += chunk;
         })();
-        await expect(reading).rejects.toBeInstanceOf(OutputLostError);
+        await rejects(reading, OutputLostError);
         expect(text).toBe("hi\r\n");
       });
     },
@@ -1852,7 +1842,7 @@ setInterval(() => undefined, 1000);`,
         const reading = (async () => {
           for await (const chunk of program.stream()) text += chunk;
         })();
-        await expect(reading).rejects.toBeInstanceOf(LibTmuxError);
+        await rejects(reading, LibTmuxError);
         expect(new TextEncoder().encode(text)).toHaveLength(100);
         expect(await program.wait({ timeoutMs: 10_000 })).toEqual({
           exitCode: 0,
@@ -1894,7 +1884,7 @@ setInterval(() => undefined, 1000);`,
           })();
           if (direct.stdout.byteLength > limit) {
             // eslint-disable-next-line no-await-in-loop -- same.
-            await expect(reading).rejects.toBeInstanceOf(StreamLimitError);
+            await rejects(reading, StreamLimitError);
           } else {
             // eslint-disable-next-line no-await-in-loop -- same.
             await reading;
@@ -2080,15 +2070,9 @@ setInterval(() => undefined, 1000);`,
           socketPath: fixture.socketPath,
           tmuxBin: elsewhere,
         });
-        await expect(remote.run(["cat"], { input: "x" })).rejects.toBeInstanceOf(
-          ServerNotLocalError,
-        );
-        await expect(remote.spawn(["true"], { stream: true })).rejects.toBeInstanceOf(
-          ServerNotLocalError,
-        );
-        await expect(remote.run(["true"], { separateStderr: true })).rejects.toBeInstanceOf(
-          ServerNotLocalError,
-        );
+        await rejects(remote.run(["cat"], { input: "x" }), ServerNotLocalError);
+        await rejects(remote.spawn(["true"], { stream: true }), ServerNotLocalError);
+        await rejects(remote.run(["true"], { separateStderr: true }), ServerNotLocalError);
         expect(await programSessions(remote)).toBe(0);
       });
     },
@@ -2099,19 +2083,11 @@ setInterval(() => undefined, 1000);`,
     await withServer(async (server) => {
       const pane = (await server.panes()).toArray()[0];
       if (pane === undefined) throw new Error("the fixture has a pane");
-      await expect(server.run(["true"], { placement: "split" })).rejects.toBeInstanceOf(TypeError);
-      await expect(
-        server.run(["true"], { from: pane, placement: "session" }),
-      ).rejects.toBeInstanceOf(TypeError);
-      await expect(
-        server.run(["true"], { from: pane, placement: "split", height: 5 }),
-      ).rejects.toBeInstanceOf(TypeError);
-      await expect(server.spawn(["true"], { maxStreamBytes: 10 })).rejects.toBeInstanceOf(
-        TypeError,
-      );
-      await expect(server.spawn(["true"], { orphanAfterMs: 999 })).rejects.toBeInstanceOf(
-        TypeError,
-      );
+      await rejects(server.run(["true"], { placement: "split" }), TypeError);
+      await rejects(server.run(["true"], { from: pane, placement: "session" }), TypeError);
+      await rejects(server.run(["true"], { from: pane, placement: "split", height: 5 }), TypeError);
+      await rejects(server.spawn(["true"], { maxStreamBytes: 10 }), TypeError);
+      await rejects(server.spawn(["true"], { orphanAfterMs: 999 }), TypeError);
       expect(await programSessions(server)).toBe(0);
     });
   }, 40_000);
@@ -2129,7 +2105,7 @@ setInterval(() => undefined, 1000);`,
         try {
           const pane = session.activePane;
           if (pane === undefined) throw new Error("a new session has a pane");
-          await expect(server.run(["true"], { from: pane })).rejects.toBeInstanceOf(TypeError);
+          await rejects(server.run(["true"], { from: pane }), TypeError);
           expect(await programSessions(server)).toBe(0);
           expect((await server.windows()).toArray().length).toBe(1);
         } finally {
@@ -2142,7 +2118,7 @@ setInterval(() => undefined, 1000);`,
 
   test.concurrent("refuses an argv[0] that a shell's exec would read as its own option", async () => {
     await withServer(async (server) => {
-      await expect(server.run(["-l"])).rejects.toBeInstanceOf(TypeError);
+      await rejects(server.run(["-l"]), TypeError);
     });
   }, 40_000);
 
@@ -2161,9 +2137,7 @@ setInterval(() => undefined, 1000);`,
         expect(result.output).toBe(`${await realpath(directory)} from-session`);
         expect((await server.windows()).toArray().length).toBe(windows);
         expect(await server.hasSession("work")).toBe(true);
-        await expect(server.run(["true"], { from: pane, width: 80 })).rejects.toBeInstanceOf(
-          TypeError,
-        );
+        await rejects(server.run(["true"], { from: pane, width: 80 }), TypeError);
       });
     },
     40_000,

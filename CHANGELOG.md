@@ -102,6 +102,9 @@ wait for and clean them up on exit. (#434)
 navigation, key input, program completion, window management and layout on
 private tmux servers. (#270)
 
+Parallel program and pane-wait tests keep reading tmux output while another
+test waits for an expected rejection. (#443)
+
 The Linux Bun checks now allow 35 minutes for runner setup and package tests.
 (#309)
 
