@@ -670,6 +670,8 @@ describe("ControlConnection child ownership", () => {
     for (const [payload, text] of [
       [[0xc3], ""],
       [[0xa9], "é"],
+      [[0xef], ""],
+      [[0xbb, 0xbf], "\ufeff"],
     ] as const) {
       child.stdout.write(
         Buffer.concat([Buffer.from("%output %1 "), Buffer.from(payload), Buffer.from("\n")]),
