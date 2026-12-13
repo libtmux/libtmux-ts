@@ -3,6 +3,7 @@ import { rejects } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFile, rm, unlink } from "node:fs/promises";
 import { join } from "node:path";
+import { setInterval as ticks } from "node:timers/promises";
 import {
   CONTROL_REGISTRATION_DEADLINE_MS,
   deadlineMs,
@@ -725,6 +726,60 @@ describe("pane waits", () => {
 });
 
 describe("native events", () => {
+  testWait(
+    "cancelling after event registration leaves no pending signal",
+    async () => {
+      const directory = await makeTestDirectory("ltx-register-");
+      try {
+        await withServer(async (server, fixture) => {
+          // Delay the plain wait. Let the registration and cleanup lists reach tmux.
+          const receipt = /^(?!.*wait-for.*wait-for).*wait-for[' ]+\w/u;
+          const tmuxBin = await writeTmuxProxy(join(directory, "tmux"), {
+            rules: [{ when: receipt.source, sleepSeconds: 15 }],
+            tmux: fixture.tmuxExecutable,
+          });
+          const timeouts: unknown[] = [];
+          let channel: string | undefined;
+          const slow = new Server({
+            environment: fixture.controllerEnvironment,
+            socketPath: fixture.socketPath,
+            tmuxBin,
+            onInvocation: ({ commands, error }) => {
+              if (error instanceof TmuxTransportError && error.kind === "timeout")
+                timeouts.push(error);
+              channel ??= commands.find(
+                ([name, flag]) => name === "wait-for" && flag === "-S",
+              )?.[2];
+            },
+          });
+          const controller = new AbortController();
+          const pending = slow
+            .armEvent("@pending", { signal: controller.signal })
+            .catch((error: unknown) => error);
+          try {
+            const signal = AbortSignal.timeout(10_000);
+            for await (const _ of ticks(15, undefined, { signal })) {
+              if ((await server.cmd("wait-for", ["-E", "-l", "@pending"])).length === 1) break;
+            }
+          } finally {
+            controller.abort(new Error("registration cancelled"));
+            await pending;
+          }
+          expect(await pending).toMatchObject({
+            cause: controller.signal.reason,
+            kind: "cancelled",
+          });
+          expect(await server.cmd("wait-for", ["-E", "-l", "@pending"])).toEqual([]);
+          expect(timeouts).toEqual([]);
+          if (channel === undefined) throw new Error("registration never signalled");
+          await rejects(server.cmd("wait-for", [channel], { timeoutMs: 250 }), { kind: "timeout" });
+        });
+      } finally {
+        await rm(directory, { recursive: true });
+      }
+    },
+    40_000,
+  );
   testWait(
     "arms before an immediate event and keeps only admitted fields",
     async () => {

@@ -228,6 +228,10 @@ linked with `libutempter`. (#313)
 - `ActivityJournal` records bounded invocation metadata and control events,
   with opt-in text capture, local epochs and loss counters. (#315)
 
+`Server.armEvent` and `Server.spawn` clear their private wait channels
+before reporting cancellation. A pending signal no longer adds a second
+to event cleanup, and a cancelled start leaves no waiting client. (#499)
+
 `Server.kill()` waits for the original daemon to leave the endpoint. An
 immediate new session can reuse the socket. A confirmation timeout after the
 native reply reports `delivery: "replied"`. (#333)

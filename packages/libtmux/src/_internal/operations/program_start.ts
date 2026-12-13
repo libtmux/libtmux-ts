@@ -29,9 +29,9 @@ import { capabilitySince, hasCapability } from "../support/capabilities.js";
 import { acquireServerGraph } from "./acquire.js";
 import { probeVersion, literalFormat, runCommand, runCommands } from "./command.js";
 import { detachedServerError, EXIT_UNATTACHED_FORMAT } from "./detached_session.js";
+import { clearWaitChannel } from "./events.js";
 import {
   cancelled,
-  drainChannel,
   exists,
   isAborted,
   killProgram,
@@ -455,8 +455,8 @@ async function confirmStarted(
     signal?.removeEventListener("abort", giveUp);
   }
   if (isAborted(signal) || timedOut) {
-    // A signal that reached tmux after this waiter stopped left the channel woken.
-    drainChannel(runtime, started);
+    await exited;
+    await clearWaitChannel(runtime, started);
   }
   if (isAborted(signal)) {
     throw cancelled(signal, "the start was cancelled and its pane removed", "indeterminate");
