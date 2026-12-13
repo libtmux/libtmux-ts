@@ -240,7 +240,7 @@ async function inheritedEnvironment(
 
 function commandFollowups(policy: Policy, paneId: string, result: FramedResult): string {
   const actions: string[] = [];
-  if (policy.liveEnabled && toolOffered(policy, "wait_for_text")) {
+  if (toolOffered(policy, "wait_for_text")) {
     actions.push(`Use wait_for_text on ${paneId} to watch for expected output.`);
   }
   if (result.pending?.interruptiblePid !== undefined && toolOffered(policy, "send_keys")) {

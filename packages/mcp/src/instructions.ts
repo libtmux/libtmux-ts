@@ -20,18 +20,23 @@ export function buildInstructions(
   caller?: CallerEnvironment,
   effectiveTools: ReadonlySet<string> = policy.tools,
 ): string {
+  const count = effectiveTools.size;
   const selection =
-    effectiveTools.size === 0
-      ? "No structured tools are enabled."
-      : `${String(effectiveTools.size)} structured tools are enabled.`;
-  const live = policy.liveEnabled
-    ? "Live observation is enabled."
-    : "Live observation is disabled by LIBTMUX_MCP_LIVE=0.";
+    count === 1
+      ? "1 structured tool is enabled."
+      : `${count === 0 ? "No" : String(count)} structured tools are enabled.`;
+  const observation = ["capture_since", "wait_for_text"].filter((name) => effectiveTools.has(name));
+  const live =
+    observation.length === 0
+      ? ""
+      : policy.liveEnabled
+        ? ` Live observation with ${observation.join(" and ")} needs tmux 3.7 or newer. Check the returned cursor before resuming.`
+        : " LIBTMUX_MCP_LIVE=0 selects screen captures. There is no cursor to resume.";
   const own =
     caller?.paneId === undefined
       ? ""
       : ` This process was launched from tmux pane ${caller.paneId}${caller.socketPath === undefined ? "" : ` on the server at ${caller.socketPath}`}; direct write and teardown tools retain their self-target guard.`;
-  const text = `${SHARED}\n\n${selection} ${live}${own}`;
+  const text = `${SHARED}\n\n${selection}${live}${own}`;
   return Buffer.byteLength(text, "utf8") <= MAX_BYTES ? text : SHARED;
 }
 
