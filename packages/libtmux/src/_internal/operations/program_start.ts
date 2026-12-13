@@ -8,6 +8,7 @@ import {
   LibTmuxError,
   ServerNotLocalError,
   TmuxObjectNotFoundError,
+  TmuxServerRestartedError,
   TmuxTransportError,
   VersionTooLowError,
   WaitTimeoutError,
@@ -23,8 +24,16 @@ import type {
   RunOptions,
   SpawnOptions,
 } from "../../types.js";
-import { lastObservedDaemon, type RuntimeContext } from "../runtime/context.js";
-import { requireOnServer } from "../runtime/live_handle.js";
+import { FormatProtocolError } from "../codec/guard_codec.js";
+import {
+  beginDaemonObservation,
+  recordDaemonIdentity,
+  sameDaemon,
+  type DaemonIdentity,
+  type RuntimeContext,
+} from "../runtime/context.js";
+import { isPaneId } from "../runtime/ids.js";
+import { originForHandle, requireOnServer } from "../runtime/live_handle.js";
 import { capabilitySince, hasCapability } from "../support/capabilities.js";
 import { serverUpgradeRemedy } from "../support/versions.js";
 import { acquireServerGraph } from "./acquire.js";
@@ -46,13 +55,15 @@ import {
   requireCount,
   stopPane,
   waitProgram,
-  type DaemonPin,
+  watchExit,
   type Owned,
+  type ProgramState,
   type RunFiles,
 } from "./program.js";
 import { leaseTimer, startRenewal, type Lease } from "./program_lease.js";
 import { markSequences } from "./program_stream.js";
 import { shellQuote } from "./shell_quote.js";
+import { buildSnapshotFromGraph } from "./snapshot.js";
 
 /**
  * Finds `$0` as `exec` would, and names why it cannot run. `exec` searches
@@ -196,6 +207,7 @@ interface ProgramSetup {
 }
 
 interface CreatedSession {
+  readonly daemon: DaemonIdentity;
   readonly paneId: string;
   readonly exitUnattached: string;
 }
@@ -207,7 +219,9 @@ async function createSession(
   spawn: SpawnOptions,
   setup: ProgramSetup,
 ): Promise<CreatedSession> {
+  await requireProgramRun(runtime, true, spawn.signal);
   const target = `=${sessionName}:`;
+  const observation = beginDaemonObservation(runtime);
   const [line = ""] = await runCommands(runtime, [
     ...setup.probe,
     [
@@ -215,7 +229,7 @@ async function createSession(
       "-d",
       "-P",
       "-F",
-      `#{pane_id} #{pid} #{start_time} ${EXIT_UNATTACHED_FORMAT}`,
+      `#{pane_id} #{pid} #{start_time} ${EXIT_UNATTACHED_FORMAT} .`,
       "-s",
       sessionName,
       ...(spawn.width === undefined ? [] : ["-x", String(spawn.width)]),
@@ -239,15 +253,27 @@ async function createSession(
     ],
     ...setup.arm(target, { kind: "session", target: `=${sessionName}` }),
   ]);
-  const [paneId = "", pid = "", startTime = "", exitUnattached = ""] = line.split(" ");
-  const seen = lastObservedDaemon(runtime);
-  // new-session started a server where the last one exited; the ids sent next are its.
-  if (seen !== undefined && (seen.pid !== pid || seen.startTime !== startTime)) {
-    await acquireServerGraph(runtime).catch((error: unknown) => {
-      throw detachedServerError(exitUnattached, error);
-    });
+  const [paneId, pid = "", startTime = "", exitUnattached = "", end] = line.split(" ");
+  if (
+    !isPaneId(paneId) ||
+    !/^[1-9]\d*$/u.test(pid) ||
+    !/^[1-9]\d*$/u.test(startTime) ||
+    end !== "."
+  ) {
+    throw new FormatProtocolError("tmux did not identify the new program pane");
   }
-  return { exitUnattached, paneId };
+  const daemon = Object.freeze({ pid, startTime });
+  // Remember the creating daemon for later raw IDs, even when a run needs no snapshot.
+  recordDaemonIdentity(runtime, observation, daemon);
+  return { daemon, exitUnattached, paneId };
+}
+
+/** tmux acknowledged the launch before a later read reached another daemon. */
+function programRestarted(cause?: TmuxServerRestartedError): TmuxServerRestartedError {
+  return new TmuxServerRestartedError("tmux restarted after starting the program", {
+    cause,
+    delivery: "replied",
+  });
 }
 
 /** The placeholder's pane beside `from`, in its session and directory, and what to remove. */
@@ -264,62 +290,70 @@ interface Beside {
 async function createBeside(
   runtime: RuntimeContext,
   from: Pane,
+  daemon: DaemonIdentity,
   placement: "split" | "window",
   setup: ProgramSetup,
 ): Promise<Beside> {
-  const [sessionId = "", sessionName = "", path = ""] = await readPane(runtime, from.id, [
-    "#{session_id}",
-    "#{session_name}",
-    "#{pane_current_path}",
-  ]);
+  const [sessionId = "", sessionName = "", path = ""] = await readPane(
+    runtime,
+    from.id,
+    ["#{session_id}", "#{session_name}", "#{pane_current_path}"],
+    { daemon },
+  );
   const directory = path === "" ? [] : ["-c", literalFormat(path)];
   if (placement === "split") {
-    const [paneId = ""] = await runCommands(runtime, [
-      ...setup.probe,
+    const [paneId = ""] = await runCommands(
+      runtime,
       [
-        "split-window",
-        "-d",
-        "-P",
-        "-F",
-        "#{pane_id}",
-        "-m",
-        "",
-        "-t",
-        from.id,
-        ...directory,
-        "--",
-        ...PLACEHOLDER,
+        ...setup.probe,
+        [
+          "split-window",
+          "-d",
+          "-P",
+          "-F",
+          "#{pane_id}",
+          "-m",
+          "",
+          "-t",
+          from.id,
+          ...directory,
+          "--",
+          ...PLACEHOLDER,
+        ],
       ],
-    ]);
+      { daemon },
+    );
     return { owned: { kind: "pane", target: paneId }, paneId, sessionName };
   }
   const name = `libtmux-program-${randomUUID().slice(0, 12)}`;
   const window = `${sessionId}:=${name}`;
-  const [created = ""] = await runCommands(runtime, [
-    ...setup.probe,
+  const [created = ""] = await runCommands(
+    runtime,
     [
-      "new-window",
-      "-d",
-      "-P",
-      "-F",
-      "#{pane_id}\t#{window_id}",
-      "-t",
-      `${sessionId}:`,
-      "-n",
-      name,
-      ...directory,
-      "--",
-      ...PLACEHOLDER,
+      ...setup.probe,
+      [
+        "new-window",
+        "-d",
+        "-P",
+        "-F",
+        "#{pane_id}\t#{window_id}",
+        "-t",
+        `${sessionId}:`,
+        "-n",
+        name,
+        ...directory,
+        "--",
+        ...PLACEHOLDER,
+      ],
+      ["set-option", "-w", "-t", window, "remain-on-exit", "on"],
+      ["set-option", "-w", "-t", window, "remain-on-exit-format", ""],
+      // -n turns automatic-rename off, so the name holds until a timer fires.
+      ...setup.arm(window, { kind: "window", target: window }),
     ],
-    ["set-option", "-w", "-t", window, "remain-on-exit", "on"],
-    ["set-option", "-w", "-t", window, "remain-on-exit-format", ""],
-    // -n turns automatic-rename off, so the name holds until a timer fires.
-    ...setup.arm(window, { kind: "window", target: window }),
-  ]).catch(async (error: unknown) => {
+    { daemon },
+  ).catch(async (error: unknown) => {
     // The window can exist though a later command in its list failed.
-    await removeOwned(runtime, { kind: "window", target: window }, undefined).catch(
-      () => undefined,
-    );
+    await removeOwned(runtime, { kind: "window", target: window }, daemon).catch(() => undefined);
     throw error;
   });
   const [paneId = "", windowId = ""] = created.split("\t");
@@ -433,6 +467,7 @@ function startList(
  */
 async function confirmStarted(
   runtime: RuntimeContext,
+  daemon: DaemonIdentity,
   paneId: string,
   failure: () => unknown,
   exited: Promise<void>,
@@ -459,10 +494,23 @@ async function confirmStarted(
     if (failure() !== undefined) stop.abort();
   });
   try {
-    await runCommand(runtime, ["wait-for", started], { signal: stop.signal, timeoutMs: null });
+    await runCommand(runtime, ["wait-for", started], {
+      daemon,
+      signal: stop.signal,
+      timeoutMs: null,
+    });
   } catch (error) {
+    // Both clients can reach the replacement. The launch client's refusal
+    // proves the program never ran. The setup deadline still bounds this wait.
+    if (error instanceof TmuxServerRestartedError) await exited;
     const failed = failure();
     if (failed !== undefined) throw failed;
+    if (error instanceof TmuxServerRestartedError) {
+      throw new TmuxServerRestartedError("tmux restarted before confirming the program launch", {
+        cause: error,
+        delivery: "indeterminate",
+      });
+    }
     if (!isAborted(signal) && !timedOut) throw error;
   } finally {
     clearTimeout(timer);
@@ -470,12 +518,12 @@ async function confirmStarted(
   }
   if (isAborted(signal) || timedOut) {
     await exited;
-    await clearWaitChannel(runtime, started);
+    await clearWaitChannel(runtime, started, daemon);
   }
   if (isAborted(signal)) {
     throw cancelled(signal, "the start was cancelled and its pane removed", "indeterminate");
   }
-  if (timedOut) throw new LibTmuxError(`tmux did not start the program in ${paneId}`);
+  if (timedOut) throw new LibTmuxError(`tmux did not confirm the program launch in ${paneId}`);
 }
 
 /** Refuse a tmux below 3.8; on a cold socket, the executable that will start the server answers. */
@@ -533,21 +581,19 @@ async function runFiles(
   return files;
 }
 
-/** Start `argv` in a pane of its own, with no shell parsing it; `signal` also stops setup. */
-export async function spawnProgram(
+/** Start the program and track its exit. Only spawn needs a public pane handle. */
+async function startProgram(
   server: Server,
   runtime: RuntimeContext,
   argv: readonly string[],
-  spawn: SpawnOptions & Pick<RunOptions, "separateStderr"> = {},
-  signal?: AbortLike,
-): Promise<Program> {
+  spawn: SpawnOptions & Pick<RunOptions, "separateStderr">,
+): Promise<{ state: ProgramState; sessionName: string; exitUnattached: string }> {
+  const { signal } = spawn;
   const placement = requireSpawn(argv, spawn);
   if (spawn.from !== undefined) requireOnServer(spawn.from, server, "from");
   if (isAborted(signal)) throw cancelled(signal, "the start was cancelled", "not_started");
-  await requireProgramRun(runtime, spawn.from === undefined, signal);
-  // Set once the pane is read: a version check's cached answer can name a server that has
-  // since exited, as one does when the last run removed its only session.
-  const pin: DaemonPin = { daemon: undefined };
+  if (spawn.from !== undefined) await requireProgramRun(runtime, false, signal);
+  let daemon: DaemonIdentity | undefined;
   const watcher = new AbortController();
   let files: RunFiles | undefined;
   let lease: Lease | undefined;
@@ -573,10 +619,9 @@ export async function spawnProgram(
     let armed: string[][] = [];
     if (spawn.from === undefined) {
       sessionName = `libtmux-program-${randomUUID().slice(0, 12)}`;
-      owned = { kind: "session", target: `=${sessionName}` };
-      // A run that removed its server's last session leaves the server exiting, and this
-      // new-session can meet it on the way out; nothing it made survives that, so try again.
-      ({ paneId, exitUnattached } = await createSession(
+      // The last run can leave tmux exiting. Retry setup once if the version
+      // check or new-session meets that daemon. The program has yet to run.
+      ({ daemon, paneId, exitUnattached } = await createSession(
         runtime,
         sessionName,
         spawn,
@@ -587,10 +632,13 @@ export async function spawnProgram(
         if (probe !== undefined) await rm(probe, { force: true });
         return createSession(runtime, sessionName, spawn, setup);
       }));
+      owned = { kind: "session", target: `=${sessionName}` };
     } else {
+      daemon = originForHandle(spawn.from).daemon ?? (await server.daemonIdentity());
       ({ owned, paneId, sessionName } = await createBeside(
         runtime,
         spawn.from,
+        daemon,
         placement === "split" ? "split" : "window",
         setup,
       ));
@@ -599,7 +647,7 @@ export async function spawnProgram(
     if (probe !== undefined) await requireShared(probe);
     if (lease !== undefined) {
       startRenewal(
-        { files: files !== undefined, keep, owned, paneId, pin, runtime, watcher },
+        { daemon, files: files !== undefined, keep, owned, paneId, runtime, watcher },
         lease,
       );
     }
@@ -610,7 +658,7 @@ export async function spawnProgram(
       runtime,
       startList(paneId, argv, spawn, files, mark, armed, started),
       {
-        daemon: pin.daemon,
+        daemon,
         signal: watcher.signal,
         timeoutMs: null,
       },
@@ -620,20 +668,9 @@ export async function spawnProgram(
         if (!(error instanceof TmuxTransportError && error.kind === "cancelled")) failure = error;
       },
     );
-    await confirmStarted(runtime, paneId, () => failure, exited, signal, started, watcher);
-    // Handles come from a whole-server snapshot, as `Pane.refreshed` reads them.
-    const pane = (await server.panes()).toArray().find((candidate) => candidate.id === paneId);
-    // The read that found the pane names its daemon, which every later command must reach.
-    pin.daemon = lastObservedDaemon(runtime);
-    if (pane === undefined) {
-      throw new TmuxObjectNotFoundError({ obj_id: paneId, obj_key: "pane_id" });
-    }
-    const program = Object.create(Program.prototype) as Program;
-    Object.defineProperties(program, {
-      pane: { enumerable: true, value: pane satisfies Pane },
-      sessionName: { enumerable: true, value: sessionName },
-    });
-    registerProgram(program, {
+    await confirmStarted(runtime, daemon, paneId, () => failure, exited, signal, started, watcher);
+    const state: ProgramState = {
+      daemon,
       exit: undefined,
       exited,
       files,
@@ -643,26 +680,56 @@ export async function spawnProgram(
       mark,
       owned,
       paneId,
-      pin,
       program: argv[0] ?? "",
       runtime,
       settled: false,
       startError: undefined,
       wakes: new Set(),
       watcher,
-    });
-    return program;
+    };
+    watchExit(state);
+    return { state, sessionName, exitUnattached };
   } catch (error) {
     // Nothing else would end a program whose setup failed, or remove what it ran in.
     watcher.abort();
     clearInterval(lease?.timer);
-    if (paneId !== undefined) await stopPane(runtime, paneId, pin.daemon).catch(() => undefined);
+    if (paneId !== undefined) await stopPane(runtime, paneId, daemon).catch(() => undefined);
     if (owned !== undefined && spawn.keep !== true) {
-      await removeOwned(runtime, owned, pin.daemon).catch(() => undefined);
+      await removeOwned(runtime, owned, daemon).catch(() => undefined);
     }
     if (files !== undefined) {
       await rm(files.directory, { force: true, recursive: true }).catch(() => undefined);
     }
+    throw detachedServerError(exitUnattached, error);
+  }
+}
+
+/** Build the handle from a complete snapshot of the daemon that created its pane. */
+export async function spawnProgram(
+  server: Server,
+  runtime: RuntimeContext,
+  argv: readonly string[],
+  options: SpawnOptions = {},
+): Promise<Program> {
+  const { state, sessionName, exitUnattached } = await startProgram(server, runtime, argv, options);
+  try {
+    const graph = await acquireServerGraph(runtime);
+    const { daemon } = graph.capture;
+    if (daemon === undefined || !sameDaemon(daemon, state.daemon)) throw programRestarted();
+    const { panes } = await buildSnapshotFromGraph(server, graph);
+    const pane = panes.toArray().find((candidate) => candidate.id === state.paneId);
+    if (pane === undefined) {
+      throw new TmuxObjectNotFoundError({ obj_id: state.paneId, obj_key: "pane_id" });
+    }
+    const program = Object.create(Program.prototype) as Program;
+    Object.defineProperties(program, {
+      pane: { enumerable: true, value: pane },
+      sessionName: { enumerable: true, value: sessionName },
+    });
+    registerProgram(program, state);
+    return program;
+  } catch (error) {
+    await killProgram(state).catch(() => undefined);
     throw detachedServerError(exitUnattached, error);
   }
 }
@@ -692,13 +759,13 @@ async function runSpawned(
   argv: readonly string[],
   options: RunOptions,
 ): Promise<ProgramResult> {
-  const program = await spawnProgram(server, runtime, argv, options, options.signal);
+  const { state } = await startProgram(server, runtime, argv, options);
   let failed = true;
   try {
     let exit: ProgramExit = { exitCode: null, signalCode: null };
     let timedOut = false;
     try {
-      exit = await waitProgram(program, {
+      exit = await waitProgram(state, {
         ...(options.signal === undefined ? {} : { signal: options.signal }),
         ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
       });
@@ -709,8 +776,8 @@ async function runSpawned(
       if (!(error instanceof WaitTimeoutError)) throw error;
       timedOut = true;
     }
-    const { lostEnd, lostStart, text } = await programOutput(program);
-    const stderr = await programStderr(program);
+    const { lostEnd, lostStart, text } = await programOutput(state);
+    const stderr = await programStderr(state);
     failed = false;
     // A timed-out run is read before its end, so no mark is due yet.
     return {
@@ -722,9 +789,12 @@ async function runSpawned(
       success: exit.exitCode === 0,
       timedOut,
     };
+  } catch (error) {
+    if (error instanceof TmuxServerRestartedError) throw programRestarted(error);
+    throw error;
   } finally {
     // Ending it must not hide the error the run failed with, as `await using` would.
-    await killProgram(program).catch((error: unknown) => {
+    await killProgram(state).catch((error: unknown) => {
       if (!failed) throw error;
     });
   }

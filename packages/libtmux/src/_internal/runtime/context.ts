@@ -225,7 +225,6 @@ export function observeDaemonIdentity(
   captured: DaemonIdentity,
 ): boolean {
   const state = epochStateFor(runtime);
-  const previous = state.daemon?.epoch === state.daemonEpoch ? state.daemon.identity : undefined;
   const observationIsCurrent =
     state.daemonRevision === observation.revision && state.daemonEpoch === observation.daemonEpoch;
   if (!sameDaemon(capabilities.daemon, captured)) {
@@ -237,12 +236,23 @@ export function observeDaemonIdentity(
     }
     return false;
   }
-  if (
-    capabilities.daemonEpoch !== observation.daemonEpoch ||
-    state.daemonEpoch !== observation.daemonEpoch
-  ) {
-    return false;
-  }
+  if (capabilities.daemonEpoch !== observation.daemonEpoch) return false;
+  return recordDaemonIdentity(runtime, observation, captured);
+}
+
+/**
+ * Remember the daemon that answered a creation or a validated read. An older
+ * reply cannot replace a newer observation. A read needs fresh capabilities
+ * if its daemon changed. A creation must never run twice.
+ */
+export function recordDaemonIdentity(
+  runtime: RuntimeContext,
+  observation: DaemonObservation,
+  captured: DaemonIdentity,
+): boolean {
+  const state = epochStateFor(runtime);
+  if (state.daemonEpoch !== observation.daemonEpoch) return false;
+  const previous = state.daemon?.epoch === state.daemonEpoch ? state.daemon.identity : undefined;
   if (state.daemonRevision !== observation.revision) {
     return previous !== undefined && sameDaemon(previous, captured);
   }
@@ -250,10 +260,12 @@ export function observeDaemonIdentity(
     return true;
   }
   const daemonRevision = nextDaemonRevision(state);
-  if (previous !== undefined) invalidateRuntimeEpoch(runtime);
+  const bound = previous ?? runtime.capabilities.bound()?.daemon;
+  const changed = bound !== undefined && !sameDaemon(bound, captured);
+  if (changed) invalidateRuntimeEpoch(runtime);
   state.daemon = { identity: captured, epoch: state.daemonEpoch };
   state.daemonRevision = daemonRevision;
-  return previous === undefined;
+  return !changed;
 }
 
 export function beginDaemonObservation(runtime: RuntimeContext): DaemonObservation {

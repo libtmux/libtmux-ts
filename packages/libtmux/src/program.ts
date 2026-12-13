@@ -1,4 +1,9 @@
-import { killProgram, programOutput, waitProgram } from "./_internal/operations/program.js";
+import {
+  killProgram,
+  programOutput,
+  stateOf,
+  waitProgram,
+} from "./_internal/operations/program.js";
 import { streamProgram, streamProgramBytes } from "./_internal/operations/program_stream.js";
 import type { Pane } from "./pane.js";
 import type {
@@ -72,7 +77,7 @@ export class Program implements AsyncDisposable {
    * ```
    */
   wait(options?: ProgramWaitOptions): Promise<ProgramExit> {
-    return waitProgram(this, options);
+    return waitProgram(stateOf(this), options);
   }
 
   /**
@@ -97,7 +102,7 @@ export class Program implements AsyncDisposable {
    * ```
    */
   output(): Promise<ProgramOutput> {
-    return programOutput(this);
+    return programOutput(stateOf(this));
   }
 
   /**
@@ -165,7 +170,7 @@ export class Program implements AsyncDisposable {
    * ```
    */
   kill(): Promise<void> {
-    return killProgram(this);
+    return killProgram(stateOf(this));
   }
 
   /**

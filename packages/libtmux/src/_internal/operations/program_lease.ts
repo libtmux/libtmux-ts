@@ -4,9 +4,9 @@ import {
   TmuxObjectNotFoundError,
   TmuxServerRestartedError,
 } from "../../errors.js";
-import type { RuntimeContext } from "../runtime/context.js";
+import type { DaemonIdentity, RuntimeContext } from "../runtime/context.js";
 import { runCommands } from "./command.js";
-import { readPane, type DaemonPin, type Owned } from "./program.js";
+import { readPane, type Owned } from "./program.js";
 
 /** A lease tmux holds on the program; see {@link leaseTimer}. */
 export interface Lease {
@@ -53,7 +53,7 @@ export interface LeaseTarget {
   readonly owned: Owned;
   readonly paneId: string;
   /** The program's daemon: a renewal elsewhere would lease another server's pane of that id. */
-  readonly pin: DaemonPin;
+  readonly daemon: DaemonIdentity;
   readonly runtime: RuntimeContext;
   /** Stops the exit watch, which a pane removed from outside never ends. */
   readonly watcher: AbortController;
@@ -64,12 +64,12 @@ async function renew(target: LeaseTarget, lease: Lease): Promise<void> {
   if (lease.renewing) return;
   lease.renewing = true;
   lease.token += 1;
-  const { files, keep, owned, paneId, pin, runtime } = target;
+  const { daemon, files, keep, owned, paneId, runtime } = target;
   try {
     await runCommands(
       runtime,
       leaseTimer(paneId, owned, keep, files, lease.token, lease.ms / 1000),
-      { daemon: pin.daemon },
+      { daemon },
     );
   } catch (error) {
     // A pane removed from outside, or gone with a server that restarted, has nothing left to
@@ -78,7 +78,7 @@ async function renew(target: LeaseTarget, lease: Lease): Promise<void> {
     const gone =
       error instanceof TmuxServerRestartedError ||
       (error instanceof TmuxCommandError &&
-        (await readPane(runtime, paneId, [], { daemon: pin.daemon }).then(
+        (await readPane(runtime, paneId, [], { daemon }).then(
           () => false,
           (failure: unknown) => failure instanceof TmuxObjectNotFoundError,
         )));
