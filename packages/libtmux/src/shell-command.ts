@@ -11,7 +11,6 @@ import {
   sourcingDispatch,
   withoutForeignFraming,
 } from "./_internal/operations/shell_command_frame.js";
-import { shellQuote } from "./_internal/operations/shell_quote.js";
 import { timerDuration } from "./_internal/timing.js";
 import { MAX_PACKED_ARGV_BYTES } from "./_internal/transport/invocation.js";
 import type { CommandOptions, DeliveryStatus } from "./common.js";
@@ -182,38 +181,50 @@ async function waitForSettlement(
   pane: Pane,
   id: string,
   transcript: CommandTranscript | undefined,
-  removeScript: () => Promise<void>,
+  scriptDirectory: string | undefined,
   probeTimeoutMs: number,
   signal: AbortSignal,
 ): Promise<void> {
   let tail = transcript;
   let askedAlive = -Infinity;
-  while (!signal.aborted) {
-    // eslint-disable-next-line no-await-in-loop -- wait for this invocation's own marker.
-    const text = tail?.read().text ?? (await fallbackStream(pane, probeTimeoutMs, signal)) ?? "";
-    if (parseFramedOutput(text, id) !== undefined) break;
-    if (tail?.ended() === true) tail = undefined;
-    if (performance.now() - askedAlive >= SETTLEMENT_LIVENESS_MS) {
-      askedAlive = performance.now();
-      const probe = AbortSignal.any([signal, AbortSignal.timeout(probeTimeoutMs)]);
-      // eslint-disable-next-line no-await-in-loop -- each sample follows the last.
-      if ((await driver.checkPane(probe)) === "gone") break;
-    }
-    if (tail === undefined) {
-      // eslint-disable-next-line no-await-in-loop -- streamless settlement polls after each sample.
-      await delay<void>(SETTLEMENT_POLL_MS, undefined, { ref: false, signal }).catch(
-        () => undefined,
-      );
-    } else {
-      try {
-        // eslint-disable-next-line no-await-in-loop -- each wait follows the last read.
-        await tail.changed(SETTLEMENT_POLL_MS, signal);
-      } catch {
-        tail = undefined;
+  let removal: Promise<void> | undefined;
+  try {
+    while (!signal.aborted) {
+      // eslint-disable-next-line no-await-in-loop -- wait for this invocation's own marker.
+      const text = tail?.read().text ?? (await fallbackStream(pane, probeTimeoutMs, signal)) ?? "";
+      if (parseFramedOutput(text, id) !== undefined) break;
+      if (scriptDirectory !== undefined && text.includes(`${id}_S`))
+        removal ??= removeScript(scriptDirectory);
+      if (tail?.ended() === true) tail = undefined;
+      if (performance.now() - askedAlive >= SETTLEMENT_LIVENESS_MS) {
+        askedAlive = performance.now();
+        const probe = AbortSignal.any([signal, AbortSignal.timeout(probeTimeoutMs)]);
+        // eslint-disable-next-line no-await-in-loop -- each sample follows the last.
+        if ((await driver.checkPane(probe)) === "gone") break;
+      }
+      if (tail === undefined) {
+        // eslint-disable-next-line no-await-in-loop -- streamless settlement polls after each sample.
+        await delay<void>(SETTLEMENT_POLL_MS, undefined, { ref: false, signal }).catch(
+          () => undefined,
+        );
+      } else {
+        try {
+          // eslint-disable-next-line no-await-in-loop -- each wait follows the last read.
+          await tail.changed(SETTLEMENT_POLL_MS, signal);
+        } catch {
+          tail = undefined;
+        }
       }
     }
+  } finally {
+    await (removal ?? removeScript(scriptDirectory));
   }
-  await removeScript();
+}
+
+async function removeScript(directory: string | undefined): Promise<void> {
+  if (directory !== undefined) {
+    await rm(directory, { force: true, recursive: true }).catch(() => undefined);
+  }
 }
 
 /** Stage the frame on the tmux host so the line editor sees only a short source command. */
@@ -227,15 +238,11 @@ async function stageScript(
   const path = join(directory, `${id}.sh`);
   try {
     // The 0700 directory protects the script even if an older tmux writes a public file.
-    await buffers.loadBuffer(
-      id,
-      `${source}; command rm -rf -- ${shellQuote(directory)}`,
-      request(),
-    );
+    await buffers.loadBuffer(id, source, request());
     await buffers.saveBuffer(id, path, request());
     return { directory, line: sourcingDispatch(path, id) };
   } catch (error) {
-    await rm(directory, { force: true, recursive: true }).catch(() => undefined);
+    await removeScript(directory);
     throw error;
   } finally {
     const options = request();
@@ -287,13 +294,6 @@ export async function runFramedShellCommand(
   const remaining = (): number => Math.max(1, Math.ceil(deadline - performance.now()));
   const request = (): CommandOptions => ({ signal: stop.signal, timeoutMs: remaining() });
   let scriptDirectory: string | undefined;
-  const removeScript = async (): Promise<void> => {
-    if (scriptDirectory !== undefined) {
-      const owned = scriptDirectory;
-      scriptDirectory = undefined;
-      await rm(owned, { force: true, recursive: true }).catch(() => undefined);
-    }
-  };
   const stopped = (): boolean => {
     if (performance.now() >= deadline) expire();
     return stop.signal.aborted;
@@ -316,10 +316,7 @@ export async function runFramedShellCommand(
       line = staged.line;
       scriptDirectory = staged.directory;
     }
-    if (stopped()) {
-      await removeScript();
-      return stoppedBeforeStart(budget, stoppedBy);
-    }
+    if (stopped()) return stoppedBeforeStart(budget, stoppedBy);
 
     let delivery: DeliveryStatus = "replied";
     try {
@@ -327,7 +324,6 @@ export async function runFramedShellCommand(
       await driver.dispatch(target, line, request());
     } catch (error) {
       if (!(error instanceof TmuxTransportError) || error.delivery === "not_started") {
-        await removeScript();
         throw error;
       }
       // Only the matching shell marker can resolve an uncertain acknowledgement.
@@ -370,13 +366,16 @@ export async function runFramedShellCommand(
           settled: Promise.resolve(),
         };
       }
+      const fallback = !inline && !startObserved && sawSourcingFailure(stream, id);
+      if (scriptDirectory !== undefined && (startObserved || fallback)) {
+        // eslint-disable-next-line no-await-in-loop -- the shell has opened the file or refused it.
+        await removeScript(scriptDirectory);
+        scriptDirectory = undefined;
+      }
       if (stopped()) break;
-      if (!inline && !stream.includes(`${id}_S`) && sawSourcingFailure(stream, id)) {
+      if (fallback) {
         inline = true;
         usedFallback = true;
-        // eslint-disable-next-line no-await-in-loop -- the shell proved it could not run this file.
-        await removeScript();
-        if (stopped()) break;
         try {
           // eslint-disable-next-line no-await-in-loop -- send only when the earlier source never ran.
           await driver.dispatch(target, source, request());
@@ -411,10 +410,10 @@ export async function runFramedShellCommand(
     const bodyStart = startAt < 0 ? -1 : stream.indexOf("\n", startAt);
     const output = bodyStart < 0 ? "" : stream.slice(bodyStart + 1);
     const partial = withoutForeignFraming(output.replaceAll("\r\n", "\n"), id, scope);
-    if (startObserved || paneGone) await removeScript();
     let monitored: FramedSettlement = { settled: Promise.resolve() };
     if (settlement !== undefined && !paneGone) {
       const controller = new AbortController();
+      // An unread dispatch still needs its path after cancellation.
       monitored = {
         pending: { startObserved, stop: () => controller.abort() },
         settled: waitForSettlement(
@@ -422,11 +421,12 @@ export async function runFramedShellCommand(
           target,
           id,
           tail,
-          removeScript,
+          scriptDirectory,
           settlement,
           controller.signal,
         ),
       };
+      scriptDirectory = undefined;
     }
     return {
       commandStarted: true,
@@ -452,5 +452,6 @@ export async function runFramedShellCommand(
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", onAbort);
+    if (scriptDirectory !== undefined) await removeScript(scriptDirectory);
   }
 }

@@ -66,6 +66,9 @@ and batched reads advertise the same strict input schemas. (#302)
 `search_panes` documents its session filter and how to read a pane in a
 particular window. (#314)
 
+Once `run_shell_command` finishes, the next call can use the pane without
+waiting for a cleanup process to exit. (#439)
+
 `run_shell_command` honors its elapsed timeout when the system clock moves
 backward. If the pane dies while a timed-out command still owns a staged
 script, cleanup checks pane liveness on its usual cadence. (#327)
