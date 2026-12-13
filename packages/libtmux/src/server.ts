@@ -62,7 +62,6 @@ import {
   registerServerRuntime,
   runtimeForServer,
   runtimeForServerValue,
-  sameDaemon,
   serverAddress,
   type RuntimeContext,
 } from "./_internal/runtime/context.js";
@@ -77,6 +76,7 @@ import {
   BoundedTransport,
   DEFAULT_MAX_IN_FLIGHT,
 } from "./_internal/transport/bounded_transport.js";
+import { sameDaemon } from "./_internal/transport/daemon_guard.js";
 import { NodeSpawnTransport } from "./_internal/transport/node_spawn_transport.js";
 import type { CommandTransport } from "./_internal/transport/types.js";
 import type { TmuxOptionInput, TmuxOptionMap } from "./capabilities.js";

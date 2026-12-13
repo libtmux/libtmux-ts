@@ -7,6 +7,25 @@ import type { CommandRequest, RawCommandResult } from "./types.js";
 
 export type { DaemonGuard } from "../../engine.js";
 
+// Retain the checked command only while its public restart error is alive.
+const refusedCommands = new WeakMap<TmuxServerRestartedError, TmuxCommand>();
+
+/** A generic restart error or another request's refusal cannot justify a retry. */
+export function refusedByDaemonGuard(
+  error: unknown,
+  first: TmuxCommand,
+): error is TmuxServerRestartedError {
+  if (!(error instanceof TmuxServerRestartedError) || error.delivery !== "not_started")
+    return false;
+  const refused = refusedCommands.get(error);
+  return refused?.length === first.length && first.every((arg, i) => arg === refused[i]);
+}
+
+/** Whether two readings describe the same running daemon. */
+export function sameDaemon(left: DaemonGuard, right: DaemonGuard): boolean {
+  return left.pid === right.pid && left.startTime === right.startTime;
+}
+
 /** A raw tmux id, alone or as the session part of an exact placement. */
 const TMUX_ID = /^[%@$]\d+(?::.*)?$/u;
 export const OWNERSHIP_GENERATION_OPTION = "@libtmux_owner_generation";
@@ -60,6 +79,7 @@ export function guardRequest(request: CommandRequest): GuardedTmuxRequest {
     });
   }
   const refusal = uniqueUnknownCommand("daemon-restarted");
+  const first: TmuxCommand = [...request.commands[0]];
   const chain = request.commands.map((command) => quoteCommand(command)).join(" ; ");
   const commands: readonly [TmuxCommand] = Object.freeze([guardedChain(chain, daemon, refusal)]);
   const guarded: CommandRequest = Object.freeze({
@@ -69,11 +89,15 @@ export function guardRequest(request: CommandRequest): GuardedTmuxRequest {
   return Object.freeze({
     request: guarded,
     checkResult(result: RawCommandResult): RawCommandResult {
-      const subcommand = request.commands[0][0];
-      if (refusedUnknownCommand(refusal, result, subcommand)) {
-        throw new TmuxServerRestartedError("tmux refused the command on a different daemon", {
-          subcommand,
-        });
+      if (refusedUnknownCommand(refusal, result, first[0])) {
+        const error = new TmuxServerRestartedError(
+          "tmux refused the command because its daemon check failed",
+          {
+            subcommand: first[0],
+          },
+        );
+        refusedCommands.set(error, first);
+        throw error;
       }
       return result;
     },

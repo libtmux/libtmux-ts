@@ -6,6 +6,7 @@ import type { DaemonGuard, TmuxCommand } from "../../engine.js";
 import { TmuxServerRestartedError, TmuxTransportError } from "../../errors.js";
 import type { AbortLike } from "../../types.js";
 import type { TmuxConnection } from "../runtime/connection.js";
+import { sameDaemon } from "../transport/daemon_guard.js";
 import type {
   CommandRequest,
   CommandScheduling,
@@ -117,10 +118,6 @@ const nodeInputStaging: InputStaging = Object.freeze({
   write: (inputPath: string, data: Uint8Array, signal: AbortSignal) =>
     writeFile(inputPath, data, { flag: "wx", mode: 0o600, signal }),
 });
-
-function sameDaemon(left: DaemonGuard, right: DaemonGuard): boolean {
-  return left.pid === right.pid && left.startTime === right.startTime;
-}
 
 function restarted(message: string, subcommand?: string): TmuxServerRestartedError {
   return new TmuxServerRestartedError(message, subcommand === undefined ? {} : { subcommand });

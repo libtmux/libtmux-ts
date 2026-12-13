@@ -14,6 +14,7 @@ import type {
   RawCommandResult,
 } from "../../src/_internal/transport/types.js";
 import { assertSupportedTmux } from "../../src/common.js";
+import { guardRequest } from "../../src/engine.js";
 import {
   isServerGone,
   isTmuxEndpointError,
@@ -447,6 +448,134 @@ describe("version check", () => {
       expect(writes).toBe(1);
     });
   }
+
+  for (const reason of ["stdin", "generation", "timeout"] as const) {
+    test(`limits a version recheck after a refusal (${reason})`, async () => {
+      const tmux = new FakeTmux("3.8");
+      let attempts = 0;
+      const transport = new VersionCheckTransport({
+        async execute(input) {
+          if (probeMarker(input) !== undefined) {
+            if (reason === "timeout" && attempts > 0)
+              await new Promise((resolve) => setTimeout(resolve, 50));
+            return tmux.execute(input);
+          }
+          attempts++;
+          return answer(input, 1, `unknown command: ${input.commands[0][4]}\n`);
+        },
+      });
+      const input =
+        reason === "stdin"
+          ? request({ commands: [["load-buffer", "-"]], stdin: new Uint8Array([42]) })
+          : reason === "generation"
+            ? request({ daemonGuard: { pid: "101", startTime: "202", generation: "a".repeat(32) } })
+            : request(reason === "timeout" ? { timeoutMs: 30 } : {});
+      const error = await transport.execute(input).catch((e: unknown) => e);
+      expect(attempts).toBe(1);
+      if (reason === "generation") expect(error).toBeInstanceOf(TmuxServerRestartedError);
+      else
+        expect(error).toMatchObject({
+          delivery: "not_started",
+          kind: reason === "timeout" ? "timeout" : "protocol",
+        });
+    });
+  }
+
+  test("a refusal for another request cannot authorize a second dispatch", async () => {
+    const tmux = new FakeTmux("3.8");
+    const daemonGuard = { pid: "101", startTime: "202" };
+    const previous = guardRequest(request({ daemonGuard }));
+    const marker = previous.request.commands[0].at(-1)?.slice(1, -1);
+    const reply = answer(previous.request, 1, `unknown command: ${marker}\n`);
+    let attempts = 0;
+    const transport = new VersionCheckTransport({
+      execute(input) {
+        if (probeMarker(input) !== undefined) return tmux.execute(input);
+        attempts++;
+        return Promise.resolve(previous.checkResult(reply));
+      },
+    });
+    const operation = request({ commands: [["set-option", "-ag", "@calls", "x"]], daemonGuard });
+    await expect(transport.execute(operation)).rejects.toBeInstanceOf(TmuxServerRestartedError);
+    expect(attempts).toBe(1);
+  });
+
+  test("two refusals by the same daemon leave the command unstarted", async () => {
+    const tmux = new FakeTmux("3.8");
+    const guard = { pid: "101", startTime: "202" };
+    let attempts = 0;
+    const transport = new VersionCheckTransport({
+      execute(input) {
+        if (probeMarker(input) !== undefined) return tmux.execute(input);
+        attempts++;
+        expect(input.daemonGuard).toEqual(guard);
+        return Promise.resolve(answer(input, 1, `unknown command: ${input.commands[0][4]}\n`));
+      },
+    });
+    await expect(transport.execute(request({ daemonGuard: guard }))).rejects.toMatchObject({
+      kind: "protocol",
+      delivery: "not_started",
+    });
+    expect(attempts).toBe(2);
+  });
+
+  for (const reason of [
+    "unverified",
+    "changed",
+    "generation",
+    "indeterminate",
+    "replied",
+  ] as const) {
+    test(`sends only one request after refusal (${reason})`, async () => {
+      const tmux = new FakeTmux("3.8");
+      const failure = new TmuxServerRestartedError("refused", {
+        delivery: reason === "indeterminate" || reason === "replied" ? reason : "not_started",
+      });
+      const guard = {
+        pid: reason === "changed" ? "303" : "101",
+        startTime: "202",
+        ...(reason === "generation" ? { generation: "a".repeat(32) } : {}),
+      };
+      let attempts = 0;
+      const transport = new VersionCheckTransport({
+        execute(input) {
+          if (probeMarker(input) !== undefined) return tmux.execute(input);
+          attempts++;
+          throw failure;
+        },
+      });
+      const error = await transport
+        .execute(request({ daemonGuard: guard }))
+        .catch((e: unknown) => e);
+      expect(attempts).toBe(1);
+      expect(error).toBe(failure);
+    });
+  }
+
+  test("cancellation during the identity recheck prevents dispatch", async () => {
+    const tmux = new FakeTmux("3.8");
+    const stop = new AbortController();
+    let attempts = 0;
+    const transport = new VersionCheckTransport({
+      execute(input) {
+        if (probeMarker(input) !== undefined) {
+          if (attempts > 0) stop.abort();
+          return tmux.execute(input);
+        }
+        attempts++;
+        return Promise.resolve(answer(input, 1, `unknown command: ${input.commands[0][4]}\n`));
+      },
+    });
+    await expect(
+      transport.execute(
+        request({
+          daemonGuard: { pid: "101", startTime: "202" },
+          signal: stop.signal,
+        }),
+      ),
+    ).rejects.toMatchObject({ kind: "cancelled", delivery: "not_started" });
+    expect(attempts).toBe(1);
+  });
 
   test("probes once, then fences each invocation with the checked release", async () => {
     const tmux = new FakeTmux("3.3a");

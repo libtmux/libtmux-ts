@@ -249,3 +249,84 @@ describe("querying a field the server predates", () => {
     });
   }, 40_000);
 });
+
+describe("a refused command on the same daemon", () => {
+  for (const guard of ["identity", "version"] as const) {
+    test(`an interrupted ${guard} check allows one append to the original session`, async () => {
+      await withServer(async (fixture) => {
+        const native = new NodeSpawnTransport();
+        let attempts = 0;
+        const server = new Server({
+          environment: fixture.controllerEnvironment,
+          socketPath: fixture.socketPath,
+          tmuxBin: fixture.tmuxExecutable,
+          engine: {
+            async execute(request) {
+              if (!request.commands.some(([name]) => name === "set-option")) {
+                return native.execute(request);
+              }
+              attempts++;
+              if (attempts > 1) return native.execute(request);
+              // Make tmux refuse the first check as it does on a timed-out format.
+              const daemon = request.daemonGuard;
+              if (daemon === undefined) throw new Error("missing session guard");
+              if (guard === "identity") {
+                return native.execute({
+                  ...request,
+                  daemonGuard: { ...daemon, pid: daemon.pid + "0" },
+                });
+              }
+              const [fence, ...rest] = request.commands;
+              if (fence[0] !== "if-shell") throw new Error("missing version check");
+              return native.execute({
+                ...request,
+                commands: [["if-shell", "-F", "", ...fence.slice(3)], ...rest],
+              });
+            },
+          },
+        });
+        const original = (await server.sessions()).one();
+        await original.cmd("set-option", ["-a", "@calls", "x"]);
+        expect(attempts).toBe(2);
+        expect(await original.cmd("show-options", ["-v", "@calls"])).toEqual(["x"]);
+      });
+    }, 40_000);
+  }
+  test("a replacement cannot take a retried command that originally needed no ID", async () => {
+    await withServer(async (fixture) => {
+      const native = new NodeSpawnTransport();
+      let attempts = 0;
+      const server = new Server({
+        environment: fixture.controllerEnvironment,
+        socketPath: fixture.socketPath,
+        tmuxBin: fixture.tmuxExecutable,
+        engine: {
+          async execute(request) {
+            if (!request.commands.some(([name]) => name === "set-option"))
+              return native.execute(request);
+            attempts++;
+            if (attempts === 1) {
+              const [fence, ...rest] = request.commands;
+              return native.execute({
+                ...request,
+                commands: [["if-shell", "-F", "", ...fence.slice(3)], ...rest],
+              });
+            }
+            await fixture.replace("replacement");
+            return native.execute(request);
+          },
+        },
+      });
+      const outcome = await server
+        .cmd("set-option", ["-ag", "@calls", "x"], { target: null })
+        .catch((error: unknown) => error);
+      expect(attempts).toBe(2);
+      expect(outcome instanceof Error && outcome.constructor).toBe(TmuxServerRestartedError);
+      expect(outcome).toMatchObject({ code: "TmuxServerRestartedError", delivery: "not_started" });
+      const value = await serverFor(fixture).cmd("show-options", ["-gqv", "@calls"], {
+        target: null,
+      });
+      expect(value).toEqual([]);
+    });
+  }, 40_000);
+});

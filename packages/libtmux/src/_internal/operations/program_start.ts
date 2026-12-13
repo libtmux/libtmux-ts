@@ -1,3 +1,4 @@
+import { sameDaemon } from "../transport/daemon_guard.js";
 // Program runs: validating a request, making the pane, and starting the program in it.
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -28,7 +29,6 @@ import { FormatProtocolError } from "../codec/guard_codec.js";
 import {
   beginDaemonObservation,
   recordDaemonIdentity,
-  sameDaemon,
   type DaemonIdentity,
   type RuntimeContext,
 } from "../runtime/context.js";

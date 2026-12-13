@@ -2,12 +2,12 @@ import { TmuxServerRestartedError } from "../../errors.js";
 import type { PlannedOperation } from "../../types.js";
 import {
   lastObservedDaemon,
-  sameDaemon,
   serverAddress,
   type DaemonIdentity,
   type RuntimeContext,
 } from "../runtime/context.js";
 import { originForHandle, type HandleOrigin } from "../runtime/live_handle.js";
+import { sameDaemon } from "../transport/daemon_guard.js";
 
 /**
  * Who made each plan, kept where a caller cannot forge or strip it.

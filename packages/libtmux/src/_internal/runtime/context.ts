@@ -4,6 +4,7 @@ import { LibTmuxError } from "../../errors.js";
 import type { DaemonIdentity, Server } from "../../server.js";
 import { decodeLogicalRef } from "../graph/refs.js";
 import { timerDuration } from "../timing.js";
+import { sameDaemon } from "../transport/daemon_guard.js";
 import type { CommandTransport } from "../transport/types.js";
 import { LazyCapabilityBinding, type TmuxCapabilities } from "./capabilities.js";
 import type { TmuxConnection } from "./connection.js";
@@ -21,11 +22,6 @@ interface RuntimeEpochState {
 export interface DaemonObservation {
   readonly daemonEpoch: DaemonEpoch;
   readonly revision: number;
-}
-
-/** Whether two readings describe the same running daemon. */
-export function sameDaemon(left: DaemonIdentity, right: DaemonIdentity): boolean {
-  return left.pid === right.pid && left.startTime === right.startTime;
 }
 
 function nextDaemonRevision(state: RuntimeEpochState): number {
