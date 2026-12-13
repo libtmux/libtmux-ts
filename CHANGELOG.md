@@ -49,6 +49,10 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+- `Pane.capture` can show the same screen for two jobs with different output
+  and exit statuses. The pane I/O tests compare both jobs against native tmux
+  on tmux 3.8 and later. (#515)
+
 The workspace CLI tests check the original child process after cancellation
 or exit. On Linux they recognise a child that exits during the check. (#461)
 
