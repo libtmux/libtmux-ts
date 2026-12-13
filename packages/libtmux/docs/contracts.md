@@ -1083,11 +1083,12 @@ tmux release candidates are not supported: a feature can require one only until
 its release ships, and a candidate such as `X.Y-rcN` ranks below `X.Y`. See
 [Release candidates](https://libtmux.org/en/tmux/guides/tmux-support/#release-candidates).
 
-A daemon, or an executable that would start one, older than tmux 3.3a is
-refused before anything is sent to it, with `VersionTooLowError` and a
-`delivery` of `not_started`. A version libtmux does not recognize, such as bare
-`master`, is refused the same way. To continue, upgrade tmux and restart the
-server, or pin the previous libtmux release:
+libtmux checks the daemon first. If the socket is empty and the command can
+start a server, it checks the configured tmux executable with `-V`. A version
+below 3.3a or an unrecognized report such as bare `master` raises
+`VersionTooLowError`. The check can reach tmux. The requested command stays
+unsent, so its `delivery` is `not_started`. Start or restart the server with a
+supported tmux release.
 
 ### Refused commands
 
@@ -1152,8 +1153,9 @@ Behaviour on a release that no CI lane builds is unverified.
 
 ## Dependencies
 
-None. The package installs a tmux client and nothing else — no third-party code
-to audit, pin, or deduplicate, and no transitive tree at all.
+The library has no runtime npm dependencies. The default engine runs a
+separately installed tmux executable. Set `tmuxBin` when creating the server
+to use a path outside `PATH`.
 
 Validation of tmux's own output is real work, so it did not go away: it lives in
 a small internal validator with a Zod-shaped surface. Its failures carry the

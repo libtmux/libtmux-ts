@@ -1024,8 +1024,9 @@ const mcp = createTmuxMcpServer(serverFromEnvironment());
 
 - **Requirements.** tmux 3.3a or newer, and Node 22 or newer or
   [Bun](https://bun.sh) 1.3.14 or newer.
-- **Older tmux.** A server older than 3.3a is refused with a result that names
-  the fix: upgrade tmux and restart the server, or pin the previous release.
+- **Older tmux.** If the version check fails, report the required and
+  detected versions to the operator. The operator can start or restart
+  the server with a supported tmux executable.
 - **Features above the floor.** `run_program`, `start_program` and
   `wait_for_exit` need tmux 3.8, live streaming (`LIBTMUX_MCP_LIVE`) 3.7, and
   `paste_text` 3.4. Below that, the program tools point at `run_shell_command`,
