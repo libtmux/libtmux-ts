@@ -49,6 +49,10 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+`examples/mcp-agent` reports the tool name and the server’s explanation
+when a call fails. A command with a nonzero exit status still returns
+its output and status. (#495)
+
 The MCP test for shared control clients now checks shutdown when the
 reader receives its reply, even if the sender is still waiting. (#491)
 

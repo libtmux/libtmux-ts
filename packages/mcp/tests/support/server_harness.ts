@@ -76,6 +76,11 @@ export async function withClient(
   );
 }
 
-export function structured<T>(result: unknown): T {
-  return (result as { structuredContent: T }).structuredContent;
+export function structured<T>(result: Awaited<ReturnType<Client["callTool"]>>): T {
+  if (result.isError === true || result.structuredContent === undefined) {
+    throw new Error(
+      `Expected a successful tool result. Received ${JSON.stringify(result.content)}`,
+    );
+  }
+  return result.structuredContent as T;
 }

@@ -574,8 +574,9 @@ const ran = await callTool<CommandResult>(client, "run_program", {
 cuts short. A build or a server that runs longer is started, read as it
 writes, and stopped.
 
-From a client, as [`examples/mcp-agent`](https://github.com/libtmux/libtmux-ts/blob/master/examples/mcp-agent/mcp-agent.ts)
-calls them; `callTool` there returns a result's `structuredContent`:
+The [agent example](https://github.com/libtmux/libtmux-ts/blob/master/examples/mcp-agent/mcp-agent.ts)
+uses `callTool` to read `structuredContent`. If a tool fails, the helper throws
+an error with the tool name and the server's explanation.
 
 <!-- runs: examples/mcp-agent/mcp-agent.ts -->
 
