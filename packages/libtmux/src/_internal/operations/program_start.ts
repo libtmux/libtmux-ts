@@ -73,6 +73,9 @@ const FIND =
   "case $ltx_r in not-found) printf '%s: not found\\n' \"$0\" >&3 ;; " +
   "not-executable) printf '%s: not executable\\n' \"$0\" >&3 ;; esac; ";
 
+// Looking up sleep on the program's PATH can run that program a second time.
+export const LINGER = "command -p sleep 0.05 2>/dev/null || command -p sleep 1; ";
+
 /**
  * Runs argv unparsed, writes ST and the run's OSC 7 mark, lingers, and exits
  * with its status. Only a pane whose path is the mark was read to the end; a
@@ -83,7 +86,8 @@ export const RUN: string =
   FIND +
   '([ -z "$ltx_e" ] || exit "$ltx_e"; exec "$0" "$@" 2>&3 3>&-); ltx_s=$?; ' +
   "printf '\\033\\\\\\033]7;%s\\007' \"$ltx_m${ltx_r:+:$ltx_r}\"; " +
-  'sleep 0.05 2>/dev/null || sleep 1; exit "$ltx_s"';
+  LINGER +
+  'exit "$ltx_s"';
 /**
  * Steps before `RUN`, each shifting its argument off `$1`. tmux's `-c` falls
  * back to `$HOME` for a directory it cannot enter, where this exits 126.
