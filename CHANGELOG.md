@@ -154,6 +154,10 @@ The program cancellation test waits for tmux to confirm startup. The
 moving-pane tests check that the pane reached the requested session,
 even when its old session stays open. (#457)
 
+The Node suite now runs server queries whose test names include line breaks
+from tmux errors. The deadline check measures the time left after the
+version probe. (#487)
+
 The Linux test harness waits for an exiting tmux process before it releases
 its fixture directory. (#342)
 

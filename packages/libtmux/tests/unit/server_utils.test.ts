@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import type { TmuxCommandResult, TmuxInvocationRequest } from "../../src/engine.js";
 import { flattenInvocation } from "../../src/engine.js";
 import { TmuxTransportError, VersionTooLowError } from "../../src/errors.js";
@@ -31,36 +31,45 @@ describe("server utility requests", () => {
 
   test("inherits the server deadline and targets a session name exactly", async () => {
     const requests: TmuxInvocationRequest[] = [];
-    const engine = checkedEngine((request) => {
-      requests.push(request);
-      const isNameQuery = request.commands[0]?.includes("#{session_name}") === true;
-      return Promise.resolve(
-        isNameQuery
-          ? { ...success(request), stdout: new TextEncoder().encode("work\n") }
-          : success(request),
-      );
-    });
-    const server = new Server({ engine, timeoutMs: 37 });
-
-    expect(await server.hasSession("work")).toBe(true);
-    expect(await server.isAlive()).toBe(true);
+    const clock = spyOn(performance, "now").mockReturnValue(0);
+    const engine = checkedEngine(
+      (request) => {
+        requests.push(request);
+        const isNameQuery = request.commands[0]?.includes("#{session_name}") === true;
+        return Promise.resolve(
+          isNameQuery
+            ? { ...success(request), stdout: new TextEncoder().encode("work\n") }
+            : success(request),
+        );
+      },
+      {
+        probe(request) {
+          clock.mockReturnValue(11);
+          return answerVersionProbe(request, "3.7b");
+        },
+      },
+    );
+    try {
+      const server = new Server({ engine, timeoutMs: 37 });
+      expect(await server.hasSession("work")).toBe(true);
+      expect(await server.isAlive()).toBe(true);
+    } finally {
+      clock.mockRestore();
+    }
 
     expect(requests.map((request) => request.commands)).toEqual([
       [["list-sessions", "-F", "#{session_name}"]],
       [["list-sessions"]],
     ]);
-    // The deadline covers the version check too, so what reaches the engine is what is left of it.
-    for (const request of requests) {
-      expect(request.timeoutMs).toBeGreaterThan(0);
-      expect(request.timeoutMs).toBeLessThanOrEqual(37);
-    }
+    // Only the first command spends 11 ms checking the daemon version.
+    expect(requests.map((request) => request.timeoutMs)).toEqual([26, 37]);
   });
 
   test("does not answer yes for a name that is only a prefix of a real session", async () => {
     const engine = checkedEngine((request) =>
       Promise.resolve({ ...success(request), stdout: new TextEncoder().encode("alphabet\n") }),
     );
-    const server = new Server({ engine, timeoutMs: 37 });
+    const server = new Server({ engine });
 
     expect(await server.hasSession("alpha")).toBe(false);
     expect(await server.hasSession("alphabet")).toBe(true);
@@ -202,7 +211,7 @@ describe("server utility requests", () => {
       return Promise.resolve(success(request));
     });
     const controller = new AbortController();
-    const server = new Server({ engine, timeoutMs: 91 });
+    const server = new Server({ engine, timeoutMs: 9_100 });
 
     // The version check spends part of a deadline, so it happens before the one under test.
     await server.version();
