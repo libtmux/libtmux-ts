@@ -201,6 +201,10 @@ the caller can exit. (#524)
 A separate test delays a tmux reply to check the timeout on fast machines.
 (#517)
 
+The program benchmark now stops on failed commands and checks every line.
+The [capture results](packages/libtmux/docs/contracts.md#the-end-race)
+record incomplete output with the 50 ms wait on tmux 3.8. (#540)
+
 The last-pane test waits for the child to start before removing its pane.
 Parallel cancellation checks let other tmux clients finish reading their
 replies. (#513)

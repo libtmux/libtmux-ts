@@ -637,8 +637,8 @@ Never create tags and never push them. See
 
 ## Benchmarks
 
-Three, run by hand rather than as gates: `package.json` lists the gates, and a
-number that varies with the machine is not one.
+Run these by hand. Timings depend on the machine. The checks that gate a
+change are listed in `package.json`.
 
 Grid the transports against batching and concurrency:
 
@@ -667,6 +667,17 @@ $ bun packages/libtmux/scripts/bench-control/bench-control.ts
 That benchmark requires bounded buffers, complete lifecycle transitions,
 daemon-bound handle retirement, and attached-client cleanup. It reports wall
 clock but does not compare it to a pass threshold.
+
+Check how often a program loses output at exit on tmux 3.8 or newer.
+
+```console
+$ bun packages/libtmux/scripts/measure-program-end/measure-program-end.ts \
+    100 1 tmux
+```
+
+The [program benchmark](../packages/libtmux/scripts/measure-program-end/README.md)
+compares a bare command, an end mark alone and the wrapper that ships. It
+stops if the command or the tmux client fails.
 
 ## Pull requests
 

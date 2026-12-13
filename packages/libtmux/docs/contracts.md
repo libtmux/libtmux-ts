@@ -260,16 +260,17 @@ nothing into it.
 
 - One tmux command list starts the program and waits for its exit, so tmux
   cannot see the exit before the exit watch exists.
-- A wrapper `sh` runs it and lingers 50 ms before exiting; in none of the 15000
-  `seq 1 3000` runs measured below on each tmux did tmux then miss the last
-  output.
+- A shell wrapper waits 50 ms after the program exits to give tmux time
+  to read the last output. [Some captures](#the-end-race) still lacked lines
+  with that delay.
 - `kill()` sends SIGTERM, then SIGKILL, to the process group, and returns once
   tmux has reaped it or two seconds after the SIGKILL.
 - Every run and spawn holds a lease that the caller renews, unless
   `orphanAfterMs` is `null`. Should the caller die, tmux ends the program and
   removes its pane.
-- After the program, the `sh` writes a mark tmux reads only if it read
-  everything before it, so `lostEnd` reports a lost end.
+- The wrapper writes an end mark before the wait. When tmux misses the
+  mark, `lostEnd` says the output may be incomplete even if the program
+  exited successfully.
 
 | tmux          | Program runs         | Why                                                                |
 | ------------- | -------------------- | ------------------------------------------------------------------ |
@@ -289,7 +290,7 @@ What each outcome looks like to a caller:
 | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
 | The program ended                                                  | `exitCode`, or `signalCode` with `exitCode` null when a signal ended it                                                |
 | Its output's start scrolled past `historyLimit`                    | `lostStart`                                                                                                            |
-| tmux removed the pane before reading the end                       | `lostEnd`; `stream()` ends with `OutputLostError`                                                                      |
+| tmux missed the end mark                                           | `lostEnd`; `stream()` ends with `OutputLostError`                                                                      |
 | The stream copy reached `maxStreamBytes`                           | `stream()` ends with `StreamLimitError`; the program runs on                                                           |
 | `run`'s `timeoutMs` passed                                         | `timedOut`, with the output so far                                                                                     |
 | `argv[0]` cannot run, or `startDirectory` cannot be entered        | `ProgramStartError` from `run`, `wait()` and `stream()`, with `reason` and a shell's `exitCode`, 127 or 126            |
@@ -306,9 +307,10 @@ What a run does not do:
   `stream: true` yields what the program wrote, escapes included.
 - stderr shares the terminal unless `separateStderr` keeps it apart, which needs
   the tmux server on this machine and leaves stderr no terminal.
-- `lostEnd` leaves the exit status exact; only the output's tail is unproven.
-  Run again a program that can be repeated, or have it write its output to a
-  file through `sh -c`.
+- A successful exit and complete output are separate checks. Inspect
+  `lostStart` and `lostEnd` before relying on the capture. If every line
+  matters, have the program write to a file. Repeat a command only if its
+  effects are safe to repeat.
 - A program a signal ended reads `signalCode`, with `exitCode` null.
 - A program's alternate screen is gone once it leaves it, as in a terminal, so
   `output` holds only what the main screen kept.
@@ -383,34 +385,66 @@ the line discipline holds
 ([`n_tty_ioctl`](https://github.com/microsoft/WSL2-Linux-Kernel/blob/d504d40ab83839cb61942a812a99d183c42227b9/drivers/tty/n_tty.c#L2500-L2507)),
 not bytes still queued for
 [`flush_to_ldisc`](https://github.com/microsoft/WSL2-Linux-Kernel/blob/d504d40ab83839cb61942a812a99d183c42227b9/drivers/tty/tty_buffer.c#L462),
-so a program that exits right after writing can lose the end of its output: 8 to
-16 of 15000 runs did without the wrapper, as measured below.
+so a program that exits just after writing can leave part of its output in
+the queue.
 
-[`scripts/measure-program-end.ts`](https://github.com/libtmux/libtmux-ts/blob/master/packages/libtmux/scripts/measure-program-end.ts) measures
-the loss and the mark with the wrapper as it ships, three probes in parallel,
-over rounds. Run as
-`bun scripts/measure-program-end.ts 1000 5` on Linux 6.18 under WSL2, with
-3.8, with 3.8a (the `release_3.8a` branch at
-[089ad94](https://github.com/tmux/tmux/commit/089ad94e13c560db99fd4989b2774a5c6ad37a17))
-and with master at
-[523ac69](https://github.com/tmux/tmux/commit/523ac69601e1ea51a8ba718d32df6a00e4d0f6d4),
-15000 runs a cell, each cell giving its runs that lost the end per round of
-3000 and in all:
+The [program benchmark](https://github.com/libtmux/libtmux-ts/tree/master/packages/libtmux/scripts/measure-program-end)
+runs `seq 1 3000` in three parallel probes. It checks every line and counts
+the end mark separately. A failed client, a missing exit status or a nonzero
+exit from `seq` stops the measurement. To compare the three cases on the
+tmux executable on `PATH`, start at the repository root.
 
-| Lost: range a round, total | No wrapper | Mark only | Linger and mark |
-| -------------------------- | ---------- | --------- | --------------- |
-| 3.8                        | 0-4, 8     | 0-7, 10   | 0-0, 0          |
-| 3.8a                       | 1-5, 16    | 0-8, 10   | 0-0, 0          |
-| master                     | 0-4, 9     | 0-0, 0    | 0-0, 0          |
+```console
+$ bun packages/libtmux/scripts/measure-program-end/measure-program-end.ts \
+    100 1 tmux
+```
 
-None of the 20 runs the mark-only shape lost showed the mark. A whole run that
-lost only its mark would read as a lost end, and tmux reads a pane's bytes in
-order, so a shown mark cannot follow a lost end. `window_pane_destroy_ready`
-checks the same `FIONREAD` on all three
-([3.8](https://github.com/tmux/tmux/blob/3.8/window.c#L501),
-[master](https://github.com/tmux/tmux/blob/523ac69601e1ea51a8ba718d32df6a00e4d0f6d4/window.c#L504)).
-Only this kernel was measured; macOS and other Linux kernels count pending
-bytes their own way.
+On 2026-12-13 UTC the benchmark ran with Bun 1.4.5 on Linux
+6.18.58.1-microsoft-standard-WSL2 (arm64). Each probe used an 80×24 pane
+with 5,000 lines of history. Three probes ran 300 commands each per case
+and round. Each cell counts incomplete captures in three rounds of 900,
+followed by the total out of 2,700.
+
+| tmux                                                                                 | Bare command | End mark only | End mark and 50 ms wait |
+| ------------------------------------------------------------------------------------ | ------------ | ------------- | ----------------------- |
+| [3.8](https://github.com/tmux/tmux/commit/7f2a35ad3321f9ba57a1062ca73b1f3ff26aca53)  | 4, 9, 5 (18) | 4, 3, 4 (11)  | 2, 0, 0 (2)             |
+| [3.8a](https://github.com/tmux/tmux/commit/f07aba2f99e150d262f28844c2ccd6a8a34fb809) | 5, 4, 7 (16) | 4, 8, 12 (24) | 0, 0, 0 (0)             |
+
+The two builds ran in sequence at nice level 10 while other work ran on the
+host. The command took 26 min 5 s in total, including 16 min 54 s on 3.8 and
+9 min 11 s on 3.8a. The changing load makes comparisons between builds
+unreliable. All 37 incomplete captures from commands that wrote an end mark
+lacked that mark. Both builds lost output without the wait.
+
+The same [exit check](https://github.com/tmux/tmux/blob/264e7494e6f23d155054c492d4eb662b1cee8988/server.c#L511)
+and [pane removal check](https://github.com/tmux/tmux/blob/264e7494e6f23d155054c492d4eb662b1cee8988/window.c#L498)
+were still present in the development source at `264e749`. The table covers
+only the two tagged releases.
+
+The [earlier measurement](https://github.com/libtmux/libtmux-ts/issues/121#issuecomment-6490848043)
+checked only for a final line of `3000`. The script did not check client or
+program exit status. The counts below record missing final lines. They cannot
+distinguish a failed measurement from lost output.
+
+That run used Linux 6.18 under WSL2 with tmux 3.8, a
+[3.8a branch build](https://github.com/tmux/tmux/commit/089ad94e13c560db99fd4989b2774a5c6ad37a17)
+and a [development build](https://github.com/tmux/tmux/commit/523ac69601e1ea51a8ba718d32df6a00e4d0f6d4).
+Each cell gives the range per round of 3,000 and the total over 15,000 runs.
+
+| Missing final line | No wrapper | Mark only | Linger and mark |
+| ------------------ | ---------- | --------- | --------------- |
+| 3.8                | 0-4, 8     | 0-7, 10   | 0-0, 0          |
+| 3.8a branch        | 1-5, 16    | 0-8, 10   | 0-0, 0          |
+| Development build  | 0-4, 9     | 0-0, 0    | 0-0, 0          |
+
+None of the 20 mark-only captures missing the final line showed the mark.
+A complete capture can still lose the mark and report `lostEnd`.
+`window_pane_destroy_ready` checks `FIONREAD` in
+[3.8](https://github.com/tmux/tmux/blob/3.8/window.c#L501),
+[3.8a](https://github.com/tmux/tmux/blob/3.8a/window.c#L501) and the
+[development build](https://github.com/tmux/tmux/blob/523ac69601e1ea51a8ba718d32df6a00e4d0f6d4/window.c#L504).
+The results apply to the kernel measured. Other kernels can count pending
+bytes differently.
 
 ### Waiting for the exit
 

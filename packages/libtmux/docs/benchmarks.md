@@ -164,8 +164,8 @@ starts or stops the server.
 | 3.8a     | 71 ms                    | 501–521 ms                   |
 | next-3.9 | 71–74 ms                 | 492–641 ms                   |
 
-The wrapper's 50 ms linger, which keeps tmux from removing the pane before it
-has read the program's last output, is 50 of a run's 71 ms. On the idle
+The wrapper spends 50 of the 71 ms waiting for tmux to read the last output.
+[Some runs can still lose output](contracts.md#the-end-race). On the idle
 machine, sixteen side by side take under half what they take in turn.
 
 A server with no session of its own exits when a run removes its last one, and
