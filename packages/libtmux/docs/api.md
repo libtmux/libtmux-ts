@@ -942,7 +942,7 @@ new Server().tmuxBin; // "tmux"
 ```ts
 static async withPrivate<Result>(
   body: (server: Server) => Promise<Result>,
-  options: Pick<ServerOptions, "tmuxBin" | "maxInFlight"> = {},
+  options: Pick<ServerOptions, "environment" | "tmuxBin" | "maxInFlight"> = {},
 ): Promise<Result>
 ```
 
@@ -950,6 +950,9 @@ Run a callback against a new private local socket. The callback starts
 the daemon with its first session. The scope stops it and removes the
 temporary directory on success or failure. A cleanup failure retains the
 directory and its path.
+
+Pass `ServerOptions.environment` to replace the environment of the
+tmux clients. The private socket takes precedence over socket variables.
 
 @throws Error when the callback or cleanup fails.
 

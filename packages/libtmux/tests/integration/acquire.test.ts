@@ -655,6 +655,27 @@ describe("server graph acquisition", () => {
   }, 30_000);
 });
 
+test("a private server uses the supplied environment and owns its socket", async () => {
+  await Server.withPrivate(async (outer) => {
+    await outer.newSession({ name: "work", shellCommand: "cat" });
+    await Server.withPrivate(
+      async (inner) => {
+        expect(inner.socketPath).not.toBe(outer.socketPath);
+        await inner.newSession({ name: "work", shellCommand: "cat" });
+        expect(await inner.getEnvironment("LTX_PRIVATE_INPUT")).toBe("a b");
+      },
+      {
+        environment: {
+          ...process.env,
+          LIBTMUX_SOCKET_PATH: outer.socketPath,
+          LTX_PRIVATE_INPUT: "a b",
+        },
+      },
+    );
+    expect(await outer.hasSession("work")).toBe(true);
+  });
+}, 10_000);
+
 test("concurrent private scopes can reuse session names and remove only their own sockets", async () => {
   let outerSocket = "";
   let innerSocket = "";
