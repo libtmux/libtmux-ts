@@ -34,9 +34,9 @@ window-add @1 counter
 output %1 words 5
 ```
 
-The app opens a private server and attaches one control client with
-`Server.connect()`. It subscribes before creating the `counter` window and
-again before sending `count` to its pane. The first subscription matches the
+`Server.withPrivate()` starts a private server. `server.withConnection()`
+attaches one control client. The app subscribes before it creates the `counter`
+window and again before it sends `count`. The first subscription matches the
 new window's ID. The second matches a complete reply line from the worker pane,
 even if the line arrives in pieces.
 
@@ -45,8 +45,9 @@ environment. Its command line is fixed, and the only input sent to the pane
 is the `count` request.
 
 Each `find()` consumes its subscription. A second `subscribe()` lets both
-waits share the same control client. On return or a failed wait, the app closes
-the client, stops its server, and removes its socket directory.
+waits share the same control client. When the callback returns or throws,
+the client closes and the server shuts down. If shutdown fails, the error
+includes the path to the retained directory.
 
 To run the same app with Node.js 22.18 or newer, first build the local package.
 
