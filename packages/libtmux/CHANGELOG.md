@@ -117,7 +117,6 @@ request. If tmux reports a refusal alongside evidence that the command ran,
 error on refusal.
 **After:** Use `return guarded.checkResult(result)`. The guard checks both
 output streams and the process status.
-
 A slow version or identity check can refuse a command on a live server.
 After confirming the command never ran, libtmux can try once more on
 the same server within the original deadline. A second refusal there
@@ -154,14 +153,17 @@ tmux 3.8 or newer. (#319)
 `Server.batch` rejects plans made for a different server or daemon. A second
 `Server` for the same socket and daemon can execute the plan. (#195)
 
-`Server.batch` records each failure after validation in a `TmuxBatchError`.
-`applied` counts the commands that replied successfully, and `phase` locates
-the failure. A replacement daemon found during the final snapshot gives a
-`TmuxServerRestartedError` cause with `delivery: "replied"`. (#195)
+**Breaking.** `Server.batch` wraps failures after validation in a
+`TmuxBatchError`. A replacement daemon found during the final snapshot gives
+a `TmuxServerRestartedError` cause with `delivery: "replied"`. (#195)
 
-**Before:** Catch the command or transport error and read `applied` there.
-**After:** Read `applied` on `TmuxBatchError` and narrow its `cause` for the
-underlying failure. Validation errors keep their original class.
+**Before:** In 0.1.4, callers caught a command or transport error directly.
+Neither error reported how many commands succeeded.
+**After:** Catch `TmuxBatchError`. Read `applied` for the number of successful
+replies, `phase` for the step that failed and `cause` for the original error.
+Validation errors keep their original class. The
+[batch example](README.md#serverbatch-plan-then-run) shows how to check which
+window survived before retrying. (#593)
 
 `Server.batch` honors the plan’s signal and the shorter of the plan and batch
 deadlines. Plan builders reject `stdin`. Deleting the last session can
@@ -293,9 +295,9 @@ linked with `libutempter`. (#313)
   life of its cursor. `PaneTail.changed` accepts zero and rejects invalid
   active delays. (#316)
 
-- Callers that close idle `PaneTail` buffers now track reads and pending waits.
-  `PaneTail.idleMs` and the `expired` and `hub_closed` end reasons were
-  removed from Core. MCP still reports both reasons. (#316)
+- Call `tail.close()` to stop reading or use `await using` to dispose of a
+  `PaneTail` at the end of a block. MCP tracks idle readers and reports
+  `expired` and `hub_closed` when it closes a tail. (#316)
 
 - `ActivityJournal` records bounded invocation metadata and control events,
   with opt-in text capture, local epochs and loss counters. (#315)
@@ -340,13 +342,15 @@ inherited policy. (#345)
 and native reply. A complete send provides its reply and an `undefined`
 value. (#172)
 
-### Added
+**Breaking.** `Program.output()` reports whether the pane has ended and
+whether either end of the capture may be missing. (#551)
 
-- **Breaking.** `Program.output()` reports whether the pane has ended and
-  whether either end of the capture may be missing. **Before:** `await
-  program.output()` returned a string. **After:** Read
-  `(await program.output()).text` for that string. Check `ended`, `lostStart`
-  and `lostEnd` on the same result before using the final screen. (#551)
+**Before:** `await program.output()` returned a string.
+**After:** Read `(await program.output()).text` for that string. Check
+`ended`, `lostStart` and `lostEnd` on the same result before using the
+final screen.
+
+### Added
 
 - `Program.streamBytes` yields owned byte chunks from the terminal copy, with
   invalid UTF-8 and NUL intact. (#299)
