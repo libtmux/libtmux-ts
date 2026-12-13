@@ -13,7 +13,7 @@ import {
   type ProgramStartFailure,
 } from "../../errors.js";
 import type { Program } from "../../program.js";
-import type { AbortLike, ProgramExit, ProgramWaitOptions } from "../../types.js";
+import type { AbortLike, ProgramExit, ProgramOutput, ProgramWaitOptions } from "../../types.js";
 import { decodeFormatValue } from "../codec/format_values.js";
 import type { RuntimeContext } from "../runtime/context.js";
 import { runCommand, runCommands, type PinnedCommandOptions } from "./command.js";
@@ -329,9 +329,7 @@ export async function programStderr(program: Program): Promise<string | undefine
 }
 
 /** The pane's rendered text, and whether its start or, once ended, its end may be missing. */
-export async function programOutput(
-  program: Program,
-): Promise<{ readonly lostEnd: boolean; readonly lostStart: boolean; readonly text: string }> {
+export async function programOutput(program: Program): Promise<ProgramOutput> {
   const { mark, paneId, pin, runtime } = stateOf(program);
   const historyCollectedField = "history_collected";
   const [read = "", ...lines] = await runCommands(
@@ -356,8 +354,10 @@ export async function programOutput(
   while (end > 0 && lines[end - 1] === "") end -= 1;
   const [rawCollected = "", dead = "", path = ""] = read.split("\t");
   const collected = decodeFormatValue(historyCollectedField, rawCollected);
+  const ended = dead === "1";
   return {
-    lostEnd: dead === "1" && path !== mark && !path.startsWith(`${mark}:`),
+    ended,
+    lostEnd: ended && path !== mark && !path.startsWith(`${mark}:`),
     lostStart: typeof collected === "number" && collected > 0,
     text: lines.slice(0, end).join("\n"),
   };

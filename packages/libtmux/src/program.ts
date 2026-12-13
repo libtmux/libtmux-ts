@@ -1,7 +1,12 @@
 import { killProgram, programOutput, waitProgram } from "./_internal/operations/program.js";
 import { streamProgram, streamProgramBytes } from "./_internal/operations/program_stream.js";
 import type { Pane } from "./pane.js";
-import type { ProgramExit, ProgramStreamOptions, ProgramWaitOptions } from "./types.js";
+import type {
+  ProgramExit,
+  ProgramOutput,
+  ProgramStreamOptions,
+  ProgramWaitOptions,
+} from "./types.js";
 
 /**
  * A program started by {@link Server.spawn}, running in a pane of its own.
@@ -71,20 +76,28 @@ export class Program implements AsyncDisposable {
   }
 
   /**
-   * What the program has printed so far, as its terminal shows it.
+   * Read the rendered screen and check for missing output.
    *
-   * Scrollback is included and wrapped lines are joined. Tabs and trailing
-   * spaces are kept; colors and cursor movement are applied rather than
-   * returned.
+   * While `ended` is false the program can still write. Use {@link Program.wait}
+   * before reading the final screen. Check both flags even after a clean exit.
+   * `lostStart` means older lines scrolled out of history. `lostEnd` means
+   * the end mark is missing, so the last write is unverified.
+   *
+   * The text joins wrapped lines and keeps tabs and trailing spaces.
+   * Use {@link Program.streamBytes} for the copied terminal bytes.
+   *
+   * @throws ObjectNotFoundError if the pane has been removed.
+   * @throws TmuxServerRestartedError if a different daemon owns the socket.
    *
    * ```ts
    * await using program = await server.spawn(["echo", "hello"]);
    * await program.wait();
-   * await program.output(); // "hello"
+   * const screen = await program.output();
+   * if (!screen.lostStart && !screen.lostEnd) console.log(screen.text);
    * ```
    */
-  async output(): Promise<string> {
-    return (await programOutput(this)).text;
+  output(): Promise<ProgramOutput> {
+    return programOutput(this);
   }
 
   /**

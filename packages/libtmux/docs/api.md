@@ -4800,19 +4800,27 @@ await using program = await server.spawn(["sh", "-c", "exit 3"]);
 #### `Program.output`
 
 ```ts
-async output(): Promise<string>
+output(): Promise<ProgramOutput>
 ```
 
-What the program has printed so far, as its terminal shows it.
+Read the rendered screen and check for missing output.
 
-Scrollback is included and wrapped lines are joined. Tabs and trailing
-spaces are kept; colors and cursor movement are applied rather than
-returned.
+While `ended` is false the program can still write. Use [`Program.wait`](#programwait)
+before reading the final screen. Check both flags even after a clean exit.
+`lostStart` means older lines scrolled out of history. `lostEnd` means
+the end mark is missing, so the last write is unverified.
+
+The text joins wrapped lines and keeps tabs and trailing spaces.
+Use [`Program.streamBytes`](#programstreambytes) for the copied terminal bytes.
+
+@throws ObjectNotFoundError if the pane has been removed.
+@throws TmuxServerRestartedError if a different daemon owns the socket.
 
 ```ts
 await using program = await server.spawn(["echo", "hello"]);
 await program.wait();
-await program.output(); // "hello"
+const screen = await program.output();
+if (!screen.lostStart && !screen.lostEnd) console.log(screen.text);
 ```
 
 #### `Program.stream`
@@ -5515,6 +5523,7 @@ described by its doc comment in the file named here.
 | `PaneTextMatchOptions`          | interface | Timing and cancellation for an armed pane text match.                                                                                                                                                  | `src/types.ts`            |
 | `PopupOptions`                  | interface | Size, placement and lifetime of a popup, which floats over the window rather than taking space from it.                                                                                                | `src/types.ts`            |
 | `ProgramExit`                   | interface | How a program ended: an exit status or the signal that ended it.                                                                                                                                       | `src/types.ts`            |
+| `ProgramOutput`                 | interface | The screen and scrollback at the time of a [`Program.output`](#programoutput) call.                                                                                                                    | `src/types.ts`            |
 | `ProgramPlacement`              | type      | Where a program runs: a detached session of its own, a background window of the `from` pane's session, or a split beside the `from` pane, where a person sees it run.                                  | `src/types.ts`            |
 | `ProgramResult`                 | interface | What [`Server.run`](#serverrun) reports once the program has ended or been stopped.                                                                                                                    | `src/types.ts`            |
 | `ProgramStreamOptions`          | interface | Options for [`Program.stream`](#programstream) and [`Program.streamBytes`](#programstreambytes).                                                                                                       | `src/types.ts`            |

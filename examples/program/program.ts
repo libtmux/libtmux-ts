@@ -79,8 +79,8 @@ export async function followOutput(
 /**
  * Read what a spawned program printed, once it has ended.
  *
- * `output()` reads the pane as `run` does, scrollback included, and the ended
- * pane stays for it until `await using` removes it.
+ * Check both ends of the capture before returning its text. The pane
+ * stays available until `await using` removes it.
  */
 export async function readAfterExit(
   server: Server,
@@ -89,7 +89,10 @@ export async function readAfterExit(
   await using program = await server.spawn(argv);
   await program.wait({ timeoutMs: 10_000 });
   const screen = await program.output();
-  return screen;
+  if (screen.lostStart || screen.lostEnd) {
+    throw new Error("The program's screen may be incomplete");
+  }
+  return screen.text;
 }
 
 /**

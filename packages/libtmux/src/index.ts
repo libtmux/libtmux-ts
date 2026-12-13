@@ -128,6 +128,7 @@ export type {
   PaneTextMatchOptions,
   PopupOptions,
   ProgramExit,
+  ProgramOutput,
   ProgramPlacement,
   ProgramResult,
   ProgramStreamOptions,
