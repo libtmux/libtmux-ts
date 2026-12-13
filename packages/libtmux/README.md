@@ -1190,6 +1190,31 @@ const lines = await created.capture();
   snapshot, so killing the last session resolves instead of failing to read a
   server that is gone.
 
+Both commands below ask for window 7. tmux creates `editor`, then refuses
+`logs` because that index is taken. The program prints `command 1 editor`.
+The count comes from the batch error. A fresh snapshot shows which window
+survived.
+
+```ts
+import { Server, TmuxBatchError, TmuxCommandError } from "libtmux";
+
+await Server.withPrivate(async (server) => {
+  const session = await server.newSession({ name: "work" });
+  try {
+    await server.batch([
+      session.plan.newWindow({ name: "editor", index: 7 }),
+      session.plan.newWindow({ name: "logs", index: 7 }),
+    ]);
+  } catch (error) {
+    if (!(error instanceof TmuxBatchError)) throw error;
+    if (!(error.cause instanceof TmuxCommandError)) throw error;
+    const { windows } = await server.snapshot();
+    const editor = windows.one({ name: "editor" });
+    console.log(error.phase, error.applied, editor.name);
+  }
+});
+```
+
 ### [`Server.pipeline`][ref-server-pipeline]: raw arguments, one result each
 
 For a command this package does not model, or one whose output you want raw,
