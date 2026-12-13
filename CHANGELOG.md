@@ -81,6 +81,10 @@ command or ignores its failure. (#511)
 Workspace CLI tests allow time to attach to the last workspace and to
 reload a frozen session on a busy host. (#489)
 
+On busy machines, the workspace CLI load tests now honor
+`LIBTMUX_TEST_DEADLINE_SCALE` for pane creation, command defaults and all
+39 layout cases. (#583)
+
 The workspace CLI test checks that a slow read still returns the ID of the
 session a Python extension built. (#483)
 
