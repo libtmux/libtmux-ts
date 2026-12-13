@@ -51,6 +51,9 @@ prunes surplus panes from the end when allowed.
 `WorkspaceApplyError.paneInputDelivery` records the target pane and how far
 tmux got with each startup input. (#269)
 
+The `applyWorkspace` example checks which input went unsent and waits for
+its output after replaying it on a private server. (#549)
+
 `planWorkspace` rejects a socket it cannot check. It can still plan
 a first session on an empty socket. (#497)
 
