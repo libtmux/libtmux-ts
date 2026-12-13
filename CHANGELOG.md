@@ -204,6 +204,9 @@ a session and how to leave other sessions running on the same server. (#577)
 The README quickstart runs on Node 22.0 and Bun without flags. The task
 list links to examples and gives the workspace CLI’s Node minimum. (#465)
 
+The `libtmux` package README shows how to run `quickstart.mjs` on Node.js
+or Bun and what the program prints. (#586)
+
 The README quickstart states each example’s tmux floor and helps choose a
 screen read, output stream, or command result. The packaged control-mode
 guide covers subscriptions, busy panes, and waiting for a snapshot. On tmux

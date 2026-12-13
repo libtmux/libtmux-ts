@@ -1,12 +1,14 @@
+import { deepStrictEqual } from "node:assert";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, rmdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runBoundedCommand } from "../../../scripts/bounded_process/bounded_process.js";
 import { npmPack } from "../../../scripts/npm_pack/npm_pack.js";
 import { fences, steps } from "../../../scripts/readme_blocks.js";
-import { enterSandbox, resolveNode22 } from "../src/_internal/test/testkit.js";
+import { enterSandbox, resolveNode22, runWithCleanup } from "../src/_internal/test/testkit.js";
+import { Server } from "../src/server.js";
 
 /**
  * Install the tarball into clean consumer projects across npm, pnpm, Yarn, and Bun.
@@ -60,6 +62,7 @@ async function run(
   command: readonly string[],
   cwd: string,
   timeoutMilliseconds: number,
+  environment: Readonly<Record<string, string>> = {},
 ): Promise<{ stderr: string; stdout: string }> {
   // `actions/setup-node` with `registry-url` exports `NPM_CONFIG_USERCONFIG`
   // containing `${NODE_AUTH_TOKEN}`, which is unset under OIDC trusted
@@ -68,6 +71,7 @@ async function run(
     cwd,
     env: {
       ...process.env,
+      ...environment,
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0",
       COREPACK_ENABLE_STRICT: "0",
       NPM_CONFIG_AUDIT: "false",
@@ -117,27 +121,70 @@ const runtimeExports = Object.entries(manifest.exports).flatMap(([subpath, targe
 const node = await resolveNode22();
 
 /** Node 22.0 can load ESM but has no TypeScript stripping flag. */
-async function checkQuickstart(project: string): Promise<void> {
-  const readme = await readFile(join(tsRoot, "../../README.md"), "utf8");
-  const section = readme.split(/^## Quickstart$/mu)[1]?.split(/^## /mu)[0];
-  if (!section) fail("README.md needs a Quickstart section");
-  const blocks = fences(section);
+async function runQuickstart(
+  project: string,
+  readmePath: string,
+  environment: Readonly<Record<string, string>>,
+): Promise<void> {
+  const readme = await readFile(readmePath, "utf8");
+  const section = readme.split(/^## Quick ?start$/mu)[1]?.split(/^## /mu)[0];
+  if (!section) fail(`${readmePath} needs a quickstart section`);
+  const blocks = fences(section, readmePath);
   const program = blocks.find(({ language }) => language === "ts");
-  if (!program) fail("README.md needs a quickstart program");
+  if (!program) fail(`${readmePath} needs a quickstart program`);
   const commands = blocks.filter(({ language }) => language === "console").flatMap(steps);
   const file = "quickstart.mjs";
   await writeFile(join(project, file), program.lines.join("\n"));
-  await Promise.all(
+  const runs = await Promise.allSettled(
     Object.entries({ node, bun: process.execPath }).map(async ([name, runtime]) => {
       const command = `${name} ${file}`;
       const step = commands.find((entry) => entry.command === command);
-      if (!step) fail(`README.md needs ${command} for the minimum supported runtime`);
-      const { stdout } = await run([runtime, file], project, RUNTIME_TIMEOUT_MILLISECONDS);
+      if (!step) fail(`${readmePath} needs ${command} for the minimum supported runtime`);
+      const { stdout } = await run(
+        [runtime, file],
+        project,
+        RUNTIME_TIMEOUT_MILLISECONDS,
+        environment,
+      );
       if (stdout.trimEnd() !== step.output.join("\n")) {
-        fail(`${command} printed ${JSON.stringify(stdout)} instead of the README output`);
+        fail(
+          `${readmePath}: ${command} printed ${JSON.stringify(stdout)} instead of the README output`,
+        );
       }
     }),
   );
+  for (const result of runs) {
+    if (result.status === "rejected") throw result.reason;
+  }
+}
+
+/** Run beside an existing session with the same name as the example. */
+async function checkQuickstarts(project: string): Promise<void> {
+  await Server.withPrivate(async (borrowed) => {
+    await borrowed.newSession({ name: "work", shellCommand: "cat" });
+    const state = async () => {
+      const snapshot = await borrowed.snapshot();
+      return {
+        daemon: snapshot.daemonIdentity,
+        sessions: snapshot.sessions.map(({ id, name }) => ({ id, name })),
+        windows: snapshot.windows.map(({ id }) => id),
+        panes: snapshot.panes.map(({ id }) => id),
+        screen: await snapshot.panes.one().capture(),
+      };
+    };
+    const before = await state();
+    const directory = await mkdtemp(join(sandbox.root, "ltx-readers-"));
+    const environment = { LIBTMUX_SOCKET_PATH: borrowed.socketPath!, TMPDIR: directory };
+    await runQuickstart(project, join(tsRoot, "../../README.md"), environment);
+    await runQuickstart(
+      project,
+      join(project, "node_modules", manifest.name, "README.md"),
+      environment,
+    );
+    deepStrictEqual(await state(), before, "A quickstart changed the borrowed server");
+    // Only an empty directory may disappear. The sandbox owns any leftover sockets.
+    await rmdir(directory);
+  });
 }
 
 const tsc = resolveBinary("tsc");
@@ -282,7 +329,7 @@ const packageManagers: readonly PackageManagerCase[] = [
   },
 ];
 
-try {
+async function checkConsumers(): Promise<void> {
   await Promise.all([writeFile(userNpmrc, ""), writeFile(globalNpmrc, "")]);
   const { tarballPath: tarball } = await npmPack(tsRoot, join(workspace, "artifacts"));
 
@@ -368,10 +415,11 @@ try {
     }
   }
 
-  await checkQuickstart(join(workspace, "consumer-npm"));
+  await checkQuickstarts(join(workspace, "consumer-npm"));
+}
 
-  // A server the probes left behind fails the check, whatever they printed.
-  await sandbox.release();
+try {
+  await runWithCleanup(checkConsumers, sandbox.release);
   process.stdout.write(
     `${JSON.stringify({
       bun: Bun.version,

@@ -88,8 +88,9 @@ and CI coverage for it is highly limited.
 
 ## Quick start
 
-Create a session, split a window, read it back from a snapshot, and type into a
-pane. The program starts a tmux server of its own and stops it on the way out:
+Save this as `quickstart.mjs`. It starts a private server, splits the editor
+window and prints its pane count. It sends a command to the first pane and
+stops the server on exit.
 
 ```ts
 import { Server } from "libtmux";
@@ -102,9 +103,18 @@ await Server.withPrivate(async (server) => {
   const snapshot = await server.snapshot();
   const window = snapshot.windows.where({ name: "editor" }).one();
 
-  console.log(window.panes.length); // 2
+  console.log(window.panes.length);
   await window.panes.at(0)?.sendKeys("echo hello");
 });
+```
+
+Run it with Node.js or Bun.
+
+```console
+$ node quickstart.mjs
+2
+$ bun quickstart.mjs
+2
 ```
 
 - With no `socketName` or `socketPath`, `new Server()` drives the server your own
