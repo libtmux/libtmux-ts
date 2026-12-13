@@ -63,6 +63,10 @@ The text and structured responses use the same native values. (#276)
 MCP tools reject unknown argument names before running a call. Tool discovery
 and batched reads advertise the same strict input schemas. (#302)
 
+A live `wait_for_text` matches a reply that arrives during setup, even when
+the same word is already on screen. A fresh wait without a cursor ignores
+the unchanged screen. (#471)
+
 `wait_for_text` explains how to retry after a polling timeout. Omit
 `cursor` when the result contains `null`. Pass a cursor string to resume
 a live wait. Discovery now describes both modes. (#441)
