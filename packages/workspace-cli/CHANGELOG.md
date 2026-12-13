@@ -33,6 +33,10 @@ are in the [root changelog](../../CHANGELOG.md).
 
 ## Unreleased
 
+The `load` guide explains which panes skip the readiness wait, even with
+`pane_readiness: always`. Blank panes and panes started with `shell` or
+`window_shell` skip it. (#475)
+
 ## 0.1.5 (2026-12-13)
 
 **Breaking.** `tmux-workspace shell` works on Python 3.15. The optional
