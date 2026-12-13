@@ -2193,6 +2193,16 @@ const [editor, logs] = await server.batch([
 
 ## Session
 
+A session returned by [`Server.sessions`](#serversessions) or [`Server.newSession`](#servernewsession).
+
+`name`, [`Session.windows`](#sessionwindows) and [`Session.panes`](#sessionpanes) come from the
+same snapshot. [`Session.activePane`](#sessionactivepane) follows the active window,
+since each window has its own active pane. Use [`Session.refreshed`](#sessionrefreshed)
+to read the session again after a change.
+
+[`Session.showOptions`](#sessionshowoptions) lists settings on this session.
+[`Session.showResolvedOptions`](#sessionshowresolvedoptions) includes inherited settings.
+
 [`server`](#sessionserver) · [`windows`](#sessionwindows) · [`panes`](#sessionpanes) · [`showOptions`](#sessionshowoptions) · [`showResolvedOptions`](#sessionshowresolvedoptions) · [`setOption`](#sessionsetoption) · [`unsetOption`](#sessionunsetoption) · [`showHooks`](#sessionshowhooks) · [`setHook`](#sessionsethook) · [`unsetHook`](#sessionunsethook) · [`showEnvironment`](#sessionshowenvironment) · [`getEnvironment`](#sessiongetenvironment) · [`setEnvironment`](#sessionsetenvironment) · [`unsetEnvironment`](#sessionunsetenvironment) · [`removeEnvironment`](#sessionremoveenvironment) · [`activeWindow`](#sessionactivewindow) · [`activePane`](#sessionactivepane) · [`newWindow`](#sessionnewwindow) · [`plan`](#sessionplan) · [`kill`](#sessionkill) · [`refreshed`](#sessionrefreshed) · [`rename`](#sessionrename) · [`selectWindow`](#sessionselectwindow) · [`fromEnv`](#sessionfromenv) · [`detach`](#sessiondetach) · [`cmd`](#sessioncmd) · [`sameTmuxIdAs`](#sessionsametmuxidas)
 
 ### Properties
@@ -2619,6 +2629,16 @@ session.sameTmuxIdAs(await session.refreshed()); // true
 ```
 
 ## Window
+
+A window at one placement in a session.
+
+A linked window can appear in several sessions. [`Window.session`](#windowsession)
+identifies the session that supplied this handle. [`Window.linkedSessions`](#windowlinkedsessions)
+lists every session that showed the window when the snapshot was taken.
+All placements of the same window share its panes.
+
+[`Window.refreshed`](#windowrefreshed) looks up this placement again. If it moved,
+use [`Server.windows`](#serverwindows) to find its new location.
 
 [`server`](#windowserver) · [`panes`](#windowpanes) · [`session`](#windowsession) · [`activePane`](#windowactivepane) · [`linkedSessions`](#windowlinkedsessions) · [`showHooks`](#windowshowhooks) · [`setHook`](#windowsethook) · [`unsetHook`](#windowunsethook) · [`showOptions`](#windowshowoptions) · [`showResolvedOptions`](#windowshowresolvedoptions) · [`setOption`](#windowsetoption) · [`unsetOption`](#windowunsetoption) · [`split`](#windowsplit) · [`plan`](#windowplan) · [`nextLayout`](#windownextlayout) · [`previousLayout`](#windowpreviouslayout) · [`rotate`](#windowrotate) · [`resize`](#windowresize) · [`respawn`](#windowrespawn) · [`unzoom`](#windowunzoom) · [`kill`](#windowkill) · [`rename`](#windowrename) · [`move`](#windowmove) · [`link`](#windowlink) · [`unlink`](#windowunlink) · [`removePlacement`](#windowremoveplacement) · [`swapWith`](#windowswapwith) · [`selectLayout`](#windowselectlayout) · [`select`](#windowselect) · [`refreshed`](#windowrefreshed) · [`cmd`](#windowcmd) · [`sameTmuxIdAs`](#windowsametmuxidas)
 
@@ -3122,6 +3142,16 @@ window.sameTmuxIdAs(other);
 ```
 
 ## Pane
+
+A pane in a specific window and session.
+
+Read a pane from [`Window.panes`](#windowpanes), [`Session.activePane`](#sessionactivepane) or
+[`Pane.split`](#panesplit). The fields and relations on the handle come from
+one snapshot. Use [`Pane.refreshed`](#panerefreshed) for a new reading.
+
+[`Pane.capture`](#panecapture) reads the rendered screen. [`Pane.waitForText`](#panewaitfortext)
+waits for matching output. To run a command and collect its exit status,
+use [`Pane.runCommand`](#paneruncommand).
 
 [`server`](#paneserver) · [`window`](#panewindow) · [`session`](#panesession) · [`showHooks`](#paneshowhooks) · [`setHook`](#panesethook) · [`unsetHook`](#paneunsethook) · [`showOptions`](#paneshowoptions) · [`showResolvedOptions`](#paneshowresolvedoptions) · [`setOption`](#panesetoption) · [`unsetOption`](#paneunsetoption) · [`split`](#panesplit) · [`kill`](#panekill) · [`killIfWindowUnshared`](#panekillifwindowunshared) · [`plan`](#paneplan) · [`sendKeys`](#panesendkeys) · [`capture`](#panecapture) · [`captureBounded`](#panecapturebounded) · [`waitForStable`](#panewaitforstable) · [`locateText`](#panelocatetext) · [`waitForCapture`](#panewaitforcapture) · [`watchScreen`](#panewatchscreen) · [`captureRows`](#panecapturerows) · [`captureCells`](#panecapturecells) · [`waitForExit`](#panewaitforexit) · [`runCommand`](#paneruncommand) · [`waitForCommand`](#panewaitforcommand) · [`waitForText`](#panewaitfortext) · [`clearHistory`](#paneclearhistory) · [`resize`](#paneresize) · [`zoom`](#panezoom) · [`unzoom`](#paneunzoom) · [`swapWith`](#paneswapwith) · [`select`](#paneselect) · [`setTitle`](#panesettitle) · [`pasteBuffer`](#panepastebuffer) · [`refreshed`](#panerefreshed) · [`displayMessage`](#panedisplaymessage) · [`respawn`](#panerespawn) · [`pipeTo`](#panepipeto) · [`breakOut`](#panebreakout) · [`joinTo`](#panejointo) · [`enterCopyMode`](#paneentercopymode) · [`exitCopyMode`](#paneexitcopymode) · [`displayPopup`](#panedisplaypopup) · [`displayMenu`](#panedisplaymenu) · [`chooseTree`](#panechoosetree) · [`chooseBuffer`](#panechoosebuffer) · [`findWindow`](#panefindwindow) · [`sendPrefix`](#panesendprefix) · [`customizeMode`](#panecustomizemode) · [`cmd`](#panecmd) · [`sameTmuxIdAs`](#panesametmuxidas)
 
@@ -4688,6 +4718,12 @@ journal.read().sequence;
 
 ## Client
 
+A client observed by [`Server.clients`](#serverclients).
+
+The session, window and pane belong to the snapshot that produced this
+handle. Detaching the client leaves those values intact. To see who
+is still attached, read [`Server.clients`](#serverclients) again.
+
 [`server`](#clientserver) · [`session`](#clientsession) · [`window`](#clientwindow) · [`pane`](#clientpane) · [`refreshed`](#clientrefreshed) · [`detach`](#clientdetach) · [`switchTo`](#clientswitchto)
 
 ### Properties
@@ -4710,7 +4746,7 @@ client.server.socketPath;
 get session(): Session | undefined
 ```
 
-The session this client is attached to, if it is still attached.
+The session this client was attached to when tmux reported it.
 
 ```ts
 client.session?.name;
@@ -4722,7 +4758,7 @@ client.session?.name;
 get window(): Window | undefined
 ```
 
-The window placement this client currently shows.
+The window placement this client showed in the snapshot.
 
 ```ts
 client.window?.name;
@@ -4734,7 +4770,7 @@ client.window?.name;
 get pane(): Pane | undefined
 ```
 
-The pane this client currently has active.
+The active pane this client showed in the snapshot.
 
 ```ts
 client.pane?.id;
@@ -4748,7 +4784,9 @@ client.pane?.id;
 refreshed(): Promise<Client>
 ```
 
-This client, read again at a new instant.
+Read the client with this name in a new snapshot.
+
+@throws LibTmuxError if the server no longer lists that client.
 
 ```ts
 const later = await client.refreshed();

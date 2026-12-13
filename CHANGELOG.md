@@ -78,6 +78,10 @@ The four release archives contain the local documents targeted by their README
 links. Package checks verify those links and Markdown anchors directly in the
 packed tarballs. (#274)
 
+`docs/api.md` keeps object types in function signatures and introduces
+Session, Window, Pane and Client. The Client section explains which
+values survive a detach. (#493)
+
 - The tag workflow publishes the core package notes to GitHub Releases after
   all four npm artifacts pass verification. Reruns update the existing release.
   Packing requires a nonempty core changelog section for the tagged version.

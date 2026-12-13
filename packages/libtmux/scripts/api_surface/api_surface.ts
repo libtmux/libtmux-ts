@@ -3,8 +3,12 @@ import { join } from "node:path";
 import {
   createSourceFile,
   isClassDeclaration,
+  isFunctionDeclaration,
   isPropertyDeclaration,
+  isVariableStatement,
   ScriptTarget,
+  type SourceFile,
+  type Statement,
 } from "typescript-floor";
 import { packageRoot } from "../package_root.js";
 
@@ -128,6 +132,7 @@ function docAbove(
   index: number,
 ): { end: number; start: number } | undefined {
   let end = index - 1;
+  while (/^\s*\/\/\s*eslint-disable-next-line\b/u.test(lines[end] ?? "")) end -= 1;
   while (end >= 0 && (lines[end] ?? "").trim() === "") end -= 1;
   if (end < 0 || !(lines[end] ?? "").trimEnd().endsWith("*/")) return undefined;
   let start = end;
@@ -190,54 +195,18 @@ interface ParsedDeclaration {
   readonly signature: string;
 }
 
-/** A root declaration and the terminator on that declaration itself. */
-function declarationAt(
-  lines: readonly string[],
-  index: number,
-  kind: ApiDeclaration["kind"],
-): ParsedDeclaration {
-  if (kind === "const") {
-    // The value is an implementation detail; the reference shows the type.
-    const text = (lines[index] ?? "").replace(/^export /u, "");
-    return { hasBody: false, signature: text.replace(/\s*=[^]*$/u, ";").trim() };
-  }
-  if (kind === "function") {
-    const collected: string[] = [];
-    let hasBody = false;
-    for (let at = index; at < lines.length && at < index + 12; at += 1) {
-      const line = lines[at] ?? "";
-      collected.push(line.trimEnd());
-      if (/;\s*$/u.test(line)) break;
-      if (/\{\s*$/u.test(line)) {
-        hasBody = true;
-        break;
-      }
-    }
-    return {
-      hasBody,
-      signature: collected
-        .join("\n")
-        .replace(/^export /u, "")
-        .replace(/\s*\{\s*$/u, ";")
-        .trim(),
-    };
-  }
-
-  const collected: string[] = [];
-  let braces = 0;
-  for (let at = index; at < lines.length && at < index + 20; at += 1) {
-    const line = lines[at] ?? "";
-    collected.push(line.trimEnd());
-    braces += (line.match(/\{/gu) ?? []).length - (line.match(/\}/gu) ?? []).length;
-    if (braces === 0 && /;\s*$/u.test(line)) break;
-  }
-  return {
-    hasBody: false,
-    signature: collected
-      .join("\n")
-      .replace(/^export /u, "")
-      .trim(),
-  };
+/** Read through the type, stopping before a function body or a constant's value. */
+function declarationOf(statement: Statement, source: SourceFile): ParsedDeclaration {
+  const body = isFunctionDeclaration(statement) ? statement.body : undefined;
+  const value = isVariableStatement(statement)
+    ? statement.declarationList.declarations[0]
+    : undefined;
+  const end = body?.getStart(source) ?? value?.type?.end ?? value?.name.end ?? statement.end;
+  const text = source.text
+    .slice(statement.getStart(source), end)
+    .replace(/^export /u, "")
+    .trimEnd();
+  return { hasBody: body !== undefined, signature: text.endsWith(";") ? text : `${text};` };
 }
 
 const rootDeclaration =
@@ -252,8 +221,10 @@ function declarationsOf(
   const lines = source.split("\n");
   const declarations = new Map<string, ApiDeclaration>();
 
-  for (const [index, line] of lines.entries()) {
-    const declared = rootDeclaration.exec(line);
+  const parsed = createSourceFile(file, source, ScriptTarget.Latest);
+  for (const statement of parsed.statements) {
+    const { line: index } = parsed.getLineAndCharacterOfPosition(statement.getStart(parsed));
+    const declared = rootDeclaration.exec(lines[index] ?? "");
     if (declared === null) continue;
     const kind = declared[1];
     if (kind !== "function" && kind !== "const" && kind !== "type") continue;
@@ -267,7 +238,7 @@ function declarationsOf(
         : readDoc(lines.slice(doc.start, doc.end + 1));
     const key = `${kind}:${name}`;
     const existing = declarations.get(key);
-    const declaration = declarationAt(lines, index, kind);
+    const declaration = declarationOf(statement, parsed);
     if (existing === undefined) {
       declarations.set(key, {
         example: read.example,
@@ -444,16 +415,6 @@ export function rootExportNames(index: string): readonly RootSpecifier[] {
   return names;
 }
 
-/** A doc comment above a line, stepping over directive comments such as eslint-disable. */
-function docAboveDirectives(
-  lines: readonly string[],
-  index: number,
-): { end: number; start: number } | undefined {
-  let at = index;
-  while ((lines[at - 1] ?? "").trim().startsWith("//")) at -= 1;
-  return docAbove(lines, at);
-}
-
 function moduleFile(from: string): string {
   return join("src", from.replace(/^\.\//u, "").replace(/\.js$/u, ".ts"));
 }
@@ -491,7 +452,7 @@ export async function readRootExports(root: string = packageRoot): Promise<reado
     for (const [index, line] of lines.entries()) {
       const match = rootDeclaration.exec(line);
       if ((match?.[2] ?? localAlias.exec(line)?.[1]) !== declaredName) continue;
-      const doc = docAboveDirectives(lines, index);
+      const doc = docAbove(lines, index);
       const block = doc === undefined ? [] : lines.slice(doc.start, doc.end + 1);
       // A one-line `/** … */` has no leader lines for `readDoc` to strip.
       const read =
