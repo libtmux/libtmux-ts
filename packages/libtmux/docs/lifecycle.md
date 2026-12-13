@@ -74,8 +74,7 @@ you give each part of the workspace a narrower lifetime.
 ```ts
 import { Server, ownPane, ownSession, ownWindow, withOwned } from "libtmux";
 
-const server = new Server({ socketName: `ltx-${crypto.randomUUID()}` });
-try {
+await Server.withPrivate(async (server) => {
   const preview = await ownSession(server, { name: "preview" });
   await withOwned(preview, async (session) => {
     await using window = await ownWindow(session, { name: "checks" });
@@ -83,9 +82,7 @@ try {
     console.log(pane.value.id); // e.g. "%2"
   });
   console.log(preview.state.status); // "cleaned"
-} finally {
-  if (await server.isAlive()) await server.kill();
-}
+});
 ```
 
 `withOwned` awaits disposal even if the callback throws. If both fail, its
@@ -101,8 +98,7 @@ A pane matches an application value in a pane user option.
 import { Server, findOrCreatePane } from "libtmux";
 import { findOrCreateSession, findOrCreateWindow } from "libtmux/lifecycle";
 
-const server = new Server({ socketName: `ltx-${crypto.randomUUID()}` });
-try {
+await Server.withPrivate(async (server) => {
   await server.newSession({ name: "work", windowName: "shell" });
   const work = await findOrCreateSession(server, "work");
   await using sessionOwner = work.created ? work.owner : undefined;
@@ -119,9 +115,7 @@ try {
   console.log(work.created, build.created, diagnostics.created, again.created);
   // false true true false
   console.log(diagnostics.value.id === again.value.id); // true
-} finally {
-  await server.kill();
-}
+});
 ```
 
 A reused handle is borrowed. The `created` branch carries the owner.
@@ -140,8 +134,7 @@ Disposing an adopted window destroys all its links and panes.
 import { Server, withOwned } from "libtmux";
 import { adoptPane } from "libtmux/lifecycle";
 
-const server = new Server({ socketName: `ltx-${crypto.randomUUID()}` });
-try {
+await Server.withPrivate(async (server) => {
   const work = await server.newSession({ name: "work" });
   const window = work.windows.one();
   const shell = window.panes.one();
@@ -154,9 +147,7 @@ try {
   const shellRemains = panes.exists({ id: shell.id });
   const handoffRemains = panes.exists({ id: handedOff.id });
   console.log(shellRemains, handoffRemains); // true false
-} finally {
-  await server.kill();
-}
+});
 ```
 
 An ID from an earlier snapshot can identify a different resource after a

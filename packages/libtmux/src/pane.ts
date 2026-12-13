@@ -447,62 +447,22 @@ export class Pane {
   /**
    * Capture this pane's contents as lines.
    *
-   * Save this complete program as `capture.ts`. With Bun 1.4.2 or newer,
-   * tmux 3.3a or newer, and `libtmux` installed, run `bun run capture.ts`.
-   * It creates and stops a private tmux server. A failed operation or cleanup
-   * exits with an error; a cleanup error names the retained socket directory.
+   * Save as `capture.ts` and run `bun capture.ts` with tmux 3.3a or newer.
    *
    * ```ts
-   * import { mkdtemp, readdir, rm } from "node:fs/promises";
-   * import { tmpdir } from "node:os";
-   * import { join } from "node:path";
-   * import { setTimeout as delay } from "node:timers/promises";
    * import { Server } from "libtmux";
    *
-   * const directory = await mkdtemp(join(tmpdir(), "ltx-capture-"));
-   * const server = new Server({
-   *   socketPath: join(directory, "tmux.sock"),
-   *   configFile: "/dev/null",
-   *   timeoutMs: 5_000,
-   * });
-   * const failures: unknown[] = [];
-   * try {
-   *   const signal = AbortSignal.timeout(5_000);
+   * await Server.withPrivate(async (server) => {
    *   const session = await server.newSession({
    *     name: "capture",
-   *     shellCommand: "sh",
-   *     signal,
-   *     environment: { ENV: "/dev/null" },
+   *     shellCommand: "printf 'libtmux capture ready\\n'; cat",
    *   });
-   *   const pane = session.activePane;
-   *   if (!pane) throw new Error("The session has no active pane");
-   *   await pane.sendKeys("printf '\\nlibtmux capture ready\\n'", { signal });
-   *   for (;;) {
-   *     const lines = await pane.capture({ signal });
-   *     const line = lines.find((line) => line === "libtmux capture ready");
-   *     if (line !== undefined) {
-   *       console.log(line);
-   *       break;
-   *     }
-   *     await delay(20, undefined, { signal });
-   *   }
-   * } catch (error) {
-   *   failures.push(error);
-   * } finally {
-   *   try {
-   *     if ((await readdir(directory)).includes("tmux.sock")) {
-   *       await server.kill();
-   *     }
-   *     await rm(directory, { recursive: true });
-   *   } catch (error) {
-   *     failures.push(
-   *       new Error(`Cleanup failed; inspect ${directory}`, { cause: error }),
-   *     );
-   *   }
-   * }
-   * if (failures.length > 0) {
-   *   throw new AggregateError(failures, "Capture failed");
-   * }
+   *   const pane = session.panes.one();
+   *   await pane.waitForText("libtmux capture ready", { timeoutMs: 5_000 });
+   *   const lines = await pane.capture();
+   *   console.log(lines[0]);
+   *   // libtmux capture ready
+   * });
    * ```
    */
   capture(options?: CaptureOptions): Promise<readonly string[]> {

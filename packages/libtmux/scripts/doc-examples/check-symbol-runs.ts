@@ -54,14 +54,6 @@ const EXCUSED = new Map<string, string>([
   // edit above it, and an excuse that stops matching its example either fails
   // the gate for nothing or excuses a different example than it names.
   [
-    "Server.watch",
-    "reads every event until the process is interrupted, like the README recipe it mirrors",
-  ],
-  [
-    "Server.connect",
-    "reads every event until the process is interrupted, like the README recipe it mirrors",
-  ],
-  [
     "Session.fromEnv",
     "needs $TMUX and $TMUX_PANE pointed at this world's own socket, which the shared world does not expose",
   ],
@@ -86,7 +78,7 @@ const EXCUSED = new Map<string, string>([
 /**
  * Examples that change the world get one of their own.
  *
- * Sharing is what makes 158 examples cheap, and it works because most of them
+ * Sharing keeps the examples cheap, and it works because most of them
  * only read — `pane.window?.name` cannot damage anything. Repairing the world
  * after a mutation instead of preventing the mutation from being shared was
  * measurably not enough: `Server.kill`, `Session.kill`, `Window.kill` and
