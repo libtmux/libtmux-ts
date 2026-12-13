@@ -303,6 +303,64 @@ describe("server graph acquisition", () => {
     });
   }, 30_000);
 
+  for (const [fault, stdout, reads] of [
+    ["empty", "", 2],
+    ["prefix", "ltx", 2],
+    ["before pid", "ltxI\n", 2],
+    ["before start time", "ltxI12;\n", 2],
+    ["no newline", "ltxI12;34", 2],
+    ["repeated", "ltxI12;", 2],
+    ["cancelled", "ltxI\n", 1],
+    ["no target", "", 1],
+    ["wrong tag", "other", 1],
+    ["leading byte order mark", "\uFEFFltxI12;", 1],
+    ["bad pid", "ltxI0;", 1],
+    ["wrong separator", "ltxI12:34\n", 1],
+    ["missing separator", "ltxI12\n", 1],
+  ] as const) {
+    test(`snapshot after a short daemon identity (${fault})`, async () => {
+      await withServer(async (fixture) => {
+        const raw = new NodeSpawnTransport();
+        const controller = new AbortController();
+        let captures = 0;
+        const server = new Server({
+          environment: fixture.controllerEnvironment,
+          socketPath: fixture.socketPath,
+          tmuxBin: fixture.tmuxExecutable,
+          engine: {
+            async execute(request) {
+              const result = await raw.execute(request);
+              if (!request.commands.some(([name]) => name === "list-sessions")) return result;
+              captures++;
+              if (captures > 1 && fault !== "repeated") return result;
+              if (fault === "cancelled") controller.abort();
+              const encoder = new TextEncoder();
+              if (fault === "no target") {
+                return {
+                  ...result,
+                  exitCode: 1,
+                  stdout: encoder.encode(stdout),
+                  stderr: encoder.encode("no current target\n"),
+                };
+              }
+              return { ...result, stdout: encoder.encode(stdout) };
+            },
+          },
+        });
+
+        const snapshot = server.snapshot({ signal: controller.signal });
+        if (fault === "no target") {
+          await expect(snapshot).rejects.toThrow("no current target");
+        } else if (reads === 2 && fault !== "repeated") {
+          expect((await snapshot).sessions.count()).toBe(1);
+        } else {
+          await expect(snapshot).rejects.toMatchObject({ code: "FormatProtocolError" });
+        }
+        expect(captures).toBe(reads);
+      });
+    }, 30_000);
+  }
+
   for (const [fault, expectedCaptures] of [
     ["first", 2],
     ["last", 2],
