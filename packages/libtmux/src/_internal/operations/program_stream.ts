@@ -123,7 +123,7 @@ function openStream<Chunk>(
     throw new TypeError("spawn the program with { stream: true } to stream its output");
   }
   const copy: Copy = { stop: new AbortController() };
-  const stream = readStream(program, state, files, signal, copy, chunkOf);
+  const stream = readStream(state, files, signal, copy, chunkOf);
   // Keyed on the generator, which only its reader holds: the exit wait keeps the
   // generator's own scope alive for as long as the program runs.
   abandoned.register(stream, copy, copy);
@@ -146,14 +146,13 @@ const abandoned = new FinalizationRegistry<Copy>((copy) => {
 });
 
 async function* readStream<Chunk>(
-  program: Program,
-  state: ProgramState,
+  program: ProgramState,
   files: StreamFiles,
   signal: AbortLike | undefined,
   copy: Copy,
   chunkOf: (bytes: Buffer, streaming: boolean) => Chunk | undefined,
 ): AsyncGenerator<Chunk, void, undefined> {
-  if (state.killing !== undefined) {
+  if (program.killing !== undefined) {
     throw new LibTmuxError("the program was killed, and its copied output with it");
   }
   let handle: Awaited<ReturnType<typeof open>>;
@@ -161,7 +160,7 @@ async function* readStream<Chunk>(
     handle = await open(files.out, "r");
   } catch (error) {
     // A kill that landed between the check above and this open removed the copy.
-    if (state.killing !== undefined) {
+    if (program.killing !== undefined) {
       throw new LibTmuxError("the program was killed, and its copied output with it");
     }
     throw error;
@@ -190,7 +189,7 @@ async function* readStream<Chunk>(
       lost = error;
     },
   );
-  const marks = new MarkFilter(markSequences(state.mark));
+  const marks = new MarkFilter(markSequences(program.mark));
   // The limit counts the program's bytes, with the mark already taken out.
   let allowance = files.limit ?? Infinity;
   const limited = (): StreamLimitError =>
@@ -221,7 +220,7 @@ async function* readStream<Chunk>(
           if (kept.byteLength < bytes.byteLength) throw limited();
         }
       } while (read > 0 && !stop.signal.aborted);
-      if (state.killing !== undefined) {
+      if (program.killing !== undefined) {
         throw new LibTmuxError("the program was killed while its output streamed");
       }
       if (complete || stop.signal.aborted) break;
@@ -245,7 +244,7 @@ async function* readStream<Chunk>(
     if (exceeded) throw limited();
     // A pane removed from outside ends the copy too; say so after what arrived.
     if (lost !== undefined) throw lost;
-    if (!marks.seen && state.exit !== undefined) {
+    if (!marks.seen && program.exit !== undefined) {
       throw new OutputLostError(
         "the output ended without the run's end mark: tmux removed the pane before reading its end, or its process group was killed",
       );

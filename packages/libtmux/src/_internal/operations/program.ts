@@ -64,18 +64,10 @@ export interface Owned {
   readonly target: string;
 }
 
-/**
- * The daemon a program was started on. Its pane's `%N` names another pane on a
- * restarted server, so every command for the program is refused anywhere else.
- * Unset only until the first read of a server this spawn started.
- */
-export interface DaemonPin {
-  daemon: DaemonGuard | undefined;
-}
-
 export interface ProgramState {
   readonly runtime: RuntimeContext;
-  readonly pin: DaemonPin;
+  /** The daemon that created this pane. A replacement can reuse the pane id. */
+  readonly daemon: DaemonGuard;
   readonly paneId: string;
   /** What this program created, and removes when it ends. */
   readonly owned: Owned;
@@ -106,6 +98,10 @@ const states = new WeakMap<object, ProgramState>();
 /** Attach a started program's state to its handle; `program_start.ts` calls it once. */
 export function registerProgram(program: Program, state: ProgramState): void {
   states.set(program, state);
+}
+
+/** Wake all current waits when the exit watcher ends. */
+export function watchExit(state: ProgramState): void {
   // One listener per program: one per wait would pile up on a long-lived exit.
   void state.exited.then(() => {
     state.settled = true;
@@ -264,10 +260,9 @@ function startError(state: ProgramState, path: string): ProgramStartError | unde
 
 /** Resolve when the program exits. */
 export async function waitProgram(
-  program: Program,
+  state: ProgramState,
   options: ProgramWaitOptions = {},
 ): Promise<ProgramExit> {
-  const state = stateOf(program);
   if (state.startError !== undefined) throw state.startError;
   if (state.exit !== undefined) return state.exit;
   const { signal, timeoutMs } = options;
@@ -276,7 +271,7 @@ export async function waitProgram(
   const [aborted, stopListening] = onAbort(signal);
   // An abort also stops a read already in flight.
   const read = {
-    daemon: state.pin.daemon,
+    daemon: state.daemon,
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   };
   // Once the watcher has settled, waking on it again would spin.
@@ -322,15 +317,15 @@ export async function waitProgram(
 }
 
 /** What the program wrote to stderr, for a run that kept it apart from the terminal. */
-export async function programStderr(program: Program): Promise<string | undefined> {
-  const path = stateOf(program).files?.stderr;
+export async function programStderr(state: ProgramState): Promise<string | undefined> {
+  const path = state.files?.stderr;
   if (path === undefined) return undefined;
   return readFile(path, "utf8");
 }
 
 /** The pane's rendered text, and whether its start or, once ended, its end may be missing. */
-export async function programOutput(program: Program): Promise<ProgramOutput> {
-  const { mark, paneId, pin, runtime } = stateOf(program);
+export async function programOutput(state: ProgramState): Promise<ProgramOutput> {
+  const { daemon, mark, paneId, runtime } = state;
   const historyCollectedField = "history_collected";
   const [read = "", ...lines] = await runCommands(
     runtime,
@@ -344,10 +339,10 @@ export async function programOutput(program: Program): Promise<ProgramOutput> {
       ],
       ["capture-pane", "-p", "-J", "-S", "-", "-E", "-", "-t", paneId],
     ],
-    { daemon: pin.daemon },
+    { daemon },
   ).catch(async (error: unknown) => {
     // Only the capture fails for a pane that is gone; say so as a missing pane.
-    await readPane(runtime, paneId, [], { daemon: pin.daemon });
+    await readPane(runtime, paneId, [], { daemon });
     throw error;
   });
   let end = lines.length;
@@ -431,14 +426,14 @@ async function endProgram(state: ProgramState): Promise<void> {
     state.watcher.abort();
     await state.exited;
     // A server that has restarted took the pane with it: each of these is refused there.
-    await stopPane(state.runtime, state.paneId, state.pin.daemon);
-    if (!state.keep) await removeOwned(state.runtime, state.owned, state.pin.daemon);
+    await stopPane(state.runtime, state.paneId, state.daemon);
+    if (!state.keep) await removeOwned(state.runtime, state.owned, state.daemon);
     // A kept pane outlives its lease: retire the token, so no queued timer acts on it.
     else if (state.lease !== undefined) {
       await runCommand(
         state.runtime,
         ["set-option", "-p", "-t", state.paneId, "@libtmux-lease", "ended"],
-        { daemon: state.pin.daemon },
+        { daemon: state.daemon },
       ).catch(() => undefined);
     }
   } finally {
@@ -470,8 +465,7 @@ export async function removeOwned(
 }
 
 /** End the program, then remove its pane unless kept, and its files. Every call waits for the same end. */
-export function killProgram(program: Program): Promise<void> {
-  const state = stateOf(program);
+export function killProgram(state: ProgramState): Promise<void> {
   // Concurrent kills share one end; a kill that failed can be tried again.
   state.killing ??= endProgram(state).catch((error: unknown) => {
     state.killing = undefined;

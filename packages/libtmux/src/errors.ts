@@ -621,6 +621,11 @@ export class QueryValidationError extends LibTmuxError {
  * daemon, {@link TmuxBatchError} carries the command count and this cause has
  * `delivery: "replied"`.
  *
+ * A program launch can reach tmux just before a restart. If the new daemon
+ * refuses the start acknowledgment, `delivery` is `"indeterminate"`. The
+ * program may already have run. A restart detected after acknowledgment
+ * gives `"replied"`.
+ *
  * ```ts
  * try {
  *   await pane.kill();
@@ -634,12 +639,14 @@ export class QueryValidationError extends LibTmuxError {
 export class TmuxServerRestartedError extends LibTmuxError {
   static override readonly code: LibTmuxErrorCode = "TmuxServerRestartedError";
 
-  /** Whether tmux refused the command or replied before resolution failed. */
+  /** How far the command got before the restart was detected. */
   readonly delivery: DeliveryStatus;
 
   constructor(
     message: string,
-    options: ExceptionOptions & { readonly delivery?: "not_started" | "replied" } = {},
+    options: ExceptionOptions & {
+      readonly delivery?: "not_started" | "indeterminate" | "replied";
+    } = {},
   ) {
     super(message, options);
     this.delivery = options.delivery ?? "not_started";

@@ -28,6 +28,7 @@ import {
   VersionTooLowError,
   WaitTimeoutError,
 } from "../../src/errors.js";
+import type { Pane } from "../../src/pane.js";
 import { Server } from "../../src/server.js";
 import type { SpawnOptions } from "../../src/types.js";
 import { processExists } from "../support/converge.js";
@@ -180,6 +181,36 @@ describe("program runs", () => {
       expect(await programSessions(server)).toBe(0);
     });
   }, 40_000);
+
+  testProgram(
+    "run returns an exit and output without listing unrelated panes",
+    async () => {
+      await withServer(async (fixtureServer, _directory, fixture) => {
+        const commands: string[] = [];
+        const server = new Server({
+          environment: fixture.controllerEnvironment,
+          onInvocation: (report) => {
+            for (const [name] of report.commands) {
+              if (name !== undefined) commands.push(name);
+            }
+          },
+          socketPath: fixture.socketPath,
+          tmuxBin: fixture.tmuxExecutable,
+        });
+
+        const result = await server.run(["sh", "-c", "printf answered; exit 7"]);
+        expect(result).toMatchObject({ exitCode: 7, output: "answered" });
+        expect(commands.filter((name) => name === "respawn-pane")).toHaveLength(1);
+        expect(commands.filter((name) => name.startsWith("list-"))).toEqual([]);
+        expect(await programSessions(fixtureServer)).toBe(0);
+
+        await using program = await server.spawn(["sleep", "30"]);
+        expect(commands).toContain("list-panes");
+        expect(program.pane.session?.name).toBe(program.sessionName);
+      });
+    },
+    40_000,
+  );
 
   testProgram(
     "returns only what the program printed, and how it exited",
@@ -853,6 +884,50 @@ describe("program runs", () => {
     },
     40_000,
   );
+
+  for (const loss of ["once", "twice", "unreachable"] as const) {
+    testProgram(
+      `session startup handles a version probe failure (${loss})`,
+      async () => {
+        await Server.withPrivate(async (owner) => {
+          await owner.newSession({ name: "home" });
+          const raw = new NodeSpawnTransport();
+          let faults = 0;
+          let launches = 0;
+          const server = new Server({
+            configFile: "/dev/null",
+            socketPath: owner.socketPath!,
+            engine: {
+              async execute(request) {
+                if (request.commands.some(([name]) => name === "respawn-pane")) launches += 1;
+                const result = await raw.execute(request);
+                if (request.commands[0]?.[0] !== "run-shell" || (loss === "once" && faults > 0)) {
+                  return result;
+                }
+                faults += 1;
+                const message =
+                  loss === "unreachable" ? "permission denied" : "server exited unexpectedly";
+                return { ...result, exitCode: 1, stderr: new TextEncoder().encode(message) };
+              },
+            },
+          });
+          const result = await server.run(["printf", "ready"]).catch((error: unknown) => error);
+          if (loss === "once") {
+            expect(result).toMatchObject({ output: "ready", exitCode: 0 });
+          } else {
+            expect(result).toMatchObject({
+              delivery: "not_started",
+              endpointFailure: loss === "twice" ? "exited" : "unreachable",
+            });
+          }
+          expect(faults).toBe(loss === "twice" ? 2 : 1);
+          expect(launches).toBe(loss === "once" ? 1 : 0);
+          expect(await programSessions(owner)).toBe(0);
+        });
+      },
+      40_000,
+    );
+  }
 
   testProgram(
     "retries session creation once when the tmux client loses its server",
@@ -1574,6 +1649,118 @@ setInterval(() => undefined, 1000);`,
     },
     40_000,
   );
+
+  for (const warm of [false, true]) {
+    testProgram(
+      `a kept run binds later raw IDs to its daemon on a ${warm ? "reused" : "fresh"} connection`,
+      async () => {
+        await Server.withPrivate(async (owner) => {
+          const server = new Server({ configFile: "/dev/null", socketPath: owner.socketPath! });
+          if (warm) {
+            await owner.newSession({ name: "previous" });
+            await server.snapshot();
+            await owner.kill();
+          }
+          const result = await server.run(["true"], { keep: true });
+          expect(result.success).toBe(true);
+          const pane = (await owner.panes()).one();
+          const read = () =>
+            server.cmd("display-message", ["-p", "-t", pane.id, "#{session_name}"]);
+          const name = pane.session?.name;
+          if (name == null) throw new Error("missing program session");
+          expect(await read()).toEqual([name]);
+
+          await owner.kill();
+          const other = await owner.newSession({ name: "other" });
+          expect(other.activePane?.id).toBe(pane.id);
+          const refused = await read().catch((error: unknown) => error);
+          expect(refused).toBeInstanceOf(TmuxServerRestartedError);
+        });
+      },
+      40_000,
+    );
+  }
+
+  for (const method of ["run", "spawn"] as const) {
+    for (const [stage, delivery] of [
+      ["before", "not_started"],
+      ["during", "indeterminate"],
+      ["after", "replied"],
+    ] as const) {
+      testProgram(
+        `${method} protects a reused pane id when tmux restarts ${stage} launch`,
+        async () => {
+          await Server.withPrivate(async (owner) => {
+            const raw = new NodeSpawnTransport();
+            const finished = Promise.withResolvers<void>();
+            let attempts = 0;
+            let launches = 0;
+            let original: Pane | undefined;
+            let replacement: Pane | undefined;
+            const server = new Server({
+              configFile: "/dev/null",
+              socketPath: owner.socketPath!,
+              engine: {
+                async execute(request) {
+                  const { commands } = request;
+                  if (commands.some(([name]) => name === "respawn-pane")) {
+                    attempts += 1;
+                    try {
+                      const reply = await raw.execute(request);
+                      launches += 1;
+                      return reply;
+                    } finally {
+                      finished.resolve();
+                    }
+                  }
+                  const swap = commands.some(([name, channel]) =>
+                    stage === "before"
+                      ? name === "new-session"
+                      : name === "wait-for" && channel?.startsWith("libtmux-program-started-"),
+                  );
+                  // A launch can finish before its acknowledgment reaches the caller.
+                  const delayWait = swap && stage === "during";
+                  const result = delayWait ? undefined : await raw.execute(request);
+                  if (swap) {
+                    if (delayWait) await finished.promise;
+                    [original] = (await owner.panes()).toArray();
+                    const name = original?.session?.name;
+                    if (name == null) throw new Error("missing original session");
+                    await owner.kill();
+                    const bystander = await owner.newSession({
+                      name,
+                      shellCommand: "sleep 60",
+                    });
+                    replacement = bystander.activePane;
+                  }
+                  return result ?? raw.execute(request);
+                },
+              },
+            });
+            const attempt = async (): Promise<void> => {
+              if (method === "run") await server.run(["true"], { timeoutMs: 1000 });
+              else {
+                await using program = await server.spawn(["true"]);
+                throw new Error(`spawn returned ${program.pane.id} on the replacement`);
+              }
+            };
+            const error = await attempt().catch((reason: unknown) => reason);
+            expect(error).toBeInstanceOf(TmuxServerRestartedError);
+            expect(error).toMatchObject({ delivery });
+            expect(attempts).toBe(1);
+            expect(launches).toBe(stage === "before" ? 0 : 1);
+            if (original === undefined || replacement === undefined) {
+              throw new Error("the restart missed a pane");
+            }
+            expect(replacement.id).toBe(original.id);
+            expect(replacement.pid).toBeDefined();
+            expect((await replacement.refreshed()).pid).toBe(replacement.pid);
+          });
+        },
+        40_000,
+      );
+    }
+  }
 
   testProgram(
     "a program from a restarted server leaves the new server's pane of its id alone",

@@ -1686,6 +1686,8 @@ export class Server {
    * @throws TypeError, before tmux sees anything, for an `argv` that is not a
    * non-empty array of strings, a `startDirectory` that is not a string, or a
    * count out of its range or options that do not go together.
+   * @throws TmuxServerRestartedError if the daemon changes during launch.
+   * Only `delivery: "not_started"` rules out running the program.
    *
    * ```ts
    * await using cat = await server.spawn(["cat"]);
@@ -1703,7 +1705,7 @@ export class Server {
     ) {
       throw new TypeError("separateStderr is a run option; a spawn's stderr stays on its terminal");
     }
-    return spawnProgram(this, runtimeForServer(this), argv, options, options?.signal);
+    return spawnProgram(this, runtimeForServer(this), argv, options);
   }
 
   /**
@@ -1729,6 +1731,8 @@ export class Server {
    * @throws TypeError, before tmux sees anything, for an `argv` that is not a
    * non-empty array of strings, a `startDirectory` that is not a string, or a
    * count out of its range or options that do not go together.
+   * @throws TmuxServerRestartedError if the daemon changes during launch.
+   * Only `delivery: "not_started"` rules out running the program.
    *
    * ```ts
    * const result = await server.run(["git", "--version"]);

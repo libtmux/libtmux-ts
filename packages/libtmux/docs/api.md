@@ -2027,6 +2027,8 @@ below it. Earlier releases have no exit event to wait on, and through
 @throws TypeError, before tmux sees anything, for an `argv` that is not a
 non-empty array of strings, a `startDirectory` that is not a string, or a
 count out of its range or options that do not go together.
+@throws TmuxServerRestartedError if the daemon changes during launch.
+Only `delivery: "not_started"` rules out running the program.
 
 ```ts
 await using cat = await server.spawn(["cat"]);
@@ -2063,6 +2065,8 @@ Requires tmux 3.8 or newer, like [`Server.spawn`](#serverspawn).
 @throws TypeError, before tmux sees anything, for an `argv` that is not a
 non-empty array of strings, a `startDirectory` that is not a string, or a
 count out of its range or options that do not go together.
+@throws TmuxServerRestartedError if the daemon changes during launch.
+Only `delivery: "not_started"` rules out running the program.
 
 ```ts
 const result = await server.run(["git", "--version"]);

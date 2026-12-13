@@ -89,6 +89,12 @@ capture, including native trailing padding. (#173)
 windows, panes or clients. An incomplete listing can no longer hide a
 valid identity. (#553)
 
+`Server.run()` and `Server.spawn()` refuse to start a program in a pane
+whose ID a new tmux server has reused. After a restart, `delivery` tells
+you whether tmux refused the launch, confirmed it or left it uncertain.
+An incomplete session listing can no longer hide a completed run's output
+and exit status. (#557)
+
 `isTmuxEndpointError` identifies command and transport errors with an
 `endpointFailure` of `"absent"`, `"exited"` or `"unreachable"`.
 `isServerGone` accepts the first two. `Server.hasSession` propagates
