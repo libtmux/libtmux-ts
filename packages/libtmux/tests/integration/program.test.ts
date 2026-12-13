@@ -1411,12 +1411,11 @@ setInterval(() => undefined, 1000);`,
         await server.cmd("kill-session", ["-t", `=${program.sessionName}`]);
         expect(
           await eventually(
-            async () => processExists(child),
-            (alive) => !alive,
+            async () => [child, sh].filter(processExists),
+            (running) => running.length === 0,
             5000,
           ),
-        ).toBe(false);
-        expect(processExists(sh)).toBe(false);
+        ).toEqual([]);
       });
     },
     40_000,

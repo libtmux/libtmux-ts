@@ -47,10 +47,12 @@ import {
 describe("run-root recovery", () => {
   test("a fixture an unsupervised run starts first ends what a killed one left", async () => {
     const testkit = fileURLToPath(new URL("../../src/_internal/test/testkit.ts", import.meta.url));
+    // Only the second child should find the first child's abandoned server.
+    const directory = await makeTestDirectory("ltx-r-");
     const { LIBTMUX_TEST_RUN_ROOT: _published, ...environment } = process.env;
     const run = (script: string) =>
       spawn("bun", ["-e", `const t = await import(${JSON.stringify(testkit)});\n${script}`], {
-        env: environment,
+        env: { ...environment, TMPDIR: directory },
         stdio: ["ignore", "pipe", "inherit"],
       });
     // Killed while it holds a fixture: nothing in its process tree is left to end the daemon.
@@ -73,6 +75,7 @@ describe("run-root recovery", () => {
       await waitForProcessExit(daemon);
     } finally {
       if ((await readDaemonIdentity(daemon)) !== undefined) process.kill(daemon, "SIGKILL");
+      await rm(directory, { force: true, recursive: true });
     }
   }, 60_000);
 
