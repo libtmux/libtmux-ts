@@ -321,12 +321,51 @@ async function createSession(
   return created;
 }
 
-/** tmux acknowledged the launch before a later read reached another daemon. */
-function programRestarted(cause?: TmuxServerRestartedError): TmuxServerRestartedError {
-  return new TmuxServerRestartedError("tmux restarted after starting the program", {
-    cause,
-    delivery: "replied",
-  });
+function programRestarted(
+  delivery: "indeterminate" | "replied",
+  cause?: TmuxServerRestartedError,
+): TmuxServerRestartedError {
+  const message =
+    delivery === "replied"
+      ? "tmux restarted after starting the program"
+      : "tmux restarted before confirming the program launch";
+  return new TmuxServerRestartedError(message, { cause, delivery });
+}
+
+/** A refusal to wait, read or clean up says nothing about dispatch of the program. */
+function launchFailure(error: unknown, delivery: "indeterminate" | "replied"): unknown {
+  if (error instanceof TmuxServerRestartedError) {
+    return error.delivery === delivery ? error : programRestarted(delivery, error);
+  }
+  if (error instanceof TmuxTransportError && error.delivery === "not_started") {
+    return new TmuxTransportError(error.message, {
+      cause: error,
+      delivery,
+      ...(error.endpointFailure === undefined ? {} : { endpointFailure: error.endpointFailure }),
+      kind: error.kind,
+      ...(error.signal === undefined ? {} : { signal: error.signal }),
+      stderr: error.stderr,
+      stdout: error.stdout,
+      ...(error.subcommand === undefined ? {} : { subcommand: error.subcommand }),
+    });
+  }
+  if (
+    error instanceof VersionTooLowError &&
+    error.delivery === "not_started" &&
+    error.criteriaName !== undefined &&
+    error.serverVersion !== undefined &&
+    error.since !== undefined
+  ) {
+    return new VersionTooLowError({
+      criteriaName: error.criteriaName,
+      delivery,
+      recognized: error.recognized,
+      ...(error.remedy === undefined ? {} : { remedy: error.remedy }),
+      serverVersion: error.serverVersion,
+      since: error.since,
+    });
+  }
+  return error;
 }
 
 /** The placeholder's pane beside `from`, in its session and directory, and what to remove. */
@@ -548,26 +587,25 @@ async function confirmStarted(
       signal: stop.signal,
       timeoutMs: null,
     });
+    if (isAborted(signal) || timedOut) {
+      await exited;
+      await clearWaitChannel(runtime, started, daemon);
+    }
   } catch (error) {
     // Both clients can reach the replacement. The launch client's refusal
     // proves the program never ran. The setup deadline still bounds this wait.
-    if (error instanceof TmuxServerRestartedError) await exited;
+    // For other failures stop the launch client before clearing its signal.
+    if (!(error instanceof TmuxServerRestartedError)) watcher.abort();
+    await exited;
+    await clearWaitChannel(runtime, started, daemon);
     const failed = failure();
     if (failed !== undefined) throw failed;
-    if (error instanceof TmuxServerRestartedError) {
-      throw new TmuxServerRestartedError("tmux restarted before confirming the program launch", {
-        cause: error,
-        delivery: "indeterminate",
-      });
+    if (error instanceof TmuxServerRestartedError || (!isAborted(signal) && !timedOut)) {
+      throw launchFailure(error, "indeterminate");
     }
-    if (!isAborted(signal) && !timedOut) throw error;
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", giveUp);
-  }
-  if (isAborted(signal) || timedOut) {
-    await exited;
-    await clearWaitChannel(runtime, started, daemon);
   }
   if (isAborted(signal)) {
     throw cancelled(signal, "the start was cancelled and its pane removed", "indeterminate");
@@ -765,7 +803,9 @@ export async function spawnProgram(
   try {
     const graph = await acquireServerGraph(runtime);
     const { daemon } = graph.capture;
-    if (daemon === undefined || !sameDaemon(daemon, state.daemon)) throw programRestarted();
+    if (daemon === undefined || !sameDaemon(daemon, state.daemon)) {
+      throw programRestarted("replied");
+    }
     const { panes } = await buildSnapshotFromGraph(server, graph);
     const pane = panes.toArray().find((candidate) => candidate.id === state.paneId);
     if (pane === undefined) {
@@ -780,7 +820,7 @@ export async function spawnProgram(
     return program;
   } catch (error) {
     await killProgram(state).catch(() => undefined);
-    throw detachedServerError(exitUnattached, error);
+    throw detachedServerError(exitUnattached, launchFailure(error, "replied"));
   }
 }
 
@@ -840,12 +880,11 @@ async function runSpawned(
       timedOut,
     };
   } catch (error) {
-    if (error instanceof TmuxServerRestartedError) throw programRestarted(error);
-    throw error;
+    throw launchFailure(error, "replied");
   } finally {
     // Ending it must not hide the error the run failed with, as `await using` would.
     await killProgram(state).catch((error: unknown) => {
-      if (!failed) throw error;
+      if (!failed) throw launchFailure(error, "replied");
     });
   }
 }

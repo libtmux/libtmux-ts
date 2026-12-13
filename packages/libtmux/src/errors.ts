@@ -424,9 +424,10 @@ export class TmuxObjectNotFoundError extends ObjectNotFoundError {
  * answered — rather than being handed an empty result that reads as "no object
  * has this".
  *
- * Every command refused for the minimum tmux release carries `delivery` of
- * `not_started`. Its `remedy` names the tmux version needed to start or
- * restart the server.
+ * A version check that prevents the operation from starting reports
+ * `delivery` of `not_started`. A program may already have run when a
+ * later check fails. Read `delivery` before retrying and `remedy` for
+ * the tmux version needed to start or restart the server.
  */
 export class VersionTooLowError extends LibTmuxError {
   static override readonly code: LibTmuxErrorCode = "VersionTooLowError";

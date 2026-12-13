@@ -339,14 +339,14 @@ ownership unknown. The caller sends no launch or cleanup command for it.
 An armed lease can still expire. Check a fresh snapshot for a leftover
 placeholder, especially with `orphanAfterMs: null`.
 
-If tmux restarts, check `delivery` on `TmuxServerRestartedError` before
-retrying a program that changes files.
+A program can change a file before `run()` or `spawn()` throws. Check
+`delivery` on `TmuxTransportError`, `TmuxServerRestartedError` or
+`VersionTooLowError` before retrying. Only `"not_started"` rules out a launch.
 
-- `"not_started"` means the launch was refused.
-- `"indeterminate"` means tmux may have run the command before the new
-  daemon refused the acknowledgment.
-- `"replied"` means tmux acknowledged the launch before a later read
-  reached the replacement.
+If tmux refuses the wait for the startup signal, the program may already
+have run. The error reports `"indeterminate"`. If tmux acknowledged the
+launch and then refused a read or cleanup command, the error reports
+`"replied"`. Check the program's effects in either case.
 
 - The session's one pane starts with a placeholder that exits at once and stays
   as a dead pane, so its id exists before the program does.
@@ -1151,11 +1151,12 @@ its release ships, and a candidate such as `X.Y-rcN` ranks below `X.Y`. See
 [Release candidates](https://libtmux.org/en/tmux/guides/tmux-support/#release-candidates).
 
 libtmux checks the daemon first. If the socket is empty and the command can
-start a server, it checks the configured tmux executable with `-V`. A version
-below 3.3a or an unrecognized report such as bare `master` raises
-`VersionTooLowError`. The check can reach tmux. The requested command stays
-unsent, so its `delivery` is `not_started`. Start or restart the server with a
-supported tmux release.
+start a server, it checks the configured tmux executable with `-V`. An
+initial check finding a version below 3.3a or an unrecognized report such as
+bare `master` raises `VersionTooLowError` with `delivery` of `not_started`:
+the requested command stays unsent. A program may already have run when a
+later check fails, so read `delivery` before retrying. Start or restart the
+server with a supported tmux release, or pin the previous libtmux release.
 
 ### Refused commands
 
