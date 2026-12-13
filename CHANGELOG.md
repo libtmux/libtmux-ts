@@ -49,6 +49,9 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+The MCP test for shared control clients now checks shutdown when the
+reader receives its reply, even if the sender is still waiting. (#491)
+
 The MCP polling test now detects a match on echoed input when a pane writes
 its reply on the same line. (#485)
 
