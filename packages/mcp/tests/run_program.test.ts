@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdir, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { tmuxReaches } from "../../libtmux/tests/support/tmux_release.js";
 import { structured, withClient, withServer } from "./support/server_harness.js";
 
@@ -18,9 +19,7 @@ interface Ran {
 const supported = tmuxReaches("3.8");
 const testProgram = supported ? test : test.skip;
 
-async function programSessions(
-  callTool: (request: { name: string; arguments: Record<string, unknown> }) => Promise<unknown>,
-): Promise<number> {
+async function programSessions(callTool: Client["callTool"]): Promise<number> {
   const listed = structured<{ sessions: { name: string }[] }>(
     await callTool({ arguments: {}, name: "list_sessions" }),
   );

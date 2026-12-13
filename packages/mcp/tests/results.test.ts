@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { MAX_RESULT_BYTES } from "../src/policy.js";
 import { fail, ok, renderOutput, tailLines } from "../src/results.js";
+import { structured } from "./support/server_harness.js";
 
 describe("results", () => {
   test("keeps the tail, because a verdict is at the end", () => {
@@ -21,12 +22,14 @@ describe("results", () => {
     const failure = fail({ hint: "try %1", reason: "No pane %9" });
     expect(failure.isError).toBe(true);
     expect(failure).not.toHaveProperty("structuredContent");
-    expect(failure.content[0]).toMatchObject({ text: expect.stringContaining("try %1") });
+    expect(failure.content[0]).toEqual({ text: "No pane %9\n\ntry %1", type: "text" });
+    expect(() => structured(failure)).toThrow(/No pane %9.*try %1/u);
   });
 
   test("carries both shapes on success", () => {
     const result = ok({ value: 1 }, "one");
     expect(result.structuredContent).toEqual({ value: 1 });
+    expect(structured(result)).toEqual({ value: 1 });
     expect(result.content[0]).toMatchObject({ text: "one" });
   });
 

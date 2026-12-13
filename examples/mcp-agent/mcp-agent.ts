@@ -1,16 +1,25 @@
 import { createTmuxMcpServer } from "@libtmux/mcp";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { Server } from "libtmux/server";
 
-/** The typed half of a tool result, which is what a program reads. */
+/** Keep a tool failure separate from a command's exit status. */
 async function callTool<T>(
   client: Client,
   name: string,
   args: Record<string, unknown>,
 ): Promise<T> {
   const result = await client.callTool({ arguments: args, name });
-  return (result as { structuredContent: T }).structuredContent;
+  if (result.isError === true) {
+    const { content } = CallToolResultSchema.parse(result);
+    const reason = content.find((block) => block.type === "text")?.text;
+    throw new Error(`${name} failed. ${reason ?? "No reason given."}`);
+  }
+  if (result.structuredContent === undefined) {
+    throw new Error(`${name} returned no structured content.`);
+  }
+  return result.structuredContent as T;
 }
 
 /**

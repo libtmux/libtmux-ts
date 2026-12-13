@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 /* eslint-disable no-await-in-loop -- tests poll and read sequentially */
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { tmuxReaches } from "../../libtmux/tests/support/tmux_release.js";
 import { MAX_RESULT_BYTES } from "../src/policy.js";
 import { readable } from "../src/tools/programs.js";
@@ -27,7 +28,7 @@ interface Read {
 }
 
 const testProgram = tmuxReaches("3.8") ? test.concurrent : test.skip;
-type Call = (request: { name: string; arguments: Record<string, unknown> }) => Promise<unknown>;
+type Call = Client["callTool"];
 
 async function programSessions(call: Call): Promise<string[]> {
   const listed = structured<{ sessions: { name: string }[] }>(
@@ -218,9 +219,7 @@ testProgram(
         await call({ arguments: { programId: started.programId }, name: "stop_program" });
         const ran = await call({ arguments: { argv }, name: "run_program" });
         expect(structured<{ outputComplete: boolean }>(ran).outputComplete).toBe(false);
-        expect(JSON.stringify((ran as { content: unknown }).content)).toContain(
-          "its end may be missing",
-        );
+        expect(JSON.stringify(ran.content)).toContain("its end may be missing");
       });
     });
   },
@@ -238,12 +237,10 @@ testProgram(
             call({ arguments: { argv: ["sleep", "30"] }, name: "start_program" }),
           ),
         );
-        const refused = started.filter(
-          (answer) => (answer as { isError?: boolean }).isError === true,
-        );
+        const refused = started.filter((answer) => answer.isError === true);
         expect(refused).toHaveLength(1);
         for (const answer of started) {
-          if ((answer as { isError?: boolean }).isError === true) continue;
+          if (answer.isError === true) continue;
           const { programId } = structured<Started>(answer);
           await call({ arguments: { programId }, name: "stop_program" });
         }
@@ -465,22 +462,24 @@ testProgram(
         let structuredText = "";
         const pages: { readonly headline: string; readonly read: Read }[] = [];
         for (let read = 0; read < 200; read += 1) {
-          const answer = (await call({
+          const answer = await call({
             arguments: { cursor, programId: started.programId, timeoutMs: 5000 },
             name: "read_program",
-          })) as { content: { text: string }[]; structuredContent: Read };
-          const shown = answer.content[0]?.text ?? "";
+          });
+          const page = structured<Read>(answer);
+          const [first] = CallToolResultSchema.parse(answer).content;
+          const shown = first?.type === "text" ? first.text : "";
           expect(shown).not.toContain("omitted by the result ceiling");
           // The whole result, both copies of the text included, stays within the ceiling.
           expect(Buffer.byteLength(JSON.stringify(answer))).toBeLessThanOrEqual(MAX_RESULT_BYTES);
           modelText += shown.slice(0, shown.lastIndexOf("\n\n["));
-          structuredText += answer.structuredContent.text;
-          cursor = answer.structuredContent.cursor;
+          structuredText += page.text;
+          cursor = page.cursor;
           pages.push({
             headline: shown.slice(shown.lastIndexOf("\n\n[")),
-            read: answer.structuredContent,
+            read: page,
           });
-          if (answer.structuredContent.ended) break;
+          if (page.ended) break;
         }
         expect(modelText.startsWith("BEGIN-")).toBe(true);
         expect(modelText).toBe(structuredText);

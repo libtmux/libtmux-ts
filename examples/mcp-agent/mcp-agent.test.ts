@@ -17,6 +17,26 @@ import {
 } from "./mcp-agent.js";
 
 describe("mcp-agent", () => {
+  test("names the tool and missing pane on a failed wait", async () => {
+    await withServer(async (fixture) => {
+      const client = await connectAgent(
+        new Server({
+          environment: fixture.controllerEnvironment,
+          socketPath: fixture.socketPath,
+          tmuxBin: fixture.tmuxExecutable,
+        }),
+      );
+      await runWithCleanup(
+        async () => {
+          await expect(
+            waitFor(client, "%999999", "never", 200),
+          ).rejects.toThrow(/wait_for_text.*No pane %999999/u);
+        },
+        () => client.close(),
+      );
+    });
+  });
+
   test("reports a command's output and its status", async () => {
     await withServer(async (fixture) => {
       const server = new Server({

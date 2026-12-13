@@ -38,7 +38,9 @@ through `read_program`'s cursor, stopping it however the read ends.
 `runWithInput` hands `run_program` a stdin, and `waitForExit` waits for a
 program somebody else started.
 
-The client and server share memory, so there is no subprocess to start.
+The client and server share memory. `callTool` throws the tool name and the
+server's explanation when a call fails. A timed-out wait or a command that
+exits with status 3 still returns a result. Check `outcome` and `exitStatus`.
 
 ## Where to go next
 
