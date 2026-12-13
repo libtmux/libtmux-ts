@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isColdEndpoint, runCommands, stdoutAfterFailure } from "./_internal/operations/command.js";
+import { showPaneUserOption } from "./_internal/operations/options.js";
 import { planNewSession, planNewWindow, planSplitWindow } from "./_internal/operations/plans.js";
 import { refreshedHandle } from "./_internal/operations/refreshed.js";
 import { runtimePrototype } from "./_internal/runtime/constructors.js";
@@ -10,7 +11,7 @@ import {
   runtimeForServer,
   type RuntimeContext,
 } from "./_internal/runtime/context.js";
-import { runtimeForHandle } from "./_internal/runtime/live_handle.js";
+import { originGraphForHandle, runtimeForHandle } from "./_internal/runtime/live_handle.js";
 import { OWNERSHIP_GENERATION_OPTION as generationOption } from "./_internal/transport/daemon_guard.js";
 import { quoteCommand } from "./_internal/transport/lexer.js";
 import { uniqueUnknownCommand } from "./_internal/transport/refusal.js";
@@ -791,17 +792,14 @@ export async function findOrCreatePane(
     const current = await refreshedHandle(window, runtime, options.signal);
     cancelled(options.signal);
     const panes = current.panes.toArray();
-    const matches: Pane[] = [];
-    for (const pane of panes) {
-      // eslint-disable-next-line no-await-in-loop -- The queue holds a consistent parent across these probes.
-      const lines = await runCommands(
-        runtime,
-        [["show-options", "-p", "-q", "-v", "-t", pane.id, option]],
-        options,
-        "no-start",
-      );
-      if (lines.join("\n") === value) matches.push(pane);
-    }
+    const values = await showPaneUserOption(
+      runtime,
+      panes.map((pane) => pane.id),
+      option,
+      originGraphForHandle(current).capture,
+      options,
+    );
+    const matches = panes.filter((pane) => values.get(pane.id) === value);
     const existing = oneOrNone(matches, `pane identity ${option}=${value}`);
     if (existing !== undefined) {
       cancelled(options.signal);

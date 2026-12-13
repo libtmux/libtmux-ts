@@ -1,7 +1,10 @@
 import type { CommandOptions } from "../../common.js";
 import { OPTION_SCOPE_FLAG_MAP, type OptionScope } from "../../constants.js";
 import type { SetOptionOptions } from "../../types.js";
+import { FormatProtocolError } from "../codec/guard_codec.js";
+import type { GraphCapture } from "../graph/model.js";
 import type { RuntimeContext } from "../runtime/context.js";
+import { releaseAtLeast } from "../runtime/tmux_version.js";
 import { literalFormat, runCommand, runCommands } from "./command.js";
 
 function scopeArguments(scope: OptionScope): readonly string[] {
@@ -122,6 +125,65 @@ export async function showOptions(
     if (parsed !== undefined) options.set(parsed[0], parsed[1]);
   }
   return options;
+}
+
+/**
+ * Read a user option on each pane that has its own value.
+ *
+ * A missing option prints no row. On tmux 3.8 and later, `show-options -F`
+ * identifies the pane and `q/a` quotes even a multiline value on one line.
+ * Longer names need separate reads to stay within tmux's argument limits.
+ */
+export async function showPaneUserOption(
+  runtime: RuntimeContext,
+  paneIds: readonly string[],
+  name: string,
+  capture: Pick<GraphCapture, "daemon" | "tmuxVersion">,
+  options: CommandOptions = {},
+): Promise<ReadonlyMap<string, string>> {
+  const option = literalFormat(name);
+  const grouped =
+    capture.tmuxVersion !== undefined &&
+    releaseAtLeast(capture.tmuxVersion, "3.8") &&
+    Buffer.byteLength(option) <= 128;
+  const size = grouped ? 64 : 1;
+  const values = new Map<string, string>();
+  async function readGroup(start: number): Promise<void> {
+    if (start >= paneIds.length) return;
+    const ids = paneIds.slice(start, start + size);
+    const commands = ids.map((id) =>
+      ids.length === 1
+        ? ["show-options", "-p", "-q", "-v", "-t", id, option]
+        : ["show-options", "-p", "-q", "-t", id, "-F", "#{pane_id} #{q/a:option_value}", option],
+    );
+    const lines = await runCommands(
+      runtime,
+      commands,
+      { ...options, daemon: capture.daemon },
+      "no-start",
+    );
+    if (ids.length === 1) {
+      if (lines.length > 0) values.set(ids[0]!, lines.join("\n"));
+    } else {
+      for (const line of lines) {
+        const parsed = parseNameValueLine(line);
+        if (
+          parsed === undefined ||
+          !line.includes(" ") ||
+          line.endsWith(" ") ||
+          !ids.includes(parsed[0]) ||
+          values.has(parsed[0])
+        ) {
+          throw new FormatProtocolError("invalid pane option row");
+        }
+        values.set(parsed[0], parsed[1]);
+      }
+    }
+    return readGroup(start + size);
+  }
+
+  await readGroup(0);
+  return values;
 }
 
 /**
