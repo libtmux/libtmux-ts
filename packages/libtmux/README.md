@@ -1256,9 +1256,10 @@ await Server.withPrivate(async (server) => {
   and `argv` reaches the program unexpanded: `["echo", "$HOME"]` prints `$HOME`.
 - A server left with no session exits, unless its `exit-empty` option is off,
   and the next run starts it again. A session of your own keeps it up.
-- `output` is the terminal's rendering, scrollback included. `lostStart` says
-  the start scrolled past `historyLimit`, and `lostEnd` that tmux closed the pane
-  before reading the end. The exit status is exact either way.
+- `output` is the terminal's rendering, scrollback included. Check both loss
+  flags even after a successful exit. `lostStart` means the first lines
+  scrolled past `historyLimit`. `lostEnd` means tmux missed the end mark,
+  so the last lines may be missing.
 - `historyLimit` bounds `output` to that many rows of scrollback plus the
   screen, newest kept. Pass a lower one to bound a run's output.
 - A program that never ran rejects with
