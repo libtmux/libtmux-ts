@@ -85,6 +85,10 @@ A timeout leaves unread scripts available until the command settles. (#439)
 immutable capture. Each position identifies the line and UTF-16 offset in that
 capture, including native trailing padding. (#173)
 
+`Server.daemonIdentity()` checks for a restart without listing sessions,
+windows, panes or clients. An incomplete listing can no longer hide a
+valid identity. (#553)
+
 `isTmuxEndpointError` identifies command and transport errors with an
 `endpointFailure` of `"absent"`, `"exited"` or `"unreachable"`.
 `isServerGone` accepts the first two. `Server.hasSession` propagates
