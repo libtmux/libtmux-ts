@@ -21,6 +21,7 @@ Entries of that kind from before it existed are listed below.
 <!-- toc -->
 
 - [Unreleased](#unreleased)
+- [0.1.5 (2026-12-13)](#015-2026-12-13)
 - [0.1.4 (2026-11-22)](#014-2026-11-22)
 - [0.1.3 (2026-11-22)](#013-2026-11-22)
 - [0.1.2 (2026-10-31)](#012-2026-10-31)
@@ -49,145 +50,30 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
-When `tmux -V` returns an empty reply before a server starts, `libtmux` checks
-the configured executable once more within the original deadline. (#601)
+## 0.1.5 (2026-12-13)
 
-Closing the reader from `Server.watch`, `ConnectedServer.subscribe`,
-`Program.stream` or `Program.streamBytes` interrupts a pending read, even
-on a silent pane. Other subscribers and the running program stay open.
-(#431)
+`libtmux` 0.1.5 targets tmux 3.3a through 3.8a on Node 22+ and Bun 1.3.14+ with
+zero runtime dependencies, adding bounded pane tails, cell grids, format
+monitors, application events, scoped ownership handles, and one-shot probe/read
+retries with restart-safe delivery tracking.
 
-**Breaking.** A custom `TmuxEventStream` now returns an async generator
-with `return()`, `throw()` and async disposal. Code that reads a stream
-from the library needs no change.
+- Covers all 13 supported tmux releases (`3.3a` through `3.8a`) with an
+  offline native catalogue (`capabilityManifest()`, `tmuxCatalogue()`),
+  `Server.capabilities()`, `Server.probeVersion()`, and `Server.formatSupport`.
+- Adds live `tmux 3.7+` observation and structured `tmux 3.8+` capture tools:
+  `PaneTail`, `Pane.watchScreen`, `Pane.captureRows`, `Pane.captureCells`,
+  `Pane.locateText`, `PaneSet`, `Server.createFormatMonitor`, and
+  `Server.armEvent`.
+- Hardens retries and daemon-identity guards across `Server.snapshot()`,
+  `Server.run()`, `Server.spawn()`, `Program.output()`, `Program.kill()`, and
+  `Server.batch()` (`TmuxBatchError` with `applied` count and `phase`).
+- Ships breaking TypeScript and consumer upgrades from `0.1.4`, including
+  `Selection` handle-scoped filter fields (`#520`), `TmuxBatchError` (`#593`),
+  `Program.output()` status fields (`#551`), `TmuxEventStream` async generators
+  (`#431`), custom engine `checkResult` (`#567`), and scoped hook names
+  (`#325`).
 
-Before:
-
-    [Symbol.asyncIterator](): AsyncIterator<TmuxEvent>
-
-After:
-
-    [Symbol.asyncIterator](): AsyncGenerator<TmuxEvent, void, undefined>
-
-- `Server.newSession`, `Session.newWindow`, `Session.rename`, `Window.rename`
-  and `Pane.breakOut` preserve `#` in names. `Pane.setTitle` preserves it in
-  titles. `startDirectory` preserves `#` when creating a session, window or
-  pane and when respawning a window or pane. (#288)
-
-Session, window, pane and client listings reuse each validated row and
-keep its typed tmux IDs. (#477)
-
-`PaneSet` captures text or sends keys across an ordered collection of panes.
-Each input slot receives an outcome, including duplicate targets. Bounded
-concurrent work retains completed outcomes on cancellation. (#172)
-
-`runFramedShellCommand` removes a staged script once the shell opens it.
-A timeout leaves unread scripts available until the command settles. (#439)
-
-`Pane.locateText` reports missing, unique or ambiguous literal matches in one
-immutable capture. Each position identifies the line and UTF-16 offset in that
-capture, including native trailing padding. (#173)
-
-`Server.daemonIdentity()` checks for a restart without listing sessions,
-windows, panes or clients. An incomplete listing can no longer hide a
-valid identity. (#553)
-
-`Server.run()` and `Server.spawn()` refuse to start a program in a pane
-whose ID a new tmux server has reused. After a restart, `delivery` tells
-you whether tmux refused the launch, confirmed it or left it uncertain.
-An incomplete session listing can no longer hide a completed run's output
-and exit status. (#557)
-
-`Program.kill()` and lease expiry follow the original session or window
-through a rename. Reusing its old name no longer puts the new session or
-window at risk. After an incomplete creation reply, the client leaves any
-unidentified pane in place. (#559)
-
-`Server.run()` and `Server.spawn()` no longer report `not_started` when
-tmux refuses a wait, read or cleanup after launch. Check the program's
-effects before retrying a command that may already have run. A failed
-startup wait also clears its pending signal. (#563)
-
-When tmux returns only part of its version and identity, libtmux asks
-once more within the original deadline. A second incomplete reply
-stops the command before it runs. (#565)
-
-**Breaking.** Custom engines must check the complete reply to a guarded
-request. If tmux reports a refusal alongside evidence that the command ran,
-`delivery` is now `indeterminate`. Check the result before retrying. (#567)
-
-**Before:** Call `guarded.refusedBy(exitCode, stderr)` and throw a restart
-error on refusal.
-**After:** Use `return guarded.checkResult(result)`. The guard checks both
-output streams and the process status.
-A slow version or identity check can refuse a command on a live server.
-After confirming the command never ran, libtmux can try once more on
-the same server within the original deadline. A second refusal there
-leaves your existing handles usable. (#569)
-
-`Program.output()` and `Server.run()` read the screen again if tmux
-cuts off the status or the reply. A second incomplete read raises
-`TmuxTransportError`. The program runs only once. (#571)
-
-`TmuxCommandResult` now shows `exitCode` in editor help. If one command
-fails, earlier commands in the list may already have run. (#576)
-
-`isTmuxEndpointError` identifies command and transport errors with an
-`endpointFailure` of `"absent"`, `"exited"` or `"unreachable"`.
-`isServerGone` accepts the first two. `Server.hasSession` propagates
-ambiguous failures. Cancelling `Server.spawn` during the version check
-now reports `delivery: "not_started"`. (#497)
-
-`Pane.captureRows` returns physical rows with tmux's history-entry time on
-tmux 3.8 or newer. (#319)
-
-- `waitForAnyPaneText` and `waitForAllPaneText` accept an ordered list of panes
-  and return one outcome per slot. Both preserve duplicate panes, typed
-  failures, and observations made before cancellation or expiry. (#317)
-
-- `PaneTail.open` retains bounded, filtered pane output on tmux 3.7 or newer.
-  Each reader resumes from its own cursor. `missedBytes` counts evicted bytes
-  and `endReason` reports why the tail closed. The API reference
-  includes examples for reading, waiting and closing a tail. (#316)
-
-- `libtmux/pane-tail` exports `TextFilter` to strip terminal escapes across
-  output chunks. (#316)
-
-`Server.batch` rejects plans made for a different server or daemon. A second
-`Server` for the same socket and daemon can execute the plan. (#195)
-
-**Breaking.** `Server.batch` wraps failures after validation in a
-`TmuxBatchError`. A replacement daemon found during the final snapshot gives
-a `TmuxServerRestartedError` cause with `delivery: "replied"`. (#195)
-
-**Before:** In 0.1.4, callers caught a command or transport error directly.
-Neither error reported how many commands succeeded.
-**After:** Catch `TmuxBatchError`. Read `applied` for the number of successful
-replies, `phase` for the step that failed and `cause` for the original error.
-Validation errors keep their original class. The
-[batch example](README.md#serverbatch-plan-then-run) shows how to check which
-window survived before retrying. (#593)
-
-`Server.batch` honors the plan’s signal and the shorter of the plan and batch
-deadlines. Plan builders reject `stdin`. Deleting the last session can
-complete without a final snapshot. (#195)
-
-`Session.selectWindow` and placement mutations check the captured window
-identity before writing. **Before:** A saved placement could select the new
-occupant of a reused index. **After:** Read a fresh window handle after moving
-or swapping windows and pass it to `session.selectWindow(window)`. (#195)
-
-- `Server.withPrivate` waits for a closing tmux server to finish foreground
-  jobs before removing its socket. A live replacement keeps its directory.
-  (#534)
-
-- `Server.withPrivate` accepts an `environment` for the tmux clients. The
-  private socket takes precedence over environment settings. (#538)
-
-- `Server.withPrivate` gives a callback a fresh local socket and removes its server when the callback finishes.
-  (#322)
-
-### `libtmux`
+### Breaking changes
 
 **Breaking.** Selection criteria use the field names on the matching handle.
 Version 1 queries saved with `encodeWhereDocument` keep the same wire names.
@@ -199,151 +85,17 @@ Version 1 queries saved with `encodeWhereDocument` keep the same wire names.
 and `clientUser` for the client. Use `sessionFormat`, `windowFormat` or
 `paneFormat` for the flag on the corresponding handle.
 
-`Pane.historyAdded`, `Pane.historyCollected`, `Pane.historyGeneration`,
-`Pane.outputGeneration`, `Pane.lastOutputTime`, and `Pane.modalFlag` expose
-tmux 3.8's history, output, and modal state. `Window.modalPane` gives the
-modal pane ID. The output generation uses `bigint` through the full native
-range, and criteria serialize it as decimal text. `Server.formatSupport`
-reports availability on the connected daemon. (#331)
+**Breaking.** `Server.batch` wraps failures after validation in a
+`TmuxBatchError`. A replacement daemon found during the final snapshot gives
+a `TmuxServerRestartedError` cause with `delivery: "replied"`. (#195, #593)
 
-`Server.snapshot()` can repeat the whole read once when tmux stops expanding
-a row between fields. Every session, window, pane and client in the result
-comes from the same attempt. (#463)
-
-`Server.spawn()` now reads the snapshot once more if tmux cuts the daemon
-identity short after launch. The program starts only once. (#589)
-
-`Server.capabilities()` reports the reached daemon’s identity, library
-features and workarounds. `Server.snapshot()` returns the same decisions from
-the commands used for that snapshot. (#225)
-
-When tmux is too old, `VersionTooLowError` names the detected version even
-before a server exists. Its startup advice uses the required tmux release.
-Earlier libtmux packages can have the same minimum. (#522)
-
-`capabilityManifest()` exposes library feature requirements offline.
-`tmuxCatalogue()` lists native commands, options and hooks for a supported
-release. (#225)
-
-`showOptions()` and `setOption()` suggest native option names for the selected
-scope. `TmuxOptionName` also admits caller-defined `@` options and array
-elements. (#225)
-
-`showHooks` retains tmux 3.8 string keys such as `[-1]` in native order.
-Built-in hooks append commands. An `@` user hook appends text. (#325)
-
-`hookNames` lists native hooks by scope and tmux release. `setHook`,
-`unsetHook`, and `showHooks` type their names by scope. TypeScript callers
-must narrow a general `string` before passing it to `setHook` or `unsetHook`.
-User hook names start with `@`. `Server.showHooks` also reads native global
-window hooks. (#325)
-
-`TmuxEventStream.armTextMatch` and output events keep U+FEFF when tmux
-starts a notification with it. `Program.stream` also keeps that character
-at the start of the program’s output. (#543)
-
-- `TmuxEventStream.armTextMatch` registers a literal pane output match before
-  input. The match can span several notifications. (#290)
-
-Raw pane output carries the original bytes on an opt-in control stream. The
-connection numbers output notifications before buffering them. Subscribers can
-identify missing data after their buffers fill. `outputEpoch` changes on
-reattachment even when the sequence stays consecutive. (#171)
-
-`ownSession`, `ownWindow` and `ownPane` return scoped ownership receipts.
-Adoption is explicit. Cleanup checks the receipt inside tmux before acting.
-A connected owner refuses disposal if the generation changes, even when the
-daemon PID and start time still match. (#63)
-
-`findOrCreateSession`, `findOrCreateWindow` and `findOrCreatePane` return
-an owner for a new resource or a borrowed handle for an existing one.
-`withOwned` disposes an owner when its callback returns or throws. The
-[ownership guide](docs/lifecycle.md) shows how to reuse a pane by role and
-adopt a resource after a handoff. (#63)
-
-The [API reference](docs/api.md#pane-fields) lists each handle’s snapshot
-fields with the tmux token, decoded type and first supported version. (#503)
-
-The API reference shows the complete mapped return type of `Server.batch`. (#52)
-
-- `Server.newSession` can resolve a session on a replacement daemon while a
-  stopped program's last read is refused. The old read no longer invalidates
-  handles from the replacement daemon. (#293)
-
-- `Pane.runCommand` uses a pane's existing POSIX shell and reports the
-  framed command's exit status and retained output. It reports suspected
-  outside writing and whether tmux may have accepted the input at timeout
-  or cancellation. (#289)
-
-- `Pane.captureBounded` reads the newest rows that fit its limits. It checks
-  the pane dimensions in tmux before reading the grid and accepts reversed
-  ranges and history offsets. The method replaces the bounded capture
-  helpers from `libtmux/shell-command`. (#289)
-
-`Server.probeVersion()` reports the tmux version a new session would use
-and whether it came from the daemon or executable. The check leaves an
-empty socket alone. (#481)
-
-- The feature table identifies which calls raise `VersionTooLowError` and
-  which refuse a command with `TmuxTransportError`. (#312)
-
-The support notes document delayed native exit status on older tmux builds
-linked with `libutempter`. (#313)
-
-- `Pane.waitForCapture` returns the screen sample that matched a literal
-  presence or absence check. `PaneCaptureWaitError` carries the cause and
-  the last successful sample, when available. (#318)
-
-- `PaneTail.open` follows zero-padded pane IDs and keeps the same pane for the
-  life of its cursor. `PaneTail.changed` accepts zero and rejects invalid
-  active delays. (#316)
-
-- Call `tail.close()` to stop reading or use `await using` to dispose of a
-  `PaneTail` at the end of a block. MCP tracks idle readers and reports
-  `expired` and `hub_closed` when it closes a tail. (#316)
-
-- `ActivityJournal` records bounded invocation metadata and control events,
-  with opt-in text capture, local epochs and loss counters. (#315)
-
-`Server.armEvent` and `Server.spawn` clear their private wait channels
-before reporting cancellation. A pending signal no longer adds a second
-to event cleanup, and a cancelled start leaves no waiting client. (#499)
-
-`Server.kill()` waits for the original daemon to leave the endpoint. An
-immediate new session can reuse the socket. A confirmation timeout after the
-native reply reports `delivery: "replied"`. (#333)
-
-- `Pane.waitForText` polls the visible screen on tmux 3.3a through 3.7c.
-  Its deadline and cancellation cover setup and each screen read. A daemon
-  restart ends the wait. (#330)
-
-`Pane.waitForStable` waits for sampled text, with optional geometry,
-to agree for a caller-selected interval and retains the final observation.
-The wait follows the pane across session moves. (#321)
-
-`Session.refreshed` and `Window.refreshed` accept a `signal` to cancel snapshot
-acquisition. `Window.selectLayout`, `Window.select`, and `Pane.select` accept
-command options so callers can cancel layout and focus requests.
-
-`Window.rename` accepts command options to cancel a pending rename or set
-its deadline.
-
-`Server.newSession` names `destroy-unattached` when that option removes the
-new session. `Server.newSession`, `Server.run` and `Server.spawn` name
-`exit-unattached` when it shuts down the daemon. The diagnosis retains any
-underlying error. A failed streaming probe surfaces its failure. A successful
-probe with no local file raises `ServerNotLocalError`. (#337)
-
-`Pane.pasteBuffer` accepts `{ bracketed: true }` to request paste delimiters
-when the pane's application enables them. It also accepts `timeoutMs` and
-`signal`. (#275)
-
-`Window.resize` documents the switch to manual sizing and how to restore the
-inherited policy. (#345)
-
-`PaneSet` outcomes narrow by status. A complete capture provides its lines
-and native reply. A complete send provides its reply and an `undefined`
-value. (#172)
+**Before:** In 0.1.4, callers caught a command or transport error directly.
+Neither error reported how many commands succeeded.
+**After:** Catch `TmuxBatchError`. Read `applied` for the number of successful
+replies, `phase` for the step that failed and `cause` for the original error.
+Validation errors keep their original class. The
+[batch example](README.md#serverbatch-plan-then-run) shows how to check which
+window survived before retrying. (#593)
 
 **Breaking.** `Program.output()` reports whether the pane has ended and
 whether either end of the capture may be missing. (#551)
@@ -353,51 +105,250 @@ whether either end of the capture may be missing. (#551)
 `ended`, `lostStart` and `lostEnd` on the same result before using the
 final screen.
 
+**Breaking.** A custom `TmuxEventStream` now returns an async generator
+with `return()`, `throw()` and async disposal. Code that reads a stream
+from the library needs no change. (#431)
+
+**Before:**
+
+    [Symbol.asyncIterator](): AsyncIterator<TmuxEvent>
+
+**After:**
+
+    [Symbol.asyncIterator](): AsyncGenerator<TmuxEvent, void, undefined>
+
+**Breaking.** Custom engines must check the complete reply to a guarded
+request. If tmux reports a refusal alongside evidence that the command ran,
+`delivery` is now `indeterminate`. Check the result before retrying. (#567)
+
+**Before:** Call `guarded.refusedBy(exitCode, stderr)` and throw a restart
+error on refusal.
+**After:** Use `return guarded.checkResult(result)`. The guard checks both
+output streams and the process status.
+
+**Breaking.** `setHook`, `unsetHook`, and `showHooks` type hook names by
+scope (`HookBindingName<Scope>` / `HookName<Scope>`). (#325)
+
+**Before:** TypeScript callers could pass any unnarrowed `string` to `setHook`
+or `unsetHook`, and `showHooks()` returned `ReadonlyMap<string, ...>`.
+**After:** Narrow general `string` values to `HookBindingName<Scope>` or an
+`@`-prefixed user hook name before calling `setHook` or `unsetHook`, and read
+`HookName<Scope>` keys from `showHooks()`.
+
 ### Added
 
-- `Program.streamBytes` yields owned byte chunks from the terminal copy, with
+- `PaneTail.open` retains bounded, filtered pane output on tmux 3.7 or newer.
+  Each reader resumes from its own cursor. `missedBytes` counts evicted bytes
+  and `endReason` reports why the tail closed. Call `tail.close()` to stop
+  reading or use `await using` to dispose of a `PaneTail`. `PaneTail.open`
+  follows zero-padded pane IDs and keeps the same pane for the life of its
+  cursor. `PaneTail.changed` accepts zero and rejects invalid active delays.
+  `libtmux/pane-tail` exports `TextFilter` to strip terminal escapes across
+  output chunks. The API reference includes examples for reading, waiting and
+  closing a tail. (#316)
+
+- `PaneSet` captures text or sends keys across an ordered collection of panes.
+  Each input slot receives an outcome, including duplicate targets. `PaneSet`
+  outcomes narrow by status: a complete capture provides its lines and native
+  reply, and a complete send provides its reply and an `undefined` value. Bounded
+  concurrent work retains completed outcomes on cancellation. (#172)
+
+- `Pane.locateText` reports missing, unique or ambiguous literal matches in one
+  immutable capture. Each position identifies the line and UTF-16 offset in that
+  capture, including native trailing padding. (#173)
+
+- `Pane.watchScreen` yields immutable visible text frames and starts a new
+  observation epoch after a resize, process change or connection gap. (#320)
+
+- `Pane.captureRows` returns physical rows with tmux's history-entry time on
+  tmux 3.8 or newer. (#319)
+
+- `Pane.captureCells` reads immutable cell grids, styles and hyperlink values
+  with the built-in engine on tmux 3.8 and 3.8a. Large captures yield during
+  decoding and can be cancelled after tmux replies. (#323)
+
+- `Pane.captureBounded` reads the newest rows that fit its limits. It checks
+  the pane dimensions in tmux before reading the grid and accepts reversed
+  ranges and history offsets, replacing the bounded capture helpers from
+  `libtmux/shell-command`. (#289)
+
+- `Pane.runCommand` uses a pane's existing POSIX shell and reports the framed
+  command's exit status and retained output, plus suspected outside writing and
+  whether tmux may have accepted the input at timeout or cancellation. (#289)
+
+- `Pane.waitForCapture` returns the screen sample that matched a literal
+  presence or absence check; `PaneCaptureWaitError` carries the cause and the
+  last successful sample when available. (#318)
+
+- `Pane.waitForStable` waits for sampled text, with optional geometry, to agree
+  for a caller-selected interval and retains the final observation, following
+  the pane across session moves. (#321)
+
+- `waitForAnyPaneText` and `waitForAllPaneText` accept an ordered list of panes
+  and return one outcome per slot, preserving duplicate panes, typed failures,
+  and observations made before cancellation or expiry. (#317)
+
+- `Pane.historyAdded`, `Pane.historyCollected`, `Pane.historyGeneration`,
+  `Pane.outputGeneration`, `Pane.lastOutputTime`, `Pane.modalFlag`, and
+  `Window.modalPane` expose tmux 3.8's history, output, and modal state. The
+  output generation uses `bigint` through the full native range, and criteria
+  serialize it as decimal text. `Server.formatSupport` reports availability on
+  the connected daemon. (#331)
+
+- `Server.createFormatMonitor` and `Server.showFormatMonitors` inspect and
+  manage sampled formats on tmux 3.8 or newer. (#324)
+
+- `Server.armEvent` and `Server.fireEvent` coordinate native and application
+  events with target attribution on tmux 3.8 or newer. (#324)
+
+- `ownSession`, `ownWindow`, `ownPane`, `findOrCreateSession`,
+  `findOrCreateWindow`, `findOrCreatePane`, and `withOwned` provide scoped
+  ownership receipts with explicit adoption, generation checks before
+  disposal, and the [ownership guide](docs/lifecycle.md). (#63)
+
+- `Server.withPrivate` runs a callback against a fresh local socket, accepts an
+  `environment` for tmux clients with the private socket taking precedence,
+  waits for foreground jobs before removing the socket, and stops the server on
+  exit while preserving live replacement directories. (#322, #534, #538)
+
+- `Server.probeVersion()` reports the tmux version a new session would use and
+  whether it came from the daemon or executable, leaving an empty socket alone.
+  (#481)
+
+- `Server.capabilities()`, `Server.snapshot()` decision metadata,
+  `capabilityManifest()`, and `tmuxCatalogue()` expose daemon features,
+  workarounds, and native commands, options, and hooks across supported tmux
+  releases, including `hookNames` and scoped `showOptions()`/`setOption()`
+  suggestions (`TmuxOptionName`). (#225, #325)
+
+- `Program.streamBytes` yields owned byte chunks from the terminal copy with
   invalid UTF-8 and NUL intact. (#299)
+
+- `ActivityJournal` records bounded invocation metadata and control events, with
+  opt-in text capture, local epochs, and loss counters. (#315)
+
+- `TmuxEventStream.armTextMatch` registers a literal pane output match before
+  input that can span several notifications. (#290)
+
+- `Pane.pasteBuffer` accepts `{ bracketed: true }`, `timeoutMs`, and `signal`.
+  (#275)
+
+- `Session.refreshed`, `Window.refreshed`, `Window.selectLayout`,
+  `Window.select`, `Window.rename`, and `Pane.select` accept command options
+  such as `signal` and `timeoutMs`.
+
+- The [API reference](docs/api.md#pane-fields) lists each handle's snapshot
+  fields with the tmux token, decoded type, and first supported version, and
+  shows the complete mapped return type of `Server.batch`. (#52, #503)
+
+- `Window.resize` documents the switch to manual sizing and how to restore the
+  inherited policy. (#345)
+
+### Changed
+
+- When `tmux -V` returns an empty reply before a server starts, `libtmux` checks
+  the configured executable once more within the original deadline. (#601)
+
+- When tmux returns only part of its version and identity, `libtmux` asks once
+  more within the original deadline and stops the command on a second
+  incomplete reply. (#565)
+
+- A slow version or identity check can refuse a command on a live server; after
+  confirming the command never ran, `libtmux` tries once more on the same server
+  within the original deadline, leaving existing handles usable on a second
+  refusal. (#569)
+
+- `Server.daemonIdentity()` checks for a restart without listing sessions,
+  windows, panes, or clients. `Server.snapshot()` can repeat the whole read once
+  when tmux stops expanding a row between fields, returning every handle from
+  the same attempt. (#463, #553)
+
+- `Server.run()`, `Server.spawn()`, and `Program.output()` refuse reused pane
+  IDs after a restart, re-read truncated daemon identity snapshots or final
+  screen replies once within deadline without re-spawning the program, preserve
+  `delivery: "indeterminate"` or `"replied"` on post-launch failures instead of
+  reporting `"not_started"`, clear pending signals on failed waits/aborted starts,
+  and leave unidentified panes untouched after an incomplete creation reply.
+  (#557, #559, #563, #571, #589)
+
+- `Program.kill()` and lease expiry follow the original session or window
+  through renames. (#559)
+
+- `Server.batch` rejects plans made for a different server or daemon, honors the
+  plan's signal and shorter deadline, rejects `stdin` in plan builders, lets
+  last-session deletion finish without a final snapshot, and validates captured
+  window identities in `Session.selectWindow` and placement mutations
+  (`**Before:**` a saved placement could select a reused index occupant;
+  `**After:**` read a fresh window handle after move/swap before calling
+  `session.selectWindow(window)`). (#195)
+
+- `Server.newSession` can resolve a session on a replacement daemon while a
+  stopped program's last read is refused, names `destroy-unattached` /
+  `exit-unattached` on teardown diagnosis, preserves underlying probe errors,
+  and raises `ServerNotLocalError` when no local file exists. (#293, #337)
+
+- `Server.kill()` waits for the original daemon to leave the endpoint and
+  reports `delivery: "replied"` on post-reply confirmation timeout. (#333)
+
+- `Server.armEvent` and `Server.spawn` clear private wait channels before
+  reporting cancellation without delaying cleanup or leaving waiting clients.
+  (#499)
+
+- `isTmuxEndpointError` identifies command and transport errors with
+  `endpointFailure` (`"absent"`, `"exited"`, or `"unreachable"`), `isServerGone`
+  accepts the first two, `Server.hasSession` propagates ambiguous failures, and
+  cancelling `Server.spawn` during the version check reports
+  `delivery: "not_started"`. (#497)
+
+- When tmux is too old, `VersionTooLowError` names the detected version even
+  before a server exists, and feature/support docs record version refusals and
+  delayed exit status on older tmux builds linked with `libutempter`. (#312,
+  #313, #522)
+
+- Session, window, pane, and client listings reuse each validated row and keep
+  its typed tmux IDs; raw pane output carries original bytes on opt-in control
+  streams with sequence numbers and `outputEpoch` changes on reattachment.
+  (#171, #477)
+
+- `showHooks` retains tmux 3.8 string keys such as `[-1]` in native order,
+  built-in hooks append commands, `@` user hooks append text, and
+  `Server.showHooks` also reads native global window hooks. (#325)
+
+- `Pane.waitForText` polls the visible screen on tmux 3.3a through 3.7c under
+  deadline/cancellation covering setup and reads, stopping on daemon restart.
+  (#330)
+
+- `TmuxCommandResult` exposes `exitCode` in editor documentation. (#576)
+
+- `Session.select` and layout/focus/rename commands (`showOptions` / `setOption`)
+  preserve exact option names and typed defaults across inherited scopes.
 
 ### Fixed
 
-- `Server.run` and `Server.spawn` use the system `sleep` for their final
-  wait. A custom `PATH` can omit `sleep` or include a program by that name
-  without invoking it a second time. (#545)
+- Closing the reader from `Server.watch`, `ConnectedServer.subscribe`,
+  `Program.stream`, or `Program.streamBytes` interrupts a pending read even on a
+  silent pane while keeping other subscribers and running programs open. (#431)
 
-- `Server.run` and `Server.spawn` search the program's working directory when
-  `PATH` is empty or ends in an empty component. (#332)
+- `Server.newSession`, `Session.newWindow`, `Session.rename`, `Window.rename`,
+  and `Pane.breakOut` preserve `#` in names, `Pane.setTitle` preserves it in
+  titles, and `startDirectory` preserves `#` on creation and respawn. (#288)
 
-- `showResolvedOptions` includes inherited user options. Session options fall
-  back to global session options. Window options fall back to global window
-  options. Pane options fall back to their window and then to global window
-  options. (#303)
+- `runFramedShellCommand` removes staged scripts once the shell opens them while
+  retaining unread timed-out scripts until settlement. (#439)
 
-- `showOptions`, `showGlobalOptions`, and `showResolvedOptions` preserve
-  literal spaces and trailing asterisks in user option names. (#303)
+- `TmuxEventStream.armTextMatch`, output events, `Program.stream`, and
+  `Server.run` (with `separateStderr`) preserve a leading U+FEFF byte-order
+  mark, and `Program.stream` enforces `maxStreamBytes` before UTF-8 decoding.
+  (#299, #334, #543)
 
-- `Server.run` and `Server.spawn` check the shared directory before the
-  program’s lease starts. A slow check no longer costs the caller its pane,
-  even with `maxInFlight: 1`. (#532)
+- `Server.run` and `Server.spawn` use the system `sleep` binary for final waits,
+  search the program's working directory when `PATH` is empty or ends in an
+  empty component, and validate shared directories before starting a lease.
+  (#332, #532, #545)
 
-- `Server.run` preserves a leading U+FEFF in `stderr` when
-  `separateStderr` is set. (#334)
-
-- `Program.stream` applies `maxStreamBytes` to copied output before UTF-8
-  decoding, so a byte-order mark and invalid UTF-8 count at their original size.
-  (#299)
-
-`Pane.watchScreen` yields immutable visible text frames and starts a new
-observation epoch after a resize, process change or connection gap. (#320)
-
-`Pane.captureCells` reads immutable cell grids, styles and hyperlink values
-with the built-in engine on tmux 3.8 and 3.8a. Large captures yield during
-decoding and can be cancelled after tmux replies. (#323)
-
-`Server.createFormatMonitor` and `Server.showFormatMonitors` inspect and
-manage sampled formats on tmux 3.8 or newer. (#324)
-
-`Server.armEvent` and `Server.fireEvent` coordinate native and application
-events with target attribution on tmux 3.8 or newer. (#324)
+- `showResolvedOptions` falls back across global session/window/pane scopes, and
+  option listings preserve literal spaces and trailing asterisks in user option
+  names. (#303)
 
 ## 0.1.4 (2026-11-22)
 

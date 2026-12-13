@@ -10,13 +10,14 @@ release is always `latest`, so `npm i @libtmux/mcp` fetches it. Releases before
 
 The release packages share one version, so every release has a section here.
 Changes that span packages, such as documentation, CI and release tooling,
-are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
+are in the [root changelog](../../CHANGELOG.md).
 
 <!-- KEEP THIS PLACEHOLDER: new work lands under "Unreleased" until a release is cut. -->
 
 <!-- toc -->
 
 - [Unreleased](#unreleased)
+- [0.1.5 (2026-12-13)](#015-2026-12-13)
 - [0.1.4 (2026-11-22)](#014-2026-11-22)
 - [0.1.3 (2026-11-22)](#013-2026-11-22)
 - [0.1.2 (2026-10-31)](#012-2026-10-31)
@@ -44,6 +45,8 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 <!-- /toc -->
 
 ## Unreleased
+
+## 0.1.5 (2026-12-13)
 
 `run_program` and `start_program` warn you to check the program's effects
 before retrying a launch that may have succeeded. They suggest another

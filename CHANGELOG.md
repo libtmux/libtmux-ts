@@ -29,6 +29,7 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 <!-- toc -->
 
 - [Unreleased](#unreleased)
+- [0.1.5 (2026-12-13)](#015-2026-12-13)
 - [0.1.4 (2026-11-22)](#014-2026-11-22)
 - [0.1.3 (2026-11-22)](#013-2026-11-22)
 - [0.1.2 (2026-10-31)](#012-2026-10-31)
@@ -48,10 +49,42 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+## 0.1.5 (2026-12-13)
+
+Versions: `libtmux` 0.1.5, `@libtmux/mcp` 0.1.5, `@libtmux/workspace` 0.1.5 and
+`@libtmux/workspace-cli` 0.1.5.
+
+`0.1.5` adds bounded live `PaneTail` observation, cell/row capture, format
+monitors, application events, scoped ownership handles, one-shot probe/read
+retries, and restart-safe launch delivery tracking in `libtmux`, aligns MCP
+discovery/waiting/recovery across `@libtmux/mcp`, and updates
+`@libtmux/workspace` and `@libtmux/workspace-cli` (Python `tmuxp==1.84.0` floor)
+across all 13 supported tmux releases (`3.3a` through `3.8a`).
+
+- [`libtmux`](packages/libtmux/CHANGELOG.md#015-2026-12-13): adds `PaneTail`,
+  `PaneSet`, `Pane.watchScreen`, `Pane.captureCells`, `Pane.captureRows`,
+  `Server.createFormatMonitor`, `Server.armEvent`, scoped ownership (`withOwned`),
+  native catalogue introspection, bounded single-retry probes, and breaking
+  upgrades for `Selection`, `Server.batch` (`TmuxBatchError`), `Program.output()`,
+  `TmuxEventStream`, `checkResult`, and scoped hook names.
+- [`@libtmux/mcp`](packages/mcp/CHANGELOG.md#015-2026-12-13): aligns initialize
+  instructions (`input literalization`), `tools/list`, and `tmux://capabilities`,
+  removes `no_stream`, adds monotonic deadlines and retry-safety guidance on
+  launch failures, and hardens `wait_for_text` echo/readiness handling.
+- [`@libtmux/workspace`](packages/workspace/CHANGELOG.md#015-2026-12-13):
+  preserves existing pane identities and window indices across reapplies, isolates
+  startup input per pane, records `paneInputDelivery`/`failed`, and rejects
+  unreachable sockets.
+- [`@libtmux/workspace-cli`](packages/workspace-cli/CHANGELOG.md#015-2026-12-13):
+  updates optional Python extension/shell support to `tmuxp==1.84.0` (Python
+  3.11+ including 3.15), aligns per-command Enter/delay defaults, and improves
+  socket diagnostics.
+
+### Development
+
 The MCP wait and session attachment tests wait for live attach or polling
 capture before sending input, killing the server, or reading attached
 counts, and settle pending calls on failure. (#597)
-
 
 Linux test fixtures now finish cleanup when another worker has already
 removed the same run’s empty owner escrow. (#412)
