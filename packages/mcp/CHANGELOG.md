@@ -70,6 +70,10 @@ A live `wait_for_text` matches a reply that arrives during setup, even when
 the same word is already on screen. A fresh wait without a cursor ignores
 the unchanged screen. (#471)
 
+`wait_for_text` waits for output even when a regular expression matches an
+empty string. If the first poll fails, the tool reports the failure instead
+of treating existing text as new. (#595)
+
 `wait_for_text` explains how to retry after a polling timeout. Omit
 `cursor` when the result contains `null`. Pass a cursor string to resume
 a live wait. Discovery now describes both modes. (#441)

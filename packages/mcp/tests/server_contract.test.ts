@@ -511,6 +511,27 @@ test.concurrent("wait_for_text does not match its own unsubmitted type-ahead", a
 }, 20_000);
 
 testControl(
+  "wait_for_text requires new output even when a regex matches an empty string",
+  async () => {
+    await withServer(async (fixture) => {
+      const paneId = (await serverFor(fixture).panes()).one().id;
+      await withClient(fixture, async (client) => {
+        const result = await client.callTool({
+          arguments: { paneId, patterns: ["^$"], regex: true, timeoutMs: 150 },
+          name: "wait_for_text",
+        });
+        expect(result.structuredContent).toMatchObject({
+          matched: null,
+          outcome: "timed_out",
+          output: "",
+        });
+      });
+    });
+  },
+  10_000,
+);
+
+testControl(
   "wait_for_text matches new output on a cursor continued from a timed-out wait",
   async () => {
     await withServer(async (fixture) => {
