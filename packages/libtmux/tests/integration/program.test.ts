@@ -1081,6 +1081,24 @@ describe("program runs", () => {
   );
 
   testProgram(
+    "a program named sleep runs once on its own PATH",
+    async () => {
+      await withServer(async (server, directory) => {
+        await writeFile(join(directory, "sleep"), '#!/bin/sh\nprintf "%s\\n" "$1" >> calls\n', {
+          mode: 0o700,
+        });
+        const result = await server.run(["sleep", "requested"], {
+          environment: { PATH: directory },
+          startDirectory: directory,
+        });
+        expect(result.exitCode).toBe(0);
+        expect(await readFile(join(directory, "calls"), "utf8")).toBe("requested\n");
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
     "searches the program's working directory for empty PATH components",
     async () => {
       await withServer(async (server, directory) => {

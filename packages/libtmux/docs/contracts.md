@@ -386,7 +386,8 @@ retrying a program that changes files.
   unattached client that asked for it, over the session's and over one `-e`
   passed ([`spawn_pane`](https://github.com/tmux/tmux/blob/3.8/spawn.c#L413-L424)).
   A `PATH` in `environment` is set by the wrapper instead, before it finds
-  `argv[0]`.
+  `argv[0]`. For its own wait the wrapper uses `command -p sleep`, so a
+  program's `PATH` can omit `sleep` or supply a different one.
 - Before `exec`, the `sh` finds `argv[0]` as `exec` would: a path is tested as
   an executable file, and a name is looked for in each `PATH` directory, past
   builtins, which `command -v` would report. When that fails, or the start
@@ -439,6 +440,12 @@ host. The command took 26 min 5 s in total, including 16 min 54 s on 3.8 and
 9 min 11 s on 3.8a. The changing load makes comparisons between builds
 unreliable. All 37 incomplete captures from commands that wrote an end mark
 lacked that mark. Both builds lost output without the wait.
+
+After switching the wrapper to `command -p sleep`, the command shown above
+ran on both builds in 2 min 34 s on the same host. In 300 captures per case,
+3.8 lost 5 with the bare command, 1 with the mark alone and 0 with the wait.
+On 3.8a the counts were 7, 2 and 1. The incomplete capture with the wait
+also lacked the mark. Check `lostEnd` even on 3.8a.
 
 The same [exit check](https://github.com/tmux/tmux/blob/264e7494e6f23d155054c492d4eb662b1cee8988/server.c#L511)
 and [pane removal check](https://github.com/tmux/tmux/blob/264e7494e6f23d155054c492d4eb662b1cee8988/window.c#L498)

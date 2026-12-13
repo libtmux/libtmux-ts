@@ -1,12 +1,11 @@
 import { release } from "node:os";
 import { runBoundedCommand } from "../../../../scripts/bounded_process/bounded_process.js";
-import { MARK, RUN } from "../../src/_internal/operations/program_start.js";
+import { LINGER, MARK, RUN } from "../../src/_internal/operations/program_start.js";
 import { parsePaneId } from "../../src/_internal/runtime/ids.js";
 import { capabilitySince, hasCapability } from "../../src/_internal/support/capabilities.js";
 import { enterSandbox, runWithCleanup } from "../../src/_internal/test/testkit.js";
 import { Server } from "../../src/index.js";
 
-const LINGER = "sleep 0.05 2>/dev/null || sleep 1; ";
 if (!RUN.includes(LINGER))
   throw new Error("the wrapper no longer lingers the way this script cuts it");
 const SHAPES: Readonly<Record<string, string>> = {

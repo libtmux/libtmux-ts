@@ -323,6 +323,10 @@ value. (#172)
 
 ### Fixed
 
+- `Server.run` and `Server.spawn` use the system `sleep` for their final
+  wait. A custom `PATH` can omit `sleep` or include a program by that name
+  without invoking it a second time. (#545)
+
 - `Server.run` and `Server.spawn` search the program's working directory when
   `PATH` is empty or ends in an empty component. (#332)
 
