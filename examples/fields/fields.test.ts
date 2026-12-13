@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  enterSandbox,
+  runWithCleanup,
+  SANDBOX_ENV,
+} from "../../packages/libtmux/src/_internal/test/testkit.js";
 import { Server } from "../../packages/libtmux/src/server.js";
+import * as proxy from "../../packages/libtmux/tests/support/fake_tmux.js";
 import { withServer } from "../test-support/with-server.js";
 import { reportPanes } from "./fields.js";
 import { observePaneOutput } from "./observe-output.js";
@@ -38,6 +46,36 @@ describe("fields", () => {
         });
       }
     });
+  }, 60_000);
+
+  test("the output example stops tmux after a failed read", async () => {
+    const tmux = Bun.which("tmux");
+    if (tmux === null) throw new Error("tmux is required to run the example");
+    const env = { ...process.env };
+    // Own this sandbox so its release detects and stops a leaked server.
+    delete env[SANDBOX_ENV];
+    const sandbox = await enterSandbox(env);
+    await runWithCleanup(async () => {
+      await proxy.writeTmuxProxy(join(sandbox.root, "tmux"), {
+        tmux,
+        rules: [
+          { when: "(?:^| )list-sessions$", exit: 1, stderr: "read refused" },
+        ],
+      });
+      const source = fileURLToPath(
+        new URL("./observe-output.ts", import.meta.url),
+      );
+      const child = await Bun.$`${process.execPath} ${source}`
+        .env({
+          ...env,
+          PATH: `${sandbox.root}:${env["PATH"] ?? ""}`,
+          TMPDIR: sandbox.root,
+        })
+        .quiet()
+        .nothrow();
+      expect(child.exitCode, child.stderr.toString()).toBe(0);
+      expect(child.text()).toContain("supported:");
+    }, sandbox.release);
   }, 60_000);
 
   test("reads decoded values against real tmux", async () => {

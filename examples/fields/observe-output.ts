@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { Server } from "libtmux";
 
 export async function observePaneOutput(server: Server) {
@@ -44,13 +43,7 @@ export async function observePaneOutput(server: Server) {
 }
 
 if (import.meta.main) {
-  const server = new Server({
-    configFile: "/dev/null",
-    socketName: `libtmux-output-${randomUUID()}`,
-  });
-  try {
+  await Server.withPrivate(async (server) => {
     console.log(await observePaneOutput(server));
-  } finally {
-    if (await server.isAlive()) await server.kill();
-  }
+  });
 }
