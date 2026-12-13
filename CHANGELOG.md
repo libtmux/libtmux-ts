@@ -128,6 +128,10 @@ hosts. (#449)
 The Linux and Node test suites now verify command deadlines independently of a
 fresh client’s initial tmux version probe. (#311)
 
+The program cancellation test waits for tmux to confirm startup. The
+moving-pane tests check that the pane reached the requested session,
+even when its old session stays open. (#457)
+
 The Linux test harness waits for an exiting tmux process before it releases
 its fixture directory. (#342)
 
