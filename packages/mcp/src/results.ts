@@ -77,6 +77,12 @@ export function endpointFailure(
 ): CallToolResult | undefined {
   if (!isTmuxEndpointError(error)) return undefined;
 
+  const suggestion = error.endpointFailure === "absent" ? createSessionHint : "";
+  return fail({ hint: endpointHint(route) + suggestion, reason: error.message });
+}
+
+/** Identify the failing server even when a program may already have run. */
+export function endpointHint(route: PinnedTmuxRoute): string {
   const configured = [
     ...(route.executable === "tmux" ? [] : [`LIBTMUX_TMUX_BIN=${route.executable}`]),
     ...(route.socketPath === undefined
@@ -86,13 +92,10 @@ export function endpointFailure(
       : [`LIBTMUX_SOCKET_PATH=${route.socketPath}`]),
   ];
   const launched = configured.length === 0 ? "tmux's defaults" : configured.join(" and ");
-  const suggestion = error.endpointFailure === "absent" ? createSessionHint : "";
-  return fail({
-    hint:
-      `This MCP server uses ${launched}. ` +
-      `If you expected a running server, report these settings to the operator.${suggestion}`,
-    reason: error.message,
-  });
+  return (
+    `This MCP server uses ${launched}. ` +
+    "If you expected a running server, report these settings to the operator."
+  );
 }
 
 export interface Trimmed {

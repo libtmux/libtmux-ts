@@ -8,7 +8,6 @@ import {
   ProgramStartError,
   ServerNotLocalError,
   StreamLimitError,
-  VersionTooLowError,
   type Program,
   type ProgramExit,
 } from "libtmux";
@@ -16,11 +15,11 @@ import { TextFilter } from "libtmux/pane-tail";
 import { z } from "zod";
 import type { ToolContext } from "../context.js";
 import { DEFAULT_BLOCKING_WAIT_MS, effectiveWaitMs, INLINE_RESULT_CHARS } from "../policy.js";
-import type { ToolRegistrar } from "../register.js";
+import { toolOffered, type ToolRegistrar } from "../register.js";
 import { fail, ok } from "../results.js";
 import { inlineRequestText, paneIdSchema } from "../schemas.js";
 import { isFailure } from "../target_resolution.js";
-import { besidePane, programArgv } from "./input.js";
+import { besidePane, programArgv, programLaunchFailure } from "./input.js";
 
 /** How long a started program runs unless told otherwise, and at most. */
 const DEFAULT_LIFETIME_MS = 600_000;
@@ -335,15 +334,13 @@ export function registerPrograms(mcp: ToolRegistrar, context: ToolContext): Star
       } catch (error) {
         if (error instanceof ServerNotLocalError) {
           return fail({
-            hint: "Run it with run_program, which needs no copy, or from a server on this machine.",
+            hint: toolOffered(context.policy, "run_program")
+              ? "Use run_program without input or separateStderr, or use a local tmux server."
+              : "Use a tmux server that shares this MCP server's temporary directory.",
             reason: error.message,
           });
         }
-        if (!(error instanceof VersionTooLowError)) throw error;
-        return fail({
-          hint: "On this server, run the command with run_shell_command in an existing shell pane.",
-          reason: error.message,
-        });
+        return programLaunchFailure(context, error);
       } finally {
         starting -= 1;
       }
