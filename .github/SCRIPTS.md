@@ -32,7 +32,7 @@ library. Do not add shell or Python script files.
   workspace's, and a package's own `scripts/` holds that package's.
   [`scripts/ci_plan/`](../scripts/ci_plan/README.md) is one to copy: a command,
   the module behind it, and the tests of both. A script with no tests of its
-  own is one file with a usage header, such as `scripts/check-ci-config.ts`.
+  own is one file with a usage header, such as `scripts/check-doc-links.ts`.
 - A script that only the real-tmux suite can test stays beside the runner it
   belongs to, and that suite tests it: `test-node.ts`, `test_supervisor.ts` and
   `reap-test-run.ts` in `packages/libtmux/scripts`.

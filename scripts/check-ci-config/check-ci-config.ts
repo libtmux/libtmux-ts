@@ -1,10 +1,10 @@
 import { existsSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { rawAptFailures } from "./ci_apt/ci_apt.js";
+import { rawAptFailures } from "../ci_apt/ci_apt.js";
 
 /**
- * Hold the dependabot configuration to the manifests this workspace has.
+ * Check Dependabot coverage and the jobs that test and publish the workspace.
  * Run it with `bun run ci:config`.
  *
  * Nothing else can: a placeholder ecosystem configures nothing while reading as
@@ -25,7 +25,7 @@ import { rawAptFailures } from "./ci_apt/ci_apt.js";
  * the shared apt-get action.
  */
 
-const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
+const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 const configPath = ".github/dependabot.yml";
 
 /**
@@ -67,6 +67,14 @@ interface WorkflowJob {
   readonly "timeout-minutes"?: unknown;
   readonly uses?: unknown;
   readonly with?: Readonly<Record<string, unknown>>;
+}
+
+function workflowSteps(job: WorkflowJob | undefined): readonly WorkflowStep[] {
+  return Array.isArray(job?.steps) ? (job.steps as WorkflowStep[]) : [];
+}
+
+function canSkipOrIgnoreFailure(step: WorkflowStep): boolean {
+  return step.if !== undefined || step["continue-on-error"] !== undefined;
 }
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
@@ -245,11 +253,8 @@ const publishDocument = Bun.YAML.parse(publishSource) as {
 };
 const publishJobs = publishDocument.jobs ?? {};
 const publishJob = publishJobs.publish;
-const rawPublishSteps = publishJob?.steps;
-const publishSteps: readonly WorkflowStep[] = Array.isArray(rawPublishSteps)
-  ? (rawPublishSteps as WorkflowStep[])
-  : [];
-if (publishSteps.some((step) => step.if !== undefined || step["continue-on-error"] !== undefined)) {
+const publishSteps = workflowSteps(publishJob);
+if (publishSteps.some(canSkipOrIgnoreFailure)) {
   failures.push(".github/workflows/publish.yml: every publication step must run and fail closed");
 }
 
@@ -295,6 +300,17 @@ if (
 ) {
   failures.push(
     ".github/workflows/publish.yml: release notes need verified npm publication and only contents: write",
+  );
+}
+
+const notesSteps = workflowSteps(releaseJob).filter(
+  (step) =>
+    typeof step.run === "string" &&
+    step.run.trim() === "bun scripts/publish-release/release-notes.ts",
+);
+if (notesSteps.length !== 1 || notesSteps.some(canSkipOrIgnoreFailure)) {
+  failures.push(
+    ".github/workflows/publish.yml: one release notes step must run bun scripts/publish-release/release-notes.ts unconditionally and propagate failures",
   );
 }
 
@@ -386,8 +402,7 @@ if (
 // pinned, limited to the account that dispatched the run, and under a timeout;
 // no other workflow may.
 for (const [name, job] of Object.entries(typescriptJobs)) {
-  const steps = Array.isArray(job.steps) ? (job.steps as readonly WorkflowStep[]) : [];
-  for (const step of steps) {
+  for (const step of workflowSteps(job)) {
     if (typeof step.uses !== "string" || !step.uses.startsWith("mxschmitt/action-tmate@")) continue;
     if (name !== "tmux") {
       failures.push(
@@ -419,9 +434,7 @@ const setupNodeStep = (step: WorkflowStep, version: string): boolean =>
   typeof step.uses === "string" &&
   step.uses.startsWith("actions/setup-node@") &&
   step.with?.["node-version"] === version;
-const consumersSteps = Array.isArray(typescriptJobs["test-consumers"]?.steps)
-  ? (typescriptJobs["test-consumers"]?.steps as WorkflowStep[])
-  : [];
+const consumersSteps = workflowSteps(typescriptJobs["test-consumers"]);
 const node22 = consumersSteps.findIndex((step) => setupNodeStep(step, "22"));
 const node22Path = consumersSteps.findIndex(
   (step) => typeof step.run === "string" && step.run.includes("LIBTMUX_NODE22=$(which node)"),

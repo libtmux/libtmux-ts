@@ -65,6 +65,9 @@ and checks that they leave its socket and sessions alone. (#143)
 The MCP framed-script permission test now runs with a private contributor
 `TMPDIR`. (#298)
 
+`bun run ci:config` now rejects a release workflow that skips the notes
+command or ignores its failure. (#511)
+
 - Full CI runs exercise the daemon refusal tests against tmux 3.2a in the
   supported floor lane. (#308)
 
