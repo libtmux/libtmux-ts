@@ -355,7 +355,7 @@ export class LiveHub {
     if (link.closeTimer !== undefined) return;
     link.closeTimer = setTimeout(() => {
       link.closeTimer = undefined;
-      const now = Date.now();
+      const now = performance.now();
       for (const [paneId, tail] of link.tails) {
         if (tail.idleMs(now) >= this.#lingerMs) {
           tail.close("expired");

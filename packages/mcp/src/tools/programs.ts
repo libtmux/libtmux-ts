@@ -481,11 +481,11 @@ export function registerPrograms(mcp: ToolRegistrar, context: ToolContext): Star
       }
       const effectiveTimeoutMs = effectiveWaitMs(context.policy, timeoutMs);
       const after = cursor ?? 0;
-      const deadline = Date.now() + effectiveTimeoutMs;
+      const deadline = performance.now() + effectiveTimeoutMs;
       // A stop marks the end at once; the copy it cuts ends a moment later.
       const settled = (): boolean => entry.streamed && entry.endedBy !== undefined;
       while (entry.size <= after && !settled() && !extra.signal.aborted) {
-        const left = deadline - Date.now();
+        const left = Math.ceil(deadline - performance.now());
         if (left <= 0) break;
         // eslint-disable-next-line no-await-in-loop -- each wait follows the last change.
         await changed(entry, left, extra.signal);

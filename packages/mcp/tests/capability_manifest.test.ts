@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -793,6 +793,19 @@ test("search matching has one deterministic aggregate byte budget", () => {
   now = 5;
   expect(timeBudget.take("text")).toBe(false);
   expect(timeBudget.exhaustedBy).toBe("time");
+});
+
+test("search matching stops after five elapsed seconds by default", () => {
+  const elapsed = spyOn(performance, "now").mockReturnValue(0);
+  try {
+    const budget = new SearchMatchBudget();
+    expect(budget.take("first")).toBe(true);
+    elapsed.mockReturnValue(5_000);
+    expect(budget.take("last")).toBe(false);
+    expect(budget.exhaustedBy).toBe("time");
+  } finally {
+    elapsed.mockRestore();
+  }
 });
 
 test("tmux-format-bearing input is literalized exactly once", async () => {

@@ -1,12 +1,12 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { TmuxInvocationReport } from "libtmux";
 import { Server } from "libtmux/server";
-import { testControl } from "../../libtmux/tests/support/tmux_release.js";
+import { testControl, tmuxReaches } from "../../libtmux/tests/support/tmux_release.js";
 import { createTmuxMcpServer } from "../src/server.js";
-import { serverFor, withServer } from "./support/server_harness.js";
+import { serverFor, structured, withServer } from "./support/server_harness.js";
 
 for (const [tool, live] of [
   ["capture_pane", false],
@@ -76,4 +76,66 @@ for (const [tool, live] of [
       10_000,
     );
   }
+}
+
+for (const [tool, expected] of [
+  ["wait_for_text", { outcome: "timed_out" }],
+  ["capture_since", { streaming: true, text: "" }],
+  ["read_program", { outcome: "running" }],
+] as const) {
+  const supported = tool === "read_program" && !tmuxReaches("3.8") ? test.skip : testControl;
+
+  supported(
+    `${tool} ends its wait while wall time stands still`,
+    async () => {
+      await withServer(async (fixture) => {
+        const tmux = serverFor(fixture);
+        const mcp = createTmuxMcpServer(tmux, {
+          callerEnvironment: {},
+          environment: { LIBTMUX_TOOLSETS: "inspect,execute" },
+        });
+        const client = new Client({ name: "elapsed-wait", version: "1" });
+        const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+        try {
+          await mcp.connect(serverSide);
+          await client.connect(clientSide);
+          const paneId = (await tmux.panes()).one().id;
+          const timeoutMs = 100;
+          let args: Record<string, unknown>;
+          if (tool === "read_program") {
+            const run = await client.callTool({
+              name: "start_program",
+              arguments: { argv: ["sleep", "10"] },
+            });
+            const { programId } = structured<{ programId: string }>(run);
+            args = { programId, timeoutMs };
+          } else if (tool === "capture_since") {
+            const seed = await client.callTool({ name: tool, arguments: { paneId } });
+            const { cursor } = structured<{ cursor: string }>(seed);
+            expect(cursor).toBeString();
+            args = { cursor, paneId, waitMs: timeoutMs };
+          } else {
+            args = { paneId, patterns: ["missing-marker"], timeoutMs };
+          }
+
+          const wall = spyOn(Date, "now").mockReturnValue(Date.now());
+          try {
+            const result = await client.callTool({ name: tool, arguments: args }, undefined, {
+              signal: AbortSignal.timeout(2_000),
+            });
+            expect(result.structuredContent, JSON.stringify(result.content)).toMatchObject({
+              effectiveTimeoutMs: timeoutMs,
+              ...expected,
+            });
+          } finally {
+            wall.mockRestore();
+          }
+        } finally {
+          await client.close();
+          await mcp.close();
+        }
+      });
+    },
+    10_000,
+  );
 }

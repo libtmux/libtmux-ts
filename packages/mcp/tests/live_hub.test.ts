@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import type { ConnectedServer, TmuxEvent, TmuxEventStream } from "libtmux";
 import { Server } from "libtmux/server";
 import { testControl } from "../../libtmux/tests/support/tmux_release.js";
@@ -534,15 +534,19 @@ describe("live hub", () => {
     const hub = new LiveHub({ connect: async () => fakeConnection(events, closed) } as Server, {
       lingerMs: 15,
     });
-    const tail = await hub.tail("$1", "%1");
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    expect(await hub.tail("$1", "%1")).toBe(tail);
+    const wall = spyOn(Date, "now").mockReturnValue(Date.now());
+    try {
+      const tail = await hub.tail("$1", "%1");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(await hub.tail("$1", "%1")).toBe(tail);
 
-    await new Promise((resolve) => setTimeout(resolve, 40));
-
-    expect(tail?.endReason).toBe("expired");
-    expect(closed.count).toBeGreaterThan(0);
-    await hub.close();
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(tail?.endReason).toBe("expired");
+      expect(closed.count).toBeGreaterThan(0);
+    } finally {
+      wall.mockRestore();
+      await hub.close();
+    }
   });
 
   test("invalidates tails when pane placement may have changed", async () => {

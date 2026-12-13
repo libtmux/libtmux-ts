@@ -283,13 +283,13 @@ export function registerCapture(mcp: ToolRegistrar, context: ToolContext): void 
       }
 
       const wait = Math.min(waitMs ?? 0, context.policy.blockingWaitMaxMs);
-      const deadline = Date.now() + wait;
+      const deadline = performance.now() + wait;
       let delta = tail.read(cursor);
       // Waits on the stream itself rather than re-reading it on a timer, so a
       // pane that stays quiet costs nothing and one that speaks is answered as
       // soon as tmux says so.
       while (delta.text === "" && extra.signal.aborted !== true) {
-        const remaining = deadline - Date.now();
+        const remaining = Math.ceil(deadline - performance.now());
         if (remaining <= 0) break;
         // eslint-disable-next-line no-await-in-loop -- each read follows its wait.
         const change = await tail.changed(remaining, extra.signal);
