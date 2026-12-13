@@ -100,6 +100,7 @@ const testMarked =
 async function withDelayedTextPane(
   command: string,
   body: (pane: Pane, trace: string) => Promise<void>,
+  onInvocation?: TmuxInvocationObserver,
 ): Promise<void> {
   const directory = await makeTestDirectory("ltx-slow-text-");
   try {
@@ -116,7 +117,11 @@ async function withDelayedTextPane(
       });
       const socketPath = server.socketPath;
       if (socketPath === undefined) throw new Error("this fixture has its own socket");
-      const slow = new Server({ socketPath, tmuxBin });
+      const slow = new Server({
+        ...(onInvocation === undefined ? {} : { onInvocation }),
+        socketPath,
+        tmuxBin,
+      });
       await body((await slow.snapshot()).panes.one({ id: pane.id }), trace);
     });
   } finally {
@@ -687,12 +692,32 @@ describe("pane waits", () => {
   testWait(
     "honours the text deadline while arming the tmux event",
     async () => {
-      await withDelayedTextPane("wait-for.*-E.*pane-activity", async (pane, trace) => {
-        const started = performance.now();
-        await rejects(pane.waitForText("already visible", { timeoutMs: 2_000 }), WaitTimeoutError);
-        expect(performance.now() - started).toBeLessThan(3_000);
-        expect(await readFile(trace, "utf8")).toContain("pane-activity");
-      });
+      let cancelledAt = Infinity;
+      let reason: unknown;
+      await withDelayedTextPane(
+        "wait-for.*-E.*pane-activity",
+        async (pane, trace) => {
+          const started = performance.now();
+          const timeout = await pane
+            .waitForText("already visible", { timeoutMs: 2_000 })
+            .catch((error: unknown) => error);
+          expect(timeout).toBeInstanceOf(WaitTimeoutError);
+          expect(reason).toBe(timeout);
+          expect(cancelledAt - started).toBeLessThan(3_000);
+          expect(await readFile(trace, "utf8")).toContain("pane-activity");
+        },
+        ({ commands, error }) => {
+          // The channel cleanup runs after the event client stops.
+          if (
+            error instanceof TmuxTransportError &&
+            error.kind === "cancelled" &&
+            commands.some((args) => args.includes("pane-activity"))
+          ) {
+            reason = error.cause;
+            cancelledAt = performance.now();
+          }
+        },
+      );
     },
     40_000,
   );
