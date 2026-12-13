@@ -68,7 +68,7 @@ export function daemonIdentityOf(
   return daemon;
 }
 
-/** Read identity and optional listings, retrying one daemon transition. */
+/** Read identity and optional listings, with one retry for a short row or daemon change. */
 async function acquireServerObservation(
   runtime: RuntimeContext,
   listings: readonly GuardedListing[],
@@ -81,14 +81,27 @@ async function acquireServerObservation(
 }> {
   const observation = beginDaemonObservation(runtime);
   const capabilities = await runtime.capabilities.bind(signal);
-  const grouped = await executeGuardedListGroup({
-    capabilities: runtime.capabilities,
-    connection: runtime.connection,
-    listings,
-    ...(signal === undefined ? {} : { signal }),
-    ...(runtime.timeoutMs === undefined ? {} : { timeoutMs: runtime.timeoutMs }),
-    transport: runtime.transport,
-  });
+  let grouped: GuardedListGroupResult;
+  try {
+    grouped = await executeGuardedListGroup({
+      capabilities: runtime.capabilities,
+      connection: runtime.connection,
+      listings,
+      ...(signal === undefined ? {} : { signal }),
+      ...(runtime.timeoutMs === undefined ? {} : { timeoutMs: runtime.timeoutMs }),
+      transport: runtime.transport,
+    });
+  } catch (error) {
+    if (
+      error instanceof FormatProtocolError &&
+      error.incompleteRow &&
+      attemptsRemaining > 1 &&
+      !signal?.aborted
+    ) {
+      return acquireServerObservation(runtime, listings, signal, attemptsRemaining - 1);
+    }
+    throw error;
+  }
   const daemon = daemonIdentityOf(grouped.daemon, grouped.listings);
   if (!observeDaemonIdentity(runtime, observation, capabilities, daemon)) {
     if (attemptsRemaining > 1) {

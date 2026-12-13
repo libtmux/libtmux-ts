@@ -7,11 +7,14 @@ and [topics](https://libtmux.org/en/ts/latest/topics/) cover the same ground by 
 ## Snapshots and handles
 
 [`server.sessions()`](https://libtmux.org/en/ts/latest/reference/server-server-sessions/), [`windows()`](https://libtmux.org/en/ts/latest/reference/server-server-windows/), [`panes()`](https://libtmux.org/en/ts/latest/reference/server-server-panes/), and [`clients()`](https://libtmux.org/en/ts/latest/reference/server-server-clients/) each take a
-snapshot of their own — one invocation apiece, carrying an identity read and
-four listings — so reaching for several in a row costs several round trips and
-describes several different instants. In a
-loop that is an N+1. Take one `snapshot()` and read the collections off it:
-they are cheaper together and they agree with each other.
+fresh snapshot. To read several collections at the same instant, take one
+`snapshot()` and use its collections.
+
+Each attempt reads the daemon identity and four listings in one tmux
+invocation. If the daemon changes or tmux stops expanding a row between
+fields, the library can discard the attempt and repeat the whole read once.
+A second interruption fails the call. The library never combines rows from
+different attempts.
 
 To read one handle at a later instant rather than re-acquiring everything, call
 `refreshed()`. It answers with a _new_ handle and leaves the receiver alone, so

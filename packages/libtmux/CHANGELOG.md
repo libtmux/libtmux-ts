@@ -130,6 +130,10 @@ modal pane ID. The output generation uses `bigint` through the full native
 range, and criteria serialize it as decimal text. `Server.formatSupport`
 reports availability on the connected daemon. (#331)
 
+`Server.snapshot()` can repeat the whole read once when tmux stops expanding
+a row between fields. Every session, window, pane and client in the result
+comes from the same attempt. (#463)
+
 `Server.capabilities()` reports the reached daemon’s identity, library
 features and workarounds. `Server.snapshot()` returns the same decisions from
 the commands used for that snapshot. (#225)
