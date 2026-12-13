@@ -187,6 +187,9 @@ checking its permissions and location. (#297)
 MCP timing tests keep their elapsed-time bounds when the system clock changes
 during echo or program output. (#326)
 
+Node and Bun both check that waking a program wait releases its timer so
+the caller can exit. (#524)
+
 `Server.snapshot` tests check that the configured deadline reaches the engine.
 A separate test delays a tmux reply to check the timeout on fast machines.
 (#517)
