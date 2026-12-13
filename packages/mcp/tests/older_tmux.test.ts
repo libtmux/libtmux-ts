@@ -3,7 +3,7 @@ import { symlink, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import type { TestServer } from "../../libtmux/src/_internal/test/testkit.js";
+import { deadlineMs, type TestServer } from "../../libtmux/src/_internal/test/testkit.js";
 import { testControl } from "../../libtmux/tests/support/tmux_release.js";
 import { serverFor, structured, withClient, withServer } from "./support/server_harness.js";
 
@@ -120,12 +120,12 @@ async function sendLiteral(client: Client, paneId: string, keys: string): Promis
 async function waitByPolling(
   client: Client,
   paneId: string,
-  pattern: string,
+  patterns: readonly string[],
   timeoutMs: number,
   regex = false,
 ): Promise<PolledWait> {
   const result = await client.callTool({
-    arguments: { paneId, patterns: [pattern], regex, timeoutMs },
+    arguments: { paneId, patterns, regex, timeoutMs },
     name: "wait_for_text",
   });
   expect(result.isError, JSON.stringify(result.content)).not.toBe(true);
@@ -154,7 +154,7 @@ test("polling reports a failed first capture instead of matching old output", as
         });
         expect(first.isError, JSON.stringify(first)).toBe(true);
         expect(first.structuredContent).toBeUndefined();
-        expect(await waitByPolling(client, pane.id, "ready", 300)).toMatchObject({
+        expect(await waitByPolling(client, pane.id, ["ready"], 300)).toMatchObject({
           matched: null,
           outcome: "timed_out",
         });
@@ -168,7 +168,7 @@ for (const waitFirst of [true, false]) {
   test(`polling matches output when the wait starts ${waitFirst ? "before" : "after"} sending the command`, async () => {
     await withPollingShell(async (client, paneId) => {
       const marker = "LTX_POLL_OUTPUT";
-      const wait = () => waitByPolling(client, paneId, marker, 4_000);
+      const wait = () => waitByPolling(client, paneId, [marker], 4_000);
       const send = () => sendLiteral(client, paneId, `sleep 1; echo ${marker}`);
       let waiting: Promise<PolledWait>;
       if (waitFirst) {
@@ -196,7 +196,7 @@ test("a polling timeout tells the caller to omit the cursor on retry", async () 
     expect(JSON.stringify(timeout.content)).toContain("omit cursor");
     expect(JSON.stringify(timeout.content)).not.toContain("cursor=null");
 
-    const retry = waitByPolling(client, paneId, marker, 4000);
+    const retry = waitByPolling(client, paneId, [marker], 4000);
     await sendLiteral(client, paneId, "sleep 1; printf 'LTX_%s\\n' RETRY");
     expect(await retry).toMatchObject({ cursor: null, matched: marker, outcome: "matched" });
   });
@@ -205,7 +205,7 @@ test("a polling timeout tells the caller to omit the cursor on retry", async () 
 test("polling times out when a submitted command echoes a marker but prints nothing", async () => {
   await withPollingShell(async (client, paneId) => {
     const marker = "LTX_POLL_SILENT";
-    const waiting = waitByPolling(client, paneId, marker, 1_500);
+    const waiting = waitByPolling(client, paneId, [marker], 1_500);
     await sendLiteral(client, paneId, `sleep 3; : ${marker}`);
     const result = await waiting;
     expect(result).toMatchObject({ cursor: null, matched: null, outcome: "timed_out" });
@@ -218,7 +218,7 @@ for (const regex of [false, true]) {
     await withPollingShell(async (client, paneId) => {
       const line = "LTX_POLL_REPEATED";
       const pattern = regex ? "LTX_POLL_REPEATE[D]" : line;
-      const waiting = waitByPolling(client, paneId, pattern, 4_000, regex);
+      const waiting = waitByPolling(client, paneId, [pattern], 4_000, regex);
       await sendLiteral(
         client,
         paneId,
@@ -228,7 +228,7 @@ for (const regex of [false, true]) {
       expect(first).toMatchObject({ cursor: null, matched: pattern, outcome: "matched" });
       expect(first.output.split("\n").filter((row) => row === line)).toHaveLength(1);
 
-      const second = await waitByPolling(client, paneId, pattern, 4_000, regex);
+      const second = await waitByPolling(client, paneId, [pattern], 4_000, regex);
       expect(second).toMatchObject({ cursor: null, matched: pattern, outcome: "matched" });
       expect(second.output.split("\n").filter((row) => row === line)).toHaveLength(2);
     });
@@ -244,7 +244,7 @@ interface PollingScreen {
 
 async function waitForCapture(fixture: TestServer, reset = true): Promise<void> {
   if (reset) await fixture.executeText(["set-option", "-g", "@poll-sampled", "pending"]);
-  const deadline = performance.now() + 5_000;
+  const deadline = performance.now() + deadlineMs(5_000);
   do {
     // eslint-disable-next-line no-await-in-loop -- each check follows the last capture.
     const observed = await fixture.executeText(["show-option", "-gqv", "@poll-sampled"]);
@@ -347,7 +347,7 @@ for (const copies of [1, 2]) {
       const firstRow = String(4 - copies);
       await draw(`\x1b[${firstRow};1H${"before\n".repeat(copies)}_\x1b[${firstRow};1H`);
       let settled = false;
-      const waiting = waitByPolling(client, paneId, marker, 5_000).then((result) => {
+      const waiting = waitByPolling(client, paneId, [marker], 5_000).then((result) => {
         settled = true;
         return result;
       });
@@ -412,7 +412,7 @@ test("polling without patterns returns a whole character on an emoji redraw", as
 test("polling ignores an old row that scrolls into a regex anchor", async () => {
   await withPollingScreen(2, async ({ client, paneId, draw, sampled }) => {
     await draw("\x1b[3;1Habove\nSTICKY");
-    const waiting = waitByPolling(client, paneId, "^STICKY", 2_000, true);
+    const waiting = waitByPolling(client, paneId, ["^STICKY"], 2_000, true);
     await sampled();
     await sampled();
     await draw("\nprogress");
@@ -425,27 +425,39 @@ test("polling ignores an old row that scrolls into a regex anchor", async () => 
   });
 }, 15_000);
 
-test("polling matches a regex alternative after discounting an echo on the same row", async () => {
-  await withPollingScreen(2, async ({ client, paneId, draw, sampled }) => {
-    await draw("\x1b[4;1H");
-    const waiting = waitByPolling(client, paneId, "DRAFT ACK|ACK", 2_000, true);
-    await sampled();
-    await sampled();
-    await client.callTool({
-      arguments: { enter: false, keys: "DRAFT", literal: true, paneId },
-      name: "send_keys",
+test(
+  "polling matches a regex alternative after discounting an echo on the same row",
+  async () => {
+    await withPollingScreen(2, async ({ client, paneId, draw, sampled }) => {
+      await draw("\x1b[4;1H");
+      // The first pattern wins if the poller leaves the echoed input in the text it searches.
+      const waiting = waitByPolling(
+        client,
+        paneId,
+        ["DRAFT ACK", "DRAFT ACK|ACK"],
+        deadlineMs(8_000),
+        true,
+      );
+      await sampled();
+      await sampled();
+      const sent = await client.callTool({
+        arguments: { enter: false, keys: "DRAFT", literal: true, paneId },
+        name: "send_keys",
+      });
+      expect(structured<{ sent: boolean }>(sent).sent).toBe(true);
+      await sampled();
+      await sampled();
+      await draw(" ACK");
+      expect(await waiting).toMatchObject({
+        cursor: null,
+        matched: "DRAFT ACK|ACK",
+        outcome: "matched",
+        output: "\nDRAFT ACK",
+      });
     });
-    await sampled();
-    await sampled();
-    await draw(" ACK");
-    expect(await waiting).toMatchObject({
-      cursor: null,
-      matched: "DRAFT ACK|ACK",
-      outcome: "matched",
-      output: "\nDRAFT ACK",
-    });
-  });
-}, 15_000);
+  },
+  deadlineMs(15_000),
+);
 
 test("wait_for_text joins wrapped rows when it polls, as the control path does", async () => {
   await withServer(async (fixture) => {
