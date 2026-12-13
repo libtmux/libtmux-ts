@@ -48,6 +48,11 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+The MCP wait and session attachment tests wait for live attach or polling
+capture before sending input, killing the server, or reading attached
+counts, and settle pending calls on failure. (#597)
+
+
 Linux test fixtures now finish cleanup when another worker has already
 removed the same run’s empty owner escrow. (#412)
 
