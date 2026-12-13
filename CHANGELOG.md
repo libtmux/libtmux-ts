@@ -49,6 +49,12 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+The MCP polling test now detects a match on echoed input when a pane writes
+its reply on the same line. (#485)
+
+The MCP polling test now detects a match on echoed input when a pane writes
+its reply on the same line. (#485)
+
 The [contracts guide](packages/libtmux/docs/contracts.md#handles-and-options)
 shows why a session inherits its history limit even when its own options
 omit it. The guide's TypeScript examples now compile and run with the README.
