@@ -11,7 +11,7 @@ import {
   acquireServerGraph,
   acquireServerVersion,
 } from "./_internal/operations/acquire.js";
-import { isColdEndpoint, probeVersion } from "./_internal/operations/command.js";
+import { probeVersion } from "./_internal/operations/command.js";
 import {
   getEnvironment,
   removeEnvironment,
@@ -483,11 +483,7 @@ export class Server {
       async [Symbol.asyncDispose](): Promise<void> {
         try {
           if (this.server && (await readdir(directory)).includes("s")) {
-            try {
-              await this.server.kill();
-            } catch (error) {
-              if (!isColdEndpoint(error)) throw error;
-            }
+            await killServer(runtimeForServer(this.server), "private-socket");
           }
           await rm(directory, { recursive: true });
         } catch (cause) {

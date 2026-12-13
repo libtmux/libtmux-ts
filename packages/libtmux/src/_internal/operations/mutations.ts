@@ -1,6 +1,12 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { CommandOptions } from "../../common.js";
-import { TmuxCommandError, TmuxTransportError, VersionTooLowError } from "../../errors.js";
+import type { DaemonGuard } from "../../engine.js";
+import {
+  isServerGone,
+  TmuxCommandError,
+  TmuxTransportError,
+  VersionTooLowError,
+} from "../../errors.js";
 import type { Pane } from "../../pane.js";
 import type { Server } from "../../server.js";
 import type { Session } from "../../session.js";
@@ -20,7 +26,7 @@ import {
   requireCoreVersion,
 } from "../support/versions.js";
 import { endpointFailure } from "../transport/refusal.js";
-import { runCommand } from "./command.js";
+import { isColdEndpoint, runCommand } from "./command.js";
 import {
   planKill,
   planKillPaneIfUnshared,
@@ -105,7 +111,10 @@ export async function killPaneIfWindowUnshared(
   await runCommand(runtime, planKillPaneIfUnshared(target).argv);
 }
 
-export async function killServer(runtime: RuntimeContext): Promise<void> {
+export async function killServer(
+  runtime: RuntimeContext,
+  target: "daemon" | "private-socket" = "daemon",
+): Promise<void> {
   const deadline =
     runtime.timeoutMs === undefined ? undefined : performance.now() + runtime.timeoutMs;
   const budget = (delivery: "not_started" | "replied"): { timeoutMs?: number } => {
@@ -126,27 +135,37 @@ export async function killServer(runtime: RuntimeContext): Promise<void> {
     globalArgs: connectionArguments(runtime.connection),
   };
 
-  const original = await probeDaemon(runtime.endpointTransport, {
-    ...endpoint,
-    ...budget("not_started"),
-  });
-  if (original.kind === "absent") {
-    throw new TmuxCommandError({
-      args: ["kill-server"],
-      endpointFailure: "absent",
-      exitCode: 1,
-      stderr: [original.reason],
-      stdout: [],
+  let daemon: DaemonGuard | undefined;
+  let delivery: "not_started" | "replied" = "not_started";
+  try {
+    const original = await probeDaemon(runtime.endpointTransport, {
+      ...endpoint,
+      ...budget("not_started"),
     });
+    if (original.kind === "absent") {
+      if (target === "private-socket") return;
+      throw new TmuxCommandError({
+        args: ["kill-server"],
+        endpointFailure: "absent",
+        exitCode: 1,
+        stderr: [original.reason],
+        stdout: [],
+      });
+    }
+    requireCoreVersion(original.reading.rawVersion);
+    daemon = original.reading.daemon;
+    await runCommand(runtime, ["kill-server"], { daemon, ...budget("not_started") });
+    delivery = "replied";
+  } catch (error) {
+    if (target !== "private-socket" || !isServerGone(error)) throw error;
+    if (isColdEndpoint(error)) return;
+    // A closing daemon can reject new peers while a foreground job still runs.
   }
-  const { daemon, rawVersion } = original.reading;
-  requireCoreVersion(rawVersion);
-  await runCommand(runtime, ["kill-server"], { daemon, ...budget("not_started") });
 
   // During shutdown tmux closes new peers and can send an empty exit to ones
   // it had already accepted.
   for (;;) {
-    const remaining = budget("replied");
+    const remaining = budget(delivery);
     try {
       const { marker, request } = daemonProbe({ ...endpoint, ...remaining });
       // eslint-disable-next-line no-await-in-loop -- shutdown observations are sequential.
@@ -158,23 +177,27 @@ export async function killServer(runtime: RuntimeContext): Promise<void> {
         (endpointFailure(result, stderr) === "exited" || (result.exitCode === 0 && stderr === ""));
       if (!closing) {
         const current = interpretProbe(result, marker);
+        if (current.kind === "absent") return;
         if (
-          current.kind === "absent" ||
+          daemon === undefined ||
           current.reading.daemon.pid !== daemon.pid ||
           current.reading.daemon.startTime !== daemon.startTime
-        )
+        ) {
+          if (target === "private-socket")
+            throw new Error("the private socket still has a listener");
           return;
+        }
       }
     } catch (error) {
-      if (error instanceof VersionTooLowError) return;
+      if (target === "daemon" && error instanceof VersionTooLowError) return;
       throw new TmuxTransportError("could not confirm tmux shutdown", {
         cause: error,
-        delivery: "replied",
+        delivery,
         kind: error instanceof TmuxTransportError ? error.kind : "protocol",
         subcommand: "kill-server",
       });
     }
     // eslint-disable-next-line no-await-in-loop -- wait for the listener before its next probe.
-    await delay(Math.min(25, budget("replied").timeoutMs ?? 25));
+    await delay(Math.min(25, budget(delivery).timeoutMs ?? 25));
   }
 }
