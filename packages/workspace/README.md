@@ -406,7 +406,8 @@ windows:
       - bun test --watch
 ```
 
-Load it detached, on a socket of its own:
+Load it detached on a server you control. If a server already uses the
+socket name `workspace-demo`, the command connects to it.
 
 ```console
 $ npx -y @libtmux/workspace-cli@0.1.4 load ./workspace.yaml \

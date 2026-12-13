@@ -2790,7 +2790,9 @@ windows:
       - top
 ```
 
-Load it detached, on a socket of its own with [`load`][cli-load]:
+Use [`load`][cli-load] to leave the session running in the background.
+Choose a socket name you control. If `workspace-cli-demo` already names a
+server, `load` uses it.
 
 ```console
 $ npx -y @libtmux/workspace-cli@0.1.4 load ./workspace.yaml \
