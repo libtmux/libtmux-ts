@@ -268,6 +268,15 @@ describe("control-mode line parsing", () => {
 });
 
 describe("control-mode output unescaping", () => {
+  test("preserves U+FEFF at the start of ordinary and extended output", () => {
+    for (const prefix of ["%output %1 ", "%extended-output %1 4 : "]) {
+      expect(event(prefix + "\\357\\273\\277B")).toMatchObject({
+        data: "\ufeffB",
+        kind: "output",
+      });
+    }
+  });
+
   test("keeps opted-in raw bytes before decoding ordinary and aged output", () => {
     for (const prefix of ["%output %1 ", "%extended-output %1 4 : "]) {
       const line = new Uint8Array([

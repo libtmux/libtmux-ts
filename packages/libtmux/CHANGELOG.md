@@ -155,6 +155,10 @@ must narrow a general `string` before passing it to `setHook` or `unsetHook`.
 User hook names start with `@`. `Server.showHooks` also reads native global
 window hooks. (#325)
 
+`TmuxEventStream.armTextMatch` and output events keep U+FEFF when tmux
+starts a notification with it. `Program.stream` also keeps that character
+at the start of the program’s output. (#543)
+
 - `TmuxEventStream.armTextMatch` registers a literal pane output match before
   input. The match can span several notifications. (#290)
 

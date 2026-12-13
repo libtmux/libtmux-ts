@@ -912,6 +912,21 @@ describe("program runs", () => {
   );
 
   testProgram(
+    "stream preserves a leading U+FEFF from the terminal",
+    async () => {
+      await withServer(async (server) => {
+        await using program = await server.spawn(["printf", "\\357\\273\\277header"], {
+          stream: true,
+        });
+        let text = "";
+        for await (const chunk of program.stream()) text += chunk;
+        expect(text).toBe("\ufeffheader");
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
     "separateStderr preserves a leading U+FEFF",
     async () => {
       await withServer(async (server) => {

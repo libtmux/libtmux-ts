@@ -260,6 +260,33 @@ describeControl("Server.watch", () => {
     });
   }, 30_000);
 
+  test("keeps U+FEFF between writes when matching pane output", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = await server.newSession({
+        shellCommand:
+          "stty -echo; printf 'ready\\n'; read -r go; printf A; read -r go; printf '\\357\\273\\277B'; exec cat",
+      });
+      const pane = session.panes.one();
+      await pane.waitForText("ready", { timeoutMs: 5_000 });
+      await using events = server.watch({ target: session.id });
+      const [first, exact, joined] = await Promise.all([
+        events.armTextMatch(pane.id, "A"),
+        events.armTextMatch(pane.id, "A\ufeffB"),
+        events.armTextMatch(pane.id, "AB"),
+      ]);
+      await pane.sendKeys("first", { literal: true });
+      await first.matched;
+      await pane.sendKeys("last", { literal: true });
+      expect(
+        await Promise.race([
+          exact.matched.then(() => "exact"),
+          joined.matched.then(() => "joined"),
+        ]),
+      ).toBe("exact");
+    });
+  }, 30_000);
+
   test("keeps matched output bytes private to each subscriber", async () => {
     await withServer(async (fixture) => {
       const server = serverFor(fixture);

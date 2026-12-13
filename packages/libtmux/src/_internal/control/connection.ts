@@ -19,7 +19,7 @@ import type { CommandTransport } from "../transport/types.js";
 import { TmuxTransportError } from "../transport/types.js";
 import { BlockTracker } from "./blocks.js";
 import { ControlChildLifecycle, type ControlChild } from "./child.js";
-import { completeUtf8Length, parseControlLine } from "./events.js";
+import { completeUtf8Length, decodeOutputPayload, parseControlLine } from "./events.js";
 import { LineFramer, MAX_CARRY_BYTES } from "./framing.js";
 import {
   createEventStream,
@@ -470,7 +470,7 @@ export class ControlConnection {
    * so decoding each notification alone turns a split character into
    * replacement bytes.
    */
-  #decodeOutput = (paneId: string, payload: Uint8Array): string => {
+  #decodeOutput = (paneId: PaneId, payload: Uint8Array): string => {
     const held = this.#partial.get(paneId);
     let bytes = payload;
     if (held !== undefined) {
@@ -485,7 +485,7 @@ export class ControlConnection {
       // Copied out, so the remainder does not retain the whole read.
       this.#partial.set(paneId, new Uint8Array(bytes.subarray(complete)));
     }
-    return new TextDecoder().decode(bytes.subarray(0, complete));
+    return decodeOutputPayload(paneId, bytes.subarray(0, complete));
   };
 
   #route(line: Uint8Array): void {

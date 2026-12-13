@@ -108,7 +108,10 @@ export function completeUtf8Length(bytes: Uint8Array): number {
 /** Decode one `%output` payload; the connection supplies a pane-aware one. */
 export type OutputDecoder = (paneId: PaneId, payload: Uint8Array) => string;
 
-const decodeWhole: OutputDecoder = (_paneId, payload) => decoder.decode(payload);
+// tmux can start a notification at any byte in the pane's output.
+const outputDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
+export const decodeOutputPayload: OutputDecoder = (_paneId, payload) =>
+  outputDecoder.decode(payload);
 
 function parsedId<Id extends string>(
   isId: (value: unknown) => value is Id,
@@ -192,7 +195,7 @@ function splitArguments(rest: string, limit: number): readonly string[] {
  */
 export function parseControlLine(
   line: Uint8Array,
-  decodeOutput: OutputDecoder = decodeWhole,
+  decodeOutput: OutputDecoder = decodeOutputPayload,
   outputBytes = false,
 ): ControlBlockBoundary | TmuxEvent | undefined {
   if (line.length === 0 || line[0] !== 0x25) return undefined;
