@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { channel } from "node:diagnostics_channel";
+import { channel, subscribe, unsubscribe } from "node:diagnostics_channel";
+import { setImmediate } from "node:timers/promises";
 import { runWithCleanup } from "../../src/_internal/test/testkit.js";
 
 describe("runWithCleanup", () => {
@@ -99,14 +100,17 @@ describe("runWithCleanup", () => {
     });
     const cleanup = new Error("secondary cleanup failure");
     const reports: unknown[] = [];
-    const cleanupChannel = channel("libtmux.test.cleanup-failure");
+    const topic = "libtmux.test.cleanup-failure";
     // The channel is global and other files publish to it concurrently, so
     // record only the reports this test caused.
     const listener = (message: unknown): void => {
       if ((message as { cleanupError?: unknown }).cleanupError === cleanup) reports.push(message);
     };
-    cleanupChannel.subscribe(listener);
+    subscribe(topic, listener);
     try {
+      // The channel must outlive a collection after a subscription by name.
+      await setImmediate();
+      if (typeof Bun !== "undefined") Bun.gc(true);
       await expect(
         runWithCleanup(
           async () => {
@@ -120,7 +124,7 @@ describe("runWithCleanup", () => {
       expect((primary as Error & { cleanupError: unknown }).cleanupError).toBe(existingCleanup);
       expect(reports).toEqual([{ cleanupError: cleanup, primary }]);
     } finally {
-      cleanupChannel.unsubscribe(listener);
+      unsubscribe(topic, listener);
     }
   });
 
