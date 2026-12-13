@@ -124,6 +124,10 @@ identity before writing. **Before:** A saved placement could select the new
 occupant of a reused index. **After:** Read a fresh window handle after moving
 or swapping windows and pass it to `session.selectWindow(window)`. (#195)
 
+- `Server.withPrivate` waits for a closing tmux server to finish foreground
+  jobs before removing its socket. A live replacement keeps its directory.
+  (#534)
+
 - `Server.withPrivate` gives a callback a fresh local socket and removes its server when the callback finishes.
   (#322)
 
