@@ -49,6 +49,10 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+Program lease tests release the caller even if a pane disappears during a
+check. The Node tests start the caller on Node with the built library.
+(#528)
+
 - `Pane.capture` can show the same screen for two jobs with different output
   and exit statuses. The pane I/O tests compare both jobs against native tmux
   on tmux 3.8 and later. (#515)
