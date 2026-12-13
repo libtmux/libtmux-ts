@@ -95,6 +95,11 @@ you whether tmux refused the launch, confirmed it or left it uncertain.
 An incomplete session listing can no longer hide a completed run's output
 and exit status. (#557)
 
+`Program.kill()` and lease expiry follow the original session or window
+through a rename. Reusing its old name no longer puts the new session or
+window at risk. After an incomplete creation reply, the client leaves any
+unidentified pane in place. (#559)
+
 `isTmuxEndpointError` identifies command and transport errors with an
 `endpointFailure` of `"absent"`, `"exited"` or `"unreachable"`.
 `isServerGone` accepts the first two. `Server.hasSession` propagates

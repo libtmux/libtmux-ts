@@ -2,7 +2,7 @@
 import { access, readFile, rm } from "node:fs/promises";
 import { constants as osConstants } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
-import type { DeliveryStatus } from "../../common.js";
+import type { DeliveryStatus, PaneId, SessionId, WindowId } from "../../common.js";
 import type { DaemonGuard } from "../../engine.js";
 import {
   isServerGone,
@@ -58,11 +58,10 @@ export interface StreamFiles {
 }
 
 /** A session of the program's own, or the window or split it added to someone else's. */
-export interface Owned {
-  readonly kind: "pane" | "session" | "window";
-  /** `=name` for a session, `@N` for a window (`$N:=name` while it is made), `%N` for a pane. */
-  readonly target: string;
-}
+export type Owned =
+  | { readonly kind: "pane"; readonly target: PaneId }
+  | { readonly kind: "session"; readonly target: SessionId }
+  | { readonly kind: "window"; readonly target: WindowId };
 
 export interface ProgramState {
   readonly runtime: RuntimeContext;
@@ -409,7 +408,7 @@ async function reaped(
 export async function stopPane(
   runtime: RuntimeContext,
   paneId: string,
-  daemon: DaemonGuard | undefined,
+  daemon: DaemonGuard,
 ): Promise<void> {
   const [dead] =
     (await readPane(runtime, paneId, ["#{pane_dead}"], { daemon }).catch(() => undefined)) ?? [];
@@ -447,7 +446,7 @@ async function endProgram(state: ProgramState): Promise<void> {
 export async function removeOwned(
   runtime: RuntimeContext,
   owned: Owned,
-  daemon: DaemonGuard | undefined,
+  daemon: DaemonGuard,
 ): Promise<void> {
   try {
     await runCommand(runtime, [`kill-${owned.kind}`, "-t", owned.target], { daemon });

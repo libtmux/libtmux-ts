@@ -329,6 +329,16 @@ What a run does not do:
 session and window. Both keep the creating daemon's identity for launch,
 lease renewal and cleanup.
 
+A program owns the session, window or split identified by tmux's creation
+reply. Cleanup uses its ID even if someone renames it. `Program.sessionName`
+records the name at launch.
+
+If a later command in the setup list fails, a complete reply still lets
+libtmux remove the resource it created. A missing or partial reply leaves
+ownership unknown. The caller sends no launch or cleanup command for it.
+An armed lease can still expire. Check a fresh snapshot for a leftover
+placeholder, especially with `orphanAfterMs: null`.
+
 If tmux restarts, check `delivery` on `TmuxServerRestartedError` before
 retrying a program that changes files.
 
@@ -497,12 +507,10 @@ bytes differently.
   `orphanAfterMs` says otherwise. The pane option `@libtmux-lease` holds a
   token, and `run-shell -b -d` queues a timer the tmux server keeps after its
   client is gone.
-- The lease is armed in the list that creates a session or window, so a caller
-  that dies before the program starts leaves nothing, and is renewed from then
-  on, however long the rest of setup takes. A window's target there is
-  `$N:=name`, so every target in the timer's commands is single-quoted: tmux
-  reads `$N` as a variable in an unquoted or double-quoted word. A split is
-  made by one command, so its lease arrives with the program.
+- The list that creates a session or window arms the first lease. tmux
+  resolves the pane and its owner's IDs when it schedules the timer. A
+  rename before the reply leaves the timer bound to those IDs. A split
+  gets its first lease in the launch list.
 - The caller renews the lease every third of its length: it queues a new timer,
   then moves the token on, so a renewal that stops between the two leaves the
   last token's timer standing. A renewal still in flight is not overtaken, so

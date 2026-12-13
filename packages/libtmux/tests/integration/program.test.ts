@@ -1452,7 +1452,7 @@ describe("program runs", () => {
       await withServer(async (server) => {
         const program = await server.spawn(["sh", "-c", "trap '' HUP TERM; sleep 30"]);
         const pid = await panePid(server, program.pane.id);
-        const owned = { kind: "session", target: `=${program.sessionName}` } as const;
+        const owned = { kind: "session", target: program.pane.session!.id } as const;
         // The token first: a timer queued with no delay fires before a later command.
         for (const [command = "", ...args] of leaseTimer(
           program.pane.id,
@@ -1511,7 +1511,7 @@ describe("program runs", () => {
         const script =
           'trap "" HUP; sleep 30 </dev/null >/dev/null 2>&1 & echo $!; i=0; while [ ! -e "$0" ] && [ $i -lt 200 ]; do sleep 0.05; i=$((i+1)); done';
         await using program = await server.spawn(["sh", "-c", script, gate], { keep: true });
-        const owned = { kind: "session", target: `=${program.sessionName}` } as const;
+        const owned = { kind: "session", target: program.pane.session!.id } as const;
         const queued = Date.now();
         // The token first: a timer queued with no delay fires before a later command.
         for (const [command = "", ...args] of leaseTimer(
@@ -1679,6 +1679,127 @@ setInterval(() => undefined, 1000);`,
       },
       40_000,
     );
+  }
+
+  testProgramSerial(
+    "the first lease follows a renamed session when the creation reply is lost",
+    async () => {
+      await Server.withPrivate(async (owner) => {
+        await owner.newSession({ name: "home" });
+        const raw = new NodeSpawnTransport();
+        const lost = new Error("creation reply lost");
+        let bystander: string | undefined;
+        const server = new Server({
+          configFile: "/dev/null",
+          socketPath: owner.socketPath!,
+          engine: {
+            async execute(request) {
+              const result = await raw.execute(request);
+              if (!request.commands.some(([name]) => name === "new-session")) return result;
+              const session = (await owner.sessions()).toArray().find((s) => s.name !== "home");
+              const name = session?.name;
+              if (session === undefined || name == null) throw new Error("missing program session");
+              await session.rename("moved");
+              bystander = (await owner.newSession({ name })).id;
+              throw lost;
+            },
+          },
+        });
+        await expect(server.spawn(["true"], { orphanAfterMs: 2000 })).rejects.toBe(lost);
+        const sessions = await eventually(
+          async () => (await owner.sessions()).toArray(),
+          (items) => !items.some((session) => session.name === "moved"),
+          deadlineMs(6_000),
+        );
+        expect(sessions.some((session) => session.id === bystander)).toBe(true);
+        expect(sessions.some((session) => session.name === "moved")).toBe(false);
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "kill follows the original session id after its name is reused",
+    async () => {
+      await withServer(async (server) => {
+        await using program = await server.spawn(["cat"]);
+        const session = program.pane.session;
+        if (session === undefined) throw new Error("missing program session");
+        await session.rename("moved");
+        const bystander = await server.newSession({ name: program.sessionName });
+        await program.kill();
+        const ids = (await server.sessions()).toArray().map((item) => item.id);
+        expect(ids).toContain(bystander.id);
+        expect(ids).not.toContain(session.id);
+      });
+    },
+    40_000,
+  );
+
+  for (const placement of ["session", "window", "split"] as const) {
+    for (const reply of ["short", "lost", "confirmed"] as const) {
+      testProgram(
+        `a ${reply} creation reply controls cleanup of a program in a ${placement}`,
+        async () => {
+          await Server.withPrivate(async (owner) => {
+            await owner.newSession({ name: "home" });
+            const raw = new NodeSpawnTransport();
+            let launches = 0;
+            const removals: string[] = [];
+            const server = new Server({
+              configFile: "/dev/null",
+              socketPath: owner.socketPath!,
+              engine: {
+                async execute(request) {
+                  for (const [name, , target] of request.commands) {
+                    if (name === "respawn-pane") launches += 1;
+                    if (name?.startsWith("kill-") && target !== undefined) removals.push(target);
+                  }
+                  const result = await raw.execute(request);
+                  if (
+                    !request.commands.some(
+                      ([name]) =>
+                        name === "new-session" || name === "split-window" || name === "new-window",
+                    )
+                  )
+                    return result;
+                  if (reply === "short") return { ...result, stdout: result.stdout.slice(0, -2) };
+                  throw new TmuxTransportError("lost connection", {
+                    delivery: "indeterminate",
+                    kind: "timeout",
+                    stdout: reply === "confirmed" ? result.stdout : new Uint8Array(),
+                  });
+                },
+              },
+            });
+            const [from] = (await server.panes()).toArray();
+            if (from === undefined) throw new Error("missing original pane");
+            const options = placement === "session" ? {} : { from, placement };
+            const attempt = async (): Promise<void> => {
+              await using program = await server.spawn(["true"], {
+                ...options,
+                orphanAfterMs: null,
+              });
+              throw new Error(`accepted an incomplete reply for ${program.pane.id}`);
+            };
+            const result = await attempt().catch((error: unknown) => error);
+            if (reply === "short") expect(result).toBeInstanceOf(LibTmuxError);
+            else expect(result).toBeInstanceOf(TmuxTransportError);
+            expect(launches).toBe(0);
+            if (reply === "confirmed") {
+              expect(removals).toHaveLength(1);
+              expect(removals[0]).toMatch(/^[%@$]\d+$/u);
+            } else {
+              expect(removals).toEqual([]);
+            }
+            const panes = (await owner.panes()).toArray();
+            expect(panes).toHaveLength(reply === "confirmed" ? 1 : 2);
+            expect(panes.map((pane) => pane.id)).toContain(from.id);
+          });
+        },
+        40_000,
+      );
+    }
   }
 
   for (const method of ["run", "spawn"] as const) {
