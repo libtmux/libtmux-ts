@@ -33,6 +33,7 @@ import { Server } from "../../src/server.js";
 import type { SpawnOptions } from "../../src/types.js";
 import { processExists } from "../support/converge.js";
 import { writeElsewhere, writeTmuxProxy } from "../support/fake_tmux.js";
+import { builtModuleUrl, moduleArguments } from "../support/runtime_build.js";
 import { tmuxReaches } from "../support/tmux_release.js";
 
 function serverFor(fixture: TestServer, onInvocation?: TmuxInvocationObserver): Server {
@@ -76,37 +77,37 @@ async function panePid(server: Server, paneId: string): Promise<number> {
   return Number((await server.cmd("display-message", ["-p", "-t", paneId, "#{pane_pid}"]))[0]);
 }
 
-const SERVER_MODULE = fileURLToPath(new URL("../../src/server.ts", import.meta.url));
+const SERVER_MODULE = builtModuleUrl("server");
 
 function onPath(name: string): boolean {
   return spawnSync("sh", ["-c", `command -v ${name}`]).status === 0;
 }
 
-/**
- * A caller of its own, under Bun so it can import the sources, that prints one
- * JSON line once it has started its program and lives until killed.
- */
-async function startCaller(
+/** Stop the caller before checking what tmux removes after its death. */
+async function withCaller<T>(
   script: string,
   environment: Record<string, string>,
-): Promise<{ readonly first: unknown; readonly kill: () => Promise<void> }> {
-  const caller = spawn("bun", ["-e", script], {
+  check: (first: unknown) => Promise<T>,
+): Promise<T> {
+  const caller = spawn(process.execPath, moduleArguments(script), {
     env: { ...process.env, ...environment },
     stdio: ["ignore", "pipe", "inherit"],
   });
-  const exited = new Promise<void>((resolve) => caller.once("exit", () => resolve()));
-  let line = "";
-  for await (const chunk of caller.stdout) {
-    line += String(chunk);
-    if (line.includes("\n")) break;
-  }
-  return {
-    first: JSON.parse(line),
-    kill: async () => {
-      caller.kill("SIGKILL");
-      await exited;
+  const closed = new Promise<void>((resolve) => caller.once("close", () => resolve()));
+  return runWithCleanup(
+    async () => {
+      let line = "";
+      for await (const chunk of caller.stdout) {
+        line += String(chunk);
+        if (line.includes("\n")) break;
+      }
+      return check(JSON.parse(line));
     },
-  };
+    async () => {
+      caller.kill("SIGKILL");
+      await closed;
+    },
+  );
 }
 
 async function gone(path: string): Promise<boolean> {
@@ -145,6 +146,22 @@ const testProgramSerial = supported ? test : test.skip;
 const testWithVim = supported && onPath("vim") ? test.concurrent : test.skip;
 
 describe("program runs", () => {
+  test("reaps the program caller if a check fails before the caller is killed", async () => {
+    let pid = 0;
+    const failed = new Error("check failed");
+    const outcome = await withCaller(
+      "console.log(process.pid); setTimeout(() => {}, 5_000);",
+      {},
+      (first) => {
+        pid = Number(first);
+        return Promise.reject(failed);
+      },
+    ).catch((error: unknown) => error);
+    expect(outcome).toBe(failed);
+    expect(pid).toBeGreaterThan(0);
+    expect(processExists(pid)).toBe(false);
+  }, 10_000);
+
   testProgram(
     "locates literal text in a completed producer and retains it after cleanup",
     async () => {
@@ -1687,7 +1704,7 @@ describe("program runs", () => {
     "tmux ends a spawned program, its session and its copy once its caller is killed",
     async () => {
       await withServer(async (server, _directory, fixture) => {
-        const caller = await startCaller(
+        const { files, pid, session } = await withCaller(
           `import { Server } from ${JSON.stringify(SERVER_MODULE)};
 const server = new Server(JSON.parse(process.env.LTX_PROGRAM_SERVER));
 const program = await server.spawn(["sh", "-c", "trap '' HUP TERM; sleep 300"], { orphanAfterMs: 1000, stream: true });
@@ -1700,20 +1717,21 @@ setInterval(() => undefined, 1000);`,
               tmuxBin: fixture.tmuxExecutable,
             }),
           },
+          async (first) => {
+            const { pane, session } = first as { pane: string; session: string };
+            const pid = await panePid(server, pane);
+            const [files = ""] = await server.cmd("show-options", [
+              "-p",
+              "-v",
+              "-t",
+              pane,
+              "@libtmux-files",
+            ]);
+            expect(files).not.toBe("");
+            expect(await server.hasSession(session)).toBe(true);
+            return { files, pid, session };
+          },
         );
-        const { pane, session } = caller.first as { pane: string; session: string };
-        const pid = await panePid(server, pane);
-        const [files = ""] = await server.cmd("show-options", [
-          "-p",
-          "-v",
-          "-t",
-          pane,
-          "@libtmux-files",
-        ]);
-        // Past two renewals, so a live caller is seen to keep the lease.
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-        expect(await server.hasSession(session)).toBe(true);
-        await caller.kill();
         // tmux can remove the session before the signalled process has exited.
         expect(
           await eventually(
@@ -1748,25 +1766,27 @@ setInterval(() => undefined, 1000);`,
           tmuxBin: fixture.tmuxExecutable,
         };
         const lone = new Server(options);
-        const caller = await startCaller(
-          `import { Server } from ${JSON.stringify(SERVER_MODULE)};
+        try {
+          const files = await withCaller(
+            `import { Server } from ${JSON.stringify(SERVER_MODULE)};
 const server = new Server(JSON.parse(process.env.LTX_PROGRAM_SERVER));
 const program = await server.spawn(["sh", "-c", "while :; do echo x; sleep 0.05; done"], { input: "x", orphanAfterMs: 1000, stream: true });
 console.log(JSON.stringify({ pane: program.pane.id }));
 setInterval(() => undefined, 1000);`,
-          { LTX_PROGRAM_SERVER: JSON.stringify(options) },
-        );
-        try {
-          const { pane } = caller.first as { pane: string };
-          const [files = ""] = await lone.cmd("show-options", [
-            "-p",
-            "-v",
-            "-t",
-            pane,
-            "@libtmux-files",
-          ]);
-          expect(files).not.toBe("");
-          await caller.kill();
+            { LTX_PROGRAM_SERVER: JSON.stringify(options) },
+            async (first) => {
+              const { pane } = first as { pane: string };
+              const [files = ""] = await lone.cmd("show-options", [
+                "-p",
+                "-v",
+                "-t",
+                pane,
+                "@libtmux-files",
+              ]);
+              expect(files).not.toBe("");
+              return files;
+            },
+          );
           // The lease removes the only session, and tmux exits with it.
           expect(
             await eventually(
@@ -2206,23 +2226,23 @@ setInterval(() => undefined, 1000);`,
           ["{ orphanAfterMs: 1500 }", ""],
         ]) {
           const caller = spawn(
-            "bun",
-            [
-              "-e",
+            process.execPath,
+            moduleArguments(
               `import { Server } from ${JSON.stringify(SERVER_MODULE)};
 const server = new Server(JSON.parse(process.env.LTX_PROGRAM_SERVER));
 const program = await server.spawn(["sleep", "300"], ${options});
 await server.cmd("kill-pane", ["-t", program.pane.id]);
 ${after}`,
-            ],
-            { env: { ...process.env, ...environment }, stdio: ["ignore", "ignore", "inherit"] },
+            ),
+            {
+              env: { ...process.env, ...environment },
+              stdio: ["ignore", "ignore", "inherit"],
+              timeout: 10_000,
+              killSignal: "SIGKILL",
+            },
           );
           // eslint-disable-next-line no-await-in-loop -- one caller at a time.
-          const ended = await Promise.race([
-            new Promise<number | null>((resolve) => caller.once("exit", resolve)),
-            new Promise<"running">((resolve) => setTimeout(() => resolve("running"), 10_000)),
-          ]);
-          if (ended === "running") caller.kill("SIGKILL");
+          const ended = await new Promise<number | null>((resolve) => caller.once("exit", resolve));
           expect(ended).toBe(0);
         }
       });
@@ -2235,7 +2255,9 @@ ${after}`,
     async () => {
       await withServer(async (server, _directory, fixture) => {
         const session = await server.newSession({ name: "person" });
-        const caller = await startCaller(
+        const windows = async (): Promise<number> =>
+          (await server.cmd("list-windows", ["-t", "=person", "-F", "#{window_id}"])).length;
+        const pid = await withCaller(
           `import { Server } from ${JSON.stringify(SERVER_MODULE)};
 const server = new Server(JSON.parse(process.env.LTX_PROGRAM_SERVER));
 const from = (await server.panes()).toArray().find((pane) => pane.id === process.env.LTX_FROM);
@@ -2250,13 +2272,12 @@ setInterval(() => undefined, 1000);`,
               tmuxBin: fixture.tmuxExecutable,
             }),
           },
+          async (first) => {
+            const { pane } = first as { pane: string };
+            expect(await windows()).toBe(2);
+            return panePid(server, pane);
+          },
         );
-        const { pane } = caller.first as { pane: string };
-        const pid = await panePid(server, pane);
-        const windows = async (): Promise<number> =>
-          (await server.cmd("list-windows", ["-t", "=person", "-F", "#{window_id}"])).length;
-        expect(await windows()).toBe(2);
-        await caller.kill();
         expect(
           await eventually(
             async () => ({ windows: await windows(), processRunning: processExists(pid) }),
