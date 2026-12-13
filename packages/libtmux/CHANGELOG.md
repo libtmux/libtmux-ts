@@ -50,6 +50,9 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+The guide shows how to count panes and clients on a private server and
+check whether tmux reports a pane's output generation. (#555)
+
 - `findOrCreatePane` checks up to 64 panes per tmux invocation on tmux 3.8
   and later for option names up to 128 bytes. Longer names and older releases
   keep one read per pane. (#514)
