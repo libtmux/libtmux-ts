@@ -134,6 +134,9 @@ reports availability on the connected daemon. (#331)
 a row between fields. Every session, window, pane and client in the result
 comes from the same attempt. (#463)
 
+`Server.spawn()` now reads the snapshot once more if tmux cuts the daemon
+identity short after launch. The program starts only once. (#589)
+
 `Server.capabilities()` reports the reached daemon’s identity, library
 features and workarounds. `Server.snapshot()` returns the same decisions from
 the commands used for that snapshot. (#225)

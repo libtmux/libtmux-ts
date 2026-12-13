@@ -114,18 +114,28 @@ function splitIdentityFrame(bytes: Uint8Array): {
   readonly listings: Uint8Array;
 } {
   const newline = bytes.indexOf(0x0a);
-  if (newline < 0) throw new FormatProtocolError("daemon identity frame is incomplete");
   let frame: string;
   try {
-    frame = new TextDecoder("utf-8", { fatal: true }).decode(bytes.slice(0, newline));
+    frame = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+      newline < 0 ? bytes : bytes.subarray(0, newline),
+    );
   } catch (error) {
     throw new FormatProtocolError("daemon identity frame is not UTF-8", { cause: error });
   }
-  const match = /^ltxI(?<pid>[1-9]\d*);(?<startTime>\d+)$/u.exec(frame);
+  const match = /^ltxI(?<pid>[1-9]\d*)(?:;(?<startTime>\d*))?$/u.exec(frame);
+  if (newline < 0) {
+    // A cut pipe can end anywhere in the identity. Reject unrelated bytes.
+    throw new FormatProtocolError("daemon identity frame is incomplete", {
+      incompleteRow: "ltxI".startsWith(frame) || match !== null,
+    });
+  }
   const pid = match?.groups?.["pid"];
   const start_time = match?.groups?.["startTime"];
-  if (pid === undefined || start_time === undefined) {
-    throw new FormatProtocolError("daemon identity frame is invalid");
+  if (pid === undefined || !start_time) {
+    // tmux can stop before either expansion and still write the newline.
+    throw new FormatProtocolError("daemon identity frame is invalid", {
+      incompleteRow: frame === "ltxI" || start_time === "",
+    });
   }
   return {
     daemon: Object.freeze({ pid, start_time }),
@@ -180,23 +190,24 @@ export async function executeGuardedListGroup(
     prepared[0]?.listing.listCommand === "list-sessions";
   if (failure !== undefined && !expectedEmptyFailure) throw failure;
 
-  const captured = splitIdentityFrame(result.stdout);
+  let captured;
+  try {
+    captured = splitIdentityFrame(result.stdout);
+  } catch (error) {
+    throw failure ?? error;
+  }
+  // Only a complete identity with no listing bytes proves the leading
+  // list-sessions found no rows before tmux reported "no current target".
+  if (failure !== undefined && captured.listings.length !== 0) throw failure;
+
   const sections = demultiplexGuardedOutput(
     prepared.map(({ request }) => request),
     captured.listings,
   );
-  const decoded = Object.freeze({
+  return Object.freeze({
     daemon: captured.daemon,
     listings: Object.freeze(
       prepared.map(({ codec, request }, index) => codec.decode(request, sections[index]!)),
     ),
   });
-  if (failure === undefined) return decoded;
-
-  // `list-sessions` ran earlier in this queue, so its empty section plus this
-  // exact tmux diagnostic proves no target-scoped row can exist.
-  if (decoded.listings.every((rows) => rows.length === 0)) {
-    return decoded;
-  }
-  throw failure;
 }

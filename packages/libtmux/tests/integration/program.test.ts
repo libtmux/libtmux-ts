@@ -13,6 +13,7 @@ import {
   TestServer,
   makeTestDirectory,
 } from "../../src/_internal/test/testkit.js";
+import { NodeSpawnTransport } from "../../src/_internal/transport/node_spawn_transport.js";
 import {
   LibTmuxError,
   ObjectNotFoundError,
@@ -318,6 +319,39 @@ describe("program runs", () => {
       });
     },
     60_000,
+  );
+
+  testProgram(
+    "spawn repeats a missing identity read without starting the program twice",
+    async () => {
+      await withServer(async (owner, directory, fixture) => {
+        const raw = new NodeSpawnTransport();
+        let captures = 0;
+        const server = new Server({
+          environment: fixture.controllerEnvironment,
+          socketPath: fixture.socketPath,
+          tmuxBin: fixture.tmuxExecutable,
+          engine: {
+            async execute(request) {
+              const result = await raw.execute(request);
+              if (!request.commands.some(([name]) => name === "list-sessions")) return result;
+              captures++;
+              return captures === 1 ? { ...result, stdout: new Uint8Array() } : result;
+            },
+          },
+        });
+        const file = join(directory, "starts");
+        {
+          await using program = await server.spawn(["sh", "-c", 'printf x >> "$1"', "sh", file]);
+          expect((await program.wait({ timeoutMs: 10_000 })).exitCode).toBe(0);
+          expect(program.pane.session?.name).toBe(program.sessionName);
+        }
+        expect(captures).toBe(2);
+        expect(await readFile(file, "utf8")).toBe("x");
+        expect(await programSessions(owner)).toBe(0);
+      });
+    },
+    40_000,
   );
 
   testWithVim(
