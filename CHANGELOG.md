@@ -49,6 +49,9 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+Contributor installs use Node 22.20.7 types across the workspace. The
+package check catches a conflicting version in the root override. (#469)
+
 `examples/mcp-agent` reports the tool name and the server’s explanation
 when a call fails. A command with a nonzero exit status still returns
 its output and status. (#495)
