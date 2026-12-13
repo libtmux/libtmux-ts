@@ -18,6 +18,7 @@ import type {
 import type { GraphCapture } from "../graph/model.js";
 import type { RuntimeContext } from "../runtime/context.js";
 import { capabilitySince, hasCapability } from "../support/capabilities.js";
+import { serverUpgradeRemedy } from "../support/versions.js";
 import { timerDuration } from "../timing.js";
 import { quoteCommand } from "../transport/lexer.js";
 import { uniqueUnknownCommand } from "../transport/refusal.js";
@@ -241,7 +242,7 @@ export async function capturePaneRows(
     throw new VersionTooLowError({
       criteriaName: "capture history-entry times",
       delivery: "not_started",
-      remedy: `Upgrade tmux to ${since} or newer and restart the server`,
+      remedy: serverUpgradeRemedy(since),
       serverVersion: tmuxVersion.raw,
       since,
     });

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { makeTestDirectory } from "../../src/_internal/test/testkit.js";
 import { VersionTooLowError } from "../../src/errors.js";
 import { Server } from "../../src/server.js";
-import { testControl } from "../support/tmux_release.js";
+import { testControl, tmuxReaches } from "../support/tmux_release.js";
 
 /**
  * The supported client is `tmux` on PATH. A daemon below the floor is started
@@ -163,7 +163,13 @@ describe("a daemon below the core floor", () => {
       tmuxBin: rejected!,
     });
 
-    await expect(server.newSession({ name: "effect" })).rejects.toBeInstanceOf(VersionTooLowError);
+    const first = server.newSession({ name: "effect" });
+    await expect(first).rejects.toBeInstanceOf(VersionTooLowError);
+    await expect(first).rejects.toMatchObject({
+      delivery: "not_started",
+      reason: expect.not.stringContaining("this server"),
+      remedy: "Start or restart the server with tmux 3.3a or newer",
+    });
     await expect(server.cmd("start-server", [], { target: null })).rejects.toBeInstanceOf(
       VersionTooLowError,
     );
@@ -177,6 +183,16 @@ describe("version check", () => {
     const server = new Server({ environment: env, socketPath: socket, configFile: "/dev/null" });
     const cold = await server.probeVersion();
     expect(cold.source).toBe("executable");
+    if (!tmuxReaches("3.8")) {
+      const run = server.run(["true"]);
+      await expect(run).rejects.toBeInstanceOf(VersionTooLowError);
+      await expect(run).rejects.toMatchObject({
+        delivery: "not_started",
+        remedy: "Start or restart the server with tmux 3.8 or newer",
+        serverVersion: cold.version.raw,
+        since: "3.8",
+      });
+    }
     await expect(server.version()).rejects.toThrow("cannot reach tmux");
     expect(existsSync(socket)).toBe(false);
 

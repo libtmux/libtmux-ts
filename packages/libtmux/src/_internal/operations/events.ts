@@ -19,6 +19,7 @@ import type {
 import type { RuntimeContext } from "../runtime/context.js";
 import { isPaneId, isSessionId, isWindowId } from "../runtime/ids.js";
 import { capabilitySince, hasCapability } from "../support/capabilities.js";
+import { serverUpgradeRemedy } from "../support/versions.js";
 import { quoteCommand } from "../transport/lexer.js";
 import { uniqueUnknownCommand } from "../transport/refusal.js";
 import { literalFormat, runCommand, runCommands, runCommandsResult } from "./command.js";
@@ -42,7 +43,7 @@ export async function requireEventCapability(
   throw new VersionTooLowError({
     criteriaName: name,
     delivery: "not_started",
-    remedy: `Upgrade tmux to ${since} or newer and restart the server`,
+    remedy: serverUpgradeRemedy(since),
     serverVersion: tmuxVersion.raw,
     since,
   });

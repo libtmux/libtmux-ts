@@ -31,13 +31,11 @@ async function call(name: string): Promise<{ isError: boolean; text: string }> {
 test("a tmux below the minimum is a result that names the remedy", async () => {
   const refused = await call("list_sessions");
   expect(refused.isError).toBe(true);
-  expect(refused.text).toContain("libtmux needs tmux 3.3a; this server is 3.2a");
-  expect(refused.text).toContain(
-    "Upgrade tmux and restart the server, or pin the previous libtmux release",
-  );
+  expect(refused.text).toContain("libtmux needs tmux 3.3a or newer. The reported version is 3.2a");
   expect(refused.text).toContain("report it");
+  expect(refused.text).not.toContain("pin the previous");
   // The reason stands without the remedy, which the hint carries once.
-  expect(refused.text.split("Upgrade tmux and restart the server").length).toBe(2);
+  expect(refused.text.split("Start or restart the server with tmux 3.3a or newer")).toHaveLength(2);
 });
 
 test("the instructions name the minimum the library enforces", () => {

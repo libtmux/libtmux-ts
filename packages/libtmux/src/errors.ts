@@ -425,17 +425,17 @@ export class TmuxObjectNotFoundError extends ObjectNotFoundError {
  * has this".
  *
  * Every command refused for the minimum tmux release carries `delivery` of
- * `not_started` and a `remedy`: upgrade tmux and restart the server, or pin
- * the previous libtmux release.
+ * `not_started`. Its `remedy` names the tmux version needed to start or
+ * restart the server.
  */
 export class VersionTooLowError extends LibTmuxError {
   static override readonly code: LibTmuxErrorCode = "VersionTooLowError";
 
   /** The criteria key the caller wrote, when this came from a query. */
   readonly criteriaName?: string;
-  /** The tmux that answered, when this came from a query. */
+  /** The version reported by the daemon, executable or caller. */
   readonly serverVersion?: string;
-  /** The first tmux that has the field, when this came from a query. */
+  /** The first supported tmux release for the operation or field. */
   readonly since?: string;
   /** `not_started` when tmux was refused before the operation could run. */
   readonly delivery?: DeliveryStatus;
@@ -444,7 +444,7 @@ export class VersionTooLowError extends LibTmuxError {
   /** What was refused, without the remedy: the message up to where `remedy` begins. */
   readonly reason: string;
   /**
-   * `false` when the server's report names no release libtmux can place, such
+   * `false` when the version report names no release libtmux can place, such
    * as `master`, rather than one below the minimum.
    */
   readonly recognized: boolean;
@@ -462,8 +462,8 @@ export class VersionTooLowError extends LibTmuxError {
       options === undefined
         ? ""
         : options.recognized === false
-          ? `${options.criteriaName} needs tmux ${options.since} or newer; this server reports "${options.serverVersion}", an unrecognized version, which is refused`
-          : `${options.criteriaName} needs tmux ${options.since}; this server is ${options.serverVersion}`;
+          ? `${options.criteriaName} needs tmux ${options.since} or newer. The reported version "${options.serverVersion}" is unrecognized`
+          : `${options.criteriaName} needs tmux ${options.since} or newer. The reported version is ${options.serverVersion}`;
     super(options?.remedy === undefined ? reason : `${reason}. ${options.remedy}`);
     this.reason = reason;
     this.recognized = options?.recognized !== false;
