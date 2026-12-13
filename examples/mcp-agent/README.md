@@ -47,14 +47,19 @@ directly, which is what the MCP server is built on.
 
 ## Score a tournament over stdio
 
-Live watches require tmux 3.7 or newer. From the repository root after
-`bun install`:
+Live watches require tmux 3.7 or newer. From the repository root, run the
+example after installing the workspace.
 
 ```console
 $ bun examples/mcp-agent/tournament.ts
 ```
 
-```text
+To play outside the checkout, copy [tournament.ts](tournament.ts) into a Bun
+project with `libtmux`, `@libtmux/mcp` and `@modelcontextprotocol/sdk`
+installed.
+
+```console
+$ bun tournament.ts
 Owls 2–0 Bears
 Foxes 0–0 Bears
 Foxes 0–1 Owls

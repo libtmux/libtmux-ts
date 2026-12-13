@@ -1,4 +1,5 @@
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -68,11 +69,7 @@ export async function connectTournament(
   const client = new Client({ name: "tournament", version: "0.0.0" });
   const transport = new stdio.StdioClientTransport({
     command: process.execPath,
-    args: [
-      fileURLToPath(
-        new URL("../../packages/mcp/src/server.ts", import.meta.url),
-      ),
-    ],
+    args: [fileURLToPath(import.meta.resolve("@libtmux/mcp"))],
     env: {
       ...env,
       LIBTMUX_SOCKET_PATH: socketPath,
@@ -414,13 +411,12 @@ export async function playTournament(client: Client, teamCount: 3 | 8) {
   };
 }
 
-async function main(): Promise<void> {
+async function main(server: Server): Promise<void> {
+  const { socketPath } = server;
+  if (!socketPath) throw new Error("The tournament needs a private socket");
   const teamCount = Bun.argv.includes("--eight") ? 8 : 3;
-  const directory = await mkdtemp("/tmp/ltx-tournament-");
-  const socketPath = join(directory, "s");
+  const directory = await mkdtemp(join(tmpdir(), "ltx-tournament-"));
   const configFile = join(directory, "tmux.conf");
-  const tmuxBin = process.env.LIBTMUX_TMUX_BIN ?? "tmux";
-  const server = new Server({ socketPath, tmuxBin });
   try {
     await writeFile(
       configFile,
@@ -463,9 +459,12 @@ async function main(): Promise<void> {
       await client.close();
     }
   } finally {
-    if ((await readdir(directory)).includes("s")) await server.kill();
     await rm(directory, { force: true, recursive: true });
   }
 }
 
-if (import.meta.main) await main();
+if (import.meta.main) {
+  await Server.withPrivate(main, {
+    tmuxBin: process.env.LIBTMUX_TMUX_BIN ?? "tmux",
+  });
+}

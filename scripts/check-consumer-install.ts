@@ -1,11 +1,17 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { enterSandbox, resolveNode22 } from "../packages/libtmux/src/_internal/test/testkit.js";
+import {
+  enterSandbox,
+  resolveNode22,
+  runWithCleanup,
+} from "../packages/libtmux/src/_internal/test/testkit.js";
+import { Server } from "../packages/libtmux/src/server.js";
 import { runBoundedCommand } from "./bounded_process/bounded_process.js";
 import { npmPack } from "./npm_pack/npm_pack.js";
+import { fences, steps } from "./readme_blocks.js";
 
 interface Manifest {
   readonly dependencies?: Readonly<Record<string, unknown>>;
@@ -62,10 +68,11 @@ async function run(
   command: readonly string[],
   cwd: string,
   timeoutMilliseconds: number,
+  environment: Readonly<Record<string, string>> = {},
 ): Promise<string> {
   const result = await runBoundedCommand(command, {
     cwd,
-    env: { ...process.env, NPM_CONFIG_AUDIT: "false", NPM_CONFIG_FUND: "false" },
+    env: { ...process.env, ...environment, NPM_CONFIG_AUDIT: "false", NPM_CONFIG_FUND: "false" },
     maxOutputBytes: MAX_COMMAND_OUTPUT_BYTES,
     timeoutMilliseconds,
   });
@@ -137,6 +144,46 @@ async function probeMcpBinary(project: string, node: string): Promise<void> {
   if (initialized?.result?.capabilities?.tasks !== undefined) {
     fail(`installed ${binary} advertised experimental task support\n${output}${stderr}`);
   }
+}
+
+/** Run the documented stdio client with only the installed packages in reach. */
+async function probeTournament(project: string): Promise<void> {
+  await Server.withPrivate(async (borrowed) => {
+    const sentinel = await borrowed.newSession({ name: "tournament", shellCommand: "cat" });
+    if (!(await borrowed.versionAtLeast("3.7"))) return;
+
+    const example = join(repositoryRoot, "examples", "mcp-agent");
+    const guide = await readFile(join(example, "README.md"), "utf8");
+    const expected = fences(guide)
+      .filter(({ language }) => language === "console")
+      .flatMap(steps)
+      .find(({ command }) => command === "bun tournament.ts");
+    if (!expected?.output.length) fail("The MCP guide needs the tournament command and standings");
+    await copyFile(join(example, "tournament.ts"), join(project, "tournament.ts"));
+    const directory = await mkdtemp(join(sandbox.root, "ltx-teams-"));
+    const environment = { LIBTMUX_SOCKET_PATH: borrowed.socketPath!, TMPDIR: directory };
+    const play = async () => {
+      const output = await run(
+        [process.execPath, "tournament.ts"],
+        project,
+        RUNTIME_TIMEOUT_MILLISECONDS,
+        environment,
+      );
+      if (output.trimEnd() !== expected.output.join("\n")) {
+        fail(
+          `The installed tournament printed ${JSON.stringify(output)} instead of the guide output`,
+        );
+      }
+    };
+    const runs = await Promise.allSettled([play(), play()]);
+    for (const result of runs) {
+      if (result.status === "rejected") throw result.reason;
+    }
+    const current = (await borrowed.snapshot()).sessions.one();
+    if (current.id !== sentinel.id || current.name !== sentinel.name)
+      fail("The tournament changed a borrowed session");
+    await rmdir(directory);
+  });
 }
 
 function consumerFor(name: string): Consumer {
@@ -259,7 +306,7 @@ if (declaredLibraryVersion !== libraryManifest.version) {
 const sandbox = await enterSandbox();
 const project = await mkdtemp(join(tmpdir(), "ltx-consumer-install-"));
 
-try {
+async function checkConsumer(): Promise<void> {
   await run(["bun", "run", "build"], libraryRoot, COMMAND_TIMEOUT_MILLISECONDS);
   const artifacts = join(project, "artifacts");
   const { tarballPath: libraryTarball } = await npmPack(libraryRoot, artifacts);
@@ -268,8 +315,16 @@ try {
     join(project, "package.json"),
     `${JSON.stringify({ name: "ltx-consumer-install", private: true, type: "module", version: "0.0.0" })}\n`,
   );
+  const dependencies: string[] = [];
+  if (targetManifest.name === "@libtmux/mcp") {
+    const example = join(repositoryRoot, "examples/mcp-agent/package.json");
+    const manifest = JSON.parse(await readFile(example, "utf8")) as Manifest;
+    const sdk = manifest.dependencies?.["@modelcontextprotocol/sdk"];
+    if (typeof sdk !== "string") fail("The tournament must declare its MCP SDK dependency");
+    dependencies.push(`@modelcontextprotocol/sdk@${sdk}`);
+  }
   await run(
-    ["npm", "install", "--no-save", libraryTarball, targetTarball],
+    ["npm", "install", "--no-save", libraryTarball, targetTarball, ...dependencies],
     project,
     INSTALL_TIMEOUT_MILLISECONDS,
   );
@@ -307,9 +362,14 @@ try {
   const node = await resolveNode22();
   await run([node, "node.mjs"], project, RUNTIME_TIMEOUT_MILLISECONDS);
   await run(["bun", "bun.mjs"], project, RUNTIME_TIMEOUT_MILLISECONDS);
-  if (targetManifest.name === "@libtmux/mcp") await probeMcpBinary(project, node);
-  // A server the probes left behind fails the check, whatever they printed.
-  await sandbox.release();
+  if (targetManifest.name === "@libtmux/mcp") {
+    await probeMcpBinary(project, node);
+    await probeTournament(project);
+  }
+}
+
+try {
+  await runWithCleanup(checkConsumer, sandbox.release);
   process.stdout.write(
     `${JSON.stringify({
       installed: `${targetManifest.name}@${targetManifest.version}`,
