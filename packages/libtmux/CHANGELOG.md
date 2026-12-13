@@ -49,6 +49,9 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+When `tmux -V` returns an empty reply before a server starts, `libtmux` checks
+the configured executable once more within the original deadline. (#601)
+
 Closing the reader from `Server.watch`, `ConnectedServer.subscribe`,
 `Program.stream` or `Program.streamBytes` interrupts a pending read, even
 on a silent pane. Other subscribers and the running program stay open.
