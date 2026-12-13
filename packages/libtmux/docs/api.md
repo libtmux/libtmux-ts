@@ -2251,7 +2251,9 @@ to read the session again after a change.
 [`Session.showOptions`](#sessionshowoptions) lists settings on this session.
 [`Session.showResolvedOptions`](#sessionshowresolvedoptions) includes inherited settings.
 
-[`server`](#sessionserver) · [`windows`](#sessionwindows) · [`panes`](#sessionpanes) · [`showOptions`](#sessionshowoptions) · [`showResolvedOptions`](#sessionshowresolvedoptions) · [`setOption`](#sessionsetoption) · [`unsetOption`](#sessionunsetoption) · [`showHooks`](#sessionshowhooks) · [`setHook`](#sessionsethook) · [`unsetHook`](#sessionunsethook) · [`showEnvironment`](#sessionshowenvironment) · [`getEnvironment`](#sessiongetenvironment) · [`setEnvironment`](#sessionsetenvironment) · [`unsetEnvironment`](#sessionunsetenvironment) · [`removeEnvironment`](#sessionremoveenvironment) · [`activeWindow`](#sessionactivewindow) · [`activePane`](#sessionactivepane) · [`newWindow`](#sessionnewwindow) · [`plan`](#sessionplan) · [`kill`](#sessionkill) · [`refreshed`](#sessionrefreshed) · [`rename`](#sessionrename) · [`selectWindow`](#sessionselectwindow) · [`fromEnv`](#sessionfromenv) · [`detach`](#sessiondetach) · [`cmd`](#sessioncmd) · [`sameTmuxIdAs`](#sessionsametmuxidas)
+[Snapshot fields](#session-fields)
+
+[`server`](#sessionserver) · [`windows`](#sessionwindows) · [`panes`](#sessionpanes) · [`showOptions`](#sessionshowoptions) · [`showResolvedOptions`](#sessionshowresolvedoptions) · [`setOption`](#sessionsetoption) · [`unsetOption`](#sessionunsetoption) · [`showHooks`](#sessionshowhooks) · [`setHook`](#sessionsethook) · [`unsetHook`](#sessionunsethook) · [`showEnvironment`](#sessionshowenvironment) · [`getEnvironment`](#sessiongetenvironment) · [`setEnvironment`](#sessionsetenvironment) · [`unsetEnvironment`](#sessionunsetenvironment) · [`removeEnvironment`](#sessionremoveenvironment) · [`activeWindow`](#sessionactivewindow) · [`activePane`](#sessionactivepane) · [`newWindow`](#sessionnewwindow) · [`plan`](#sessionplan) · [`kill`](#sessionkill) · [`refreshed`](#sessionrefreshed) · [`rename`](#sessionrename) · [`selectWindow`](#sessionselectwindow) · [`fromEnv`](#sessionfromenv) · [`detach`](#sessiondetach) · [`cmd`](#sessioncmd) · [`sameTmuxIdAs`](#sessionsametmuxidas) · [`format`](#sessionformat)
 
 ### Properties
 
@@ -2339,6 +2341,18 @@ const [editor, logs] = await server.batch([
   session.plan.newWindow({ index: 3, name: "editor" }),
   session.plan.newWindow({ index: 4, name: "logs" }),
 ]);
+```
+
+#### `Session.format`
+
+```ts
+declare readonly format: RowWithIdentities<"session_id">
+```
+
+Raw tmux values from this snapshot, keyed by format name.
+
+```ts
+session.format.session_id;
 ```
 
 ### Methods
@@ -2676,6 +2690,51 @@ Sessions on unrelated servers routinely share an id; this says so, and
 session.sameTmuxIdAs(await session.refreshed()); // true
 ```
 
+### Session fields
+
+These values come from the same snapshot. The last column gives the
+first supported tmux version with the field.
+
+| Read | tmux format | Value | From |
+| --- | --- | --- | --- |
+| `session.activeWindowIndex` | `#{active_window_index}` | `SafeInteger` or `null` | 3.3a |
+| `session.active` | `#{session_active}` | `boolean` or `null` | 3.6 |
+| `session.activityFlag` | `#{session_activity_flag}` | `boolean` or `null` | 3.6 |
+| `session.activity` | `#{session_activity}` | `Date` or `null` | 3.3a |
+| `session.alert` | `#{session_alert}` | `string` or `null` | 3.6 |
+| `session.alerts` | `#{session_alerts}` | `string` or `null` | 3.3a |
+| `session.attachedList` | `#{session_attached_list}` | `string` or `null` | 3.3a |
+| `session.attached` | `#{session_attached}` | `SafeInteger` or `null` | 3.3a |
+| `session.bellFlag` | `#{session_bell_flag}` | `boolean` or `null` | 3.6 |
+| `session.configFiles` | `#{config_files}` | `string` or `null` | 3.3a |
+| `session.created` | `#{session_created}` | `Date` or `null` | 3.3a |
+| `session.groupAttachedList` | `#{session_group_attached_list}` | `string` or `null` | 3.3a |
+| `session.groupAttached` | `#{session_group_attached}` | `SafeInteger` or `null` | 3.3a |
+| `session.groupList` | `#{session_group_list}` | `string` or `null` | 3.3a |
+| `session.groupManyAttached` | `#{session_group_many_attached}` | `boolean` or `null` | 3.3a |
+| `session.groupSize` | `#{session_group_size}` | `SafeInteger` or `null` | 3.3a |
+| `session.group` | `#{session_group}` | `string` or `null` | 3.3a |
+| `session.grouped` | `#{session_grouped}` | `boolean` or `null` | 3.3a |
+| `session.id` | `#{session_id}` | `SessionId` | 3.3a |
+| `session.lastAttached` | `#{session_last_attached}` | `Date` or `null` | 3.3a |
+| `session.lastWindowIndex` | `#{last_window_index}` | `SafeInteger` or `null` | 3.3a |
+| `session.line` | `#{line}` | `SafeInteger` or `null` | 3.3a |
+| `session.manyAttached` | `#{session_many_attached}` | `boolean` or `null` | 3.3a |
+| `session.marked` | `#{session_marked}` | `boolean` or `null` | 3.3a |
+| `session.name` | `#{session_name}` | `string` or `null` | 3.3a |
+| `session.nextSessionId` | `#{next_session_id}` | `SessionId` or `null` | 3.3a |
+| `session.path` | `#{session_path}` | `string` or `null` | 3.3a |
+| `session.pid` | `#{pid}` | `SafeInteger` or `null` | 3.3a |
+| `session.sessionFormat` | `#{session_format}` | `boolean` or `null` | 3.3a |
+| `session.sessionWindows` | `#{session_windows}` | `SafeInteger` or `null` | 3.3a |
+| `session.silenceFlag` | `#{session_silence_flag}` | `boolean` or `null` | 3.6 |
+| `session.socketPath` | `#{socket_path}` | `string` or `null` | 3.3a |
+| `session.stack` | `#{session_stack}` | `string` or `null` | 3.3a |
+| `session.startTime` | `#{start_time}` | `Date` or `null` | 3.3a |
+| `session.uid` | `#{uid}` | `SafeInteger` or `null` | 3.3a |
+| `session.user` | `#{user}` | `string` or `null` | 3.3a |
+| `session.version` | `#{version}` | `string` or `null` | 3.3a |
+
 ## Window
 
 A window at one placement in a session.
@@ -2688,7 +2747,9 @@ All placements of the same window share its panes.
 [`Window.refreshed`](#windowrefreshed) looks up this placement again. If it moved,
 use [`Server.windows`](#serverwindows) to find its new location.
 
-[`server`](#windowserver) · [`panes`](#windowpanes) · [`session`](#windowsession) · [`activePane`](#windowactivepane) · [`linkedSessions`](#windowlinkedsessions) · [`showHooks`](#windowshowhooks) · [`setHook`](#windowsethook) · [`unsetHook`](#windowunsethook) · [`showOptions`](#windowshowoptions) · [`showResolvedOptions`](#windowshowresolvedoptions) · [`setOption`](#windowsetoption) · [`unsetOption`](#windowunsetoption) · [`split`](#windowsplit) · [`plan`](#windowplan) · [`nextLayout`](#windownextlayout) · [`previousLayout`](#windowpreviouslayout) · [`rotate`](#windowrotate) · [`resize`](#windowresize) · [`respawn`](#windowrespawn) · [`unzoom`](#windowunzoom) · [`kill`](#windowkill) · [`rename`](#windowrename) · [`move`](#windowmove) · [`link`](#windowlink) · [`unlink`](#windowunlink) · [`removePlacement`](#windowremoveplacement) · [`swapWith`](#windowswapwith) · [`selectLayout`](#windowselectlayout) · [`select`](#windowselect) · [`refreshed`](#windowrefreshed) · [`cmd`](#windowcmd) · [`sameTmuxIdAs`](#windowsametmuxidas)
+[Snapshot fields](#window-fields)
+
+[`server`](#windowserver) · [`panes`](#windowpanes) · [`session`](#windowsession) · [`activePane`](#windowactivepane) · [`linkedSessions`](#windowlinkedsessions) · [`showHooks`](#windowshowhooks) · [`setHook`](#windowsethook) · [`unsetHook`](#windowunsethook) · [`showOptions`](#windowshowoptions) · [`showResolvedOptions`](#windowshowresolvedoptions) · [`setOption`](#windowsetoption) · [`unsetOption`](#windowunsetoption) · [`split`](#windowsplit) · [`plan`](#windowplan) · [`nextLayout`](#windownextlayout) · [`previousLayout`](#windowpreviouslayout) · [`rotate`](#windowrotate) · [`resize`](#windowresize) · [`respawn`](#windowrespawn) · [`unzoom`](#windowunzoom) · [`kill`](#windowkill) · [`rename`](#windowrename) · [`move`](#windowmove) · [`link`](#windowlink) · [`unlink`](#windowunlink) · [`removePlacement`](#windowremoveplacement) · [`swapWith`](#windowswapwith) · [`selectLayout`](#windowselectlayout) · [`select`](#windowselect) · [`refreshed`](#windowrefreshed) · [`cmd`](#windowcmd) · [`sameTmuxIdAs`](#windowsametmuxidas) · [`format`](#windowformat)
 
 ### Properties
 
@@ -2771,6 +2832,20 @@ for [`Server.batch`](#serverbatch) to share one final snapshot.
 ```ts
 const [created] = await server.batch([window.plan.split({})]);
 created.id;
+```
+
+#### `Window.format`
+
+```ts
+declare readonly format: RowWithIdentities<
+  "session_id" | "window_id" | "window_index"
+>
+```
+
+Raw tmux values from this snapshot, keyed by format name.
+
+```ts
+window.format.session_id;
 ```
 
 ### Methods
@@ -3189,6 +3264,58 @@ Whether `other` carries the same `@n`, wherever it came from.
 window.sameTmuxIdAs(other);
 ```
 
+### Window fields
+
+These values come from the same snapshot. The last column gives the
+first supported tmux version with the field.
+
+| Read | tmux format | Value | From |
+| --- | --- | --- | --- |
+| `window.activeClientsList` | `#{window_active_clients_list}` | `string` or `null` | 3.3a |
+| `window.activeClients` | `#{window_active_clients}` | `SafeInteger` or `null` | 3.3a |
+| `window.activeSessionsList` | `#{window_active_sessions_list}` | `string` or `null` | 3.3a |
+| `window.activeSessions` | `#{window_active_sessions}` | `SafeInteger` or `null` | 3.3a |
+| `window.active` | `#{window_active}` | `boolean` or `null` | 3.3a |
+| `window.activityFlag` | `#{window_activity_flag}` | `boolean` or `null` | 3.3a |
+| `window.activity` | `#{window_activity}` | `Date` or `null` | 3.3a |
+| `window.bellFlag` | `#{window_bell_flag}` | `boolean` or `null` | 3.3a |
+| `window.bigger` | `#{window_bigger}` | `boolean` or `null` | 3.3a |
+| `window.cellHeight` | `#{window_cell_height}` | `SafeInteger` or `null` | 3.3a |
+| `window.cellWidth` | `#{window_cell_width}` | `SafeInteger` or `null` | 3.3a |
+| `window.configFiles` | `#{config_files}` | `string` or `null` | 3.3a |
+| `window.endFlag` | `#{window_end_flag}` | `boolean` or `null` | 3.3a |
+| `window.flags` | `#{window_flags}` | `string` or `null` | 3.3a |
+| `window.height` | `#{window_height}` | `SafeInteger` or `null` | 3.3a |
+| `window.id` | `#{window_id}` | `WindowId` | 3.3a |
+| `window.index` | `#{window_index}` | `SafeInteger` | 3.3a |
+| `window.lastFlag` | `#{window_last_flag}` | `boolean` or `null` | 3.3a |
+| `window.layout` | `#{window_layout}` | `string` or `null` | 3.3a |
+| `window.line` | `#{line}` | `SafeInteger` or `null` | 3.3a |
+| `window.linkedSessionsList` | `#{window_linked_sessions_list}` | `string` or `null` | 3.3a |
+| `window.linked` | `#{window_linked}` | `boolean` or `null` | 3.3a |
+| `window.markedFlag` | `#{window_marked_flag}` | `boolean` or `null` | 3.3a |
+| `window.modalPane` | `#{window_modal_pane}` | `PaneId` or `null` | 3.8 |
+| `window.name` | `#{window_name}` | `string` or `null` | 3.3a |
+| `window.nextSessionId` | `#{next_session_id}` | `SessionId` or `null` | 3.3a |
+| `window.offsetX` | `#{window_offset_x}` | `SafeInteger` or `null` | 3.3a |
+| `window.offsetY` | `#{window_offset_y}` | `SafeInteger` or `null` | 3.3a |
+| `window.pid` | `#{pid}` | `SafeInteger` or `null` | 3.3a |
+| `window.rawFlags` | `#{window_raw_flags}` | `string` or `null` | 3.3a |
+| `window.silenceFlag` | `#{window_silence_flag}` | `boolean` or `null` | 3.3a |
+| `window.socketPath` | `#{socket_path}` | `string` or `null` | 3.3a |
+| `window.stackIndex` | `#{window_stack_index}` | `SafeInteger` or `null` | 3.3a |
+| `window.startFlag` | `#{window_start_flag}` | `boolean` or `null` | 3.3a |
+| `window.startTime` | `#{start_time}` | `Date` or `null` | 3.3a |
+| `window.uid` | `#{uid}` | `SafeInteger` or `null` | 3.3a |
+| `window.user` | `#{user}` | `string` or `null` | 3.3a |
+| `window.version` | `#{version}` | `string` or `null` | 3.3a |
+| `window.visibleLayout` | `#{window_visible_layout}` | `string` or `null` | 3.3a |
+| `window.width` | `#{window_width}` | `SafeInteger` or `null` | 3.3a |
+| `window.windowFormat` | `#{window_format}` | `boolean` or `null` | 3.3a |
+| `window.windowLinkedSessions` | `#{window_linked_sessions}` | `SafeInteger` or `null` | 3.3a |
+| `window.windowPanes` | `#{window_panes}` | `SafeInteger` or `null` | 3.3a |
+| `window.zoomedFlag` | `#{window_zoomed_flag}` | `boolean` or `null` | 3.3a |
+
 ## Pane
 
 A pane in a specific window and session.
@@ -3201,7 +3328,9 @@ one snapshot. Use [`Pane.refreshed`](#panerefreshed) for a new reading.
 waits for matching output. To run a command and collect its exit status,
 use [`Pane.runCommand`](#paneruncommand).
 
-[`server`](#paneserver) · [`window`](#panewindow) · [`session`](#panesession) · [`showHooks`](#paneshowhooks) · [`setHook`](#panesethook) · [`unsetHook`](#paneunsethook) · [`showOptions`](#paneshowoptions) · [`showResolvedOptions`](#paneshowresolvedoptions) · [`setOption`](#panesetoption) · [`unsetOption`](#paneunsetoption) · [`split`](#panesplit) · [`kill`](#panekill) · [`killIfWindowUnshared`](#panekillifwindowunshared) · [`plan`](#paneplan) · [`sendKeys`](#panesendkeys) · [`capture`](#panecapture) · [`captureBounded`](#panecapturebounded) · [`waitForStable`](#panewaitforstable) · [`locateText`](#panelocatetext) · [`waitForCapture`](#panewaitforcapture) · [`watchScreen`](#panewatchscreen) · [`captureRows`](#panecapturerows) · [`captureCells`](#panecapturecells) · [`waitForExit`](#panewaitforexit) · [`runCommand`](#paneruncommand) · [`waitForCommand`](#panewaitforcommand) · [`waitForText`](#panewaitfortext) · [`clearHistory`](#paneclearhistory) · [`resize`](#paneresize) · [`zoom`](#panezoom) · [`unzoom`](#paneunzoom) · [`swapWith`](#paneswapwith) · [`select`](#paneselect) · [`setTitle`](#panesettitle) · [`pasteBuffer`](#panepastebuffer) · [`refreshed`](#panerefreshed) · [`displayMessage`](#panedisplaymessage) · [`respawn`](#panerespawn) · [`pipeTo`](#panepipeto) · [`breakOut`](#panebreakout) · [`joinTo`](#panejointo) · [`enterCopyMode`](#paneentercopymode) · [`exitCopyMode`](#paneexitcopymode) · [`displayPopup`](#panedisplaypopup) · [`displayMenu`](#panedisplaymenu) · [`chooseTree`](#panechoosetree) · [`chooseBuffer`](#panechoosebuffer) · [`findWindow`](#panefindwindow) · [`sendPrefix`](#panesendprefix) · [`customizeMode`](#panecustomizemode) · [`cmd`](#panecmd) · [`sameTmuxIdAs`](#panesametmuxidas)
+[Snapshot fields](#pane-fields)
+
+[`server`](#paneserver) · [`window`](#panewindow) · [`session`](#panesession) · [`showHooks`](#paneshowhooks) · [`setHook`](#panesethook) · [`unsetHook`](#paneunsethook) · [`showOptions`](#paneshowoptions) · [`showResolvedOptions`](#paneshowresolvedoptions) · [`setOption`](#panesetoption) · [`unsetOption`](#paneunsetoption) · [`split`](#panesplit) · [`kill`](#panekill) · [`killIfWindowUnshared`](#panekillifwindowunshared) · [`plan`](#paneplan) · [`sendKeys`](#panesendkeys) · [`capture`](#panecapture) · [`captureBounded`](#panecapturebounded) · [`waitForStable`](#panewaitforstable) · [`locateText`](#panelocatetext) · [`waitForCapture`](#panewaitforcapture) · [`watchScreen`](#panewatchscreen) · [`captureRows`](#panecapturerows) · [`captureCells`](#panecapturecells) · [`waitForExit`](#panewaitforexit) · [`runCommand`](#paneruncommand) · [`waitForCommand`](#panewaitforcommand) · [`waitForText`](#panewaitfortext) · [`clearHistory`](#paneclearhistory) · [`resize`](#paneresize) · [`zoom`](#panezoom) · [`unzoom`](#paneunzoom) · [`swapWith`](#paneswapwith) · [`select`](#paneselect) · [`setTitle`](#panesettitle) · [`pasteBuffer`](#panepastebuffer) · [`refreshed`](#panerefreshed) · [`displayMessage`](#panedisplaymessage) · [`respawn`](#panerespawn) · [`pipeTo`](#panepipeto) · [`breakOut`](#panebreakout) · [`joinTo`](#panejointo) · [`enterCopyMode`](#paneentercopymode) · [`exitCopyMode`](#paneexitcopymode) · [`displayPopup`](#panedisplaypopup) · [`displayMenu`](#panedisplaymenu) · [`chooseTree`](#panechoosetree) · [`chooseBuffer`](#panechoosebuffer) · [`findWindow`](#panefindwindow) · [`sendPrefix`](#panesendprefix) · [`customizeMode`](#panecustomizemode) · [`cmd`](#panecmd) · [`sameTmuxIdAs`](#panesametmuxidas) · [`format`](#paneformat)
 
 ### Properties
 
@@ -3255,6 +3384,20 @@ for [`Server.batch`](#serverbatch) to share one final snapshot.
 ```ts
 const [created] = await server.batch([pane.plan.split({})]);
 created.id;
+```
+
+#### `Pane.format`
+
+```ts
+declare readonly format: RowWithIdentities<
+  "pane_id" | "session_id" | "window_id" | "window_index"
+>
+```
+
+Raw tmux values from this snapshot, keyed by format name.
+
+```ts
+pane.format.pane_id;
 ```
 
 ### Methods
@@ -4134,6 +4277,107 @@ Whether `other` carries the same `%n`, wherever it came from.
 pane.sameTmuxIdAs(await pane.refreshed()); // true
 ```
 
+### Pane fields
+
+These values come from the same snapshot. The last column gives the
+first supported tmux version with the field.
+
+| Read | tmux format | Value | From |
+| --- | --- | --- | --- |
+| `pane.active` | `#{pane_active}` | `boolean` or `null` | 3.3a |
+| `pane.alternateOn` | `#{alternate_on}` | `boolean` or `null` | 3.3a |
+| `pane.alternateSavedX` | `#{alternate_saved_x}` | `SafeInteger` or `null` | 3.3a |
+| `pane.alternateSavedY` | `#{alternate_saved_y}` | `SafeInteger` or `null` | 3.3a |
+| `pane.atBottom` | `#{pane_at_bottom}` | `boolean` or `null` | 3.3a |
+| `pane.atLeft` | `#{pane_at_left}` | `boolean` or `null` | 3.3a |
+| `pane.atRight` | `#{pane_at_right}` | `boolean` or `null` | 3.3a |
+| `pane.atTop` | `#{pane_at_top}` | `boolean` or `null` | 3.3a |
+| `pane.bg` | `#{pane_bg}` | `string` or `null` | 3.3a |
+| `pane.bottom` | `#{pane_bottom}` | `SafeInteger` or `null` | 3.3a |
+| `pane.bracketPasteFlag` | `#{bracket_paste_flag}` | `boolean` or `null` | 3.7 |
+| `pane.configFiles` | `#{config_files}` | `string` or `null` | 3.3a |
+| `pane.currentCommand` | `#{pane_current_command}` | `string` or `null` | 3.3a |
+| `pane.currentPath` | `#{pane_current_path}` | `string` or `null` | 3.3a |
+| `pane.cursorBlinking` | `#{cursor_blinking}` | `boolean` or `null` | 3.6 |
+| `pane.cursorCharacter` | `#{cursor_character}` | `string` or `null` | 3.3a |
+| `pane.cursorColour` | `#{cursor_colour}` | `string` or `null` | 3.6 |
+| `pane.cursorFlag` | `#{cursor_flag}` | `boolean` or `null` | 3.3a |
+| `pane.cursorShape` | `#{cursor_shape}` | `string` or `null` | 3.6 |
+| `pane.cursorVeryVisible` | `#{cursor_very_visible}` | `boolean` or `null` | 3.6 |
+| `pane.cursorX` | `#{cursor_x}` | `SafeInteger` or `null` | 3.3a |
+| `pane.cursorY` | `#{cursor_y}` | `SafeInteger` or `null` | 3.3a |
+| `pane.deadSignal` | `#{pane_dead_signal}` | `string` or `null` | 3.3a |
+| `pane.deadStatus` | `#{pane_dead_status}` | `SafeInteger` or `null` | 3.3a |
+| `pane.deadTime` | `#{pane_dead_time}` | `Date` or `null` | 3.3a |
+| `pane.dead` | `#{pane_dead}` | `boolean` or `null` | 3.3a |
+| `pane.fg` | `#{pane_fg}` | `string` or `null` | 3.3a |
+| `pane.flags` | `#{pane_flags}` | `string` or `null` | 3.7 |
+| `pane.floatingFlag` | `#{pane_floating_flag}` | `boolean` or `null` | 3.7 |
+| `pane.height` | `#{pane_height}` | `SafeInteger` or `null` | 3.3a |
+| `pane.historyAdded` | `#{history_added}` | `SafeInteger` or `null` | 3.8 |
+| `pane.historyAllBytes` | `#{history_all_bytes}` | `string` or `null` | 3.3a |
+| `pane.historyBytes` | `#{history_bytes}` | `SafeInteger` or `null` | 3.3a |
+| `pane.historyCollected` | `#{history_collected}` | `SafeInteger` or `null` | 3.8 |
+| `pane.historyGeneration` | `#{history_generation}` | `SafeInteger` or `null` | 3.8 |
+| `pane.historyLimit` | `#{history_limit}` | `SafeInteger` or `null` | 3.3a |
+| `pane.historySize` | `#{history_size}` | `SafeInteger` or `null` | 3.3a |
+| `pane.id` | `#{pane_id}` | `PaneId` | 3.3a |
+| `pane.inMode` | `#{pane_in_mode}` | `SafeInteger` or `null` | 3.3a |
+| `pane.index` | `#{pane_index}` | `SafeInteger` or `null` | 3.3a |
+| `pane.inputOff` | `#{pane_input_off}` | `boolean` or `null` | 3.3a |
+| `pane.insertFlag` | `#{insert_flag}` | `boolean` or `null` | 3.3a |
+| `pane.keyMode` | `#{pane_key_mode}` | `string` or `null` | 3.5 |
+| `pane.keypadCursorFlag` | `#{keypad_cursor_flag}` | `boolean` or `null` | 3.3a |
+| `pane.keypadFlag` | `#{keypad_flag}` | `boolean` or `null` | 3.3a |
+| `pane.lastOutputTime` | `#{pane_last_output_time}` | `Date` or `null` | 3.8 |
+| `pane.last` | `#{pane_last}` | `boolean` or `null` | 3.3a |
+| `pane.left` | `#{pane_left}` | `SafeInteger` or `null` | 3.3a |
+| `pane.line` | `#{line}` | `SafeInteger` or `null` | 3.3a |
+| `pane.markedSet` | `#{pane_marked_set}` | `boolean` or `null` | 3.3a |
+| `pane.marked` | `#{pane_marked}` | `boolean` or `null` | 3.3a |
+| `pane.modalFlag` | `#{pane_modal_flag}` | `boolean` or `null` | 3.8 |
+| `pane.mode` | `#{pane_mode}` | `string` or `null` | 3.3a |
+| `pane.mouseAllFlag` | `#{mouse_all_flag}` | `boolean` or `null` | 3.3a |
+| `pane.mouseAnyFlag` | `#{mouse_any_flag}` | `boolean` or `null` | 3.3a |
+| `pane.mouseButtonFlag` | `#{mouse_button_flag}` | `boolean` or `null` | 3.3a |
+| `pane.mouseSgrFlag` | `#{mouse_sgr_flag}` | `boolean` or `null` | 3.3a |
+| `pane.mouseStandardFlag` | `#{mouse_standard_flag}` | `boolean` or `null` | 3.3a |
+| `pane.nextSessionId` | `#{next_session_id}` | `SessionId` or `null` | 3.3a |
+| `pane.originFlag` | `#{origin_flag}` | `boolean` or `null` | 3.3a |
+| `pane.outputGeneration` | `#{pane_output_generation}` | `bigint` or `null` | 3.8 |
+| `pane.paneFormat` | `#{pane_format}` | `boolean` or `null` | 3.3a |
+| `pane.panePid` | `#{pane_pid}` | `SafeInteger` or `null` | 3.3a |
+| `pane.path` | `#{pane_path}` | `string` or `null` | 3.3a |
+| `pane.pbProgress` | `#{pane_pb_progress}` | `SafeInteger` or `null` | 3.7 |
+| `pane.pbState` | `#{pane_pb_state}` | `string` or `null` | 3.7 |
+| `pane.pid` | `#{pid}` | `SafeInteger` or `null` | 3.3a |
+| `pane.pipePid` | `#{pane_pipe_pid}` | `SafeInteger` or `null` | 3.7 |
+| `pane.pipe` | `#{pane_pipe}` | `boolean` or `null` | 3.3a |
+| `pane.right` | `#{pane_right}` | `SafeInteger` or `null` | 3.3a |
+| `pane.scrollRegionLower` | `#{scroll_region_lower}` | `SafeInteger` or `null` | 3.3a |
+| `pane.scrollRegionUpper` | `#{scroll_region_upper}` | `SafeInteger` or `null` | 3.3a |
+| `pane.searchString` | `#{pane_search_string}` | `string` or `null` | 3.3a |
+| `pane.socketPath` | `#{socket_path}` | `string` or `null` | 3.3a |
+| `pane.startCommand` | `#{pane_start_command}` | `string` or `null` | 3.3a |
+| `pane.startPath` | `#{pane_start_path}` | `string` or `null` | 3.3a |
+| `pane.startTime` | `#{start_time}` | `Date` or `null` | 3.3a |
+| `pane.synchronizedOutputFlag` | `#{synchronized_output_flag}` | `boolean` or `null` | 3.7 |
+| `pane.synchronized` | `#{pane_synchronized}` | `boolean` or `null` | 3.3a |
+| `pane.tabs` | `#{pane_tabs}` | `string` or `null` | 3.3a |
+| `pane.title` | `#{pane_title}` | `string` or `null` | 3.3a |
+| `pane.top` | `#{pane_top}` | `SafeInteger` or `null` | 3.3a |
+| `pane.tty` | `#{pane_tty}` | `string` or `null` | 3.3a |
+| `pane.uid` | `#{uid}` | `SafeInteger` or `null` | 3.3a |
+| `pane.unseenChanges` | `#{pane_unseen_changes}` | `boolean` or `null` | 3.4 |
+| `pane.user` | `#{user}` | `string` or `null` | 3.3a |
+| `pane.version` | `#{version}` | `string` or `null` | 3.3a |
+| `pane.width` | `#{pane_width}` | `SafeInteger` or `null` | 3.3a |
+| `pane.wrapFlag` | `#{wrap_flag}` | `boolean` or `null` | 3.3a |
+| `pane.x` | `#{pane_x}` | `SafeInteger` or `null` | 3.7 |
+| `pane.y` | `#{pane_y}` | `SafeInteger` or `null` | 3.7 |
+| `pane.z` | `#{pane_z}` | `SafeInteger` or `null` | 3.7 |
+| `pane.zoomedFlag` | `#{pane_zoomed_flag}` | `boolean` or `null` | 3.7 |
+
 ## PaneSet
 
 Ordered pane actions with a result for every slot, including duplicates.
@@ -4772,7 +5016,9 @@ The session, window and pane belong to the snapshot that produced this
 handle. Detaching the client leaves those values intact. To see who
 is still attached, read [`Server.clients`](#serverclients) again.
 
-[`server`](#clientserver) · [`session`](#clientsession) · [`window`](#clientwindow) · [`pane`](#clientpane) · [`refreshed`](#clientrefreshed) · [`detach`](#clientdetach) · [`switchTo`](#clientswitchto)
+[Snapshot fields](#client-fields)
+
+[`server`](#clientserver) · [`session`](#clientsession) · [`window`](#clientwindow) · [`pane`](#clientpane) · [`refreshed`](#clientrefreshed) · [`detach`](#clientdetach) · [`switchTo`](#clientswitchto) · [`format`](#clientformat)
 
 ### Properties
 
@@ -4824,6 +5070,18 @@ The active pane this client showed in the snapshot.
 client.pane?.id;
 ```
 
+#### `Client.format`
+
+```ts
+declare readonly format: RowWithIdentities<"client_name">
+```
+
+Raw tmux values from this snapshot, keyed by format name.
+
+```ts
+client.format.client_name;
+```
+
 ### Methods
 
 #### `Client.refreshed`
@@ -4864,6 +5122,48 @@ Point this client at a different session.
 ```ts
 await client.switchTo(session);
 ```
+
+### Client fields
+
+These values come from the same snapshot. The last column gives the
+first supported tmux version with the field.
+
+| Read | tmux format | Value | From |
+| --- | --- | --- | --- |
+| `client.activity` | `#{client_activity}` | `Date` or `null` | 3.3a |
+| `client.cellHeight` | `#{client_cell_height}` | `SafeInteger` or `null` | 3.3a |
+| `client.cellWidth` | `#{client_cell_width}` | `SafeInteger` or `null` | 3.3a |
+| `client.clientPid` | `#{client_pid}` | `SafeInteger` or `null` | 3.3a |
+| `client.clientSession` | `#{client_session}` | `string` or `null` | 3.3a |
+| `client.clientUid` | `#{client_uid}` | `SafeInteger` or `null` | 3.3a |
+| `client.clientUser` | `#{client_user}` | `string` or `null` | 3.3a |
+| `client.configFiles` | `#{config_files}` | `string` or `null` | 3.3a |
+| `client.controlMode` | `#{client_control_mode}` | `boolean` or `null` | 3.3a |
+| `client.created` | `#{client_created}` | `Date` or `null` | 3.3a |
+| `client.discarded` | `#{client_discarded}` | `SafeInteger` or `null` | 3.3a |
+| `client.flags` | `#{client_flags}` | `string` or `null` | 3.3a |
+| `client.height` | `#{client_height}` | `SafeInteger` or `null` | 3.3a |
+| `client.keyTable` | `#{client_key_table}` | `string` or `null` | 3.3a |
+| `client.lastSession` | `#{client_last_session}` | `string` or `null` | 3.3a |
+| `client.line` | `#{line}` | `SafeInteger` or `null` | 3.3a |
+| `client.modeFormat` | `#{client_mode_format}` | `string` or `null` | 3.3a |
+| `client.name` | `#{client_name}` | `string` | 3.3a |
+| `client.nextSessionId` | `#{next_session_id}` | `SessionId` or `null` | 3.3a |
+| `client.pid` | `#{pid}` | `SafeInteger` or `null` | 3.3a |
+| `client.prefix` | `#{client_prefix}` | `boolean` or `null` | 3.3a |
+| `client.readonly` | `#{client_readonly}` | `boolean` or `null` | 3.3a |
+| `client.socketPath` | `#{socket_path}` | `string` or `null` | 3.3a |
+| `client.startTime` | `#{start_time}` | `Date` or `null` | 3.3a |
+| `client.termfeatures` | `#{client_termfeatures}` | `string` or `null` | 3.3a |
+| `client.termname` | `#{client_termname}` | `string` or `null` | 3.3a |
+| `client.termtype` | `#{client_termtype}` | `string` or `null` | 3.3a |
+| `client.tty` | `#{client_tty}` | `string` or `null` | 3.3a |
+| `client.uid` | `#{uid}` | `SafeInteger` or `null` | 3.3a |
+| `client.user` | `#{user}` | `string` or `null` | 3.3a |
+| `client.utf8` | `#{client_utf8}` | `boolean` or `null` | 3.3a |
+| `client.version` | `#{version}` | `string` or `null` | 3.3a |
+| `client.width` | `#{client_width}` | `SafeInteger` or `null` | 3.3a |
+| `client.written` | `#{client_written}` | `SafeInteger` or `null` | 3.3a |
 
 ## Selection
 

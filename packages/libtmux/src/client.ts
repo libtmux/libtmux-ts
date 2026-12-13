@@ -9,7 +9,7 @@ import {
   requireSameServer,
   runtimeForHandle,
 } from "./_internal/runtime/live_handle.js";
-import type { AliasedFields, ClientAliasMap, RowWithIdentities } from "./field_types.js";
+import type { DecodedFormatValue, RowWithIdentities } from "./field_types.js";
 import type { Pane } from "./pane.js";
 import type { Server } from "./server.js";
 import type { Session } from "./session.js";
@@ -22,7 +22,6 @@ import type { Window } from "./window.js";
  * handle. Detaching the client leaves those values intact. To see who
  * is still attached, read {@link Server.clients} again.
  */
-// eslint-disable-next-line typescript/no-unsafe-declaration-merging -- CompleteFormatRow declaration merging exposes the frozen scalar snapshot on the nominal handle.
 export class Client {
   declare private readonly clientBrand: undefined;
   /**
@@ -33,6 +32,8 @@ export class Client {
    * ```
    */
   declare readonly server: Server;
+  /** Render the handle for logs and error messages. */
+  declare toString: () => string;
 
   private constructor() {
     throw new Error("Client cannot be constructed directly");
@@ -111,28 +112,85 @@ export class Client {
   equals(other: unknown): boolean {
     return liveHandlesEqual(this, other);
   }
-}
 
-/**
- * The tmux format fields a client handle is built from, by tmux's own names.
- *
- * Read through `format` when the aliased property names on the handle are not
- * what a caller wants — a field tmux added in a later version has a token
- * here whether or not this library has given it a name.
- */
-type ClientRow = RowWithIdentities<"client_name">;
-
-export interface Client extends AliasedFields<ClientRow, ClientAliasMap> {
+  // <libtmux-generated-fields>
   /**
-   * How this handle renders in a log line, a template literal, or an error.
+   * Raw tmux values from this snapshot, keyed by format name.
    *
-   * Installed with the rest of the live-handle prototype, and declared here so
-   * the emitted types advertise it and a caller's own lint does not report the
-   * default `[object Object]`.
+   * ```ts
+   * client.format.client_name;
+   * ```
    */
-  toString(): string;
-  /** The raw tmux format row, addressed by tmux's own token names. */
-  readonly format: ClientRow;
+  declare readonly format: RowWithIdentities<"client_name">;
+  /** `client.activity` reads `#{client_activity}`. */
+  declare readonly activity: DecodedFormatValue<"client_activity"> | null;
+  /** `client.cellHeight` reads `#{client_cell_height}`. */
+  declare readonly cellHeight: DecodedFormatValue<"client_cell_height"> | null;
+  /** `client.cellWidth` reads `#{client_cell_width}`. */
+  declare readonly cellWidth: DecodedFormatValue<"client_cell_width"> | null;
+  /** `client.controlMode` reads `#{client_control_mode}`. */
+  declare readonly controlMode: DecodedFormatValue<"client_control_mode"> | null;
+  /** `client.created` reads `#{client_created}`. */
+  declare readonly created: DecodedFormatValue<"client_created"> | null;
+  /** `client.discarded` reads `#{client_discarded}`. */
+  declare readonly discarded: DecodedFormatValue<"client_discarded"> | null;
+  /** `client.flags` reads `#{client_flags}`. */
+  declare readonly flags: DecodedFormatValue<"client_flags"> | null;
+  /** `client.height` reads `#{client_height}`. */
+  declare readonly height: DecodedFormatValue<"client_height"> | null;
+  /** `client.keyTable` reads `#{client_key_table}`. */
+  declare readonly keyTable: DecodedFormatValue<"client_key_table"> | null;
+  /** `client.lastSession` reads `#{client_last_session}`. */
+  declare readonly lastSession: DecodedFormatValue<"client_last_session"> | null;
+  /** `client.modeFormat` reads `#{client_mode_format}`. */
+  declare readonly modeFormat: DecodedFormatValue<"client_mode_format"> | null;
+  /** `client.name` reads `#{client_name}`. */
+  declare readonly name: DecodedFormatValue<"client_name">;
+  /** `client.clientPid` reads `#{client_pid}`. */
+  declare readonly clientPid: DecodedFormatValue<"client_pid"> | null;
+  /** `client.prefix` reads `#{client_prefix}`. */
+  declare readonly prefix: DecodedFormatValue<"client_prefix"> | null;
+  /** `client.readonly` reads `#{client_readonly}`. */
+  declare readonly readonly: DecodedFormatValue<"client_readonly"> | null;
+  /** `client.clientSession` reads `#{client_session}`. */
+  declare readonly clientSession: DecodedFormatValue<"client_session"> | null;
+  /** `client.termfeatures` reads `#{client_termfeatures}`. */
+  declare readonly termfeatures: DecodedFormatValue<"client_termfeatures"> | null;
+  /** `client.termname` reads `#{client_termname}`. */
+  declare readonly termname: DecodedFormatValue<"client_termname"> | null;
+  /** `client.termtype` reads `#{client_termtype}`. */
+  declare readonly termtype: DecodedFormatValue<"client_termtype"> | null;
+  /** `client.tty` reads `#{client_tty}`. */
+  declare readonly tty: DecodedFormatValue<"client_tty"> | null;
+  /** `client.clientUid` reads `#{client_uid}`. */
+  declare readonly clientUid: DecodedFormatValue<"client_uid"> | null;
+  /** `client.clientUser` reads `#{client_user}`. */
+  declare readonly clientUser: DecodedFormatValue<"client_user"> | null;
+  /** `client.utf8` reads `#{client_utf8}`. */
+  declare readonly utf8: DecodedFormatValue<"client_utf8"> | null;
+  /** `client.width` reads `#{client_width}`. */
+  declare readonly width: DecodedFormatValue<"client_width"> | null;
+  /** `client.written` reads `#{client_written}`. */
+  declare readonly written: DecodedFormatValue<"client_written"> | null;
+  /** `client.configFiles` reads `#{config_files}`. */
+  declare readonly configFiles: DecodedFormatValue<"config_files"> | null;
+  /** `client.line` reads `#{line}`. */
+  declare readonly line: DecodedFormatValue<"line"> | null;
+  /** `client.nextSessionId` reads `#{next_session_id}`. */
+  declare readonly nextSessionId: DecodedFormatValue<"next_session_id"> | null;
+  /** `client.pid` reads `#{pid}`. */
+  declare readonly pid: DecodedFormatValue<"pid"> | null;
+  /** `client.socketPath` reads `#{socket_path}`. */
+  declare readonly socketPath: DecodedFormatValue<"socket_path"> | null;
+  /** `client.startTime` reads `#{start_time}`. */
+  declare readonly startTime: DecodedFormatValue<"start_time"> | null;
+  /** `client.uid` reads `#{uid}`. */
+  declare readonly uid: DecodedFormatValue<"uid"> | null;
+  /** `client.user` reads `#{user}`. */
+  declare readonly user: DecodedFormatValue<"user"> | null;
+  /** `client.version` reads `#{version}`. */
+  declare readonly version: DecodedFormatValue<"version"> | null;
+  // </libtmux-generated-fields>
 }
 
 installLiveHandlePrototype(Client.prototype, CLIENT_ALIASES);

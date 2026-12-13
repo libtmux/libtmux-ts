@@ -34,7 +34,7 @@ import {
 import type { TmuxOptionInput, TmuxOptionMap } from "./capabilities.js";
 import type { CommandOptions } from "./common.js";
 import { LibTmuxError } from "./errors.js";
-import type { AliasedFields, RowWithIdentities, SessionAliasMap } from "./field_types.js";
+import type { DecodedFormatValue, RowWithIdentities } from "./field_types.js";
 import type { Pane } from "./pane.js";
 import type { Selection } from "./selection.js";
 import type { Server } from "./server.js";
@@ -72,7 +72,6 @@ export interface SessionPlans {
  * {@link Session.showOptions} lists settings on this session.
  * {@link Session.showResolvedOptions} includes inherited settings.
  */
-// eslint-disable-next-line typescript/no-unsafe-declaration-merging -- CompleteFormatRow declaration merging exposes the frozen scalar snapshot on the nominal handle.
 export class Session {
   declare private readonly sessionBrand: undefined;
   /**
@@ -83,6 +82,8 @@ export class Session {
    * ```
    */
   declare readonly server: Server;
+  /** Render the handle for logs and error messages. */
+  declare toString: () => string;
 
   private constructor() {
     throw new Error("Session cannot be constructed directly");
@@ -506,28 +507,91 @@ export class Session {
   sameTmuxIdAs(other: Session): boolean {
     return liveHandlesShareTmuxId(this, other);
   }
-}
 
-/**
- * The tmux format fields a session handle is built from, by tmux's own names.
- *
- * Read through `format` when the aliased property names on the handle are not
- * what a caller wants — a field tmux added in a later version has a token
- * here whether or not this library has given it a name.
- */
-type SessionRow = RowWithIdentities<"session_id">;
-
-export interface Session extends AliasedFields<SessionRow, SessionAliasMap> {
+  // <libtmux-generated-fields>
   /**
-   * How this handle renders in a log line, a template literal, or an error.
+   * Raw tmux values from this snapshot, keyed by format name.
    *
-   * Installed with the rest of the live-handle prototype, and declared here so
-   * the emitted types advertise it and a caller's own lint does not report the
-   * default `[object Object]`.
+   * ```ts
+   * session.format.session_id;
+   * ```
    */
-  toString(): string;
-  /** The raw tmux format row, addressed by tmux's own token names. */
-  readonly format: SessionRow;
+  declare readonly format: RowWithIdentities<"session_id">;
+  /** `session.activeWindowIndex` reads `#{active_window_index}`. */
+  declare readonly activeWindowIndex: DecodedFormatValue<"active_window_index"> | null;
+  /** `session.configFiles` reads `#{config_files}`. */
+  declare readonly configFiles: DecodedFormatValue<"config_files"> | null;
+  /** `session.lastWindowIndex` reads `#{last_window_index}`. */
+  declare readonly lastWindowIndex: DecodedFormatValue<"last_window_index"> | null;
+  /** `session.line` reads `#{line}`. */
+  declare readonly line: DecodedFormatValue<"line"> | null;
+  /** `session.nextSessionId` reads `#{next_session_id}`. */
+  declare readonly nextSessionId: DecodedFormatValue<"next_session_id"> | null;
+  /** `session.pid` reads `#{pid}`. */
+  declare readonly pid: DecodedFormatValue<"pid"> | null;
+  /** `session.active` reads `#{session_active}`. */
+  declare readonly active: DecodedFormatValue<"session_active"> | null;
+  /** `session.activity` reads `#{session_activity}`. */
+  declare readonly activity: DecodedFormatValue<"session_activity"> | null;
+  /** `session.activityFlag` reads `#{session_activity_flag}`. */
+  declare readonly activityFlag: DecodedFormatValue<"session_activity_flag"> | null;
+  /** `session.alert` reads `#{session_alert}`. */
+  declare readonly alert: DecodedFormatValue<"session_alert"> | null;
+  /** `session.alerts` reads `#{session_alerts}`. */
+  declare readonly alerts: DecodedFormatValue<"session_alerts"> | null;
+  /** `session.attached` reads `#{session_attached}`. */
+  declare readonly attached: DecodedFormatValue<"session_attached"> | null;
+  /** `session.attachedList` reads `#{session_attached_list}`. */
+  declare readonly attachedList: DecodedFormatValue<"session_attached_list"> | null;
+  /** `session.bellFlag` reads `#{session_bell_flag}`. */
+  declare readonly bellFlag: DecodedFormatValue<"session_bell_flag"> | null;
+  /** `session.created` reads `#{session_created}`. */
+  declare readonly created: DecodedFormatValue<"session_created"> | null;
+  /** `session.sessionFormat` reads `#{session_format}`. */
+  declare readonly sessionFormat: DecodedFormatValue<"session_format"> | null;
+  /** `session.group` reads `#{session_group}`. */
+  declare readonly group: DecodedFormatValue<"session_group"> | null;
+  /** `session.groupAttached` reads `#{session_group_attached}`. */
+  declare readonly groupAttached: DecodedFormatValue<"session_group_attached"> | null;
+  /** `session.groupAttachedList` reads `#{session_group_attached_list}`. */
+  declare readonly groupAttachedList: DecodedFormatValue<"session_group_attached_list"> | null;
+  /** `session.groupList` reads `#{session_group_list}`. */
+  declare readonly groupList: DecodedFormatValue<"session_group_list"> | null;
+  /** `session.groupManyAttached` reads `#{session_group_many_attached}`. */
+  declare readonly groupManyAttached: DecodedFormatValue<"session_group_many_attached"> | null;
+  /** `session.groupSize` reads `#{session_group_size}`. */
+  declare readonly groupSize: DecodedFormatValue<"session_group_size"> | null;
+  /** `session.grouped` reads `#{session_grouped}`. */
+  declare readonly grouped: DecodedFormatValue<"session_grouped"> | null;
+  /** `session.id` reads `#{session_id}`. */
+  declare readonly id: DecodedFormatValue<"session_id">;
+  /** `session.lastAttached` reads `#{session_last_attached}`. */
+  declare readonly lastAttached: DecodedFormatValue<"session_last_attached"> | null;
+  /** `session.manyAttached` reads `#{session_many_attached}`. */
+  declare readonly manyAttached: DecodedFormatValue<"session_many_attached"> | null;
+  /** `session.marked` reads `#{session_marked}`. */
+  declare readonly marked: DecodedFormatValue<"session_marked"> | null;
+  /** `session.name` reads `#{session_name}`. */
+  declare readonly name: DecodedFormatValue<"session_name"> | null;
+  /** `session.path` reads `#{session_path}`. */
+  declare readonly path: DecodedFormatValue<"session_path"> | null;
+  /** `session.silenceFlag` reads `#{session_silence_flag}`. */
+  declare readonly silenceFlag: DecodedFormatValue<"session_silence_flag"> | null;
+  /** `session.stack` reads `#{session_stack}`. */
+  declare readonly stack: DecodedFormatValue<"session_stack"> | null;
+  /** `session.sessionWindows` reads `#{session_windows}`. */
+  declare readonly sessionWindows: DecodedFormatValue<"session_windows"> | null;
+  /** `session.socketPath` reads `#{socket_path}`. */
+  declare readonly socketPath: DecodedFormatValue<"socket_path"> | null;
+  /** `session.startTime` reads `#{start_time}`. */
+  declare readonly startTime: DecodedFormatValue<"start_time"> | null;
+  /** `session.uid` reads `#{uid}`. */
+  declare readonly uid: DecodedFormatValue<"uid"> | null;
+  /** `session.user` reads `#{user}`. */
+  declare readonly user: DecodedFormatValue<"user"> | null;
+  /** `session.version` reads `#{version}`. */
+  declare readonly version: DecodedFormatValue<"version"> | null;
+  // </libtmux-generated-fields>
 }
 
 installLiveHandlePrototype(Session.prototype, SESSION_ALIASES);

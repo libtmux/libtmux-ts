@@ -10,6 +10,12 @@ import {
   type SourceFile,
   type Statement,
 } from "typescript-floor";
+import { GENERATED_FORMAT_FIELDS } from "../../src/_generated/format_fields.js";
+import {
+  ALIAS_MODELS,
+  fieldsForHandle,
+  type HandleField,
+} from "../generate-formats/generate-formats.js";
 import { packageRoot } from "../package_root.js";
 
 /**
@@ -53,8 +59,17 @@ export const EXEMPT = new Set(["constructor", "equals", "toString"]);
  */
 const BEHAVIOURAL = new Set(["Selection"]);
 
+const fieldsByName = new Map<string, HandleField>(
+  ALIAS_MODELS.flatMap((model) =>
+    fieldsForHandle(model, GENERATED_FORMAT_FIELDS).map(
+      (field) => [`${model}.${field.alias}`, field] as const,
+    ),
+  ),
+);
+
 export interface Member {
-  /** The fenced example from the doc comment, without its fence. */
+  readonly formatField?: HandleField;
+  /** TypeScript from a fenced example or a generated snapshot field read. */
   readonly example: string | undefined;
   readonly file: string;
   readonly kind: "getter" | "method" | "property";
@@ -331,11 +346,16 @@ export function classesOf(source: string, file: string): readonly ApiClass[] {
     if (!isCall && !isGetter && !isReadonlyField) continue;
 
     const doc = docAbove(lines, index);
+    const field = isReadonlyField
+      ? fieldsByName.get(`${current.name.toLowerCase()}.${name}`)
+      : undefined;
+    const block = doc === undefined ? [] : lines.slice(doc.start, doc.end + 1);
     const read =
-      doc === undefined
-        ? { example: undefined, prose: "" }
-        : readDoc(lines.slice(doc.start, doc.end + 1));
+      field !== undefined && block.length === 1 && block[0]?.trim() === `/** ${field.summary} */`
+        ? { example: `${field.example};`, prose: field.summary }
+        : readDoc(block);
     current.members.push({
+      ...(field === undefined ? {} : { formatField: field }),
       example: read.example,
       file,
       kind: isGetter ? "getter" : isCall ? "method" : "property",

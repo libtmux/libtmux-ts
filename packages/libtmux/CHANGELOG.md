@@ -187,6 +187,9 @@ an owner for a new resource or a borrowed handle for an existing one.
 [ownership guide](docs/lifecycle.md) shows how to reuse a pane by role and
 adopt a resource after a handoff. (#63)
 
+The [API reference](docs/api.md#pane-fields) lists each handle’s snapshot
+fields with the tmux token, decoded type and first supported version. (#503)
+
 The API reference shows the complete mapped return type of `Server.batch`. (#52)
 
 - `Server.newSession` can resolve a session on a replacement daemon while a

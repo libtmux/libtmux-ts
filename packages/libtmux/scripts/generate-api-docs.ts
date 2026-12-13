@@ -1,6 +1,8 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { format } from "oxfmt";
+import { formatValueType } from "../src/_generated/field_types.js";
+import { GENERATED_FORMAT_FIELDS } from "../src/_generated/format_fields.js";
 import {
   EXEMPT,
   readApiSurface,
@@ -11,6 +13,7 @@ import {
   type Member,
   type RootExport,
 } from "./api_surface/api_surface.js";
+import { decodedTypeNames, type HandleField } from "./generate-formats/generate-formats.js";
 import { slugify } from "./markdown_anchors.js";
 import { packageRoot } from "./package_root.js";
 
@@ -90,6 +93,22 @@ function groupMembers(members: readonly Member[]): readonly MemberGroup[] {
   return [...grouped].map(([name, overloads]) => ({ members: overloads, name }));
 }
 
+const since = new Map<string, string>(
+  GENERATED_FORMAT_FIELDS.map(({ token, since }) => [token, since]),
+);
+
+function renderField(member: Member, { nullable, token }: HandleField): string {
+  const version = since.get(token);
+  if (version === undefined || member.example === undefined) {
+    throw new Error(`Missing format or example for ${member.name}`);
+  }
+  const type = formatValueType(token);
+  const name = type === undefined ? "string" : decodedTypeNames[type];
+  const suffix = nullable ? " or `null`" : "";
+  const example = member.example.replace(/;$/u, "");
+  return `| \`${example}\` | \`#{${token}}\` | \`${name}\`${suffix} | ${version} |`;
+}
+
 function renderClass(
   entry: ApiClass,
   resolveLinks: ResolveLinks,
@@ -98,9 +117,19 @@ function renderClass(
   const lines: string[] = [`## ${entry.name}`, ""];
   if (entry.prose !== "") lines.push(resolveLinks(entry.prose, entry.name), "");
 
-  const members = groupMembers(entry.members);
+  const fields: string[] = [];
+  const other: Member[] = [];
+  for (const member of entry.members) {
+    const field = member.formatField;
+    if (field === undefined) other.push(member);
+    else fields.push(renderField(member, field));
+  }
+  const members = groupMembers(other);
   const properties = members.filter(({ members: [member] }) => member?.kind !== "method");
   const methods = members.filter(({ members: [member] }) => member?.kind === "method");
+  if (fields.length > 0) {
+    lines.push(`[Snapshot fields](#${slugify(entry.name + " fields")})`, "");
+  }
   if (members.length > 0) {
     lines.push(
       members.map(({ name }) => `[\`${name}\`](#${anchorFor(entry.name, name)})`).join(" · "),
@@ -124,6 +153,19 @@ function renderClass(
         }
       }
     }
+  }
+  if (fields.length > 0) {
+    lines.push(
+      `### ${entry.name} fields`,
+      "",
+      "These values come from the same snapshot. The last column gives the",
+      "first supported tmux version with the field.",
+      "",
+      "| Read | tmux format | Value | From |",
+      "| --- | --- | --- | --- |",
+      ...fields.toSorted(),
+      "",
+    );
   }
   return lines.join("\n");
 }
@@ -218,7 +260,12 @@ export function renderApiReference(
   for (const entry of surface) {
     anchors.set(entry.name, slugify(entry.name));
     for (const member of entry.members) {
-      anchors.set(`${entry.name}.${member.name}`, anchorFor(entry.name, member.name));
+      anchors.set(
+        `${entry.name}.${member.name}`,
+        member.formatField === undefined
+          ? anchorFor(entry.name, member.name)
+          : slugify(entry.name + " fields"),
+      );
     }
   }
   // Entries in the last table have no heading, but are still valid link targets.

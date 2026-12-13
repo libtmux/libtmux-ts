@@ -13,10 +13,11 @@ import {
 } from "../../src/_internal/codec/format_registry.js";
 import { parseTmuxVersion, tmuxVersionAtLeast } from "../../src/_internal/runtime/tmux_version.js";
 import { MINIMUM_TMUX } from "../../src/_internal/support/versions.js";
-import type { FormatValueType } from "../../src/field_types.js";
+import type { FormatFieldName, FormatValueType } from "../../src/field_types.js";
 
 export interface GenerateFormatsOptions {
   readonly mode: "check" | "write";
+  readonly handleDirectory?: string;
   readonly outputDirectory: string;
   readonly selectionSourcePath?: string;
 }
@@ -162,19 +163,29 @@ export function renderSelectionWithGeneratedWhereTypes(
   fields: readonly GeneratedFormatField[] = GENERATED_FORMAT_FIELDS,
   valueTypeFor?: FormatTypeLookup,
 ): string {
-  if (
-    occurrenceCount(source, generatedWhereRegionStart) !== 1 ||
-    occurrenceCount(source, generatedWhereRegionEnd) !== 1
-  ) {
-    throw new Error("selection.ts must contain exactly one generated where type marker pair");
+  return replaceRegion(
+    source,
+    generatedWhereRegionStart,
+    generatedWhereRegionEnd,
+    renderGeneratedWhereTypeRegion(fields, valueTypeFor),
+    "selection.ts",
+  );
+}
+
+function replaceRegion(
+  source: string,
+  start: string,
+  end: string,
+  replacement: string,
+  file: string,
+): string {
+  if (occurrenceCount(source, start) !== 1 || occurrenceCount(source, end) !== 1) {
+    throw new Error(`${file} must contain exactly one ${start} marker pair`);
   }
-  const start = source.indexOf(generatedWhereRegionStart);
-  const endMarkerStart = source.indexOf(generatedWhereRegionEnd, start);
-  if (start < 0 || endMarkerStart < start) {
-    throw new Error("selection.ts generated where type markers are misordered");
-  }
-  const end = endMarkerStart + generatedWhereRegionEnd.length;
-  return `${source.slice(0, start)}${renderGeneratedWhereTypeRegion(fields, valueTypeFor)}${source.slice(end)}`;
+  const first = source.indexOf(start);
+  const last = source.indexOf(end);
+  if (last < first) throw new Error(`${file} has misordered ${start} markers`);
+  return source.slice(0, first) + replacement + source.slice(last + end.length);
 }
 
 async function readIfPresent(path: string): Promise<string | undefined> {
@@ -186,7 +197,7 @@ async function readIfPresent(path: string): Promise<string | undefined> {
   }
 }
 
-const ALIAS_MODELS = ["session", "window", "pane", "client"] as const;
+export const ALIAS_MODELS = ["session", "window", "pane", "client"] as const;
 type AliasModel = (typeof ALIAS_MODELS)[number];
 
 function camelCase(value: string): string {
@@ -276,12 +287,12 @@ const RESERVED_MEMBERS: ReadonlySet<string> = new Set([
 function aliasesForModel(
   fields: readonly GeneratedFormatField[],
   model: AliasModel,
-): ReadonlyMap<string, string> {
+): ReadonlyMap<string, FormatFieldName> {
   const tokens = fields
     .filter(({ scope }) => scope === model || scope === "universal")
     .map(({ token }) => token);
   const reserved = new Set(tokens.map((token) => camelCase(token)));
-  const aliases = new Map<string, string>();
+  const aliases = new Map<string, FormatFieldName>();
   for (const token of tokens) {
     const full = camelCase(token);
     const stripped = aliasFor(token, model);
@@ -300,7 +311,69 @@ function aliasesForModel(
   return aliases;
 }
 
-/** Said once. Three of these files did not carry it, which is friction. */
+const handleIdentities: Record<AliasModel, readonly [FormatFieldName, ...FormatFieldName[]]> = {
+  client: ["client_name"],
+  pane: ["pane_id", "session_id", "window_id", "window_index"],
+  session: ["session_id"],
+  window: ["session_id", "window_id", "window_index"],
+};
+
+export interface HandleField {
+  readonly alias: string;
+  readonly example: string;
+  readonly summary: string;
+  readonly nullable: boolean;
+  readonly token: FormatFieldName;
+}
+
+export function fieldsForHandle(
+  model: AliasModel,
+  fields: readonly GeneratedFormatField[],
+): readonly HandleField[] {
+  const required = handleIdentities[model];
+  return [...aliasesForModel(fields, model)].map(([alias, token]) => ({
+    alias,
+    example: `${model}.${alias}`,
+    summary: `\`${model}.${alias}\` reads \`#{${token}}\`.`,
+    nullable: !required.includes(token),
+    token,
+  }));
+}
+
+function renderHandle(
+  source: string,
+  model: AliasModel,
+  fields: readonly GeneratedFormatField[],
+): string {
+  const start = "  // <libtmux-generated-fields>";
+  const end = "  // </libtmux-generated-fields>";
+  const required = handleIdentities[model];
+  const row = required.map((token) => JSON.stringify(token)).join(" | ");
+  const declaration = `  declare readonly format: RowWithIdentities<${row}>;`;
+  const lines = [
+    start,
+    "  /**",
+    "   * Raw tmux values from this snapshot, keyed by format name.",
+    "   *",
+    "   * ```ts",
+    `   * ${model}.format.${required[0]};`,
+    "   * ```",
+    "   */",
+    declaration.length <= 100
+      ? declaration
+      : `  declare readonly format: RowWithIdentities<\n    ${row}\n  >;`,
+  ];
+  for (const { alias, nullable, summary, token } of fieldsForHandle(model, fields)) {
+    const suffix = nullable ? " | null" : "";
+    lines.push(
+      `  /** ${summary} */`,
+      `  declare readonly ${alias}: DecodedFormatValue<"${token}">${suffix};`,
+    );
+  }
+  lines.push(end);
+  return replaceRegion(source, start, end, lines.join("\n"), `${model}.ts`);
+}
+
 const GENERATED_BANNER =
   "// Generated by scripts/generate-formats/generate-formats.ts. Do not edit.";
 
@@ -439,6 +512,16 @@ const rawIdentityTypes: ReadonlyMap<FormatValueType, string> = new Map([
   ["window-id", "WindowId"],
 ]);
 
+export const decodedTypeNames = {
+  boolean: "boolean",
+  number: "SafeInteger",
+  "pane-id": "PaneId",
+  "session-id": "SessionId",
+  time: "Date",
+  uint64: "bigint",
+  "window-id": "WindowId",
+} as const satisfies Record<FormatValueType, string>;
+
 /** The generated field vocabulary and decoded value types exposed to consumers. */
 function renderPublicFieldTypesSource(
   fieldNamesSource: string,
@@ -523,13 +606,9 @@ function renderPublicFieldTypesSource(
     "  : string;",
     "",
     "type DecodedFormatTypes = {",
-    "  readonly boolean: boolean;",
-    "  readonly number: SafeInteger;",
-    '  readonly "pane-id": PaneId;',
-    '  readonly "session-id": SessionId;',
-    "  readonly time: Date;",
-    "  readonly uint64: bigint;",
-    '  readonly "window-id": WindowId;',
+    ...Object.entries(decodedTypeNames).map(
+      ([key, value]) => `  readonly ${key.includes("-") ? JSON.stringify(key) : key}: ${value};`,
+    ),
     "};",
     "",
     "/** What a caller reads for one field, once the text has been decoded. */",
@@ -633,6 +712,16 @@ export async function generateFormats(options: GenerateFormatsOptions): Promise<
       renderSelectionWithGeneratedWhereTypes(currentSelection, vocabulary, valueTypeFor),
     );
   }
+  const directory = options.handleDirectory;
+  if (directory !== undefined) {
+    const handles = await Promise.all(
+      ALIAS_MODELS.map(async (model) => {
+        const path = join(directory, `${model}.ts`);
+        return [path, renderHandle(await readFile(path, "utf8"), model, vocabulary)] as const;
+      }),
+    );
+    for (const [path, contents] of handles) expected.set(path, contents);
+  }
   const expectedEntries = [...expected];
   const actual = await Promise.all(expectedEntries.map(([path]) => readIfPresent(path)));
   const stale = expectedEntries.filter(([, contents], index) => actual[index] !== contents);
@@ -652,6 +741,7 @@ if (import.meta.main) {
   } else {
     try {
       await generateFormats({
+        handleDirectory: join(taskRoot, "src"),
         mode: arguments_[0] === "--check" ? "check" : "write",
         outputDirectory: join(taskRoot, "src/_generated"),
         selectionSourcePath: join(taskRoot, "src/selection.ts"),

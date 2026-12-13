@@ -1,10 +1,10 @@
 # generate-formats
 
-Generates the format-field tables and types from the committed tmux format
-fixtures: `src/_generated/*.ts`, `src/field_types.ts`, and the generated `Where` region of
-`src/selection.ts`. The library reads those tables to know which tmux format
-fields exist, their version floors, and their decoded types. The roster and
-value types come from `tests/fixtures/tmux-format-fields.json` and
+Generates `src/_generated/*.ts`, `src/field_types.ts`, the `Where` types in
+`src/selection.ts` and the snapshot fields on `Session`, `Window`, `Pane` and
+`Client`. Each field declaration uses the same alias as its runtime getter.
+The field names, version floors and decoded types come from
+`tests/fixtures/tmux-format-fields.json` and
 `tests/fixtures/tmux-format-value-types.json`. The `ownScopeOnly` flag asks
 for a field only in the listing for its own scope, which keeps tmux's packed
 command within its argv budget.
@@ -21,9 +21,9 @@ $ bun run generate:check
 what the fixtures produce. `build` runs the check first. The command takes
 exactly one of `--check` or `--write` and refuses anything else without writing.
 
-The tests check each fixture token, scope and version floor, that the rendering is
-deterministic, that check mode detects drift without writing, the generated
-`Where` region, and the command's refusals when it runs as a process:
+The tests cover tokens, scopes, version floors, the generated `Where` types
+and snapshot field declarations. They also check that repeated runs produce
+the same files and that invalid arguments and check mode leave files intact.
 
 ```console
 $ bun test packages/libtmux/scripts/generate-formats
