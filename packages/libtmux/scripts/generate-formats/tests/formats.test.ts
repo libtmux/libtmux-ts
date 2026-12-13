@@ -3,6 +3,12 @@ import { createHash } from "node:crypto";
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  CLIENT_ALIASES,
+  PANE_ALIASES,
+  SESSION_ALIASES,
+  WINDOW_ALIASES,
+} from "../../../src/_generated/field_aliases.js";
 import type { FormatFieldName, FormatScope } from "../../../src/_generated/format_field_names.js";
 import {
   FORMAT_FIELD_TOKENS,
@@ -19,7 +25,7 @@ import {
 import { releaseAtLeast } from "../../../src/_internal/runtime/tmux_version.js";
 import { MINIMUM_TMUX } from "../../../src/_internal/support/versions.js";
 import { makeTestDirectory } from "../../../src/_internal/test/testkit.js";
-import { generateFormats } from "../generate-formats.js";
+import { ALIAS_MODELS, aliasesForModel, generateFormats } from "../generate-formats.js";
 
 interface FormatFixture {
   fields: Array<{ ownScopeOnly?: true; scope: FormatScope; since: string; token: FormatFieldName }>;
@@ -273,6 +279,23 @@ describe("format registry", () => {
     }
   });
 
+  test("each scalar criterion reads the same token as its handle property", () => {
+    const aliases = {
+      client: CLIENT_ALIASES,
+      pane: PANE_ALIASES,
+      session: SESSION_ALIASES,
+      window: WINDOW_ALIASES,
+    };
+    const mismatches: string[] = [];
+    for (const model of ALIAS_MODELS) {
+      const names: Readonly<Record<string, string>> = aliases[model];
+      for (const { criteriaName, token } of WHERE_FIELDS_V1[model]) {
+        if (names[criteriaName] !== token) mismatches.push(`${model}.${criteriaName} (${token})`);
+      }
+    }
+    expect(mismatches).toEqual([]);
+  });
+
   test("generates only canonical scalar Where fields for eligible models", () => {
     expect(Object.isFrozen(WHERE_FIELDS_V1)).toBe(true);
     expect(Object.isFrozen(WHERE_ALIASES_V1)).toBe(true);
@@ -288,16 +311,16 @@ describe("format registry", () => {
     expect(WHERE_FIELDS_V1.window).toHaveLength(35);
     expect(WHERE_FIELDS_V1.pane).toHaveLength(84);
     expect(createHash("sha256").update(JSON.stringify(WHERE_FIELDS_V1.session)).digest("hex")).toBe(
-      "c472f06a23d1c68f2982e144b9b575877a99ee4fd011254d9530f150d1c01e66",
+      "c289c4466021f38aef30436f0cb2d2a0c1850590066a5e15032e497d0382e43a",
     );
     expect(createHash("sha256").update(JSON.stringify(WHERE_FIELDS_V1.window)).digest("hex")).toBe(
-      "188d6569f9f0b9161cafa84cba8aa820130a1a683f0c359c341aef439e514b63",
+      "7cdf3d6ba3684dc35f8cb4f269a0d391745c10bd463358ed8d0dfbf11e95d6af",
     );
     expect(createHash("sha256").update(JSON.stringify(WHERE_FIELDS_V1.pane)).digest("hex")).toBe(
-      "1478e628dc1928d29e94fcef9315461eaecf093d741464836d7fb940fe929b88",
+      "287fef2c8a855b425dd0c72f48a59b34ff67a53a4ca1e5358f24d0f4e344a476",
     );
     expect(createHash("sha256").update(JSON.stringify(WHERE_FIELDS_V1.client)).digest("hex")).toBe(
-      "723af8f38c53e30652960f6c35ebc807ec0a84c333a592a4018f5589357c33c2",
+      "34727f6b70ca5bbfc974ed18bb5bcee19bafebf72fdaf3303ea2d8d8eedb61ca",
     );
     for (const [model, fields] of Object.entries(WHERE_FIELDS_V1)) {
       for (const field of fields) {
@@ -366,8 +389,8 @@ describe("format registry", () => {
   });
 
   test("renders deterministic generated sources", () => {
-    const first = renderGeneratedFormatSources();
-    const second = renderGeneratedFormatSources();
+    const first = renderGeneratedFormatSources(aliasesForModel);
+    const second = renderGeneratedFormatSources(aliasesForModel);
 
     expect(first).toEqual(second);
     expect(Object.keys(first)).toEqual([
@@ -379,7 +402,7 @@ describe("format registry", () => {
   });
 
   test("emits the field vocabulary without values so type-only importers stay light", () => {
-    const sources = renderGeneratedFormatSources();
+    const sources = renderGeneratedFormatSources(aliasesForModel);
     const vocabulary = sources["format_field_names.ts"] ?? "";
     const table = sources["format_fields.ts"] ?? "";
 

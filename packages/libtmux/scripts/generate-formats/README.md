@@ -2,7 +2,10 @@
 
 Generates `src/_generated/*.ts`, `src/field_types.ts`, the `Where` types in
 `src/selection.ts` and the snapshot fields on `Session`, `Window`, `Pane` and
-`Client`. Each field declaration uses the same alias as its runtime getter.
+`Client`. Each scalar criterion uses the name of the matching handle property.
+For example, `panePid` reads and filters `pane_pid`. Saved queries keep the
+wire name `pane_pid`.
+
 The field names, version floors and decoded types come from
 `tests/fixtures/tmux-format-fields.json` and
 `tests/fixtures/tmux-format-value-types.json`. The `ownScopeOnly` flag asks

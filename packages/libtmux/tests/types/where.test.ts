@@ -169,7 +169,6 @@ type ExpectedSessionScalarKeys =
   | "attachedList"
   | "bellFlag"
   | "created"
-  | "format"
   | "group"
   | "groupAttached"
   | "groupAttachedList"
@@ -184,6 +183,7 @@ type ExpectedSessionScalarKeys =
   | "marked"
   | "name"
   | "path"
+  | "sessionFormat"
   | "sessionWindows"
   | "silenceFlag"
   | "stack";
@@ -201,7 +201,6 @@ type ExpectedWindowScalarKeys =
   | "cellWidth"
   | "endFlag"
   | "flags"
-  | "format"
   | "height"
   | "id"
   | "index"
@@ -220,6 +219,7 @@ type ExpectedWindowScalarKeys =
   | "startFlag"
   | "visibleLayout"
   | "width"
+  | "windowFormat"
   | "windowLinkedSessions"
   | "windowPanes"
   | "zoomedFlag";
@@ -252,7 +252,6 @@ type ExpectedPaneScalarKeys =
   | "fg"
   | "flags"
   | "floatingFlag"
-  | "format"
   | "height"
   | "historyAllBytes"
   | "historyAdded"
@@ -283,10 +282,11 @@ type ExpectedPaneScalarKeys =
   | "mouseStandardFlag"
   | "originFlag"
   | "outputGeneration"
+  | "paneFormat"
+  | "panePid"
   | "path"
   | "pbProgress"
   | "pbState"
-  | "pid"
   | "pipe"
   | "pipePid"
   | "right"
@@ -328,7 +328,7 @@ type _BooleanDomain = Expect<
   MutuallyAssignable<PaneWhere["active"], ExpectedScalarCriteria<boolean, "0" | "1">>
 >;
 type _NumberDomain = Expect<
-  MutuallyAssignable<PaneWhere["pid"], ExpectedScalarCriteria<number, ExpectedRawNumber>>
+  MutuallyAssignable<PaneWhere["panePid"], ExpectedScalarCriteria<number, ExpectedRawNumber>>
 >;
 type _TimeDomain = Expect<
   MutuallyAssignable<SessionWhere["created"], ExpectedScalarCriteria<Date, ExpectedRawNumber>>
@@ -336,33 +336,41 @@ type _TimeDomain = Expect<
 
 // The narrowing is the point: text that could never be this field's value is
 // refused, where before every field took every string.
-type _NumberRefusesProse = Expect<Equal<"banana" extends PaneWhere["pid"] ? true : false, false>>;
+type _NumberRefusesProse = Expect<
+  Equal<"banana" extends PaneWhere["panePid"] ? true : false, false>
+>;
 type _FlagRefusesProse = Expect<Equal<"yes" extends PaneWhere["active"] ? true : false, false>>;
-type _NumberTakesItsText = Expect<Equal<"4321" extends PaneWhere["pid"] ? true : false, true>>;
+type _NumberTakesItsText = Expect<Equal<"4321" extends PaneWhere["panePid"] ? true : false, true>>;
 type _NumberRefusesFractionText = Expect<
-  Equal<"1.5" extends PaneWhere["pid"] ? true : false, false>
+  Equal<"1.5" extends PaneWhere["panePid"] ? true : false, false>
 >;
 type _NumberRefusesExponentText = Expect<
-  Equal<"1e+21" extends PaneWhere["pid"] ? true : false, false>
+  Equal<"1e+21" extends PaneWhere["panePid"] ? true : false, false>
 >;
-type _NumberRefusesNaNText = Expect<Equal<"NaN" extends PaneWhere["pid"] ? true : false, false>>;
-type _NumberRefusesLeadingZero = Expect<Equal<"01" extends PaneWhere["pid"] ? true : false, false>>;
-type _NumberRefusesHex = Expect<Equal<"0x1" extends PaneWhere["pid"] ? true : false, false>>;
-type _NumberRefusesOctal = Expect<Equal<"0o1" extends PaneWhere["pid"] ? true : false, false>>;
-type _NumberRefusesBinary = Expect<Equal<"0b1" extends PaneWhere["pid"] ? true : false, false>>;
+type _NumberRefusesNaNText = Expect<
+  Equal<"NaN" extends PaneWhere["panePid"] ? true : false, false>
+>;
+type _NumberRefusesLeadingZero = Expect<
+  Equal<"01" extends PaneWhere["panePid"] ? true : false, false>
+>;
+type _NumberRefusesHex = Expect<Equal<"0x1" extends PaneWhere["panePid"] ? true : false, false>>;
+type _NumberRefusesOctal = Expect<Equal<"0o1" extends PaneWhere["panePid"] ? true : false, false>>;
+type _NumberRefusesBinary = Expect<Equal<"0b1" extends PaneWhere["panePid"] ? true : false, false>>;
 type _NumberRefusesNegativeZero = Expect<
-  Equal<"-0" extends PaneWhere["pid"] ? true : false, false>
+  Equal<"-0" extends PaneWhere["panePid"] ? true : false, false>
 >;
-type _NumberTakesZero = Expect<Equal<"0" extends PaneWhere["pid"] ? true : false, true>>;
-type _NumberTakesPositive = Expect<Equal<"42" extends PaneWhere["pid"] ? true : false, true>>;
-type _NumberTakesNegative = Expect<Equal<"-42" extends PaneWhere["pid"] ? true : false, true>>;
+type _NumberTakesZero = Expect<Equal<"0" extends PaneWhere["panePid"] ? true : false, true>>;
+type _NumberTakesPositive = Expect<Equal<"42" extends PaneWhere["panePid"] ? true : false, true>>;
+type _NumberTakesNegative = Expect<Equal<"-42" extends PaneWhere["panePid"] ? true : false, true>>;
 // A number written as one is the commonest query in the API, so it compiles;
 // a value that is not an exact integer raises `QueryValidationError` naming
 // the field. The type cannot see a number that arrived at runtime, so that
 // check has to be at the boundary whatever the type says.
-type _NumberTakesBareNumber = Expect<Equal<number extends PaneWhere["pid"] ? true : false, true>>;
+type _NumberTakesBareNumber = Expect<
+  Equal<number extends PaneWhere["panePid"] ? true : false, true>
+>;
 type _NumberTakesSafeInteger = Expect<
-  Equal<SafeInteger extends PaneWhere["pid"] ? true : false, true>
+  Equal<SafeInteger extends PaneWhere["panePid"] ? true : false, true>
 >;
 type _FlagTakesItsText = Expect<Equal<"1" extends PaneWhere["active"] ? true : false, true>>;
 // A field tmux answers with text takes any of it, including text that looks
@@ -420,6 +428,12 @@ type _NoWindowWireRelations = Expect<
   Equal<Extract<keyof WindowWhere, "active_pane" | "linked_sessions">, never>
 >;
 type _ClientIsQueryable = Expect<Equal<WhereOf<Client>, ClientWhere>>;
+type _ClientIdentity = Expect<
+  Equal<
+    Extract<keyof ClientWhere, "pid" | "user" | "uid" | "clientPid" | "clientUser" | "clientUid">,
+    "clientPid" | "clientUser" | "clientUid"
+  >
+>;
 type _RelationModels = Expect<
   Equal<keyof typeof WHERE_RELATIONS_V1, "client" | "pane" | "session" | "window">
 >;
@@ -550,7 +564,7 @@ parseLegacyWhere("client", { name__contains: "x" });
 // runtime check that rejects a fraction has to be there regardless — the type
 // cannot see a number that arrived at runtime.
 windows.where({ index: 3 });
-panes.where({ pid: 2334787 });
+panes.where({ panePid: 2334787 });
 declare const brandedIndex: SafeInteger;
 windows.where({ index: brandedIndex });
 declare const runtimeNumber: number;
@@ -558,7 +572,7 @@ windows.where({ index: runtimeNumber });
 // Wire text stays exact, so a spelling no number encodes to is still refused.
 windows.where({ index: "3" });
 // @ts-expect-error no number encodes to "banana".
-panes.where({ pid: "banana" });
+panes.where({ panePid: "banana" });
 // @ts-expect-error a flag encodes to "0" or "1"; nothing else is a flag.
 panes.where({ active: "yes" });
 

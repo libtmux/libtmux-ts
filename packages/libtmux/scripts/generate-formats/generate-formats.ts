@@ -75,7 +75,7 @@ function generatedWhereFieldEntries(
   model: (typeof criteriaModels)[number],
   valueTypeFor?: FormatTypeLookup,
 ): readonly (readonly [name: string, criteriaType: string])[] {
-  return criteriaFieldsForModel(fields, model, valueTypeFor)
+  return criteriaFieldsForModel(aliasesForModel(fields, model), model, valueTypeFor)
     .map(({ criteriaName, domain }) => [criteriaName, criteriaTypeForDomain[domain]] as const)
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
 }
@@ -284,16 +284,16 @@ const RESERVED_MEMBERS: ReadonlySet<string> = new Set([
  * name: tmux exposes both `pid` and `pane_pid`, so a pane keeps `panePid` and
  * leaves `pid` meaning what tmux means by it.
  */
-function aliasesForModel(
+export function aliasesForModel(
   fields: readonly GeneratedFormatField[],
   model: AliasModel,
-): ReadonlyMap<string, FormatFieldName> {
-  const tokens = fields
-    .filter(({ scope }) => scope === model || scope === "universal")
-    .map(({ token }) => token);
-  const reserved = new Set(tokens.map((token) => camelCase(token)));
-  const aliases = new Map<string, FormatFieldName>();
-  for (const token of tokens) {
+): ReadonlyMap<string, GeneratedFormatField> {
+  const visible = fields.filter(({ scope }) => scope === model || scope === "universal");
+  const reserved = new Set(visible.map(({ token }) => camelCase(token)));
+  for (const { name } of CRITERIA_RELATIONS_V1[model]) reserved.add(name);
+  const aliases = new Map<string, GeneratedFormatField>();
+  for (const field of visible) {
+    const { token } = field;
     const full = camelCase(token);
     const stripped = aliasFor(token, model);
     const shortened =
@@ -304,9 +304,11 @@ function aliasesForModel(
     const alias = shortened ? stripped : full;
     const clash = aliases.get(alias);
     if (clash !== undefined) {
-      throw new Error(`alias collision for ${model}: ${clash} and ${token} both map to ${alias}`);
+      throw new Error(
+        `alias collision for ${model}: ${clash.token} and ${token} both map to ${alias}`,
+      );
     }
-    aliases.set(alias, token);
+    aliases.set(alias, field);
   }
   return aliases;
 }
@@ -331,7 +333,7 @@ export function fieldsForHandle(
   fields: readonly GeneratedFormatField[],
 ): readonly HandleField[] {
   const required = handleIdentities[model];
-  return [...aliasesForModel(fields, model)].map(([alias, token]) => ({
+  return [...aliasesForModel(fields, model)].map(([alias, { token }]) => ({
     alias,
     example: `${model}.${alias}`,
     summary: `\`${model}.${alias}\` reads \`#{${token}}\`.`,
@@ -399,7 +401,7 @@ function renderFieldAliasesSource(fields: readonly GeneratedFormatField[]): stri
     const typeName = `${model[0]!.toUpperCase()}${model.slice(1)}AliasMap`;
     lines.push(
       `export const ${constant}: ${typeName} = Object.freeze({`,
-      ...[...seen].map(([alias, token]) => `  ${alias}: "${token}",`),
+      ...[...seen].map(([alias, { token }]) => `  ${alias}: "${token}",`),
       "});",
       "",
     );
@@ -419,7 +421,7 @@ function renderAliasMapTypes(fields: readonly GeneratedFormatField[]): string[] 
     lines.push(" * reachable only by its tmux name.");
     lines.push(" */");
     lines.push(`export type ${typeName} = {`);
-    for (const [alias, token] of aliasesForModel(fields, model)) {
+    for (const [alias, { token }] of aliasesForModel(fields, model)) {
       lines.push(`  readonly ${alias}: "${token}";`);
     }
     lines.push("};", "");
@@ -683,7 +685,7 @@ export async function generateFormats(options: GenerateFormatsOptions): Promise<
   );
   const valueTypes = await readValueTypes(new Set(vocabulary.map(({ token }) => token)));
   const valueTypeFor = (token: string) => valueTypes.get(token);
-  const generated = renderGeneratedFormatSources(vocabulary, valueTypeFor);
+  const generated = renderGeneratedFormatSources(aliasesForModel, vocabulary, valueTypeFor);
   const privateDirectory = join(options.sourceDirectory, "_generated");
   const expected = new Map<string, string>([
     [join(privateDirectory, "format_field_names.ts"), renderPrivateFieldNamesSource()],

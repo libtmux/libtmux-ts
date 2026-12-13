@@ -190,6 +190,19 @@ async function expectNativePaneObservation(pane: Pane): Promise<void> {
   ]);
 }
 
+test("panePid selects the pane that owns the process", async () => {
+  await withServer("fmt-process", async (_fixture, server) => {
+    await (await server.snapshot()).panes.one().split();
+    const { panes } = await server.snapshot();
+    expect(panes.count()).toBe(2);
+    for (const pane of panes) {
+      expect(pane.panePid).not.toBeNull();
+      expect(pane.panePid).not.toBe(pane.pid);
+      expect(panes.one({ panePid: pane.panePid })).toBe(pane);
+    }
+  });
+});
+
 test("reads native output and history changes from panes on tmux 3.8", async () => {
   await withServer("fmt-observe", async (fixture, server) => {
     if (!(await server.versionAtLeast("3.8"))) return;
