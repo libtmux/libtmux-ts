@@ -136,6 +136,16 @@ or swapping windows and pass it to `session.selectWindow(window)`. (#195)
 
 ### `libtmux`
 
+**Breaking.** Selection criteria use the field names on the matching handle.
+Version 1 queries saved with `encodeWhereDocument` keep the same wire names.
+(#520)
+
+**Before:** Pane filters used `pid`, client filters used `pid`, `uid` and
+`user`, and session, window and pane filters used `format`.
+**After:** Use `panePid` for the pane process and `clientPid`, `clientUid`
+and `clientUser` for the client. Use `sessionFormat`, `windowFormat` or
+`paneFormat` for the flag on the corresponding handle.
+
 `Pane.historyAdded`, `Pane.historyCollected`, `Pane.historyGeneration`,
 `Pane.outputGeneration`, `Pane.lastOutputTime`, and `Pane.modalFlag` expose
 tmux 3.8's history, output, and modal state. `Window.modalPane` gives the
