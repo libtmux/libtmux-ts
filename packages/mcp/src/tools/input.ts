@@ -11,8 +11,10 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  isTmuxEndpointError,
   ProgramStartError,
   ServerNotLocalError,
+  TmuxServerRestartedError,
   TmuxTransportError,
   VersionTooLowError,
   type Pane,
@@ -44,7 +46,7 @@ import {
   MAX_RESULT_BYTES,
 } from "../policy.js";
 import { toolOffered, type ToolRegistrar } from "../register.js";
-import { boundText, fail, ok, renderBoundedText } from "../results.js";
+import { boundText, endpointHint, fail, ok, renderBoundedText } from "../results.js";
 import {
   fitsInlineRequest,
   framedCommandText,
@@ -115,6 +117,38 @@ async function runInShell(
   }
   reservation.settleWith(result.settled, result.pending);
   return result;
+}
+
+/** Only a refusal before launch makes a shell fallback safe to suggest. */
+export function programLaunchFailure(
+  context: ToolContext,
+  error: unknown,
+): ReturnType<typeof fail> {
+  if (
+    !(error instanceof VersionTooLowError) &&
+    !(error instanceof TmuxTransportError) &&
+    !(error instanceof TmuxServerRestartedError)
+  ) {
+    throw error;
+  }
+  if (error.delivery === "not_started") {
+    if (
+      error instanceof VersionTooLowError &&
+      error.criteriaName === "program run" &&
+      toolOffered(context.policy, "run_shell_command")
+    ) {
+      return fail({
+        hint: "On this server, run the command with run_shell_command in an existing shell pane.",
+        reason: error.message,
+      });
+    }
+    throw error;
+  }
+  const route = isTmuxEndpointError(error) ? `${endpointHint(context.route)} ` : "";
+  return fail({
+    reason: error.message,
+    hint: `${route}The program may have run. Check its effects before retrying.`,
+  });
 }
 
 /** A program and its arguments, as `run_program` and `start_program` take them. */
@@ -911,12 +945,6 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
           timeoutMs: effectiveTimeoutMs,
         });
       } catch (error) {
-        if (error instanceof VersionTooLowError) {
-          return fail({
-            hint: "On this server, run the command with run_shell_command in an existing shell pane.",
-            reason: error.message,
-          });
-        }
         if (error instanceof ProgramStartError) {
           return fail({
             hint:
@@ -935,7 +963,7 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
             reason: error.message,
           });
         }
-        throw error;
+        return programLaunchFailure(context, error);
       } finally {
         if (directory !== undefined) {
           await rm(directory, { force: true, recursive: true }).catch(() => undefined);

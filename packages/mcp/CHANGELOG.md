@@ -45,6 +45,10 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 
 ## Unreleased
 
+`run_program` and `start_program` warn you to check the program's effects
+before retrying a launch that may have succeeded. They suggest another
+tool only when the program never started and that tool is available. (#573)
+
 Server instructions name `input literalization` on `tmux://capabilities` in
 place of `input sinks`, matching the `inputLiteralization` field on each
 tool row. (#600)
