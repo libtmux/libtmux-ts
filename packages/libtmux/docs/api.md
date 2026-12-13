@@ -4821,6 +4821,8 @@ The text joins wrapped lines and keeps tabs and trailing spaces.
 Use [`Program.streamBytes`](#programstreambytes) for the copied terminal bytes.
 
 @throws ObjectNotFoundError if the pane has been removed.
+@throws `TmuxTransportError` if two captures in a row lack a
+valid status or a reply marker. Only the read is repeated.
 @throws TmuxServerRestartedError if a different daemon owns the socket.
 
 ```ts

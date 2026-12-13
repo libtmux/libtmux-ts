@@ -93,6 +93,8 @@ export class Program implements AsyncDisposable {
    * Use {@link Program.streamBytes} for the copied terminal bytes.
    *
    * @throws ObjectNotFoundError if the pane has been removed.
+   * @throws {@link TmuxTransportError} if two captures in a row lack a
+   * valid status or a reply marker. Only the read is repeated.
    * @throws TmuxServerRestartedError if a different daemon owns the socket.
    *
    * ```ts
