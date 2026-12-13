@@ -84,6 +84,9 @@ The API examples now move a pane to a different window and look up the
 current session from inside tmux. The guide shows how to check the result of
 `Pane.sendKeys`. (#456)
 
+The paste and program examples now flag the tmux 3.8 requirement before
+the first call. `Pane.waitForText` works from tmux 3.3a. (#507)
+
 The pane-output example test waits for its control client to attach before the
 writer emits the marker. (#291)
 

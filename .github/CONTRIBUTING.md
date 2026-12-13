@@ -167,10 +167,13 @@ $ bun run docs:claims
 $ bun run docs:runnable
 ```
 
-Then every snippet runs. Compiling one proves it typechecks; running it proves
-the target exists and the recipe terminates. `test:readme` executes the blocks
-in the library's own documents, and `test:symbols` the example on every public
-symbol.
+Use tmux 3.8 or newer on `PATH` for `test:readme` and `test:symbols`. Both
+start control clients and run examples that use `Server.spawn` or `Server.run`.
+The library itself supports tmux 3.3a and newer.
+
+`test:readme` runs the library guides. `test:symbols` runs the examples on
+public symbols. Both report which examples they excuse and why. For example,
+some pane commands wait for a keypress.
 
 ```console
 $ bun run --cwd packages/libtmux test:readme
