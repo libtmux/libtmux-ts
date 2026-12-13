@@ -14,6 +14,11 @@ export function builtModuleUrl(module: string): string {
   return new URL(ON_BUN ? `src/${module}.ts` : `dist/${module}.js`, packageRoot).href;
 }
 
+/** Arguments for evaluating an ES module in the runtime running the suite. */
+export function moduleArguments(source: string): string[] {
+  return ON_BUN ? ["--eval", source] : ["--input-type=module", "--eval", source];
+}
+
 /**
  * Run `source` as an ES module in a fresh process of this runtime.
  *
@@ -25,10 +30,11 @@ export function runModule(
   source: string,
   env: NodeJS.ProcessEnv = process.env,
 ): { readonly exitCode: number | null; readonly stderr: string; readonly stdout: string } {
-  const result = spawnSync(
-    process.execPath,
-    ON_BUN ? ["--eval", source] : ["--input-type=module", "--eval", source],
-    { cwd: fileURLToPath(packageRoot), encoding: "utf8", env, timeout: 5_000 },
-  );
+  const result = spawnSync(process.execPath, moduleArguments(source), {
+    cwd: fileURLToPath(packageRoot),
+    encoding: "utf8",
+    env,
+    timeout: 5_000,
+  });
   return { exitCode: result.status, stderr: result.stderr, stdout: result.stdout };
 }
