@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import {
   fencedBlocks,
   readGuideDocuments,
@@ -38,6 +38,28 @@ describe("Guide coverage", () => {
       ({ code }) => /\bsocketName\s*:/u.test(code) && /\bserver\.kill\(/u.test(code),
     );
     expect(shared.map(({ origin }) => origin)).toEqual([]);
+  });
+
+  test("includes every handwritten guide with a TypeScript example", async () => {
+    const docs = new URL("../../docs/", import.meta.url);
+    const checked = new Set((await readGuideDocuments()).map(({ path }) => path));
+    // The symbol and workspace checks cover the two generated references.
+    const unchecked = (await readdir(docs)).filter(
+      (file) =>
+        file.endsWith(".md") &&
+        file !== "api.md" &&
+        file !== "criteria.md" &&
+        !checked.has(`docs/${file}`),
+    );
+    const missed = await Promise.all(
+      unchecked.map(async (file) =>
+        fencedBlocks(
+          await readFile(new URL(file, docs), "utf8"),
+          (line) => `docs/${file}:${String(line)}`,
+        ),
+      ),
+    );
+    expect(missed.flat().map(({ origin }) => origin)).toEqual([]);
   });
 
   test("shows every operation in a TypeScript example", async () => {

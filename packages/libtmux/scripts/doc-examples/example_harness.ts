@@ -149,7 +149,7 @@ export interface Example {
 export function readGuideDocuments(): Promise<
   readonly { readonly path: string; readonly markdown: string }[]
 > {
-  const documents = ["README.md", "docs/lifecycle.md", "docs/watch.md"];
+  const documents = ["README.md", "docs/contracts.md", "docs/lifecycle.md", "docs/watch.md"];
   return Promise.all(
     documents.map(async (path) => ({
       path,
