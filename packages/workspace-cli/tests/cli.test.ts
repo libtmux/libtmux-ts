@@ -10,6 +10,7 @@ import { writeBunProgram } from "../../libtmux/tests/support/bun_program.js";
 import { writeProbe } from "../../libtmux/tests/support/fake_tmux.js";
 import manifest from "../package.json" with { type: "json" };
 import { run as runCli } from "../src/app.ts";
+import { commandCatalog } from "../src/reference.ts";
 import { clientQueryArguments, handoffArguments } from "../src/tmux.ts";
 import type { OldTmuxConfig } from "./fixtures/old_tmux.ts";
 
@@ -80,28 +81,16 @@ test("--version prints the program name and its own version", async () => {
   expect(result.stderr).toBe("");
 });
 
-test("every reference command has executable help", async () => {
-  for (const command of [
-    [],
-    ["load"],
-    ["freeze"],
-    ["ls"],
-    ["search"],
-    ["convert"],
-    ["import"],
-    ["import", "teamocil"],
-    ["import", "tmuxinator"],
-    ["edit"],
-    ["debug-info"],
-    ["shell"],
-    ["completion"],
-  ]) {
-    const result = await runExecutable([...command, "--help"]);
+const catalog = commandCatalog();
+for (const { path } of catalog.commands) {
+  const argv = [...path, "--help"];
+  test(`${catalog.program} ${argv.join(" ")} prints usage`, async () => {
+    const result = await runExecutable(argv);
     expect(result.code).toBe(0);
     expect(result.stdout).toContain("Usage:");
     expect(result.stderr).toBe("");
-  }
-});
+  });
+}
 
 test("completion prints sourceable scripts or structured content without a backend", async () => {
   for (const shell of ["bash", "zsh", "fish"]) {
