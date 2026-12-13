@@ -105,7 +105,12 @@ export type TmuxInvocationRequest = {
 /** A daemon-guarded request paired with its exact refusal detector. */
 export type GuardedTmuxRequest = {
   readonly request: TmuxInvocationRequest;
-  readonly refusedBy: (exitCode: number, stderr: Uint8Array) => boolean;
+  /**
+   * Return the complete reply, or throw `TmuxServerRestartedError` for the
+   * matching refusal. Conflicting output or status leaves delivery
+   * indeterminate and raises `TmuxTransportError`.
+   */
+  readonly checkResult: (result: TmuxCommandResult) => TmuxCommandResult;
 };
 
 /**
@@ -200,10 +205,10 @@ export const flattenInvocation: (request: TmuxInvocationRequest) => readonly str
 /**
  * Prepare a request so tmux itself refuses it on the wrong daemon.
  *
- * The returned detector is bound to the random command in the transformed
- * request. Keep the pair together until the command completes. A guarded
- * request with stdin is rejected because an `if-shell` branch cannot read the
- * spawning client's stdin.
+ * Run the returned `request` and pass the entire reply to its `checkResult`.
+ * The check recognizes only this request's random command. A guarded request
+ * with stdin is rejected because an `if-shell` branch cannot read the spawning
+ * client's stdin.
  */
 export const guardRequest: (request: TmuxInvocationRequest) => GuardedTmuxRequest =
   guardRequestInternal;

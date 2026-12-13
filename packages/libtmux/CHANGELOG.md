@@ -109,6 +109,15 @@ When tmux returns only part of its version and identity, libtmux asks
 once more within the original deadline. A second incomplete reply
 stops the command before it runs. (#565)
 
+**Breaking.** Custom engines must check the complete reply to a guarded
+request. If tmux reports a refusal alongside evidence that the command ran,
+`delivery` is now `indeterminate`. Check the result before retrying. (#567)
+
+**Before:** Call `guarded.refusedBy(exitCode, stderr)` and throw a restart
+error on refusal.
+**After:** Use `return guarded.checkResult(result)`. The guard checks both
+output streams and the process status.
+
 `isTmuxEndpointError` identifies command and transport errors with an
 `endpointFailure` of `"absent"`, `"exited"` or `"unreachable"`.
 `isServerGone` accepts the first two. `Server.hasSession` propagates

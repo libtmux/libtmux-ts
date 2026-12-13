@@ -18,12 +18,7 @@ import type {
   TmuxEngine,
   TmuxInvocationRequest,
 } from "../../src/engine.js";
-import {
-  TmuxBatchError,
-  TmuxCommandError,
-  TmuxServerRestartedError,
-  TmuxTransportError,
-} from "../../src/errors.js";
+import { TmuxBatchError, TmuxCommandError, TmuxTransportError } from "../../src/errors.js";
 import { waitForAllPaneText, waitForAnyPaneText } from "../../src/index.js";
 import { Server } from "../../src/server.js";
 
@@ -35,7 +30,10 @@ import { Server } from "../../src/server.js";
  * binding, acquisition, the graph, queries, mutations — still works. If the
  * seam were at the graph instead, this would have to reimplement framing.
  */
-function shellEngine(onInvocation: (argv: readonly string[]) => void): TmuxEngine {
+function shellEngine(
+  onInvocation: (argv: readonly string[]) => void,
+  receive: (result: TmuxCommandResult) => TmuxCommandResult = (result) => result,
+): TmuxEngine {
   const run = async (
     executable: string,
     args: readonly string[],
@@ -79,16 +77,15 @@ function shellEngine(onInvocation: (argv: readonly string[]) => void): TmuxEngin
         0,
       );
       if (packed > MAX_PACKED_ARGV_BYTES) throw new Error("invocation is too long for tmux");
-      const result = await run(
-        guarded.request.executable,
-        args,
-        guarded.request.environment,
-        guarded.request.stdin,
+      const result = receive(
+        await run(
+          guarded.request.executable,
+          args,
+          guarded.request.environment,
+          guarded.request.stdin,
+        ),
       );
-      if (guarded.refusedBy(result.exitCode, result.stderr)) {
-        throw new TmuxServerRestartedError("the daemon this handle was read from is gone");
-      }
-      return result;
+      return guarded.checkResult(result);
     },
   };
 }
@@ -156,6 +153,38 @@ async function withServer(body: (fixture: TestServer) => Promise<void>): Promise
 }
 
 describe("a supplied engine", () => {
+  test("a conflicting refusal after a write leaves delivery indeterminate", async () => {
+    await withServer(async (fixture) => {
+      const connection = {
+        environment: fixture.controllerEnvironment,
+        socketPath: fixture.socketPath,
+        tmuxBin: fixture.tmuxExecutable,
+      };
+      const engine = shellEngine(
+        () => undefined,
+        (result) => {
+          if (!result.cmd.some((arg) => arg.includes("@writes"))) return result;
+          const marker = result.cmd.at(-1)?.slice(1, -1);
+          expect(marker).toMatch(/^libtmux-daemon-restarted-[0-9a-f]{32}$/u);
+          return {
+            ...result,
+            exitCode: 1,
+            stderr: new TextEncoder().encode(`unknown command: ${marker}\n`),
+            stdout: new TextEncoder().encode("applied"),
+          };
+        },
+      );
+      const session = (await new Server({ ...connection, engine }).sessions()).one();
+      const failure = await session
+        .cmd("set-option", ["-a", "@writes", "x"])
+        .catch((error: unknown) => error);
+      const observed = (await new Server(connection).sessions()).one();
+      expect(await observed.cmd("show-options", ["-v", "@writes"])).toEqual(["x"]);
+      expect(failure).toBeInstanceOf(TmuxTransportError);
+      expect(failure).toMatchObject({ kind: "protocol", delivery: "indeterminate" });
+    });
+  }, 30_000);
+
   test("group wait joins a losing submitted read and keeps its typed cause", async () => {
     await withServer(async (fixture) => {
       const transport = shellEngine(() => undefined);

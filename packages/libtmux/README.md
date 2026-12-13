@@ -2026,7 +2026,7 @@ cancellation, and deadline. This runnable example keeps execution local on the
 current server's socket; a remote runner has the same obligations:
 
 ```ts
-import { Server, TmuxServerRestartedError } from "libtmux";
+import { Server } from "libtmux";
 import { flattenInvocation, guardRequest } from "libtmux/engine";
 import type { TmuxCommandResult, TmuxEngine } from "libtmux/engine";
 import type { TmuxInvocationRequest } from "libtmux/engine";
@@ -2041,17 +2041,11 @@ function engineOver(
     // address, so without this two servers on the same path compare equal.
     endpoint,
     async execute(request) {
-      // A command addressed by id must not run on a daemon that reissued that
-      // id. This plan keeps the wrapper and its exact refusal detector together
-      // so an engine inherits restart safety instead of rebuilding it.
+      // The check needs both output streams and the process status to tell
+      // a refusal before dispatch from a command that might have run.
       const guarded = guardRequest(request);
       const result = await run(guarded.request);
-      if (guarded.refusedBy(result.exitCode, result.stderr)) {
-        throw new TmuxServerRestartedError(
-          "the daemon this handle was read from is gone",
-        );
-      }
-      return result;
+      return guarded.checkResult(result);
     },
   };
 }

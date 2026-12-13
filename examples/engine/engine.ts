@@ -1,4 +1,4 @@
-import { Server, TmuxServerRestartedError } from "libtmux";
+import { Server } from "libtmux";
 import { flattenInvocation, guardRequest } from "libtmux/engine";
 import type {
   TmuxCommandResult,
@@ -72,12 +72,7 @@ export async function throughACustomEngine(reference: Server): Promise<number> {
     async execute(request) {
       const guarded = guardRequest(request);
       const result = await run(guarded.request);
-      if (guarded.refusedBy(result.exitCode, result.stderr)) {
-        throw new TmuxServerRestartedError(
-          "the daemon this handle was read from is gone",
-        );
-      }
-      return result;
+      return guarded.checkResult(result);
     },
   };
 

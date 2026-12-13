@@ -428,7 +428,7 @@ export class VersionCheckTransport implements CommandTransport {
     });
     const result = await this.#inner.execute(fenced);
     if (
-      refusedUnknownCommand(refusal, result.exitCode, result.stderr) ||
+      refusedUnknownCommand(refusal, result, request.commands[0][0]) ||
       (result.exitCode === 1 &&
         clientRefusedDaemon(decodeBackslashReplace(result.stderr).trimEnd()))
     ) {
