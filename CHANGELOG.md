@@ -107,6 +107,10 @@ the first call. `Pane.waitForText` works from tmux 3.3a. (#507)
 The pane-output example test waits for its control client to attach before the
 writer emits the marker. (#291)
 
+Eleven standalone examples keep the private socket reachable and report its
+path if tmux refuses shutdown. The run-to-exit example checks for incomplete
+output before printing the result. (#538)
+
 The [word-count
 example](examples/watch/README.md#count-words-in-a-worker-pane) sends a
 request to a worker window and reads its reply through a control-mode stream. (#270)
