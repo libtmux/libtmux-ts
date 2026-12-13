@@ -12,6 +12,8 @@ for (const [tool, live] of [
   ["capture_pane", false],
   ["capture_since", false],
   ["capture_since", true],
+  ["wait_for_text", true],
+  ["wait_for_text", false],
 ] as const) {
   for (const operation of ["list-panes", "capture-pane"] as const) {
     (live ? testControl : test)(
@@ -40,7 +42,10 @@ for (const [tool, live] of [
           });
           const client = new Client({ name: "capture-cancellation", version: "1" });
           const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-          const call = { arguments: { paneId }, name: tool };
+          const call = {
+            arguments: tool === "wait_for_text" ? { paneId, timeoutMs: 100 } : { paneId },
+            name: tool,
+          };
           try {
             await mcp.connect(serverSide);
             await client.connect(clientSide);

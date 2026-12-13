@@ -137,13 +137,13 @@ function hasNewRegexMatch(text: string, expression: RegExp, change: ScreenChange
 async function pollForOutput(
   context: ToolContext,
   pane: ReadablePane,
-  entryScreen: readonly string[],
   options: {
     readonly matches: MatchOutput;
     readonly signal?: AbortSignal;
     readonly timeoutMs: number;
   },
 ): Promise<WaitReport> {
+  const entry = await captureWaitScreen(context, pane, options.signal).catch(() => undefined);
   const deadline = performance.now() + options.timeoutMs;
   let output = "";
   const report = (outcome: WaitReport["outcome"], matched: string | null): WaitReport => ({
@@ -155,6 +155,7 @@ async function pollForOutput(
     output,
     streamFailure: null,
   });
+  if (isCancelled(options.signal)) return report("cancelled", null);
   const identity = await readServerAuthority(context.tmux, options.signal).catch(
     (error: unknown) => {
       if (isCancelled(options.signal)) return undefined;
@@ -163,7 +164,7 @@ async function pollForOutput(
   );
   if (identity === undefined) return report("cancelled", null);
   const screen = new PollingScreen();
-  screen.observe(entryScreen, liveEchoRecords(pane.id, identity));
+  screen.observe(entry?.lines ?? [], liveEchoRecords(pane.id, identity));
   for (;;) {
     if (isCancelled(options.signal)) return report("cancelled", null);
     // Rows joined on the wrap flag, as the control stream presents them, so a
@@ -197,23 +198,6 @@ async function pollForOutput(
   }
 }
 
-/**
- * Wait for a pane to print something matching, and report why the wait ended.
- *
- * Subscribes before it looks. A control client is told nothing that happened
- * before it attached, so reading first and subscribing second waits forever on
- * text that already arrived.
- *
- * A fresh subscribe's first match is not allowed to be either of two things:
- * text already on the screen when this wait started, or this server's own
- * not-yet-submitted type-ahead. A pane's line editor re-prints a pending line
- * once it starts reading, and that re-print is genuinely new bytes arriving
- * after subscribe — indistinguishable from real output by timing alone, so
- * both are excluded by what they are rather than when they arrived. A wait
- * continued from an earlier `cursor` carries no such ambiguity — the cursor
- * already names exactly which bytes are new — so only a fresh subscribe
- * pays for the entry screen or excludes against it.
- */
 async function waitForOutput(
   context: ToolContext,
   pane: ReadablePane,
@@ -225,11 +209,6 @@ async function waitForOutput(
   },
 ): Promise<WaitReport> {
   const sessionId = pane.format.session_id;
-  const entryRows =
-    options.cursor === undefined
-      ? ((await captureWaitScreen(context, pane, options.signal).catch(() => undefined))?.lines ??
-        [])
-      : [];
   // Control is chosen before it is attempted: below 3.7 no client attaches and
   // the wait polls the pane, as it does when live observation is switched off.
   const controlAllowed =
@@ -250,30 +229,19 @@ async function waitForOutput(
       streamFailure: null,
     };
   }
-  if (tail === undefined) return pollForOutput(context, pane, entryRows, options);
-  const entryScreen = entryRows.join("\n");
+  if (tail === undefined) return pollForOutput(context, pane, options);
 
-  // Fetched once, not per loop iteration: the pane-input paths that record an
-  // echo already have their own authenticated authority on hand, and a wait
-  // only needs enough of one round trip to find the same server-keyed record.
+  // Save the position before looking up echoes. A reply can arrive during that read.
+  const from = options.cursor ?? tail.cursor;
   const identity = await readServerAuthority(context.tmux, options.signal);
   const recentSoFar = new Set<string>();
-  const from = options.cursor ?? tail.cursor;
   const deadline = performance.now() + options.timeoutMs;
   let askedAlive = performance.now();
-  // Whether a genuine push notification — not the first read after subscribe,
-  // where a screen-at-entry replay is indistinguishable from fresh bytes by
-  // timing alone — has arrived on this stream yet.
-  let freshOutputSeen = false;
   for (;;) {
     const seen = tail.read(from);
     const candidate = withoutEchoes(seen.text, waitEchoes(pane.id, identity, recentSoFar));
     const hit = options.matches(candidate);
-    // A hit that is only ever a replay of what the entry screen already showed
-    // is not counted until real output has been observed at least once. Moot
-    // once `options.cursor` was given: `entryScreen` is already empty then.
-    const echoOnly = hit !== undefined && !freshOutputSeen && entryScreen.includes(hit);
-    if (hit !== undefined && !echoOnly) {
+    if (hit !== undefined) {
       return {
         cursor: seen.cursor,
         effectiveTimeoutMs: options.timeoutMs,
@@ -352,7 +320,6 @@ async function waitForOutput(
         streamFailure: tail.endReason ?? "connection_lost",
       };
     }
-    if (change === "changed") freshOutputSeen = true;
     if (
       change === "changed" ||
       change === "cancelled" ||

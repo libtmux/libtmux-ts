@@ -402,19 +402,58 @@ test.concurrent("select_layout applies a unique preset prefix without reporting 
   });
 }, 40_000);
 
-// `wait_for_text` must never match keys the caller typed but never ran. A
-// pane whose reader has not started yet queues type-ahead with echo off; once
-// the reader starts, it re-prints the queue as genuinely new bytes arriving
-// after a wait subscribes. `stty raw -echo; sleep; cat` reproduces that
-// deterministically instead of depending on the caller's own zsh.
+testControl(
+  "wait_for_text matches a repeated word during setup and ignores it on the next wait",
+  async () => {
+    await withServer(async (fixture) => {
+      const admin = serverFor(fixture);
+      const session = await admin.newSession({
+        name: "reader",
+        shellCommand: "stty -echo; printf 'old reply\\n'; read line; printf 'new reply'; exec cat",
+      });
+      const pane = session.windows.one().panes.one();
+      await pane.waitForText("old reply", { timeoutMs: 3_000 });
+      await withClient(fixture, async (client) => {
+        const wait = () =>
+          client.callTool({
+            arguments: { paneId: pane.id, patterns: ["reply"], timeoutMs: 500 },
+            name: "wait_for_text",
+          });
+        // Hold the daemon identity reply after the control client attaches.
+        await admin.setHook(
+          "after-display-message",
+          "if-shell -F '#{session_attached}' { wait-for -S reading ; wait-for resume }",
+        );
+        const pending = wait();
+        try {
+          await admin.cmd("wait-for", ["reading"], { timeoutMs: 3_000 });
+          await admin.unsetHook("after-display-message");
+          await pane.sendKeys("go", { literal: true, enter: true });
+          await pane.waitForText("new reply", { timeoutMs: 3_000 });
+        } finally {
+          await admin.cmd("wait-for", ["-S", "resume"]);
+        }
+        expect((await pending).structuredContent).toMatchObject({
+          matched: "reply",
+          missedBytes: 0,
+          outcome: "matched",
+          output: "new reply",
+        });
+        expect((await wait()).structuredContent).toMatchObject({
+          alreadyOnScreen: true,
+          matched: null,
+          outcome: "timed_out",
+          output: "",
+        });
+      });
+    });
+  },
+  20_000,
+);
+
+// Release queued keystrokes only once the wait can observe the echo.
 test.concurrent("wait_for_text does not match its own unsubmitted type-ahead", async () => {
   await withServer(async (fixture) => {
-    await fixture.executeText([
-      "set-option",
-      "-g",
-      "default-command",
-      "stty raw -echo; sleep 0.4; exec cat",
-    ]);
     await withClient(fixture, async (client) => {
       const created = structured<{ paneId: string }>(
         await client.callTool({
@@ -422,7 +461,26 @@ test.concurrent("wait_for_text does not match its own unsubmitted type-ahead", a
           name: "create_session",
         }),
       );
-      const marker = `QAMARK-${String(Date.now())}`;
+      const start = await client.callTool({
+        arguments: {
+          paneId: created.paneId,
+          keys: [
+            "stty raw -echo",
+            `tmux -S ${shellQuote(fixture.socketPath)} wait-for -S echo-ready \\; wait-for echo-release`,
+            "exec cat",
+          ].join("; "),
+          enter: true,
+          literal: true,
+        },
+        name: "send_keys",
+      });
+      expect(start.isError, JSON.stringify(start)).not.toBe(true);
+      const ready = await client.callTool({
+        arguments: { channel: "echo-ready", timeoutMs: 5_000 },
+        name: "wait_for_channel",
+      });
+      expect(ready.isError, JSON.stringify(ready)).not.toBe(true);
+      const marker = "queued-input";
 
       const sent = await client.callTool({
         arguments: { enter: false, keys: marker, literal: true, paneId: created.paneId },
@@ -430,28 +488,28 @@ test.concurrent("wait_for_text does not match its own unsubmitted type-ahead", a
       });
       expect(sent.isError, JSON.stringify(sent)).not.toBe(true);
 
-      const waited = structured<{ alreadyOnScreen: boolean; outcome: string }>(
+      const admin = serverFor(fixture);
+      if (controlSupported) {
+        await admin.setHook(
+          "after-display-message",
+          "if-shell -F '#{session_attached}' 'wait-for -S echo-release'",
+        );
+      } else {
+        await admin.setHook("after-capture-pane", "wait-for -S echo-release");
+      }
+      const waited = structured<{ alreadyOnScreen: boolean; outcome: string; output: string }>(
         await client.callTool({
           arguments: { paneId: created.paneId, patterns: [marker], timeoutMs: 1_200 },
           name: "wait_for_text",
         }),
       );
-
-      // Never a plain match on text this server typed but never submitted —
-      // the pane's own delayed reader re-printing it does not change that.
-      expect(waited.outcome).not.toBe("matched");
+      expect(waited.output).toContain(marker);
       expect(waited.outcome).toBe("timed_out");
       expect(waited.alreadyOnScreen).toBe(true);
     });
   });
 }, 20_000);
 
-// A wait continued from an earlier cursor reads exactly the bytes after that
-// cursor, so unlike a fresh subscribe it carries no ambiguity about whether
-// they are a redraw of old content. Suppressing them the same way as a fresh
-// wait's entry screen defeats the retry the tool's own hint recommends: text
-// that printed between two calls reads as already on screen instead of as
-// what the caller asked to be told about.
 testControl(
   "wait_for_text matches new output on a cursor continued from a timed-out wait",
   async () => {
