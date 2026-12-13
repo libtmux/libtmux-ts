@@ -96,7 +96,7 @@ export function streamProgram(
   program: Program,
   signal?: AbortLike,
 ): AsyncGenerator<string, void, undefined> {
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
   return openStream<string>(program, signal, (bytes, streaming) => {
     const text = decoder.decode(bytes, { stream: streaming });
     return text === "" ? undefined : text;
