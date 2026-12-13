@@ -49,6 +49,9 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+The test for a batch that closes the last session now waits for the daemon
+to exit before checking the empty socket. (#536)
+
 Program lease tests release the caller even if a pane disappears during a
 check. The Node tests start the caller on Node with the built library.
 (#528)
