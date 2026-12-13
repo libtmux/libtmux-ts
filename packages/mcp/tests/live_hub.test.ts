@@ -677,11 +677,16 @@ testControl(
         expect(reading.endReason).toBeUndefined();
         expect(await clientCount()).toBe(1);
 
-        await readingPane.sendKeys("reader-marker", { enter: false, literal: true });
-        expect(await waiting).toBe("changed");
-        expect(reading.read(cursor).text).toContain("reader-marker");
-
-        await hub.close();
+        // The reply can arrive more than one idle interval before sendKeys returns.
+        const closed = waiting.then(async (change) => {
+          expect(change).toBe("changed");
+          expect(reading.read(cursor).text).toContain("reader-marker");
+          await hub.close();
+        });
+        await Promise.all([
+          closed,
+          readingPane.sendKeys("reader-marker", { enter: false, literal: true }),
+        ]);
         expect(reading.endReason).toBe("hub_closed");
         expect(await clientCount()).toBe(0);
       } finally {
