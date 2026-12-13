@@ -1,6 +1,3 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Server, TmuxCommandError, type ServerSnapshot } from "libtmux";
 
@@ -54,20 +51,7 @@ export async function quickstart(server: Server): Promise<ServerSnapshot> {
 
 const entry = process.argv[1];
 if (entry !== undefined && import.meta.url === pathToFileURL(entry).href) {
-  const directory = await mkdtemp(join(tmpdir(), "ltx-qs-"));
-  const server = new Server({
-    socketPath: join(directory, "s"),
-    configFile: "/dev/null",
+  await Server.withPrivate(quickstart, {
     environment: { ...process.env, SHELL: "/bin/sh" },
   });
-
-  try {
-    await quickstart(server);
-  } finally {
-    try {
-      if (await server.isAlive()) await server.kill();
-    } finally {
-      await rm(directory, { recursive: true, force: true });
-    }
-  }
 }
