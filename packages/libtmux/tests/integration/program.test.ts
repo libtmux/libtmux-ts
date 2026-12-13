@@ -888,20 +888,28 @@ describe("program runs", () => {
           tmuxBin: fixture.tmuxExecutable,
         });
         try {
-          const running = cold.run(["sleep", "30"]);
-          // Killed once the program runs, not while setup still holds the placeholder.
-          const pane = await eventually(
-            async () =>
-              (await cold.isAlive())
-                ? cold.cmd("list-panes", ["-a", "-F", "#{pane_id} #{pane_current_command}"])
-                : [],
-            (panes) => panes.some((row) => row.endsWith(" sleep")),
-            5000,
+          const started = join(directory, "started");
+          let failure: unknown;
+          const running = cold
+            .run(["sh", "-c", ': > "$0"; exec sleep 30', started])
+            .catch((error: unknown) => {
+              failure = error;
+            });
+
+          // The pane's foreground process can be the wrapper shell for the whole run.
+          const ready = await eventually(
+            async () => {
+              if (failure !== undefined) throw failure;
+              return !(await gone(started));
+            },
+            Boolean,
+            deadlineMs(5000),
           );
-          await cold.cmd("kill-pane", ["-t", (pane[0] ?? "").split(" ")[0] ?? ""]);
-          expect(await running.catch((error: unknown) => error)).toBeInstanceOf(
-            ObjectNotFoundError,
-          );
+          expect(ready).toBe(true);
+          const pane = (await cold.panes()).one();
+          await pane.kill();
+          await running;
+          expect(failure).toBeInstanceOf(ObjectNotFoundError);
         } finally {
           if (await cold.isAlive()) await cold.kill();
         }
@@ -925,7 +933,7 @@ describe("program runs", () => {
         const probing = new AbortController();
         const reading = server.spawn(["sleep", "30"], { signal: probing.signal });
         probing.abort(new Error("stop during the version check"));
-        await expect(reading).rejects.toMatchObject({
+        expect(await reading.catch((error: unknown) => error)).toMatchObject({
           cause: probing.signal.reason,
           delivery: "not_started",
           kind: "cancelled",
@@ -944,7 +952,7 @@ describe("program runs", () => {
           tmuxBin: fixture.tmuxExecutable,
         });
         const starting = observed.spawn(["sleep", "30"], { signal: late.signal });
-        await expect(starting).rejects.toMatchObject({
+        expect(await starting.catch((error: unknown) => error)).toMatchObject({
           delivery: "indeterminate",
           kind: "cancelled",
         });
