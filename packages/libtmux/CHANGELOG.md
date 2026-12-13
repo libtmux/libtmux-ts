@@ -49,6 +49,23 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+Closing the reader from `Server.watch`, `ConnectedServer.subscribe`,
+`Program.stream` or `Program.streamBytes` interrupts a pending read, even
+on a silent pane. Other subscribers and the running program stay open.
+(#431)
+
+**Breaking.** A custom `TmuxEventStream` now returns an async generator
+with `return()`, `throw()` and async disposal. Code that reads a stream
+from the library needs no change.
+
+Before:
+
+    [Symbol.asyncIterator](): AsyncIterator<TmuxEvent>
+
+After:
+
+    [Symbol.asyncIterator](): AsyncGenerator<TmuxEvent, void, undefined>
+
 - `Server.newSession`, `Session.newWindow`, `Session.rename`, `Window.rename`
   and `Pane.breakOut` preserve `#` in names. `Pane.setTitle` preserves it in
   titles. `startDirectory` preserves `#` when creating a session, window or

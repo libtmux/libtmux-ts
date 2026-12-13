@@ -243,6 +243,58 @@ describe("event stream lifetime", () => {
     expect(await armed).toEqual(event);
   });
 
+  test("throw interrupts idle reads and rejects with the caller's reason after cleanup", async () => {
+    let closes = 0;
+    const sink = createEventStream(() => {
+      closes += 1;
+      return Promise.resolve();
+    });
+    const iterator = sink.stream[Symbol.asyncIterator]();
+    const reason = new Error("stop reading");
+    const read = iterator.next();
+    await sink.stream[Symbol.asyncIterator]().return();
+    expect(closes).toBe(0);
+    const thrown = iterator.throw(reason).catch((error: unknown) => error);
+    expect(await thrown).toBe(reason);
+    expect(closes).toBe(1);
+    expect(await read).toEqual({ done: true, value: undefined });
+    expect(await iterator.next()).toEqual({ done: true, value: undefined });
+  }, 2_000);
+
+  test("return preserves queued duplicate events and a source failure", async () => {
+    const sink = createEventStream(() => Promise.resolve(), 2);
+    const iterator = sink.stream[Symbol.asyncIterator]();
+    const reads = Promise.allSettled([iterator.next(), iterator.next(), iterator.next()]);
+    sink.push(event);
+    sink.push(event);
+    const reason = new Error("connection lost");
+    sink.finish(reason);
+    await iterator.return();
+    const received = { status: "fulfilled", value: { done: false, value: event } } as const;
+    expect(await reads).toEqual([received, received, { reason, status: "rejected" }]);
+  });
+
+  test("disposing a reader waits for its close hook", async () => {
+    const closed = Promise.withResolvers<void>();
+    const ready = Promise.withResolvers<void>();
+    const sink = createEventStream(() => {
+      ready.resolve();
+      return closed.promise;
+    });
+    const iterator = sink.stream[Symbol.asyncIterator]();
+    const read = iterator.next();
+    let finished = false;
+    const dispose = iterator[Symbol.asyncDispose]().then(() => {
+      finished = true;
+    });
+    await ready.promise;
+    expect(finished).toBe(false);
+    closed.resolve();
+    await dispose;
+    expect(finished).toBe(true);
+    expect((await read).done).toBe(true);
+  });
+
   test("runs its close hook exactly once, however it is ended", async () => {
     let closes = 0;
     const sink = createEventStream(() => {

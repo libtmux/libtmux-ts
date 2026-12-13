@@ -735,10 +735,13 @@ with no cast. Names are tmux's own, without the leading `%`, and a notification
 this version does not model arrives as `{ kind: "unknown", name, args }` rather
 than being dropped.
 
-The stream is an `AsyncDisposable`, so `await using` ends the tmux process when
-the scope exits, including on a thrown error. A consumer that falls behind gets
-its oldest events dropped and the buffer stays bounded; `events.dropped`
-counts them and `bufferSize` sets the bound.
+Each stream has one reader. Calling `return()` on that reader ends a pending
+`next()` even on a quiet server. It waits for cleanup, as does `await using`.
+Closing a watch detaches its client. Closing a subscription leaves the
+connection and other subscribers running.
+
+When a consumer falls behind, the stream drops its oldest events.
+`events.dropped` counts them and `bufferSize` sets the bound.
 
 With `outputBytes: true`, output events also carry `bytes`: an owned
 `Uint8Array` of the unescaped payload tmux delivered in that notification.

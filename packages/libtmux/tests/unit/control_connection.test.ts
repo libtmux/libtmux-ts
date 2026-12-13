@@ -219,7 +219,7 @@ describe("ControlConnection child ownership", () => {
     await readiness;
     expect((await reconnected).value).toEqual({ attempts: 1, kind: "reconnected" });
     expect(await promiseState(control.ready())).toBe("resolved");
-    await iterator.return?.();
+    await iterator.return();
     await control.close();
   });
 
@@ -243,7 +243,7 @@ describe("ControlConnection child ownership", () => {
     await Promise.all([readiness, retryReadiness]);
     expect((await reconnected).value).toEqual({ attempts: 1, kind: "reconnected" });
     expect(await promiseState(control.ready())).toBe("resolved");
-    await iterator.return?.();
+    await iterator.return();
     await control.close();
   });
 
@@ -650,7 +650,7 @@ describe("ControlConnection child ownership", () => {
       paneId: parsePaneId("%1"),
     });
 
-    await iterator.return?.();
+    await iterator.return();
     await control.close();
   });
 

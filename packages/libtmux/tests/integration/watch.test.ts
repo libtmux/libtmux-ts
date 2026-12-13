@@ -543,6 +543,49 @@ describeControl("Server.watch", () => {
     });
   }, 60_000);
 
+  test("return before the first read detaches a watch", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      await using original = server.watch();
+      await original.ready();
+      const before = (await server.clients()).map((client) => client.name);
+      await using events = server.watch();
+      await events.ready();
+      expect((await server.clients()).count()).toBe(before.length + 1);
+
+      await events[Symbol.asyncIterator]().return();
+      expect((await server.clients()).map((client) => client.name)).toEqual(before);
+    });
+  }, 30_000);
+
+  test("return interrupts idle reads and leaves the other subscriber listening", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = await server.newSession({ shellCommand: "cat" });
+      await using live = await server.connect({ target: session.id });
+      await using other = live.subscribe();
+      await using events = live.subscribe();
+      const iterator = events[Symbol.asyncIterator]();
+      const reads = Promise.all([iterator.next(), iterator.next(), iterator.return()]);
+      const timeout = Promise.withResolvers<never>();
+      const timer = setTimeout(
+        () => timeout.reject(new Error("return left a read pending")),
+        2_000,
+      );
+      try {
+        const done = { done: true, value: undefined } as const;
+        expect(await Promise.race([reads, timeout.promise])).toEqual([done, done, done]);
+      } finally {
+        clearTimeout(timer);
+      }
+
+      const window = await session.newWindow({ name: "still-listening" });
+      expect(await until(other, (event) => event.kind === "window-add")).toMatchObject({
+        windowId: window.id,
+      });
+    });
+  }, 30_000);
+
   test("refuses a second iteration of the same stream", async () => {
     await withServer(async (fixture) => {
       const server = serverFor(fixture);
