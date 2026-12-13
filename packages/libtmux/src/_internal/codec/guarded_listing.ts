@@ -9,13 +9,14 @@ import {
   type RawCommandResult,
 } from "../transport/types.js";
 import { decodeBackslashReplace } from "./backslash_replace.js";
-import type { ListCommand, ParsedFormatRow } from "./format_types.js";
+import type { ListCommand } from "./format_types.js";
 import {
   demultiplexGuardedOutput,
   FormatProtocolError,
   GuardCodec,
   type GuardCodecCapabilities,
 } from "./guard_codec.js";
+import type { CompleteFormatRow } from "./schemas.js";
 
 interface GuardCodecCapabilityBinding {
   bind(signal?: AbortLike): Promise<GuardCodecCapabilities>;
@@ -38,7 +39,7 @@ export type GuardedListOptions = GuardedExecutionOptions & GuardedListing;
 
 export interface GuardedListGroupResult {
   readonly daemon: Readonly<{ pid: string; start_time: string }>;
-  readonly listings: readonly (readonly ParsedFormatRow[])[];
+  readonly listings: readonly (readonly CompleteFormatRow[])[];
 }
 
 const IDENTITY_FORMAT = "ltxI#{pid};#{start_time}";
@@ -92,7 +93,7 @@ function transportFailure(
 
 export async function executeGuardedList(
   options: GuardedListOptions,
-): Promise<readonly ParsedFormatRow[]> {
+): Promise<readonly CompleteFormatRow[]> {
   const listExtraArgs: readonly string[] = Object.freeze([...(options.listExtraArgs ?? [])]);
   const capabilities = await options.capabilities.bind(options.signal);
   const codec = new GuardCodec({ capabilities, listCommand: options.listCommand });

@@ -5,7 +5,7 @@ import { LibTmuxError, type LibTmuxErrorCode } from "../../errors.js";
 import type { TmuxVersion } from "../runtime/tmux_version.js";
 import { decodeBackslashReplace } from "./backslash_replace.js";
 import { formatFieldsForListCommand } from "./format_registry.js";
-import { ParsedFormatRow, type ListCommand, type OutputFormatField } from "./format_types.js";
+import type { ListCommand, OutputFormatField } from "./format_types.js";
 import {
   parseCompleteFormatRow,
   type CompleteFormatRow,
@@ -301,15 +301,6 @@ function completeRowData(
   return row;
 }
 
-function completeObj(row: CompleteFormatRow): ParsedFormatRow {
-  const instance = Object.create(ParsedFormatRow.prototype) as Record<
-    FormatFieldName,
-    string | null
-  >;
-  for (const token of FORMAT_FIELD_TOKENS) instance[token] = row[token];
-  return Object.freeze(instance) as ParsedFormatRow;
-}
-
 export class GuardCodec {
   readonly #capabilities: GuardCodecCapabilities;
   readonly #guardFactory: GuardFactory;
@@ -341,14 +332,14 @@ export class GuardCodec {
     return request;
   }
 
-  decode(request: GuardedFormatRequest, bytes: Uint8Array): readonly ParsedFormatRow[] {
+  decode(request: GuardedFormatRequest, bytes: Uint8Array): readonly CompleteFormatRow[] {
     if (!this.#requests.has(request)) {
       throw new FormatProtocolError("foreign GuardedFormatRequest");
     }
     if (bytes.length === 0) return Object.freeze([]);
 
     const encodedFrames = frameBytes(request, bytes);
-    const rows: ParsedFormatRow[] = [];
+    const rows: CompleteFormatRow[] = [];
     for (const encodedFields of encodedFrames) {
       const decodedFields = encodedFields.map((field) => decodeBackslashReplace(field));
       if (decodedFields.some((value) => /^#\{[^}]+\}$/u.test(value))) {
@@ -364,7 +355,7 @@ export class GuardCodec {
       } catch (error) {
         throw new FormatProtocolError("guarded row schema validation failed", { cause: error });
       }
-      rows.push(completeObj(row));
+      rows.push(row);
     }
     return Object.freeze(rows);
   }
