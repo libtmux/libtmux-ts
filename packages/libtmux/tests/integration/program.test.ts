@@ -1820,6 +1820,102 @@ setInterval(() => undefined, 1000);`,
     }
   }
 
+  for (const [method, step, delivery] of [
+    ["run", "wait-for", "indeterminate"],
+    ["spawn", "wait-for", "indeterminate"],
+    ["run", "capture-pane", "replied"],
+    ["spawn", "list-sessions", "replied"],
+    ["run", "kill-session", "replied"],
+  ] as const) {
+    for (const kind of ["transport", "version"] as const) {
+      testProgram(
+        `${method} preserves launch delivery when ${step} fails its ${kind} check`,
+        async () => {
+          const directory = await makeTestDirectory("ltx-program-");
+          const file = join(directory, "calls");
+          const native = new NodeSpawnTransport();
+          const finished = Promise.withResolvers<void>();
+          let channel: string | undefined;
+          const failure =
+            kind === "transport"
+              ? new TmuxTransportError("client refused", {
+                  delivery: "not_started",
+                  kind: "spawn",
+                  stderr: new TextEncoder().encode("client refused"),
+                  subcommand: step,
+                })
+              : new VersionTooLowError({
+                  criteriaName: "tmux",
+                  delivery: "not_started",
+                  serverVersion: "3.2a",
+                  since: "3.3a",
+                  remedy: "Upgrade tmux",
+                });
+          try {
+            await Server.withPrivate(async (owner) => {
+              if (step === "wait-for") await owner.newSession({ name: "home" });
+              const server = new Server({
+                configFile: "/dev/null",
+                socketPath: owner.socketPath!,
+                engine: {
+                  async execute(request) {
+                    if (request.commands.some(([name]) => name === "respawn-pane")) {
+                      channel = request.commands.find(
+                        ([name, flag]) => name === "wait-for" && flag === "-S",
+                      )?.[2];
+                      try {
+                        return await native.execute(request);
+                      } finally {
+                        finished.resolve();
+                      }
+                    }
+                    if (
+                      request.commands.some(
+                        ([name, arg]) =>
+                          name === step &&
+                          (step !== "wait-for" || arg?.startsWith("libtmux-program-started-")),
+                      )
+                    ) {
+                      await finished.promise;
+                      throw failure;
+                    }
+                    return native.execute(request);
+                  },
+                },
+              });
+              const error = await server[method]([
+                "sh",
+                "-c",
+                'printf x >> "$1"',
+                "test",
+                file,
+              ]).catch((e: unknown) => e);
+              expect(await readFile(file, "utf8")).toBe("x");
+              expect(error).toMatchObject({ delivery, message: failure.message });
+              expect(error).toBeInstanceOf(failure.constructor);
+              expect(failure.delivery).toBe("not_started");
+              if (failure instanceof TmuxTransportError) {
+                expect(error).toMatchObject({
+                  cause: expect.any(TmuxTransportError),
+                  stderr: failure.stderr,
+                });
+              }
+              if (step === "wait-for") {
+                if (channel === undefined) throw new Error("missing startup channel");
+                await expect(
+                  owner.cmd("wait-for", [channel], { timeoutMs: 250 }),
+                ).rejects.toMatchObject({ kind: "timeout" });
+              }
+            });
+          } finally {
+            await rm(directory, { force: true, recursive: true });
+          }
+        },
+        40_000,
+      );
+    }
+  }
+
   for (const method of ["run", "spawn"] as const) {
     for (const [stage, delivery] of [
       ["before", "not_started"],
