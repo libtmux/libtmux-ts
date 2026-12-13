@@ -1064,6 +1064,15 @@ queue entry that would run it. The connected observer invalidates its runtime
 when that daemon disappears.
 Reading a stale handle's captured fields still works; only commands are refused.
 
+A slow tmux server can stop expanding a version or identity check and
+refuse a command on the original server. The client checks the PID, start
+time and version again only after tmux confirms the command never ran.
+If all three still match, the client can send the command once more within
+the original deadline. tmux checks the server identity again before running
+it. A command carrying stdin or an ownership generation gets no second
+attempt. If the same server refuses twice, `delivery` is `not_started`.
+Conflicting output leaves delivery `indeterminate`.
+
 A query that matches nothing raises [`NoMatchError`](https://libtmux.org/en/ts/latest/reference/errors-nomatcherror/), one that
 matches several where you asked for one raises [`MultipleMatchesError`](https://libtmux.org/en/ts/latest/reference/errors-multiplematcheserror/), and
 criteria the schema rejects raise `QueryValidationError`. A `waitFor` that
