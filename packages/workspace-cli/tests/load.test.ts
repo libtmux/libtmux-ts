@@ -1612,51 +1612,52 @@ test("freeze omits default-size so a reload is not pinned to the capturing termi
   });
 });
 
+async function readinessCalls(log: string) {
+  const lines = (await readFile(log, "utf8")).split("\n");
+  return {
+    cursorReads: lines.filter((line) => line.includes("#{cursor_x}")),
+    sessionListings: lines.filter((line) => line.includes("list-sessions")).length,
+  };
+}
+
 test("pane readiness reads one pane, not the whole server", async () => {
   await fixture(async (server, root, run) => {
     await server.setGlobalOption("session", "default-command", "printf ready; sleep 30");
-    const wrapper = join(root, "tmux-wrapper");
-    await writeFile(
-      wrapper,
-      `#!${process.execPath}
-import { appendFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
-const args = process.argv.slice(2);
-if (args.some(argument => argument.includes("ltxI"))) {
-  appendFileSync(process.env.WORKSPACE_TEST_LOG, "acquisition\\n");
-}
-const result = spawnSync(process.env.WORKSPACE_TEST_TMUX, args, { stdio: "inherit" });
-process.exit(result.status ?? 1);
-`,
-      { mode: 0o700 },
-    );
-    const acquisitions = async (readiness: string): Promise<number> => {
+    const load = async (readiness: "always" | "never"): Promise<number> => {
       const file = join(root, `${readiness}.json`);
       const log = join(root, `${readiness}.log`);
+      const wrapper = await writeTmuxProxy(join(root, readiness), { log, tmux: server.tmuxBin });
       await writeFile(
         file,
         JSON.stringify({
           session_name: `readiness-${readiness}`,
           workspace_builder_options: { pane_readiness: readiness },
-          windows: [{ panes: ["true"] }],
+          windows: [
+            { panes: ["true", null, { shell: "sleep 30", shell_command: "true" }] },
+            { window_shell: "sleep 30", panes: ["true"] },
+          ],
         }),
       );
-      const result = await run(["load", file, "-d", "--json"], {
-        TMUX_BIN: wrapper,
-        WORKSPACE_TEST_LOG: log,
-        WORKSPACE_TEST_TMUX: server.tmuxBin,
-      });
+      const result = await run(["load", file, "-d", "--json"], { TMUX_BIN: wrapper });
       expect(result.code, result.stdout + result.stderr).toBe(0);
-      return (await readFile(log, "utf8")).trim().split("\n").length;
+      const { cursorReads, sessionListings } = await readinessCalls(log);
+      if (readiness === "never") {
+        expect(cursorReads).toEqual([]);
+      } else {
+        const firstPane = JSON.parse(result.stdout).results[0].created_panes[0];
+        expect(cursorReads.length).toBeGreaterThan(0);
+        for (const read of cursorReads) expect(read.match(/%\d+/gu)).toEqual([firstPane]);
+      }
+      return sessionListings;
     };
-    const never = await acquisitions("never");
-    const always = await acquisitions("always");
-    expect(always).toBe(never);
+    const never = await load("never");
+    expect(never).toBeGreaterThan(0);
+    expect(await load("always")).toBe(never);
   });
-});
+}, 15_000);
 
 test("blank panes with empty plugins load natively without a prompt", async () => {
-  await fixture(async (server, root) => {
+  await fixture(async (server, root, run) => {
     await server.setGlobalOption("session", "default-command", "sleep 30");
     const file = join(root, "blank.json");
     await writeFile(
@@ -1669,34 +1670,20 @@ test("blank panes with empty plugins load natively without a prompt", async () =
         windows: [{ panes: [null, null] }, { panes: [null] }],
       }),
     );
-    const result = await processRun(
-      [
-        process.execPath,
-        new URL("../src/main.ts", import.meta.url).pathname,
-        "load",
-        file,
-        "-d",
-        "--json",
-        "-S",
-        server.socketPath!,
-      ],
-      {
-        cwd: root,
-        env: {
-          ...process.env,
-          TMUX: "",
-          TMUX_PANE: "",
-          TMUX_BIN: server.tmuxBin,
-          TMUX_WORKSPACE_PYTHON: join(root, "missing-python"),
-        },
-        signal: AbortSignal.timeout(1000),
-      },
-    );
+    const log = join(root, "blank.log");
+    const wrapper = await writeTmuxProxy(join(root, "tmux-wrapper"), { log, tmux: server.tmuxBin });
+    const result = await run(["load", file, "-d", "--json"], {
+      TMUX_BIN: wrapper,
+      TMUX_WORKSPACE_PYTHON: join(root, "missing-python"),
+    });
     expect(result.code, result.stdout + result.stderr).toBe(0);
-    expect(JSON.parse(result.stdout).status).toBe("ok");
+    expect((await readinessCalls(log)).cursorReads).toEqual([]);
+    const summary = JSON.parse(result.stdout);
+    expect(summary.status).toBe("ok");
+    expect(summary.results[0].created_panes).toHaveLength(3);
     expect((await server.snapshot()).sessions.one({ name: "blank-cli" }).windows.length).toBe(2);
   });
-});
+}, 15_000);
 
 test("machine load requires a detached choice before creating anything", async () => {
   await fixture(async (server, root, run) => {
