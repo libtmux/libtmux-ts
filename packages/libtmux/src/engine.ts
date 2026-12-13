@@ -114,11 +114,11 @@ export type GuardedTmuxRequest = {
 };
 
 /**
- * What an engine reports back: the process's own exit, not tmux's opinion of
- * it.
+ * The tmux client's exit status and output.
  *
- * A `returncode` of zero and a `signal` of `null` together mean tmux ran and
- * answered; either one set means it did not finish, and `stderr` says why.
+ * The client exited successfully if `exitCode` is zero and `signal` is
+ * `null`. If a command fails, check `stderr` for details. Earlier commands
+ * in the same list may already have run.
  */
 export type TmuxCommandResult = {
   readonly cmd: readonly string[];

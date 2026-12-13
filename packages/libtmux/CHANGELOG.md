@@ -127,6 +127,9 @@ leaves your existing handles usable. (#569)
 cuts off the status or the reply. A second incomplete read raises
 `TmuxTransportError`. The program runs only once. (#571)
 
+`TmuxCommandResult` now shows `exitCode` in editor help. If one command
+fails, earlier commands in the list may already have run. (#576)
+
 `isTmuxEndpointError` identifies command and transport errors with an
 `endpointFailure` of `"absent"`, `"exited"` or `"unreachable"`.
 `isServerGone` accepts the first two. `Server.hasSession` propagates
