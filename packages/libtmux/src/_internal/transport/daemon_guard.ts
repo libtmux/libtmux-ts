@@ -1,9 +1,9 @@
 import type { DaemonGuard, GuardedTmuxRequest, TmuxCommand } from "../../engine.js";
-import { TmuxTransportError } from "../../errors.js";
+import { TmuxServerRestartedError, TmuxTransportError } from "../../errors.js";
 import { validateInvocation } from "./invocation.js";
 import { quoteCommand } from "./lexer.js";
 import { refusedUnknownCommand, uniqueUnknownCommand } from "./refusal.js";
-import type { CommandRequest } from "./types.js";
+import type { CommandRequest, RawCommandResult } from "./types.js";
 
 export type { DaemonGuard } from "../../engine.js";
 
@@ -51,7 +51,7 @@ export function guardRequest(request: CommandRequest): GuardedTmuxRequest {
   validateInvocation(request);
   const daemon = request.daemonGuard;
   if (daemon === undefined) {
-    return Object.freeze({ request, refusedBy: () => false });
+    return Object.freeze({ request, checkResult: (result: RawCommandResult) => result });
   }
   if (request.stdin !== undefined) {
     throw new TmuxTransportError("a daemon-guarded command cannot carry stdin", {
@@ -68,7 +68,14 @@ export function guardRequest(request: CommandRequest): GuardedTmuxRequest {
   });
   return Object.freeze({
     request: guarded,
-    refusedBy: (exitCode: number, stderr: Uint8Array): boolean =>
-      refusedUnknownCommand(refusal, exitCode, stderr),
+    checkResult(result: RawCommandResult): RawCommandResult {
+      const subcommand = request.commands[0][0];
+      if (refusedUnknownCommand(refusal, result, subcommand)) {
+        throw new TmuxServerRestartedError("tmux refused the command on a different daemon", {
+          subcommand,
+        });
+      }
+      return result;
+    },
   });
 }

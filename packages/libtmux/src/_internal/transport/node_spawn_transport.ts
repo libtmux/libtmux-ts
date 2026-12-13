@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
 import type { Readable } from "node:stream";
 import type { DeliveryStatus } from "../../common.js";
-import { TmuxServerRestartedError } from "../../errors.js";
 import type { AbortLike } from "../../types.js";
 import { timerDelay } from "../timing.js";
 import { guardRequest } from "./daemon_guard.js";
@@ -406,20 +405,12 @@ export class NodeSpawnTransport {
       });
     }
 
-    const stderr = stderrState.status === "fulfilled" ? stderrState.value : new Uint8Array();
-    if (guarded.refusedBy(terminal.code, stderr)) {
-      throw new TmuxServerRestartedError(
-        "tmux refused the command: the daemon on this socket is not the one these ids came from",
-        { subcommand: request.commands[0][0] },
-      );
-    }
-
-    return {
+    return guarded.checkResult({
       cmd: Object.freeze([submitted.executable, ...args]),
       exitCode: terminal.code,
       signal: terminal.signal,
-      stderr,
+      stderr: stderrState.status === "fulfilled" ? stderrState.value : new Uint8Array(),
       stdout: stdoutState.status === "fulfilled" ? stdoutState.value : new Uint8Array(),
-    };
+    });
   }
 }

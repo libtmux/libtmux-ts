@@ -421,6 +421,33 @@ describe("version check", () => {
     },
   );
 
+  for (const extra of ["success", "exit code", "signal", "stdout", "stderr"] as const) {
+    test(`a conflicting version refusal cannot exclude a write (${extra})`, async () => {
+      const tmux = new FakeTmux("3.8");
+      let writes = 0;
+      const transport = new VersionCheckTransport({
+        execute(input) {
+          if (probeMarker(input) !== undefined) return tmux.execute(input);
+          writes++;
+          const marker = input.commands[0][4];
+          const result = answer(
+            input,
+            extra === "exit code" ? 2 : extra === "success" ? 0 : 1,
+            `unknown command: ${marker}\n${extra === "stderr" ? "other error\n" : ""}`,
+            extra === "stdout" ? "already ran" : "",
+          );
+          return Promise.resolve(extra === "signal" ? { ...result, signal: "SIGTERM" } : result);
+        },
+      });
+      const operation = request({ commands: [["set-option", "-ag", "@calls", "x"]] });
+      await expect(transport.execute(operation)).rejects.toMatchObject({
+        delivery: "indeterminate",
+        kind: "protocol",
+      });
+      expect(writes).toBe(1);
+    });
+  }
+
   test("probes once, then fences each invocation with the checked release", async () => {
     const tmux = new FakeTmux("3.3a");
     const transport = new VersionCheckTransport(tmux);

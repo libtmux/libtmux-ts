@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { TmuxEndpointFailure } from "../../errors.js";
+import { TmuxTransportError, type TmuxEndpointFailure } from "../../errors.js";
 import { decodeBackslashReplace } from "../codec/backslash_replace.js";
 import type { RawCommandResult } from "./types.js";
 
@@ -10,15 +10,31 @@ export function uniqueUnknownCommand(reason: string): string {
   return `libtmux-${reason}-${randomUUID().replaceAll("-", "")}`;
 }
 
-/** Whether tmux failed by rejecting this exact unknown command. */
+/** Accept a refusal only when the rest of the reply agrees that nothing ran. */
 export function refusedUnknownCommand(
   command: string,
-  exitCode: number,
-  stderr: Uint8Array,
+  result: RawCommandResult,
+  subcommand: string,
 ): boolean {
-  if (exitCode === 0) return false;
+  if (result.stderr.length === 0) return false;
   const expected = `unknown command: ${command}`;
-  return decoder.decode(stderr).split(/\r?\n/u).includes(expected);
+  const stderr = decoder.decode(result.stderr);
+  if (!stderr.split(/\r?\n/u).includes(expected)) return false;
+  if (
+    result.exitCode === 1 &&
+    result.signal === null &&
+    result.stdout.length === 0 &&
+    stderr.replace(/\r?\n$/u, "") === expected
+  )
+    return true;
+  throw new TmuxTransportError("tmux returned conflicting evidence about command delivery", {
+    delivery: "indeterminate",
+    kind: "protocol",
+    signal: result.signal,
+    stderr: result.stderr,
+    stdout: result.stdout,
+    subcommand,
+  });
 }
 
 /** A client can lose its daemon after output. Only an empty reply can establish absence. */

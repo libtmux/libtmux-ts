@@ -3,11 +3,22 @@ import { carriesTmuxId, daemonCondition } from "../../src/_internal/transport/da
 // Through the public entry an engine author imports, not the internal path,
 // so this fails if the export is dropped from `libtmux/engine`.
 import { guardRequest } from "../../src/engine.js";
-import type { TmuxInvocationRequest } from "../../src/engine.js";
+import type { TmuxCommandResult, TmuxInvocationRequest } from "../../src/engine.js";
+import { TmuxServerRestartedError, TmuxTransportError } from "../../src/errors.js";
 
 const encoder = new TextEncoder();
 const daemon = { pid: "4242", startTime: "1700000000" };
 const refusalCommand = /^'libtmux-daemon-restarted-[0-9a-f]{32}'$/u;
+
+function reply(stderr: string): TmuxCommandResult {
+  return {
+    cmd: ["tmux"],
+    exitCode: 1,
+    signal: null,
+    stderr: encoder.encode(stderr),
+    stdout: new Uint8Array(),
+  };
+}
 
 describe("daemon guard", () => {
   test("recognises the argv shapes a restart makes dangerous", () => {
@@ -66,7 +77,8 @@ describe("daemon guard", () => {
     };
     const prepared = guardRequest(unguarded);
     expect(prepared.request).toBe(unguarded);
-    expect(prepared.refusedBy(1, encoder.encode("anything"))).toBe(false);
+    const result = reply("anything");
+    expect(prepared.checkResult(result)).toBe(result);
 
     const piped: TmuxInvocationRequest = {
       commands: [["kill-pane", "-t", "%1"]],
@@ -91,10 +103,23 @@ describe("daemon guard", () => {
     const refusal = `unknown command: ${command}`;
     const otherCommand = `${command.slice(0, -1)}${command.endsWith("0") ? "1" : "0"}`;
 
-    expect(guarded.refusedBy(1, encoder.encode(refusal))).toBe(true);
-    expect(guarded.refusedBy(1, encoder.encode(`unknown command: ${otherCommand}`))).toBe(false);
-    expect(guarded.refusedBy(1, encoder.encode(`prefix ${refusal}`))).toBe(false);
-    expect(guarded.refusedBy(1, encoder.encode("can't find pane: %99"))).toBe(false);
-    expect(guarded.refusedBy(0, encoder.encode(refusal))).toBe(false);
+    const failure = reply(refusal);
+    expect(() => guarded.checkResult(failure)).toThrow(TmuxServerRestartedError);
+    for (const ordinary of [
+      reply(`unknown command: ${otherCommand}`),
+      reply(`prefix ${refusal}`),
+      reply("can't find pane: %99"),
+    ])
+      expect(guarded.checkResult(ordinary)).toBe(ordinary);
+
+    for (const conflict of [
+      { ...failure, stdout: encoder.encode("applied") },
+      { ...failure, signal: "SIGTERM" },
+      { ...failure, exitCode: 0 },
+      { ...failure, exitCode: 2 },
+      reply(`${refusal}\nother error`),
+    ]) {
+      expect(() => guarded.checkResult(conflict)).toThrow(TmuxTransportError);
+    }
   });
 });
