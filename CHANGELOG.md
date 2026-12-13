@@ -181,6 +181,9 @@ floors so each one runs on a daemon that supports its commands. (#271)
 client. It reads scores from the match panes and uses those readings to rank
 the teams. (#272)
 
+The `tmux-workspace load` quickstart shows how to tell whether it created
+a session and how to leave other sessions running on the same server. (#577)
+
 The README quickstart runs on Node 22.0 and Bun without flags. The task
 list links to examples and gives the workspace CLI’s Node minimum. (#465)
 
