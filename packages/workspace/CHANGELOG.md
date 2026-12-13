@@ -51,6 +51,9 @@ prunes surplus panes from the end when allowed.
 `WorkspaceApplyError.paneInputDelivery` records the target pane and how far
 tmux got with each startup input. (#269)
 
+`planWorkspace` rejects a socket it cannot check. It can still plan
+a first session on an empty socket. (#497)
+
 `applyWorkspace` appends a new window after existing windows even when an
 earlier tmux index is free. Reapplying the same workspace keeps the existing
 window names and IDs. (#305)

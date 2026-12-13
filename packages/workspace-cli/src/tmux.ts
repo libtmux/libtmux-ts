@@ -3,13 +3,15 @@ import { basename, extname, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 /* eslint-disable no-await-in-loop -- Each mutation and progress record depends on the preceding tmux state. */
 import {
+  isTmuxEndpointError,
   isTmuxName,
-  LibTmuxError,
   Server,
+  TmuxTransportError,
   VersionTooLowError,
   type Pane,
   type ServerSnapshot,
   type Session,
+  type TmuxCommandError,
   type Window,
 } from "libtmux";
 import type { CLIContext } from "./app.ts";
@@ -70,41 +72,15 @@ type LoadInput = { path: string } & (
 function option(value: Json): string {
   return typeof value === "boolean" ? (value ? "on" : "off") : scalarText(value);
 }
-/**
- * No daemon answers this socket yet, so `new-session` will create one.
- *
- * Every other native pipeline mutation goes straight to `new-session` without
- * asking first; only the pre-flight lookup for an existing session touches the
- * server before anything exists to create it. Mirrors the same check `libtmux`
- * keeps privately for layout validation against a cold endpoint.
- */
-function isColdEndpoint(error: unknown): boolean {
-  if (!(error instanceof LibTmuxError)) return false;
-  const reason = error.message.replace(/^cannot reach tmux: /u, "");
-  return (
-    reason.startsWith("no server running on ") ||
-    (reason.startsWith("error connecting to ") && reason.endsWith(" (No such file or directory)"))
-  );
-}
-/**
- * Whether a tmux failure happened reaching the server at all (missing
- * executable, refused connection, no server) rather than in a command tmux
- * itself ran and rejected. Every such failure's message carries this exact
- * prefix -- libtmux's capability probe is the only place that writes it.
- */
-function isTmuxUnavailable(error: unknown): boolean {
-  return error instanceof LibTmuxError && error.message.startsWith("cannot reach tmux");
-}
-/**
- * Why tmux could not be reached, in the command's own words: the endpoint the
- * caller named, or the executable, rather than the transport's sentence.
- */
-function unreachableMessage(server: Server, error: unknown): string {
+
+function unreachableMessage(server: Server, error: TmuxTransportError | TmuxCommandError): string {
   const endpoint = server.socketPath ?? server.socketName ?? "the default tmux socket";
-  return isColdEndpoint(error)
-    ? `No tmux server is running on ${endpoint}`
-    : "The tmux executable could not be run for this command";
+  if (error.endpointFailure === "absent") return `No tmux server is running on ${endpoint}`;
+  if (error instanceof TmuxTransportError && error.kind === "spawn")
+    return "The tmux executable could not be run for this command";
+  return `Could not reach the tmux server on ${endpoint}`;
 }
+
 function currentEndpoint(context: CLIContext): { socketPath: string; pid: string } | undefined {
   if (!context.env.TMUX) return undefined;
   const match = /^(.*),([0-9]+),[0-9]+$/s.exec(context.env.TMUX);
@@ -229,11 +205,11 @@ async function verifyCurrentServer(
     server.snapshot(acquisition),
   ]);
   if (currentResult.status === "rejected") {
-    if (isTmuxUnavailable(currentResult.reason)) throw targetMismatch();
+    if (isTmuxEndpointError(currentResult.reason)) throw targetMismatch();
     throw currentResult.reason;
   }
   if (selectedResult.status === "rejected") {
-    if (isTmuxUnavailable(selectedResult.reason)) throw targetMismatch();
+    if (isTmuxEndpointError(selectedResult.reason)) throw targetMismatch();
     throw selectedResult.reason;
   }
   const current = currentResult.value;
@@ -886,7 +862,7 @@ export async function load(request: Request, context: CLIContext): Promise<numbe
     } catch (error) {
       // No server on this socket means no session to attach to: the load
       // creates both, as an attached load onto a cold endpoint always has.
-      if (!isColdEndpoint(error)) throw error;
+      if (!isTmuxEndpointError(error) || error.endpointFailure !== "absent") throw error;
     }
     if (existingLast) {
       const answer = interactive
@@ -1027,7 +1003,7 @@ export async function load(request: Request, context: CLIContext): Promise<numbe
           } catch (error) {
             // No server on this socket means no session on it either; fall
             // through to creating both, the way every other native path does.
-            if (!isColdEndpoint(error)) throw error;
+            if (!isTmuxEndpointError(error) || error.endpointFailure !== "absent") throw error;
           }
         }
         result.reused = existing !== undefined;
@@ -1116,7 +1092,7 @@ export async function load(request: Request, context: CLIContext): Promise<numbe
         result.stage === "completed" ||
         (result.session_id && !result.session_removed && !result.missing_windows),
     );
-    const unreachable = !(error instanceof CliError) && isTmuxUnavailable(error);
+    const unreachable = isTmuxEndpointError(error);
     // Cancellation is the one answer outside the shared code set: the command
     // did not fail, the user stopped it.
     const code: MachineCode | "interrupted" = interrupted
@@ -1209,7 +1185,7 @@ async function freezeSession(
   } catch (error) {
     // A socket with no server holds no session either, so this is the same
     // answer as a name that is not running, not a transport failure.
-    if (!isColdEndpoint(error)) throw error;
+    if (!isTmuxEndpointError(error) || error.endpointFailure !== "absent") throw error;
   }
   if (explicit) {
     const target = scalarText(name);
@@ -1233,7 +1209,7 @@ export async function freeze(request: Request, context: CLIContext): Promise<num
   } catch (error) {
     if (error instanceof CliError || context.signal?.aborted) throw error;
     if (error instanceof VersionTooLowError) throw new CliError("tmux_unsupported", error.message);
-    if (isTmuxUnavailable(error))
+    if (isTmuxEndpointError(error))
       throw new CliError("tmux_unavailable", unreachableMessage(server, error));
     throw new CliError("tmux_failed", error instanceof Error ? error.message : String(error));
   }

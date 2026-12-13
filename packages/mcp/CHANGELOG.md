@@ -93,6 +93,15 @@ and structured results. The version, daemon PID and counts come from one
 snapshot. `tools/list` and `tmux://capabilities` describe the configured MCP
 surface. (#225)
 
+**Breaking.** `tmux://capabilities` distinguishes an empty socket from
+one tmux cannot reach. `wait_for_text` reports a lost connection as a
+tool error when the pane’s state is unknown. (#497)
+
+Before: `connection.serverState` reported `"absent"` for both cases.
+
+After: Handle `"unreachable"` separately. Check the socket settings
+before asking the operator to start a session.
+
 `find_pane_by_position` returns the visible pane for every corner of a zoomed
 window. (#338)
 

@@ -18,7 +18,7 @@ page is on one of those.
 
 ## Functions
 
-[`waitForAnyPaneText`](#waitforanypanetext) · [`waitForAllPaneText`](#waitforallpanetext) · [`ownSession`](#ownsession) · [`ownWindow`](#ownwindow) · [`ownPane`](#ownpane) · [`adoptSession`](#adoptsession) · [`adoptWindow`](#adoptwindow) · [`adoptPane`](#adoptpane) · [`withOwned`](#withowned) · [`findOrCreateSession`](#findorcreatesession) · [`findOrCreateWindow`](#findorcreatewindow) · [`findOrCreatePane`](#findorcreatepane) · [`capabilityManifest`](#capabilitymanifest) · [`tmuxCatalogue`](#tmuxcatalogue) · [`compileBoundedRegex`](#compileboundedregex) · [`encodeWhereDocument`](#encodewheredocument) · [`decodeWhereDocument`](#decodewheredocument) · [`isTmuxName`](#istmuxname) · [`isSplitSize`](#issplitsize) · [`splitSize`](#splitsize) · [`hookNames`](#hooknames) · [`isSafeInteger`](#issafeinteger) · [`safeInteger`](#safeinteger) · [`assertSupportedTmux`](#assertsupportedtmux)
+[`waitForAnyPaneText`](#waitforanypanetext) · [`waitForAllPaneText`](#waitforallpanetext) · [`ownSession`](#ownsession) · [`ownWindow`](#ownwindow) · [`ownPane`](#ownpane) · [`adoptSession`](#adoptsession) · [`adoptWindow`](#adoptwindow) · [`adoptPane`](#adoptpane) · [`withOwned`](#withowned) · [`findOrCreateSession`](#findorcreatesession) · [`findOrCreateWindow`](#findorcreatewindow) · [`findOrCreatePane`](#findorcreatepane) · [`capabilityManifest`](#capabilitymanifest) · [`tmuxCatalogue`](#tmuxcatalogue) · [`compileBoundedRegex`](#compileboundedregex) · [`encodeWhereDocument`](#encodewheredocument) · [`decodeWhereDocument`](#decodewheredocument) · [`isTmuxName`](#istmuxname) · [`isSplitSize`](#issplitsize) · [`splitSize`](#splitsize) · [`hookNames`](#hooknames) · [`isTmuxEndpointError`](#istmuxendpointerror) · [`isServerGone`](#isservergone) · [`isSafeInteger`](#issafeinteger) · [`safeInteger`](#safeinteger) · [`assertSupportedTmux`](#assertsupportedtmux)
 
 ### `waitForAnyPaneText`
 
@@ -447,6 +447,54 @@ const paneHooks = hookNames("pane", await server.version());
 if (paneHooks.includes("pane-title-changed")) {
   const command = "display-message 'title changed'";
   await pane.setHook("pane-title-changed", command);
+}
+```
+
+### `isTmuxEndpointError`
+
+```ts
+function isTmuxEndpointError(error: unknown): error is (
+  | TmuxTransportError
+  | TmuxCommandError
+) & {
+  readonly endpointFailure: TmuxEndpointFailure;
+};
+```
+
+Narrow a command or transport error to a known failure to reach the server.
+
+An empty socket permits a first session. An exit during a command or an
+inaccessible socket cannot establish whether that command ran.
+
+```ts
+import { isTmuxEndpointError } from "libtmux";
+try {
+  await server.snapshot();
+} catch (error) {
+  if (!isTmuxEndpointError(error)) throw error;
+  console.log(error.endpointFailure, error.message);
+}
+```
+
+### `isServerGone`
+
+```ts
+function isServerGone(error: unknown): boolean;
+```
+
+Check whether tmux reported an empty socket or an exit during the command.
+
+A timeout or an inaccessible socket leaves the server's state unknown.
+Check `error.endpointFailure === "absent"` if only an empty socket
+permits the next operation.
+
+```ts
+import { isServerGone } from "libtmux";
+try {
+  await server.snapshot();
+} catch (error) {
+  if (!isServerGone(error)) throw error;
+  console.log("The server stopped");
 }
 ```
 
@@ -5230,6 +5278,7 @@ described by its doc comment in the file named here.
 | `QueryValidationError`          | class     | Criteria that could not be evaluated, rejected before any command ran.                                                                                                                                 | `src/errors.ts`           |
 | `TmuxBatchError`                | class     | A batch stopped during its commands, its final snapshot, or result resolution.                                                                                                                         | `src/errors.ts`           |
 | `TmuxCommandError`              | class     | A tmux command that exited non-zero.                                                                                                                                                                   | `src/errors.ts`           |
+| `TmuxEndpointFailure`           | type      | What the tmux client established about the server during a failed invocation.                                                                                                                          | `src/errors.ts`           |
 | `TmuxServerRestartedError`      | class     | A handle outlived the daemon that issued its id.                                                                                                                                                       | `src/errors.ts`           |
 | `TmuxTransportError`            | class     | A command did not complete, and this is how far it got.                                                                                                                                                | `src/errors.ts`           |
 | `TmuxTransportErrorKind`        | type      | What went wrong between this process and tmux, as opposed to inside tmux.                                                                                                                              | `src/errors.ts`           |

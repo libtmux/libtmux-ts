@@ -3,14 +3,18 @@ import type { DaemonGuard } from "../../engine.js";
 import {
   TmuxServerRestartedError,
   TmuxTransportError,
-  type TmuxTransportErrorKind,
+  type TmuxEndpointFailure,
   VersionTooLowError,
 } from "../../errors.js";
 import { decodeBackslashReplace } from "../codec/backslash_replace.js";
 import { parseTmuxVersion, releaseAtLeast, type TmuxVersion } from "../runtime/tmux_version.js";
 import { guardFeatures } from "../transport/features.js";
 import { flattenInvocation } from "../transport/invocation.js";
-import { refusedUnknownCommand, uniqueUnknownCommand } from "../transport/refusal.js";
+import {
+  endpointFailure,
+  refusedUnknownCommand,
+  uniqueUnknownCommand,
+} from "../transport/refusal.js";
 import { snapshotInvocationRequest } from "../transport/types.js";
 import type { CommandRequest, CommandTransport, RawCommandResult } from "../transport/types.js";
 import { MINIMUM_TMUX } from "./minimum.js";
@@ -51,19 +55,15 @@ function belowMinimum(serverVersion: string, recognized = true): VersionTooLowEr
   });
 }
 
-/**
- * A failed version read: no command of the caller's was sent.
- *
- * The message keeps the `cannot reach tmux` prefix that callers match on.
- */
-export function probeFailure(
+/** The probe failed before any command from the caller ran. */
+function probeFailure(
   detail: string,
-  options: { readonly cause?: unknown; readonly kind?: TmuxTransportErrorKind } = {},
+  failure: TmuxEndpointFailure = "unreachable",
 ): TmuxTransportError {
   return new TmuxTransportError(`cannot reach tmux${detail === "" ? "" : `: ${detail}`}`, {
-    ...(options.cause === undefined ? {} : { cause: options.cause }),
     delivery: "not_started",
-    kind: options.kind ?? "protocol",
+    endpointFailure: failure,
+    kind: "protocol",
     subcommand: "run-shell",
   });
 }
@@ -168,16 +168,6 @@ function escapeRegExp(value: string): string {
   return value.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
 }
 
-/** The server was not running, or its socket was not there to connect to. */
-function absentEndpoint(stderr: string): boolean {
-  return (
-    /^no server running on [^\r\n]+$/u.test(stderr) ||
-    /^error connecting to [^\r\n]+ \((?:No such file or directory|Connection refused)\)$/u.test(
-      stderr,
-    )
-  );
-}
-
 /** Read a daemon's identity from the probe's refusal, or say there is no daemon. */
 export function interpretProbe(result: RawCommandResult, marker: string): ProbeOutcome {
   const stderr = decodeBackslashReplace(result.stderr).trimEnd();
@@ -192,26 +182,35 @@ export function interpretProbe(result: RawCommandResult, marker: string): ProbeO
       reading: { daemon: { pid: pid!, startTime: start! }, rawVersion: version! },
     };
   }
-  if (
-    result.exitCode === 1 &&
-    result.signal === null &&
-    result.stdout.length === 0 &&
-    absentEndpoint(stderr)
-  ) {
-    return { kind: "absent", reason: stderr };
-  }
+  const failure = endpointFailure(result, stderr);
+  if (failure === "absent") return { kind: "absent", reason: stderr };
+  if (failure === "exited") throw probeFailure(stderr, failure);
   const older = olderThanProbe(stderr);
   if (older !== undefined) throw belowMinimum(older);
   throw probeFailure(stderr === "" ? `it exited with status ${String(result.exitCode)}` : stderr);
+}
+
+/** A failed version check leaves the caller's command unsent. */
+async function executeProbe(
+  transport: CommandTransport,
+  probe: CommandRequest,
+  command: CommandRequest = probe,
+): Promise<RawCommandResult> {
+  try {
+    return await transport.execute(probe);
+  } catch (error) {
+    throw error instanceof TmuxTransportError ? unavailable(command, error) : error;
+  }
 }
 
 /** Ask this endpoint directly, even if a previous call reached a daemon. */
 export async function probeDaemon(
   transport: CommandTransport,
   endpoint: EndpointRequest,
+  command?: CommandRequest,
 ): Promise<ProbeOutcome> {
   const { marker, request } = daemonProbe(endpoint);
-  return interpretProbe(await transport.execute(request), marker);
+  return interpretProbe(await executeProbe(transport, request, command), marker);
 }
 
 /** Read a live daemon afresh and refuse one below the floor; an absent endpoint is an error. */
@@ -220,13 +219,13 @@ export async function checkDaemonVersion(
   endpoint: EndpointRequest,
 ): Promise<DaemonReading> {
   const outcome = await probeDaemon(transport, endpoint);
-  if (outcome.kind === "absent") throw probeFailure(outcome.reason);
+  if (outcome.kind === "absent") throw probeFailure(outcome.reason, "absent");
   requireCoreVersion(outcome.reading.rawVersion);
   return outcome.reading;
 }
 
 /** Read the version a client reports; 3.3a prints its executable's name in place of `tmux`. */
-export function executableVersion(result: RawCommandResult, executable: string): string {
+function executableVersion(result: RawCommandResult, executable: string): string {
   const text = new TextDecoder("utf-8", { fatal: false }).decode(result.stdout);
   const name = basename(executable);
   const prefix = [`${name} `, "tmux "].find((candidate) => text.startsWith(candidate));
@@ -237,14 +236,19 @@ export function executableVersion(result: RawCommandResult, executable: string):
   return version;
 }
 
-/** The request that makes the client print its own version and exit. */
-export function executableProbe(endpoint: EndpointRequest): CommandRequest {
-  return snapshotInvocationRequest({
+/** Ask the configured client for its version without starting a server. */
+export async function probeExecutable(
+  transport: CommandTransport,
+  endpoint: EndpointRequest,
+  command?: CommandRequest,
+): Promise<string> {
+  const request = snapshotInvocationRequest({
     commands: [["display-message", "-p", "#{version}"]],
     executable: endpoint.executable,
     globalArgs: ["-V"],
     ...endpointFields(endpoint),
   });
+  return executableVersion(await executeProbe(transport, request, command), endpoint.executable);
 }
 
 /** The identity of one endpoint, as far as which daemon it reaches is concerned. */
@@ -278,6 +282,9 @@ function unavailable(request: CommandRequest, error: TmuxTransportError): TmuxTr
   return new TmuxTransportError(error.message, {
     ...(error.cause === undefined ? {} : { cause: error.cause }),
     delivery: "not_started",
+    ...(error.kind === "cancelled" || error.kind === "contract"
+      ? {}
+      : { endpointFailure: error.endpointFailure ?? "unreachable" }),
     kind: error.kind,
     ...(error.signal === undefined ? {} : { signal: error.signal }),
     stderr: error.stderr,
@@ -342,22 +349,14 @@ export class VersionCheckTransport implements CommandTransport {
       }
       return { timeoutMs: remaining };
     };
-    const ask = async (probe: CommandRequest): Promise<RawCommandResult> => {
-      try {
-        return await this.#inner.execute(probe);
-      } catch (error) {
-        throw error instanceof TmuxTransportError ? unavailable(request, error) : error;
-      }
-    };
 
     const key = endpointKey(request);
     const starts = commandsStartServer(request.commands);
     let version = starts ? undefined : this.#checked.get(key);
     let live = version !== undefined;
     if (version === undefined) {
-      const { marker, request: probe } = daemonProbe({ ...request, ...budget() });
+      const outcome = await probeDaemon(this.#inner, { ...request, ...budget() }, request);
       spent = true;
-      const outcome = interpretProbe(await ask(probe), marker);
       if (outcome.kind === "daemon") {
         requireCoreVersion(outcome.reading.rawVersion);
         version = outcome.reading.rawVersion;
@@ -374,8 +373,7 @@ export class VersionCheckTransport implements CommandTransport {
           stdout: new Uint8Array(),
         };
       } else {
-        const own = await ask(executableProbe({ ...request, ...budget() }));
-        version = executableVersion(own, request.executable);
+        version = await probeExecutable(this.#inner, { ...request, ...budget() }, request);
         requireCoreVersion(version);
       }
     }
@@ -402,8 +400,7 @@ export class VersionCheckTransport implements CommandTransport {
       // is left of the caller's deadline, and a cancellation stays one.
       spent = true;
       try {
-        const { marker, request: probe } = daemonProbe({ ...request, ...budget() });
-        const replaced = interpretProbe(await ask(probe), marker);
+        const replaced = await probeDaemon(this.#inner, { ...request, ...budget() }, request);
         if (replaced.kind === "daemon") requireCoreVersion(replaced.reading.rawVersion);
       } catch (error) {
         if (error instanceof VersionTooLowError) throw error;

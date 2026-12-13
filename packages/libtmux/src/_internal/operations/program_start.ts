@@ -4,6 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  isServerGone,
   LibTmuxError,
   ServerNotLocalError,
   TmuxObjectNotFoundError,
@@ -26,7 +27,7 @@ import { lastObservedDaemon, type RuntimeContext } from "../runtime/context.js";
 import { requireOnServer } from "../runtime/live_handle.js";
 import { capabilitySince, hasCapability } from "../support/capabilities.js";
 import { acquireServerGraph } from "./acquire.js";
-import { probeVersion, isServerGone, literalFormat, runCommand, runCommands } from "./command.js";
+import { probeVersion, literalFormat, runCommand, runCommands } from "./command.js";
 import { detachedServerError, EXIT_UNATTACHED_FORMAT } from "./detached_session.js";
 import {
   cancelled,

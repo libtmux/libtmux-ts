@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir, readdir, rm, stat } from "node:fs/promises";
+import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -47,6 +47,7 @@ interface Launched {
     readonly socket: { readonly selectionProvenance: string };
   };
   readonly instructions: string;
+  readonly listing: Awaited<ReturnType<Client["callTool"]>> | undefined;
   readonly sessions: readonly string[];
   readonly startup: string;
   readonly tools: readonly string[];
@@ -112,6 +113,7 @@ async function withWorld(body: (world: World) => Promise<void>): Promise<void> {
               return {
                 capabilities: JSON.parse(text) as Launched["capabilities"],
                 instructions: client.getInstructions() ?? "",
+                listing: listed,
                 sessions:
                   listed === undefined || listed.isError === true
                     ? []
@@ -226,10 +228,61 @@ test("with nothing chosen and no TMUX, it starts no server of its own", async ()
       /^libtmux-mcp \S+ serving default, toolsets execute,inspect,manage,/u,
     );
     expect(launched.startup).not.toContain("from pane");
+    expect(launched.tools).toContain("create_session");
+    expect(JSON.stringify(launched.listing?.content)).toContain("create_session");
     expect(launched.tools).toContain("list_sessions");
     expect(launched.tools).not.toContain("kill_pane");
     expect(await exists(world.socketIn("libtmux-mcp"))).toBe(false);
     expect(await exists(world.socketIn("default"))).toBe(false);
+  });
+}, 60_000);
+
+test.each([
+  { LIBTMUX_TOOLSETS: "inspect" },
+  { LIBTMUX_TOOLSETS: "inspect,execute", LIBTMUX_EXCLUDE_TOOLS: "create_session" },
+])(
+  "an empty socket recommends only offered tools (%j)",
+  async (environment) => {
+    await withWorld(async (world) => {
+      const launched = await world.launch(environment);
+      expect(launched.tools).not.toContain("create_session");
+      expect(launched.listing?.isError).toBe(true);
+      expect(launched.listing?.structuredContent).toBeUndefined();
+      const reply = JSON.stringify(launched.listing?.content);
+      expect(reply).toContain("report");
+      expect(reply).not.toContain("create_session");
+    });
+  },
+  60_000,
+);
+
+test("an unreachable socket cannot justify starting a session", async () => {
+  await withWorld(async (world) => {
+    const file = join(world.directory, "file");
+    await writeFile(file, "not a directory");
+    const socket = join(file, "tmux.sock");
+    const launched = await world.launch({ LIBTMUX_SOCKET_PATH: socket });
+    expect(launched.tools).toContain("create_session");
+    expect(launched.listing?.isError).toBe(true);
+    const reply = JSON.stringify(launched.listing?.content);
+    expect(reply).toContain(socket);
+    expect(reply).not.toContain("create_session");
+    expect(launched.capabilities.connection.serverState).toBe("unreachable");
+    expect(launched.startup).toContain("unreachable");
+    await expect(
+      world.launch({ LIBTMUX_SOCKET_PATH: socket, LIBTMUX_START_SESSION: "work" }),
+    ).rejects.toThrow();
+  });
+}, 60_000);
+
+test("a named inclusion makes create_session available for recovery", async () => {
+  await withWorld(async (world) => {
+    const launched = await world.launch({
+      LIBTMUX_TOOLSETS: "inspect",
+      LIBTMUX_TOOLS: "create_session",
+    });
+    expect(launched.tools).toContain("create_session");
+    expect(JSON.stringify(launched.listing?.content)).toContain("create_session");
   });
 }, 60_000);
 

@@ -447,21 +447,25 @@ describe("tmux capabilities", () => {
     const replies = [
       {
         diagnostic: "cannot reach tmux: it exited with status 0",
+        endpointFailure: "unreachable",
         exitCode: 0,
         stderr: "",
       },
       {
         diagnostic: "cannot reach tmux: unknown command: something-else",
+        endpointFailure: "unreachable",
         exitCode: 1,
         stderr: "unknown command: something-else\n",
       },
       {
         diagnostic: "cannot reach tmux: no server running",
+        endpointFailure: "unreachable",
         exitCode: 1,
         stderr: "no server running\n",
       },
       {
         diagnostic: "cannot reach tmux: no server running on /tmp/capability.sock",
+        endpointFailure: "absent",
         exitCode: 1,
         stderr: "no server running on /tmp/capability.sock\n",
       },
@@ -497,6 +501,7 @@ describe("tmux capabilities", () => {
       expect(probeMarker(requests[0]!)).toBeDefined();
       expect(probeError).toBeInstanceOf(LibTmuxError);
       expect((probeError as Error).message).toContain(reply.diagnostic);
+      expect(probeError).toMatchObject({ endpointFailure: reply.endpointFailure });
     }
   });
 });

@@ -5,6 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { DeliveryStatus } from "../../common.js";
 import type { DaemonGuard } from "../../engine.js";
 import {
+  isServerGone,
   ProgramStartError,
   TmuxObjectNotFoundError,
   TmuxTransportError,
@@ -15,7 +16,7 @@ import type { Program } from "../../program.js";
 import type { AbortLike, ProgramExit, ProgramWaitOptions } from "../../types.js";
 import { decodeFormatValue } from "../codec/format_values.js";
 import type { RuntimeContext } from "../runtime/context.js";
-import { isServerGone, runCommand, runCommands, type PinnedCommandOptions } from "./command.js";
+import { runCommand, runCommands, type PinnedCommandOptions } from "./command.js";
 import type { Lease } from "./program_lease.js";
 
 /** The pane's first process: it exits at once and stays, so the pane id exists before the program. */

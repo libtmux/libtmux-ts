@@ -49,6 +49,10 @@ a space. (#481)
 
 Fish path completions handle escaped spaces with fish 3.3.1 and newer. (#295)
 
+`tmux-workspace freeze` identifies the socket when tmux runs but
+cannot connect. `load` treats only a confirmed empty socket as a
+place to start a server. (#497)
+
 **Breaking.** Native `tmux-workspace load` uses the pane's Enter and delay
 defaults for every command. A command's `enter`, `sleep_before`, or
 `sleep_after` applies to that command alone. Set a value on the pane to use it

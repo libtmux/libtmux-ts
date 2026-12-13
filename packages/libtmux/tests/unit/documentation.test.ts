@@ -172,6 +172,8 @@ describe("generated API reference", () => {
       "`isSplitSize`",
       "`splitSize`",
       "`hookNames`",
+      "`isTmuxEndpointError`",
+      "`isServerGone`",
       "`isSafeInteger`",
       "`safeInteger`",
       "`assertSupportedTmux`",

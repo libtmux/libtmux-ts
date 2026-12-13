@@ -1,6 +1,6 @@
 import type { PaneId } from "../../common.js";
 import type { DaemonGuard } from "../../engine.js";
-import { LibTmuxError, TmuxTransportError } from "../../errors.js";
+import { isServerGone, LibTmuxError, TmuxTransportError } from "../../errors.js";
 import type {
   PaneScreenFrame,
   PaneScreenResetReason,
@@ -9,7 +9,6 @@ import type {
 } from "../../types.js";
 import type { RuntimeContext } from "../runtime/context.js";
 import { timerDelay, timerDuration } from "../timing.js";
-import { isServerGone } from "./command.js";
 import { readPaneScreen, type PaneScreenSample } from "./pane_io.js";
 import { sleep } from "./program.js";
 

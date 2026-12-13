@@ -348,8 +348,9 @@ The startup line on stderr names the selected socket, effective toolsets, named
 inclusions, and exclusions. Stdout stays MCP JSON-RPC alone.
 
 - The verb says whether a tmux server was already running on that socket
-  (`serving existing`) or not (`serving`). It is the only notice that an agent
-  shares a daemon with whoever else is on it.
+  (`serving existing`) or the socket was empty (`serving`). If tmux cannot
+  reach the socket, the line and `tmux://capabilities` report `unreachable`.
+  An explicit `LIBTMUX_START_SESSION` stops startup in that case.
 - With no socket chosen, the line names the one tmux picked: the socket `TMUX`
   names, otherwise `default`.
 - Launched from a tmux pane, it ends with `from pane %0 on` and that pane's
@@ -366,6 +367,8 @@ libtmux-mcp 0.1.4 serving default, toolsets execute,inspect,manage, 0 named incl
 
 Successful tool results carry typed `structuredContent` alongside text. Tool
 errors carry text and `isError: true`, without `structuredContent`.
+On an empty socket, `list_sessions` suggests `create_session` only when
+the launch policy offers it.
 
 Tools carry the same conservative MCP annotations, so a host that auto-approves
 on annotations alone approves none of them.

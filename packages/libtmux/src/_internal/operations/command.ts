@@ -1,22 +1,13 @@
 import type { CommandOptions, CommandResult } from "../../common.js";
 import type { DaemonGuard } from "../../engine.js";
-import {
-  LibTmuxError,
-  TmuxCommandError,
-  TmuxServerRestartedError,
-  TmuxTransportError,
-} from "../../errors.js";
+import { isTmuxEndpointError, TmuxCommandError, TmuxServerRestartedError } from "../../errors.js";
 import type { TmuxVersionProbe } from "../../types.js";
 import { lastObservedDaemon, observeDaemonRefusal } from "../runtime/context.js";
 import type { RuntimeContext } from "../runtime/context.js";
-import {
-  executableProbe,
-  executableVersion,
-  probeDaemon,
-  requireCoreVersion,
-} from "../support/versions.js";
+import { probeDaemon, probeExecutable, requireCoreVersion } from "../support/versions.js";
 import { reachesUnboundedCommand } from "../transport/bounded_transport.js";
 import { carriesTmuxId } from "../transport/daemon_guard.js";
+import { endpointFailure } from "../transport/refusal.js";
 import type { CommandScheduling, RawCommandResult } from "../transport/types.js";
 import {
   adaptRawResult,
@@ -93,17 +84,7 @@ async function executeCommand(
     if (error instanceof TmuxServerRestartedError) observeDaemonRefusal(runtime, daemon);
     throw error;
   }
-  if (raw.exitCode !== 0) {
-    const result = adaptRawResult(raw);
-    const target = args.indexOf("-t");
-    throw new TmuxCommandError({
-      args,
-      exitCode: result.exitCode,
-      stderr: result.stderr,
-      stdout: result.stdout,
-      ...(target === -1 ? {} : { target: args[target + 1] }),
-    });
-  }
+  if (raw.exitCode !== 0) throw commandFailure(args, raw);
   return raw;
 }
 
@@ -193,18 +174,8 @@ export async function runCommandsResult(
     if (error instanceof TmuxServerRestartedError) observeDaemonRefusal(runtime, daemon);
     throw error;
   }
-  const result = adaptRawResult(raw);
-  if (result.exitCode !== 0) {
-    const target = flat.indexOf("-t");
-    throw new TmuxCommandError({
-      args: flat,
-      exitCode: result.exitCode,
-      stderr: result.stderr,
-      stdout: result.stdout,
-      ...(target === -1 ? {} : { target: flat[target + 1] }),
-    });
-  }
-  return result;
+  if (raw.exitCode !== 0) throw commandFailure(flat, raw);
+  return adaptRawResult(raw);
 }
 
 /** Check the daemon or, only when the socket is empty, the executable that would start it. */
@@ -228,39 +199,26 @@ export async function probeVersion(
       version: requireCoreVersion(outcome.reading.rawVersion),
     });
   }
-  const result = await runtime.transport.execute(executableProbe(endpoint));
-  const version = requireCoreVersion(executableVersion(result, endpoint.executable));
+  const version = requireCoreVersion(await probeExecutable(runtime.transport, endpoint));
   return Object.freeze({ source: "executable", version });
 }
 
-function endpointFailureReason(error: unknown): string {
-  if (error instanceof TmuxCommandError) return error.stderr.join("\n").trim();
-  if (error instanceof LibTmuxError) return error.message.replace(/^cannot reach tmux: /u, "");
-  return "";
+function commandFailure(args: readonly string[], raw: RawCommandResult): TmuxCommandError {
+  const target = args.indexOf("-t");
+  const failure = endpointFailure(raw);
+  const result = adaptRawResult(raw);
+  return new TmuxCommandError({
+    args,
+    ...(failure === undefined ? {} : { endpointFailure: failure }),
+    exitCode: raw.exitCode,
+    signal: raw.signal,
+    stderr: result.stderr,
+    stdout: result.stdout,
+    ...(target === -1 ? {} : { target: args[target + 1] }),
+  });
 }
 
-function absentEndpointReason(reason: string): boolean {
-  return (
-    reason.startsWith("no server running on ") ||
-    (reason.startsWith("error connecting to ") && reason.endsWith(" (No such file or directory)"))
-  );
-}
-
-/**
- * Whether a command failed only because no daemon is listening on the socket,
- * as opposed to a daemon that answered and refused the command, or a socket a
- * caller has no permission to reach.
- */
+/** Only a confirmed empty socket permits a first session. */
 export function isColdEndpoint(error: unknown): boolean {
-  return absentEndpointReason(endpointFailureReason(error));
-}
-
-/** Whether a command failed because its daemon was gone, before it connected or after. */
-export function isServerGone(error: unknown): boolean {
-  const reason = endpointFailureReason(error);
-  return (
-    absentEndpointReason(reason) ||
-    (reason === "server exited unexpectedly" &&
-      (!(error instanceof TmuxTransportError) || error.kind === "protocol"))
-  );
+  return isTmuxEndpointError(error) && error.endpointFailure === "absent";
 }

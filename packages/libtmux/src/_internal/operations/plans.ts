@@ -1,7 +1,7 @@
 import type { CommandOptions } from "../../common.js";
 import { PANE_DIRECTION_FLAG_MAP, WINDOW_DIRECTION_FLAG_MAP } from "../../constants.js";
 import type { DaemonGuard } from "../../engine.js";
-import { LibTmuxError, TmuxCommandError } from "../../errors.js";
+import { isServerGone, LibTmuxError, TmuxCommandError } from "../../errors.js";
 import type { Pane } from "../../pane.js";
 import type { Session } from "../../session.js";
 import {
@@ -16,7 +16,7 @@ import {
 import type { Window } from "../../window.js";
 import { quoteCommand } from "../transport/lexer.js";
 import { uniqueUnknownCommand } from "../transport/refusal.js";
-import { isServerGone, literalFormat } from "./command.js";
+import { literalFormat } from "./command.js";
 import {
   DETACHED_SESSION_FORMAT,
   detachedServerError,

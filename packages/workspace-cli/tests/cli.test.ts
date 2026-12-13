@@ -221,6 +221,17 @@ test("tmux unreachable reports tmux_unavailable on stdout and a flat stderr reco
   expect(result.stdout + result.stderr).not.toContain("cannot reach tmux");
 });
 
+test("an invalid socket path reports the endpoint that tmux could not reach", async () => {
+  const parent = join(root, "regular");
+  await writeFile(parent, "not a directory");
+  const socket = join(parent, "tmux.sock");
+  const result = await run(["freeze", "missing", "-S", socket, "--json"]);
+  expect(result.code).toBe(1);
+  expect(result.stderr).toContain("tmux_unavailable");
+  expect(result.stderr).toContain(socket);
+  expect(result.stderr).not.toContain("executable could not be run");
+});
+
 test("convert without --yes or --save-to in human mode prints a plain sentence", async () => {
   const source = join(root, "source.yaml");
   await writeFile(source, "session_name: dev\nwindows:\n  - {}\n");

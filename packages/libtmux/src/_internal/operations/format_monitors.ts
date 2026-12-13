@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { CommandOptions } from "../../common.js";
 import type { DaemonGuard } from "../../engine.js";
-import { LibTmuxError, ObjectNotFoundError, TmuxServerRestartedError } from "../../errors.js";
+import {
+  isServerGone,
+  LibTmuxError,
+  ObjectNotFoundError,
+  TmuxServerRestartedError,
+} from "../../errors.js";
 import type {
   ArmedMonitorWait,
   CreateFormatMonitorOptions,
@@ -16,7 +21,7 @@ import type {
 import type { RuntimeContext } from "../runtime/context.js";
 import { parsePaneId, parseSessionId, parseWindowId } from "../runtime/ids.js";
 import { quoteCommand } from "../transport/lexer.js";
-import { isServerGone, runCommand, runCommands } from "./command.js";
+import { runCommand, runCommands } from "./command.js";
 import {
   armNativeEvent,
   eventFields,

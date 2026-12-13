@@ -2,6 +2,7 @@ import { LibTmuxError } from "../../errors.js";
 import type { AbortLike } from "../../types.js";
 import { prepareCommandRequest, prepareInvocationRequest } from "../operations/request.js";
 import type { TmuxConnection } from "../runtime/connection.js";
+import { endpointFailure } from "../transport/refusal.js";
 import {
   TmuxTransportError,
   type CommandTransport,
@@ -52,6 +53,17 @@ function commandFailure(
 ): LibTmuxError | undefined {
   const stderr = decodedStderr(result.stderr);
   if (result.exitCode === 0 && result.signal === null && stderr === "") return undefined;
+  const failure = endpointFailure(result, stderr);
+  if (failure !== undefined) {
+    return new TmuxTransportError(stderr, {
+      delivery: failure === "exited" ? "indeterminate" : "not_started",
+      endpointFailure: failure,
+      kind: "protocol",
+      stderr: result.stderr,
+      stdout: result.stdout,
+      ...(listCommand === undefined ? {} : { subcommand: listCommand }),
+    });
+  }
   const message =
     stderr !== ""
       ? stderr
@@ -69,6 +81,7 @@ function transportFailure(
   return new TmuxTransportError(stderr === "" ? error.message : stderr, {
     cause: error,
     delivery: error.delivery,
+    ...(error.endpointFailure === undefined ? {} : { endpointFailure: error.endpointFailure }),
     kind: error.kind,
     ...(error.signal === undefined ? {} : { signal: error.signal }),
     stderr: error.stderr,
