@@ -4,6 +4,7 @@ import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  deadlineMs,
   resolveNode22,
   reapStaleRunRoot,
   makeTestDirectory,
@@ -16,7 +17,7 @@ const nodeRunnerPath = fileURLToPath(new URL("../../scripts/test-node.ts", impor
 
 describe("outer test controllers", () => {
   for (const mode of ["after-create", "timeout-after-create"] as const) {
-    test(`emitted Node ${mode} failure performs exact cleanup before parent removal`, async () => {
+    const checkCleanup = async (): Promise<void> => {
       const parent = await makeTestDirectory("ltx4-node-failure-");
       const root = join(parent, "published-node-root");
       const marker = join(parent, "failure.json");
@@ -57,6 +58,11 @@ describe("outer test controllers", () => {
         await reapStaleRunRoot(root).catch(() => undefined);
         await rm(parent, { force: true, recursive: true });
       }
-    }, 90_000);
+    };
+    test(
+      `emitted Node ${mode} failure performs exact cleanup before parent removal`,
+      checkCleanup,
+      deadlineMs(90_000),
+    );
   }
 });
