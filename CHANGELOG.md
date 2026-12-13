@@ -215,6 +215,10 @@ staging and live-output checks wait for the observation they assert. (#341)
 
 ### Examples
 
+The MCP tournament runs in a Bun project with the published packages. It
+starts the installed server over stdio and closes its private tmux server
+when play ends. (#591)
+
 `examples/quickstart/quickstart.ts` runs directly on Bun and on Node 22.18 or
 newer. It creates a private server, prints the window rename and cleans up its
 socket. (#336)
