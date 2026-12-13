@@ -1233,7 +1233,7 @@ await Server.withPrivate(async (server) => {
 #### `Server.daemonIdentity`
 
 ```ts
-async daemonIdentity(options: SnapshotOptions = {}): Promise<DaemonIdentity>
+daemonIdentity(options: SnapshotOptions = {}): Promise<DaemonIdentity>
 ```
 
 Which daemon is answering on this socket right now.
@@ -1244,8 +1244,9 @@ its panes from `%0` again — so a handle held across the restart names an
 object that no longer exists, at an id something else now has. Comparing
 this before and after is how a long-running caller can tell.
 
-A reachable daemon reports its identity even when it has no sessions. An
-unreachable server rejects instead of returning an absent identity.
+This reads the daemon's pid and start time without listing sessions,
+windows, panes or clients. It works even when the server has no sessions.
+If the server is unreachable, the call rejects.
 
 ```ts
 const before = await server.daemonIdentity();

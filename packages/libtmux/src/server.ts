@@ -8,7 +8,7 @@ import { ControlConnection, watchServer } from "./_internal/control/connection.j
 import { observerBoundTransport } from "./_internal/control/observer_transport.js";
 import {
   acquireServerCapabilities,
-  acquireServerGraph,
+  acquireServerDaemon,
   acquireServerVersion,
 } from "./_internal/operations/acquire.js";
 import { probeVersion } from "./_internal/operations/command.js";
@@ -949,8 +949,9 @@ export class Server {
    * object that no longer exists, at an id something else now has. Comparing
    * this before and after is how a long-running caller can tell.
    *
-   * A reachable daemon reports its identity even when it has no sessions. An
-   * unreachable server rejects instead of returning an absent identity.
+   * This reads the daemon's pid and start time without listing sessions,
+   * windows, panes or clients. It works even when the server has no sessions.
+   * If the server is unreachable, the call rejects.
    *
    * ```ts
    * const before = await server.daemonIdentity();
@@ -958,13 +959,8 @@ export class Server {
    * before.pid === after.pid;
    * ```
    */
-  async daemonIdentity(options: SnapshotOptions = {}): Promise<DaemonIdentity> {
-    const graph = await acquireServerGraph(runtimeForServer(this), options.signal);
-    const identity = graph.capture.daemon;
-    if (identity === undefined) {
-      throw new LibTmuxError("live acquisition omitted the daemon identity");
-    }
-    return identity;
+  daemonIdentity(options: SnapshotOptions = {}): Promise<DaemonIdentity> {
+    return acquireServerDaemon(runtimeForServer(this), options.signal);
   }
 
   /**

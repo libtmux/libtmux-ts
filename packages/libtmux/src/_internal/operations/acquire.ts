@@ -113,7 +113,16 @@ async function acquireServerObservation(
   return { capabilities, daemon, listings: grouped.listings };
 }
 
-/** Read fresh daemon identity without enumerating sessions, windows or panes. */
+/** Read the daemon answering now, including on an empty server. */
+export async function acquireServerDaemon(
+  runtime: RuntimeContext,
+  signal?: AbortLike,
+): Promise<DaemonIdentity> {
+  const { daemon } = await acquireServerObservation(runtime, [], signal);
+  return daemon;
+}
+
+/** Report the capabilities of the daemon answering now. */
 export async function acquireServerCapabilities(
   runtime: RuntimeContext,
   signal?: AbortLike,
