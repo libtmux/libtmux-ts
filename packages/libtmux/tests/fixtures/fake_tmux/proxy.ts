@@ -1,4 +1,4 @@
-import { appendFileSync, linkSync } from "node:fs";
+import { appendFileSync, existsSync, linkSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
 import { execProgram } from "../../support/bun_program.js";
 
@@ -7,6 +7,8 @@ export interface ProxyRule {
   readonly when: string;
   readonly stderr?: string;
   readonly exit?: number;
+  /** Apply this rule only after the test creates the file. */
+  readonly whenFileExists?: string;
   /** Keep a link to a private -S socket the caller might remove. */
   readonly linkSocketTo?: string;
   /** Run the real tmux first, and fail afterwards. */
@@ -27,7 +29,11 @@ export interface ProxyConfig {
 export default async function proxy(config: ProxyConfig, argv: readonly string[]): Promise<number> {
   const line = argv.join(" ");
   if (config.log !== undefined) appendFileSync(config.log, `${line}\n`);
-  const rule = config.rules?.find((candidate) => new RegExp(candidate.when, "u").test(line));
+  const rule = config.rules?.find(
+    (candidate) =>
+      (candidate.whenFileExists === undefined || existsSync(candidate.whenFileExists)) &&
+      new RegExp(candidate.when, "u").test(line),
+  );
   if (rule !== undefined) {
     if (rule.linkSocketTo !== undefined) {
       const index = argv.findIndex((argument) => argument.startsWith("-S"));
