@@ -286,19 +286,37 @@ function executableVersion(result: RawCommandResult, executable: string): string
   return version;
 }
 
+function incompleteExecutableProbe(result: RawCommandResult): boolean {
+  return (
+    result.exitCode === 0 &&
+    result.signal === null &&
+    result.stdout.length === 0 &&
+    result.stderr.length === 0
+  );
+}
+
 /** Ask the configured client for its version without starting a server. */
 export async function probeExecutable(
   transport: CommandTransport,
   endpoint: EndpointRequest,
   command?: CommandRequest,
 ): Promise<string> {
-  const request = snapshotInvocationRequest({
-    commands: [["display-message", "-p", "#{version}"]],
-    executable: endpoint.executable,
-    globalArgs: ["-V"],
-    ...endpointFields(endpoint),
-  });
-  return executableVersion(await executeProbe(transport, request, command), endpoint.executable);
+  const endpointRequest = (budget: { readonly timeoutMs?: number } = {}): CommandRequest =>
+    snapshotInvocationRequest({
+      commands: [["display-message", "-p", "#{version}"]],
+      executable: endpoint.executable,
+      globalArgs: ["-V"],
+      ...endpointFields(endpoint),
+      ...budget,
+    });
+  const request = endpointRequest();
+  const deadline = versionDeadline(request);
+  let result = await executeProbe(transport, request, command);
+  if (incompleteExecutableProbe(result)) {
+    const retry = endpointRequest(remainingBudget(command ?? request, deadline));
+    result = await executeProbe(transport, retry, command);
+  }
+  return executableVersion(result, endpoint.executable);
 }
 
 /** The identity of one endpoint, as far as which daemon it reaches is concerned. */

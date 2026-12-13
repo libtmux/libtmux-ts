@@ -795,4 +795,99 @@ describe("version check", () => {
     expect(failure).toMatchObject({ delivery: "not_started", kind: "cancelled" });
     expect(tmux.requests).toHaveLength(0);
   });
+
+  test("retries an empty executable version reply once within deadline", async () => {
+    const tmux = new FakeTmux(undefined);
+    tmux.client = "3.8a";
+    let clientCalls = 0;
+    const transport = new VersionCheckTransport({
+      execute(input) {
+        if (input.globalArgs.includes("-V")) {
+          clientCalls += 1;
+          return Promise.resolve(
+            clientCalls === 1 ? answer(input, 0, "", "") : answer(input, 0, "", "tmux 3.8a\n"),
+          );
+        }
+        return tmux.execute(input);
+      },
+    });
+
+    await transport.execute(request({ commands: [["new-session", "-d"]], timeoutMs: 2_000 }));
+    expect(clientCalls).toBe(2);
+    expect(tmux.dispatched).toHaveLength(1);
+    expect(tmux.dispatched[0]!.commands[0]![2]).toBe("#{==:#{version},3.8a}");
+  });
+
+  test("stops after a second empty executable version reply", async () => {
+    const tmux = new FakeTmux(undefined);
+    let clientCalls = 0;
+    const transport = new VersionCheckTransport({
+      execute(input) {
+        if (input.globalArgs.includes("-V")) {
+          clientCalls += 1;
+          return Promise.resolve(answer(input, 0, "", ""));
+        }
+        return tmux.execute(input);
+      },
+    });
+
+    const failure = await transport
+      .execute(request({ commands: [["new-session", "-d"]] }))
+      .catch((error: unknown) => error);
+    expect(failure).toMatchObject({ kind: "protocol", delivery: "not_started" });
+    expect(clientCalls).toBe(2);
+    expect(tmux.dispatched).toHaveLength(0);
+  });
+
+  test.each([
+    ["unrecognized version", answer(request(), 0, "", "tmux master\n")],
+    ["nonzero exit", answer(request(), 1, "", "")],
+    ["stderr present", answer(request(), 0, "warning\n", "")],
+  ])("does not retry a %s executable reply", async (_reason, override) => {
+    const tmux = new FakeTmux(undefined);
+    let clientCalls = 0;
+    const transport = new VersionCheckTransport({
+      execute(input) {
+        if (input.globalArgs.includes("-V")) {
+          clientCalls += 1;
+          return Promise.resolve({ ...override, cmd: answer(input, 0).cmd });
+        }
+        return tmux.execute(input);
+      },
+    });
+
+    const failure = await transport
+      .execute(request({ commands: [["new-session", "-d"]] }))
+      .catch((error: unknown) => error);
+    expect(failure).toMatchObject({ delivery: "not_started" });
+    expect(clientCalls).toBe(1);
+    expect(tmux.dispatched).toHaveLength(0);
+  });
+
+  test.each(["cancelled", "timeout"] as const)(
+    "empty executable probe retry respects the original request (%s)",
+    async (kind) => {
+      const tmux = new FakeTmux(undefined);
+      const stop = new AbortController();
+      let clientCalls = 0;
+      const transport = new VersionCheckTransport({
+        async execute(input) {
+          if (input.globalArgs.includes("-V")) {
+            clientCalls += 1;
+            if (kind === "cancelled") stop.abort();
+            else await new Promise((resolve) => setTimeout(resolve, 50));
+            return answer(input, 0, "", "");
+          }
+          return tmux.execute(input);
+        },
+      });
+
+      const failure = await transport
+        .execute(request({ commands: [["new-session", "-d"]], signal: stop.signal, timeoutMs: 10 }))
+        .catch((error: unknown) => error);
+      expect(failure).toMatchObject({ delivery: "not_started", kind });
+      expect(clientCalls).toBe(1);
+      expect(tmux.dispatched).toHaveLength(0);
+    },
+  );
 });
