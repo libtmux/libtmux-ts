@@ -1,6 +1,3 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { Server, TmuxTransportError, type Pane } from "libtmux";
@@ -87,19 +84,8 @@ export async function checkInventory(
 }
 
 if (import.meta.main) {
-  const directory = await mkdtemp(join(tmpdir(), "ltx-golden-"));
-  const server = new Server({
-    socketPath: join(directory, "tmux"),
-    configFile: "/dev/null",
-  });
-  try {
-    await checkInventory(server, process.argv.includes("--wrong"));
-    console.log("inventory screens match");
-  } finally {
-    try {
-      if (await server.isAlive()) await server.kill();
-    } finally {
-      await rm(directory, { force: true, recursive: true });
-    }
-  }
+  await Server.withPrivate((server) =>
+    checkInventory(server, process.argv.includes("--wrong")),
+  );
+  console.log("inventory screens match");
 }

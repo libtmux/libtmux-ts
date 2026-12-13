@@ -464,6 +464,9 @@ export class Server {
    * temporary directory on success or failure. A cleanup failure retains the
    * directory and its path.
    *
+   * Pass {@link ServerOptions.environment} to replace the environment of the
+   * tmux clients. The private socket takes precedence over socket variables.
+   *
    * @throws Error when the callback or cleanup fails.
    *
    * ```ts
@@ -475,7 +478,7 @@ export class Server {
    */
   static async withPrivate<Result>(
     body: (server: Server) => Promise<Result>,
-    options: Pick<ServerOptions, "tmuxBin" | "maxInFlight"> = {},
+    options: Pick<ServerOptions, "environment" | "tmuxBin" | "maxInFlight"> = {},
   ): Promise<Result> {
     const directory = await mkdtemp(join(tmpdir(), "ltx-"));
     const socketPath = join(directory, "s");
@@ -494,6 +497,7 @@ export class Server {
     scope.server = new Server({
       configFile: "/dev/null",
       socketPath,
+      ...(options.environment === undefined ? {} : { environment: options.environment }),
       ...(options.tmuxBin === undefined ? {} : { tmuxBin: options.tmuxBin }),
       ...(options.maxInFlight === undefined ? {} : { maxInFlight: options.maxInFlight }),
     });

@@ -131,6 +131,9 @@ or swapping windows and pass it to `session.selectWindow(window)`. (#195)
   jobs before removing its socket. A live replacement keeps its directory.
   (#534)
 
+- `Server.withPrivate` accepts an `environment` for the tmux clients. The
+  private socket takes precedence over environment settings. (#538)
+
 - `Server.withPrivate` gives a callback a fresh local socket and removes its server when the callback finishes.
   (#322)
 
