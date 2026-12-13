@@ -60,6 +60,9 @@ The `tmux://capabilities` resource still returns the full row.
 `list_panes` and `get_pane_info` report pane geometry in window coordinates.
 The text and structured responses use the same native values. (#276)
 
+When tmux is below the minimum, tool errors tell the operator which tmux
+release to start or restart the server with. (#522)
+
 MCP tools reject unknown argument names before running a call. Tool discovery
 and batched reads advertise the same strict input schemas. (#302)
 

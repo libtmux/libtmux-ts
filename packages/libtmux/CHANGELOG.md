@@ -147,6 +147,10 @@ identity short after launch. The program starts only once. (#589)
 features and workarounds. `Server.snapshot()` returns the same decisions from
 the commands used for that snapshot. (#225)
 
+When tmux is too old, `VersionTooLowError` names the detected version even
+before a server exists. Its startup advice uses the required tmux release.
+Earlier libtmux packages can have the same minimum. (#522)
+
 `capabilityManifest()` exposes library feature requirements offline.
 `tmuxCatalogue()` lists native commands, options and hooks for a supported
 release. (#225)
