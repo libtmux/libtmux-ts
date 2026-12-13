@@ -1,26 +1,44 @@
 import { describe, expect, test } from "bun:test";
 import { readdir, readFile } from "node:fs/promises";
 import {
+  createSourceFile,
+  forEachChild,
+  isCallExpression,
+  isPropertyAccessExpression,
+  ScriptTarget,
+  type Node,
+} from "typescript-floor";
+import {
   fencedBlocks,
   readGuideDocuments,
   readGuideExamples,
   splitForExecution,
 } from "../../scripts/doc-examples/example_harness.js";
+import { Client, Pane, Server, Session, Window } from "../../src/index.js";
 
-/**
- * The README is the package's documentation, so it is gated like the rest of
- * the surface. An operation a caller can reach that the README never names is
- * undiscoverable, and nothing else in the build would notice it was added.
- */
+/** Read methods on the class and its instances without invoking getters. */
+function handleOperations(): string[] {
+  const names = new Set<string>();
+  for (const handle of [Server, Session, Window, Pane, Client]) {
+    for (const target of [handle, handle.prototype]) {
+      for (const [name, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(target))) {
+        if (name !== "constructor" && typeof descriptor.value === "function") names.add(name);
+      }
+    }
+  }
+  return [...names].sort();
+}
 
-const handleModules = ["server", "session", "window", "pane", "client"] as const;
-
-/** Operations declared on a handle, excluding the generated field accessors. */
-async function operationsOf(module: string): Promise<readonly string[]> {
-  const source = await readFile(new URL(`../../src/${module}.ts`, import.meta.url), "utf8");
-  return [...source.matchAll(/^ {2}([a-zA-Z][a-zA-Z]*)\(/gmu)]
-    .map((match) => match[1]!)
-    .filter((name) => name !== "constructor");
+function calledMethods(examples: readonly { readonly code: string }[]): Set<string> {
+  const names = new Set<string>();
+  function visit(node: Node): void {
+    if (isCallExpression(node) && isPropertyAccessExpression(node.expression)) {
+      names.add(node.expression.name.text);
+    }
+    forEachChild(node, visit);
+  }
+  for (const { code } of examples) visit(createSourceFile("guide.ts", code, ScriptTarget.Latest));
+  return names;
 }
 
 async function guideText(): Promise<string> {
@@ -62,36 +80,23 @@ describe("Guide coverage", () => {
     expect(missed.flat().map(({ origin }) => origin)).toEqual([]);
   });
 
-  test("shows every operation in a TypeScript example", async () => {
-    const blocks = (await readGuideExamples()).map(({ code }) => code).join("\n");
+  test("calls every distinct handle method name in a TypeScript example", async () => {
+    const calls = calledMethods(await readGuideExamples());
+    expect(handleOperations().filter((name) => !calls.has(name))).toEqual([]);
+  });
 
-    const declared = await Promise.all(
-      handleModules.map(async (module) =>
-        (await operationsOf(module)).map((operation) => `${module}.${operation}`),
-      ),
-    );
-
-    const unshown = declared
-      .flat()
-      .map((entry) => entry.slice(entry.indexOf(".") + 1))
-      .filter((operation) => !blocks.includes(`${operation}(`));
-
-    expect([...new Set(unshown)]).toEqual([]);
+  test("counts calls with type arguments and ignores prose and strings", () => {
+    const code = [
+      "// await server.panes()",
+      'const hint = "server.clients()";',
+      "await server.batch<Result>(plans);",
+    ].join("\n");
+    expect([...calledMethods([{ code }])]).toEqual(["batch"]);
   });
 
   test("names every operation a handle exposes", async () => {
     const guides = await guideText();
-    const declared = await Promise.all(
-      handleModules.map(async (module) =>
-        (await operationsOf(module)).map((operation) => `${module}.${operation}`),
-      ),
-    );
-
-    const missing = declared
-      .flat()
-      .filter((entry) => !guides.includes(entry.slice(entry.indexOf(".") + 1)));
-
-    expect(missing).toEqual([]);
+    expect(handleOperations().filter((name) => !guides.includes(name))).toEqual([]);
   });
 
   test("documents every runtime export", async () => {

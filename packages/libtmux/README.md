@@ -480,8 +480,16 @@ client.pane;
 ```
 
 ```ts
-await server.sessions();
-await server.windows();
+import { Server } from "libtmux";
+
+await Server.withPrivate(async (server) => {
+  await server.newSession({ name: "work" });
+  // Each call takes its own snapshot.
+  console.log((await server.sessions()).count()); // 1
+  console.log((await server.windows()).count()); // 1
+  console.log((await server.panes()).count()); // 1
+  console.log((await server.clients()).count()); // 0
+});
 ```
 
 ### Handles read in TypeScript names
@@ -630,9 +638,19 @@ if (raw !== "1")
   );
 ```
 
-On tmux 3.8, pane handles also expose history and output generations. Use
-`Server.formatSupport` to check the connected daemon. The output generation is
-a `bigint`, and it advances even for output without a newline.
+tmux 3.8 added history and output generations. The output generation is
+a `bigint` that advances even for output without a newline.
+[`Server.formatSupport`](docs/api.md#serverformatsupport) checks the connected daemon.
+
+```ts
+import { Server } from "libtmux";
+
+await Server.withPrivate(async (server) => {
+  const session = await server.newSession({ name: "work" });
+  const field = await server.formatSupport("pane_output_generation");
+  if (field.supported) console.log(session.activePane?.outputGeneration);
+});
+```
 
 ### [`encodeWhereDocument`][ref-encodewheredocument]: store a query
 
