@@ -1298,8 +1298,9 @@ export class Server {
   /**
    * The tmux version this server is running.
    *
-   * The version is probed once per connection and cached with the rest of the
-   * server's capabilities, so asking repeatedly costs nothing after the first.
+   * The connection caches a complete reply with the server's capabilities.
+   * If tmux stops partway through the version and identity fields, the
+   * first call asks once more. Later calls use the cached version.
    *
    * ```ts
    * const version = await server.version();
