@@ -49,25 +49,31 @@ test("wait_for_text polls the pane where the daemon cannot be watched", async ()
     const version = (await fixture.executeText(["display-message", "-p", "#{version}"])).stdout
       .join("")
       .trim();
+    const live = atLeast(version, 3, 7) && process.env["LIBTMUX_MCP_LIVE"] !== "0";
     await withClient(fixture, async (client) => {
       const created = structured<{ paneId: string }>(
         await client.callTool({ arguments: { name: "older-wait" }, name: "create_session" }),
       );
+      await armWaitObserver(fixture, live);
       const waiting = client.callTool({
         arguments: { paneId: created.paneId, patterns: ["ltx-polled-ok"], timeoutMs: 5000 },
         name: "wait_for_text",
       });
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      await fixture.executeText([
-        "send-keys",
-        "-t",
-        created.paneId,
-        "printf 'ltx-polled-%s\\n' ok",
-        "Enter",
-      ]);
-      const waited = await waiting;
-      expect(waited.isError).not.toBe(true);
-      expect(JSON.stringify(waited.content)).toContain("ltx-polled-ok");
+      try {
+        await waitUntilObserving(fixture, live);
+        await fixture.executeText([
+          "send-keys",
+          "-t",
+          created.paneId,
+          "printf 'ltx-polled-%s\\n' ok",
+          "Enter",
+        ]);
+        const waited = await waiting;
+        expect(waited.isError).not.toBe(true);
+        expect(JSON.stringify(waited.content)).toContain("ltx-polled-ok");
+      } finally {
+        await waiting.catch(() => undefined);
+      }
     });
     // Below 3.7 nothing attached to watch it.
     if (!atLeast(version, 3, 7)) {
@@ -236,9 +242,9 @@ interface PollingScreen {
   readonly sampled: () => Promise<void>;
 }
 
-async function waitForCapture(fixture: TestServer): Promise<void> {
-  await fixture.executeText(["set-option", "-g", "@poll-sampled", "pending"]);
-  const deadline = performance.now() + 3_000;
+async function waitForCapture(fixture: TestServer, reset = true): Promise<void> {
+  if (reset) await fixture.executeText(["set-option", "-g", "@poll-sampled", "pending"]);
+  const deadline = performance.now() + 5_000;
   do {
     // eslint-disable-next-line no-await-in-loop -- each check follows the last capture.
     const observed = await fixture.executeText(["show-option", "-gqv", "@poll-sampled"]);
@@ -247,6 +253,52 @@ async function waitForCapture(fixture: TestServer): Promise<void> {
     await delay(10);
   } while (performance.now() < deadline);
   throw new Error("the polling wait did not capture the pane");
+}
+
+async function armWaitObserver(fixture: TestServer, live: boolean): Promise<void> {
+  if (live) {
+    await fixture.executeText(["set-option", "-gu", "@wait-ready"]).catch(() => undefined);
+    await fixture.executeText([
+      "set-hook",
+      "-g",
+      "after-display-message",
+      "if-shell -F '#{session_attached}' 'set-option -g @wait-ready yes'",
+    ]);
+    return;
+  }
+  await fixture.executeText([
+    "set-hook",
+    "-g",
+    "after-capture-pane",
+    "set-option -g @poll-sampled observed",
+  ]);
+  await fixture.executeText(["set-option", "-g", "@poll-sampled", "pending"]);
+}
+
+async function waitUntilObserving(fixture: TestServer, live: boolean): Promise<void> {
+  if (!live) {
+    await waitForCapture(fixture, false);
+    return;
+  }
+  const deadline = performance.now() + 5_000;
+  do {
+    // eslint-disable-next-line no-await-in-loop -- each poll checks attach and identity read.
+    const clients = (await fixture.executeText(["list-clients", "-F", "#{client_name}"])).stdout
+      .join("")
+      .trim();
+    // eslint-disable-next-line no-await-in-loop -- check hook flag set by readServerAuthority.
+    const ready = (await fixture.executeText(["show-option", "-gqv", "@wait-ready"])).stdout
+      .join("")
+      .trim();
+    if (clients !== "" && ready === "yes") return;
+    // eslint-disable-next-line no-await-in-loop -- pace checks of the native attach.
+    await delay(10);
+  } while (performance.now() < deadline);
+  throw new Error("the live wait did not attach and read server authority");
+}
+
+function isLiveMode(version: string): boolean {
+  return atLeast(version, 3, 7) && process.env["LIBTMUX_MCP_LIVE"] !== "0";
 }
 
 async function withPollingScreen(
@@ -397,6 +449,10 @@ test("polling matches a regex alternative after discounting an echo on the same 
 
 test("wait_for_text joins wrapped rows when it polls, as the control path does", async () => {
   await withServer(async (fixture) => {
+    const version = (await fixture.executeText(["display-message", "-p", "#{version}"])).stdout
+      .join("")
+      .trim();
+    const live = isLiveMode(version);
     await withClient(fixture, async (client) => {
       const created = structured<{ paneId: string }>(
         await client.callTool({ arguments: { name: "older-wrap" }, name: "create_session" }),
@@ -410,20 +466,25 @@ test("wait_for_text joins wrapped rows when it polls, as the control path does",
       expect(width).toBe("80");
       // The whole token is wider than the pane, so no single row holds it.
       const token = `ltx-wrap-${"0".repeat(70)}END`;
+      await armWaitObserver(fixture, live);
       const waiting = client.callTool({
         arguments: { paneId: created.paneId, patterns: [token], timeoutMs: 8000 },
         name: "wait_for_text",
       });
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      await fixture.executeText([
-        "send-keys",
-        "-t",
-        created.paneId,
-        "printf 'ltx-wrap-%s%s\\n' \"$(printf '%070d' 0)\" END",
-        "Enter",
-      ]);
-      const waited = await waiting;
-      expect(structured<{ outcome: string }>(waited).outcome).toBe("matched");
+      try {
+        await waitUntilObserving(fixture, live);
+        await fixture.executeText([
+          "send-keys",
+          "-t",
+          created.paneId,
+          "printf 'ltx-wrap-%s%s\\n' \"$(printf '%070d' 0)\" END",
+          "Enter",
+        ]);
+        const waited = await waiting;
+        expect(structured<{ outcome: string }>(waited).outcome).toBe("matched");
+      } finally {
+        await waiting.catch(() => undefined);
+      }
     });
   });
 }, 60_000);
@@ -466,49 +527,80 @@ test("losing the tmux executable during a wait does not mean the pane died", asy
 
 test("wait_for_text reports a pane killed mid-wait as pane_died, whichever path waits", async () => {
   await withServer(async (fixture) => {
+    const version = (await fixture.executeText(["display-message", "-p", "#{version}"])).stdout
+      .join("")
+      .trim();
+    const live = isLiveMode(version);
     await withClient(fixture, async (client) => {
       const created = structured<{ paneId: string }>(
         await client.callTool({ arguments: { name: "older-died" }, name: "create_session" }),
       );
       // A second pane keeps the session, as the one that dies is not the last.
       await fixture.executeText(["split-window", "-d", "-t", created.paneId]);
+      await armWaitObserver(fixture, live);
       const waiting = client.callTool({
         arguments: { paneId: created.paneId, patterns: ["ltx-never-printed"], timeoutMs: 12000 },
         name: "wait_for_text",
       });
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      await fixture.executeText(["kill-pane", "-t", created.paneId]);
-      const waited = await waiting;
-      expect(waited.isError).not.toBe(true);
-      expect(structured<{ outcome: string }>(waited).outcome).toBe("pane_died");
+      try {
+        await waitUntilObserving(fixture, live);
+        await fixture.executeText(["kill-pane", "-t", created.paneId]);
+        const waited = await waiting;
+        expect(waited.isError).not.toBe(true);
+        expect(structured<{ outcome: string }>(waited).outcome).toBe("pane_died");
+      } finally {
+        await waiting.catch(() => undefined);
+      }
     });
   });
 }, 60_000);
 
 test("wait_for_text reports pane_died with the output so far when the server is killed mid-wait", async () => {
   await withServer(async (fixture) => {
+    const version = (await fixture.executeText(["display-message", "-p", "#{version}"])).stdout
+      .join("")
+      .trim();
+    const live = isLiveMode(version);
     await withClient(fixture, async (client) => {
       const created = structured<{ paneId: string }>(
         await client.callTool({ arguments: { name: "server-gone" }, name: "create_session" }),
       );
+      await armWaitObserver(fixture, live);
       const waiting = client.callTool({
         arguments: { paneId: created.paneId, patterns: ["ltx-never-printed"], timeoutMs: 12000 },
         name: "wait_for_text",
       });
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      await fixture.executeText([
-        "send-keys",
-        "-t",
-        created.paneId,
-        "printf 'ltx-before-kill\\n'",
-        "Enter",
-      ]);
-      await new Promise((resolve) => setTimeout(resolve, 600));
-      await fixture.executeText(["kill-server"]).catch(() => undefined);
-      const waited = await waiting;
-      expect(waited.isError).not.toBe(true);
-      expect(structured<{ outcome: string }>(waited).outcome).toBe("pane_died");
-      expect(JSON.stringify(waited.content)).toContain("ltx-before-kill");
+      try {
+        await waitUntilObserving(fixture, live);
+        await fixture.executeText([
+          "send-keys",
+          "-t",
+          created.paneId,
+          "printf 'ltx-before-kill\\n'",
+          "Enter",
+        ]);
+        const deadline = performance.now() + 5_000;
+        let seen = false;
+        while (performance.now() < deadline) {
+          // eslint-disable-next-line no-await-in-loop -- poll until the pane prints the marker.
+          const cap = await fixture.executeText(["capture-pane", "-p", "-t", created.paneId]);
+          if (cap.stdout.join("\n").includes("ltx-before-kill")) {
+            seen = true;
+            break;
+          }
+          // eslint-disable-next-line no-await-in-loop -- pace checks of the pane screen.
+          await delay(10);
+        }
+        expect(seen).toBe(true);
+        if (!live) await waitForCapture(fixture);
+        await fixture.executeText(["kill-server"]).catch(() => undefined);
+        const waited = await waiting;
+        expect(waited.isError).not.toBe(true);
+        expect(structured<{ outcome: string }>(waited).outcome).toBe("pane_died");
+        expect(JSON.stringify(waited.content)).toContain("ltx-before-kill");
+      } finally {
+        await waiting.catch(() => undefined);
+      }
     });
   });
 }, 60_000);
@@ -527,27 +619,31 @@ testControl(
           arguments: { paneId: created.paneId, patterns: ["ltx-never-printed"], timeoutMs: 12000 },
           name: "wait_for_text",
         });
-        // The wait holds the only control client; detaching it drops the stream.
-        let clients = "";
-        for (let tries = 0; clients === "" && tries < 50; tries += 1) {
-          // eslint-disable-next-line no-await-in-loop -- each look follows the last.
-          await new Promise((resolve) => setTimeout(resolve, 100));
-          // eslint-disable-next-line no-await-in-loop -- each look follows the last.
-          clients = (await fixture.executeText(["list-clients", "-F", "#{client_name}"])).stdout
+        try {
+          // The wait holds the only control client; detaching it drops the stream.
+          let clients = "";
+          for (let tries = 0; clients === "" && tries < 50; tries += 1) {
+            // eslint-disable-next-line no-await-in-loop -- each look follows the last.
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            // eslint-disable-next-line no-await-in-loop -- each look follows the last.
+            clients = (await fixture.executeText(["list-clients", "-F", "#{client_name}"])).stdout
+              .join("")
+              .trim();
+          }
+          expect(clients).not.toBe("");
+          await fixture.executeText(["detach-client", "-t", clients.split("\n")[0] as string]);
+          const waited = await waiting;
+          expect(waited.isError).not.toBe(true);
+          expect(structured<{ outcome: string }>(waited).outcome).toBe("stream_lost");
+          const alive = (
+            await fixture.executeText(["display-message", "-p", "-t", created.paneId, "#{pane_id}"])
+          ).stdout
             .join("")
             .trim();
+          expect(alive).toBe(created.paneId);
+        } finally {
+          await waiting.catch(() => undefined);
         }
-        expect(clients).not.toBe("");
-        await fixture.executeText(["detach-client", "-t", clients.split("\n")[0] as string]);
-        const waited = await waiting;
-        expect(waited.isError).not.toBe(true);
-        expect(structured<{ outcome: string }>(waited).outcome).toBe("stream_lost");
-        const alive = (
-          await fixture.executeText(["display-message", "-p", "-t", created.paneId, "#{pane_id}"])
-        ).stdout
-          .join("")
-          .trim();
-        expect(alive).toBe(created.paneId);
       });
     });
   },
