@@ -62,6 +62,10 @@ Pull requests run against tmux 3.3a and 3.8a. (#426)
 The Linux workflow runs its test commands beside an outer private tmux server
 and checks that they leave its socket and sessions alone. (#143)
 
+The declaration and lint checks in `packages/libtmux` now honor
+`LIBTMUX_TEST_DEADLINE_SCALE` on slower machines. Both stop a tool
+that exceeds its deadline. (#561)
+
 The MCP framed-script permission test now runs with a private contributor
 `TMPDIR`. (#298)
 
