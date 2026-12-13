@@ -213,6 +213,16 @@ describe("TestServer cleanup", () => {
   }
 
   test.each([
+    ["releases the fixture if tmux exits during identity confirmation", "comm", 2, "missing", true],
+    ["releases the fixture if tmux exits before revalidation", "environ", 1, "captured", true],
+    [
+      "releases the fixture when the last session closes before the probe",
+      "environ",
+      2,
+      "captured",
+      true,
+    ],
+    ["releases the fixture if its socket vanishes at exit", "environ", 2, "removed", true],
     [
       "releases the fixture if tmux exits during launch authentication",
       "environ",
@@ -255,6 +265,14 @@ describe("TestServer cleanup", () => {
         let missing = false;
         const observeRead = async (...args: Parameters<typeof readFile>) => {
           if (args[0] !== evidence || ++reads !== failingRead) return read(...args);
+          if (result === "captured" || result === "removed") {
+            const snapshot = await read(...args);
+            const killed = await server.executeRaw(["kill-session", "-t", server.sessionId]);
+            expect(killed.exitCode).toBe(0);
+            await waitForPathAbsent(evidence);
+            if (result === "removed") await unlink(server.socketPath);
+            return snapshot;
+          }
           if (exits) {
             await server.executeRaw(["kill-server"]);
             await waitForPathAbsent(evidence);

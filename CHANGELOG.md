@@ -152,6 +152,9 @@ The Linux integration fixtures now start with `LANG` and `LC_*` unset.
 The bootstrap client requests UTF-8 so tmux preserves the separators in
 its launch response.
 
+Linux tests can close the last session during cleanup. The fixture checks
+that its tmux process exited before releasing the directory. (#505)
+
 The Node control-mode fixture uses a shorter socket path and reports child
 startup errors while waiting for its readiness marker. (#329)
 
