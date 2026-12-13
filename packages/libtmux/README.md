@@ -532,15 +532,15 @@ pane.format.pane_active; // "1"
   and what comes back.
 
 ```ts
-import { isSafeInteger, safeInteger } from "libtmux";
+import { isSafeInteger } from "libtmux";
 
 snapshot.panes.where({ active: true });
 snapshot.panes.where({ active: "1" }); // what a flag encodes to
 snapshot.windows.where({ index: 3 }); // a number, written as one
-snapshot.panes.where({ pid: "2334787" }); // or its wire text
-snapshot.panes.where({ pid: process.pid }); // or one you computed
+snapshot.panes.where({ panePid: "2334787" }); // or its wire text
+snapshot.panes.where({ panePid: pane.panePid }); // the pane process
 const candidate = Number(process.env["BUILD_PID"]);
-if (isSafeInteger(candidate)) snapshot.panes.where({ pid: candidate });
+if (isSafeInteger(candidate)) snapshot.panes.where({ panePid: candidate });
 ```
 
 ### [`QueryValidationError`][ref-queryvalidationerror]: numbers must be exact
@@ -561,13 +561,15 @@ Invalid wire spellings remain type errors:
 // @ts-expect-error a flag encodes to "0" or "1"; nothing else is a flag
 snapshot.panes.where({ active: "yes" });
 // @ts-expect-error and no number encodes to "banana"
-snapshot.panes.where({ pid: "banana" });
+snapshot.panes.where({ panePid: "banana" });
 ```
 
 A `string` you have at runtime — from a config file, an argument, a raw
 `.format` value — says nothing yet about which it is. Say what it means:
 
 ```ts
+import { safeInteger } from "libtmux";
+
 const fromConfig = process.argv[2] ?? "";
 // A number: refused here, by `safeInteger`, rather than at the query.
 snapshot.windows.where({ index: safeInteger(Number(fromConfig)) });
@@ -649,8 +651,10 @@ if (!matcher.test("ready-12")) throw new Error("expected a match");
 
 - A criterion is spelled like the accessor it filters: a pane reads
   `pane.currentCommand` and filters on `currentCommand`.
-- A field keeps its prefix when dropping it would shadow a relation:
-  `sessionWindows` is a window count, `windows` the windows themselves.
+- Keep the prefix when a shorter name already has a meaning. For example,
+  `panePid` selects the process running in a pane, `clientPid` selects a
+  client process and `pid` identifies the daemon. The `sessionWindows`
+  field counts windows and the `windows` relation selects them.
 - Fields that hold one value for the whole server — `version`, `pid`,
   `socketPath` — are readable on a handle but are not criteria.
 

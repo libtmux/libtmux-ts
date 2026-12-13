@@ -1423,7 +1423,7 @@ describe("WhereDocumentV1 serialization", () => {
       where: {
         active: true,
         currentCommand: "zsh",
-        pid: safeInteger(42),
+        panePid: safeInteger(42),
         title: "shell",
         window: { is: { index: safeInteger(1) } },
       },
@@ -1438,11 +1438,28 @@ describe("WhereDocumentV1 serialization", () => {
       where: {
         active: "1",
         currentCommand: "zsh",
-        pid: "42",
+        panePid: "42",
         title: "shell",
         window: { is: { index: "1" } },
       },
     });
+  });
+
+  test("version 1 keeps the wire names for fields that need a prefix on handles", () => {
+    for (const [model, token, key, value] of [
+      ["session", "session_format", "sessionFormat", "1"],
+      ["window", "window_format", "windowFormat", "1"],
+      ["pane", "pane_format", "paneFormat", "1"],
+      ["pane", "pane_pid", "panePid", "42"],
+      ["client", "client_pid", "clientPid", "43"],
+      ["client", "client_uid", "clientUid", "1000"],
+      ["client", "client_user", "clientUser", "dev"],
+    ] as const) {
+      const saved = { model, version: 1, where: { [token]: value } };
+      const decoded = decodeWhereDocument(saved);
+      expect(decoded.where).toEqual({ [key]: value });
+      expect(encodeWhereDocument(decoded)).toBe(JSON.stringify(saved));
+    }
   });
 
   test("rejects duplicate camelCase and wire spellings", () => {
@@ -1743,7 +1760,7 @@ describe("typed criteria values", () => {
     const cases = [
       { field: "name", invalid: 1, model: "session", valid: "main" },
       { field: "active", invalid: 1, model: "pane", valid: true },
-      { field: "pid", invalid: true, model: "pane", valid: 4321 },
+      { field: "panePid", invalid: true, model: "pane", valid: 4321 },
       { field: "created", invalid: true, model: "session", valid: new Date(1_000) },
       { field: "id", invalid: "@1", model: "pane", valid: "%1" },
       { field: "id", invalid: "%1", model: "session", valid: "$1" },
@@ -1770,7 +1787,7 @@ describe("typed criteria values", () => {
       "9007199254740992",
       "-9007199254740992",
     ]) {
-      for (const field of ["pid", "deadTime"]) {
+      for (const field of ["panePid", "deadTime"]) {
         for (const criteria of scalarForms(field, value)) {
           expectInvalidQuery(() => compileWhere("pane", criteria));
         }
@@ -1818,13 +1835,13 @@ describe("typed criteria values", () => {
       AND: [
         {
           windows: {
-            some: { panes: { every: { pid: { in: [true] } } } },
+            some: { panes: { every: { panePid: { in: [true] } } } },
           },
         },
       ],
     };
     expect(expectInvalidQuery(() => compileWhere("session", criteria))).toMatchObject({
-      path: ["AND", 0, "windows", "some", "panes", "every", "pid", "in", 0],
+      path: ["AND", 0, "windows", "some", "panes", "every", "panePid", "in", 0],
     });
 
     expect(

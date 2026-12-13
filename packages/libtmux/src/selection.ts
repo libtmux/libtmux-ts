@@ -172,7 +172,6 @@ export interface SessionWhere {
   readonly attachedList?: ScalarCriteria;
   readonly bellFlag?: ScalarCriteria<boolean, RawFlag>;
   readonly created?: ScalarCriteria<Date, RawNumber>;
-  readonly format?: ScalarCriteria<boolean, RawFlag>;
   readonly group?: ScalarCriteria;
   readonly groupAttached?: ScalarCriteria<number, RawNumber>;
   readonly groupAttachedList?: ScalarCriteria;
@@ -187,6 +186,7 @@ export interface SessionWhere {
   readonly marked?: ScalarCriteria<boolean, RawFlag>;
   readonly name?: ScalarCriteria;
   readonly path?: ScalarCriteria;
+  readonly sessionFormat?: ScalarCriteria<boolean, RawFlag>;
   readonly sessionWindows?: ScalarCriteria<number, RawNumber>;
   readonly silenceFlag?: ScalarCriteria<boolean, RawFlag>;
   readonly stack?: ScalarCriteria;
@@ -221,7 +221,6 @@ export interface WindowWhere {
   readonly cellWidth?: ScalarCriteria<number, RawNumber>;
   readonly endFlag?: ScalarCriteria<boolean, RawFlag>;
   readonly flags?: ScalarCriteria;
-  readonly format?: ScalarCriteria<boolean, RawFlag>;
   readonly height?: ScalarCriteria<number, RawNumber>;
   readonly id?: ScalarCriteria<WindowIdInput, never>;
   readonly index?: ScalarCriteria<number, RawNumber>;
@@ -240,6 +239,7 @@ export interface WindowWhere {
   readonly startFlag?: ScalarCriteria<boolean, RawFlag>;
   readonly visibleLayout?: ScalarCriteria;
   readonly width?: ScalarCriteria<number, RawNumber>;
+  readonly windowFormat?: ScalarCriteria<boolean, RawFlag>;
   readonly windowLinkedSessions?: ScalarCriteria<number, RawNumber>;
   readonly windowPanes?: ScalarCriteria<number, RawNumber>;
   readonly zoomedFlag?: ScalarCriteria<boolean, RawFlag>;
@@ -289,7 +289,6 @@ export interface PaneWhere {
   readonly fg?: ScalarCriteria;
   readonly flags?: ScalarCriteria;
   readonly floatingFlag?: ScalarCriteria<boolean, RawFlag>;
-  readonly format?: ScalarCriteria<boolean, RawFlag>;
   readonly height?: ScalarCriteria<number, RawNumber>;
   readonly historyAdded?: ScalarCriteria<number, RawNumber>;
   readonly historyAllBytes?: ScalarCriteria;
@@ -320,10 +319,11 @@ export interface PaneWhere {
   readonly mouseStandardFlag?: ScalarCriteria<boolean, RawFlag>;
   readonly originFlag?: ScalarCriteria<boolean, RawFlag>;
   readonly outputGeneration?: ScalarCriteria<bigint, RawUnsignedInteger>;
+  readonly paneFormat?: ScalarCriteria<boolean, RawFlag>;
+  readonly panePid?: ScalarCriteria<number, RawNumber>;
   readonly path?: ScalarCriteria;
   readonly pbProgress?: ScalarCriteria<number, RawNumber>;
   readonly pbState?: ScalarCriteria;
-  readonly pid?: ScalarCriteria<number, RawNumber>;
   readonly pipe?: ScalarCriteria<boolean, RawFlag>;
   readonly pipePid?: ScalarCriteria<number, RawNumber>;
   readonly right?: ScalarCriteria<number, RawNumber>;
@@ -364,7 +364,10 @@ export interface ClientWhere {
   readonly activity?: ScalarCriteria<Date, RawNumber>;
   readonly cellHeight?: ScalarCriteria<number, RawNumber>;
   readonly cellWidth?: ScalarCriteria<number, RawNumber>;
+  readonly clientPid?: ScalarCriteria<number, RawNumber>;
   readonly clientSession?: ScalarCriteria;
+  readonly clientUid?: ScalarCriteria<number, RawNumber>;
+  readonly clientUser?: ScalarCriteria;
   readonly controlMode?: ScalarCriteria<boolean, RawFlag>;
   readonly created?: ScalarCriteria<Date, RawNumber>;
   readonly discarded?: ScalarCriteria<number, RawNumber>;
@@ -374,15 +377,12 @@ export interface ClientWhere {
   readonly lastSession?: ScalarCriteria;
   readonly modeFormat?: ScalarCriteria;
   readonly name?: ScalarCriteria;
-  readonly pid?: ScalarCriteria<number, RawNumber>;
   readonly prefix?: ScalarCriteria<boolean, RawFlag>;
   readonly readonly?: ScalarCriteria<boolean, RawFlag>;
   readonly termfeatures?: ScalarCriteria;
   readonly termname?: ScalarCriteria;
   readonly termtype?: ScalarCriteria;
   readonly tty?: ScalarCriteria;
-  readonly uid?: ScalarCriteria<number, RawNumber>;
-  readonly user?: ScalarCriteria;
   readonly utf8?: ScalarCriteria<boolean, RawFlag>;
   readonly width?: ScalarCriteria<number, RawNumber>;
   readonly written?: ScalarCriteria<number, RawNumber>;

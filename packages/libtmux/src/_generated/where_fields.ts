@@ -108,7 +108,7 @@ const sessionFields: readonly WhereField[] = Object.freeze([
     wireName: "session_created",
   }),
   Object.freeze({
-    criteriaName: "format",
+    criteriaName: "sessionFormat",
     domain: "boolean",
     since: "3.3a",
     token: "session_format",
@@ -321,7 +321,7 @@ const windowFields: readonly WhereField[] = Object.freeze([
     wireName: "window_flags",
   }),
   Object.freeze({
-    criteriaName: "format",
+    criteriaName: "windowFormat",
     domain: "boolean",
     since: "3.3a",
     token: "window_format",
@@ -779,7 +779,7 @@ const paneFields: readonly WhereField[] = Object.freeze([
     wireName: "pane_floating_flag",
   }),
   Object.freeze({
-    criteriaName: "format",
+    criteriaName: "paneFormat",
     domain: "boolean",
     since: "3.3a",
     token: "pane_format",
@@ -905,7 +905,7 @@ const paneFields: readonly WhereField[] = Object.freeze([
     wireName: "pane_pb_state",
   }),
   Object.freeze({
-    criteriaName: "pid",
+    criteriaName: "panePid",
     domain: "number",
     since: "3.3a",
     token: "pane_pid",
@@ -1146,7 +1146,7 @@ const clientFields: readonly WhereField[] = Object.freeze([
     wireName: "client_name",
   }),
   Object.freeze({
-    criteriaName: "pid",
+    criteriaName: "clientPid",
     domain: "number",
     since: "3.3a",
     token: "client_pid",
@@ -1202,14 +1202,14 @@ const clientFields: readonly WhereField[] = Object.freeze([
     wireName: "client_tty",
   }),
   Object.freeze({
-    criteriaName: "uid",
+    criteriaName: "clientUid",
     domain: "number",
     since: "3.3a",
     token: "client_uid",
     wireName: "client_uid",
   }),
   Object.freeze({
-    criteriaName: "user",
+    criteriaName: "clientUser",
     domain: "string",
     since: "3.3a",
     token: "client_user",

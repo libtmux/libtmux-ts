@@ -12,10 +12,6 @@ import {
 } from "../runtime/tmux_version.js";
 import type { ListCommand } from "./format_types.js";
 
-function camelCase(value: string): string {
-  return value.replace(/_([a-z0-9])/g, (_match, character: string) => character.toUpperCase());
-}
-
 type SnapshotDestination =
   | "client"
   | "pane"
@@ -55,9 +51,8 @@ export interface CriteriaRelation {
 /**
  * The relations each model can be filtered through.
  *
- * These share a namespace with the scalar criteria, so they live beside the
- * naming rule: a scalar that would collide with a relation keeps its model
- * prefix instead of silently shadowing it.
+ * The generator reserves these names when it assigns handle properties.
+ * For example, `sessionWindows` is a count and `windows` is a relation.
  */
 export const CRITERIA_RELATIONS_V1: Readonly<Record<CriteriaModel, readonly CriteriaRelation[]>> =
   Object.freeze({
@@ -185,22 +180,6 @@ function criteriaWireName(field: GeneratedFormatField, model: CriteriaModel): st
   if (model === "session" && field.token === "session_name") return "name";
   if (model === "window" && field.token === "window_name") return "name";
   return field.token;
-}
-
-/**
- * The camelCase key a caller writes, which matches the handle accessor.
- *
- * A pane reads `pane.currentCommand`, so it filters on `currentCommand`. The
- * model is already named by the selection being filtered, so repeating it in
- * every key buys nothing. Only the wire name is fixed by the schema.
- */
-function criteriaName(token: string, model: CriteriaModel, taken: ReadonlySet<string>): string {
-  const prefix = `${model}_`;
-  if (!token.startsWith(prefix)) return camelCase(token);
-  const stripped = camelCase(token.slice(prefix.length));
-  // `session_windows` is a window count, not the windows relation. When the
-  // short name is already spoken for, the unambiguous one wins.
-  return taken.has(stripped) ? camelCase(token) : stripped;
 }
 
 function snapshotDestination(field: GeneratedFormatField): SnapshotDestination {
@@ -379,57 +358,32 @@ export interface GeneratedWhereField {
   readonly wireName: string;
 }
 
-/**
- * The criteria a model accepts, in serialized order.
- *
- * This is the only place the criteria rule lives. The generator renders both
- * the metadata table and the `Where` interfaces from it, so the key a caller
- * writes and the key the type offers cannot drift apart.
- */
+/** Keep handle property names in criteria and stable wire names in saved queries. */
 export function criteriaFieldsForModel(
-  fields: readonly GeneratedFormatField[],
+  aliases: ReadonlyMap<string, GeneratedFormatField>,
   model: CriteriaModel,
   valueTypeFor: FormatTypeLookup = formatValueType,
 ): readonly GeneratedWhereField[] {
-  return generatedWhereFields(createFormatRegistry(fields), model, valueTypeFor);
-}
-
-function generatedWhereFields(
-  registry: readonly FormatFieldRecord[],
-  model: CriteriaModel,
-  valueTypeFor: FormatTypeLookup,
-): readonly GeneratedWhereField[] {
-  const taken = new Set<string>(CRITERIA_RELATIONS_V1[model].map(({ name }) => name));
-  for (const field of registry) {
-    const wireName = field.criteriaWireNames[model];
-    if (wireName !== undefined && !field.token.startsWith(`${model}_`)) {
-      taken.add(camelCase(field.token));
-    }
+  const criteria: GeneratedWhereField[] = [];
+  for (const [criteriaName, field] of aliases) {
+    const wireName = criteriaWireName(field, model);
+    if (wireName === undefined) continue;
+    criteria.push({
+      criteriaName,
+      domain: valueTypeFor(field.token) ?? "string",
+      since: field.since,
+      token: field.token,
+      wireName,
+    });
   }
-  return registry
-    .flatMap((field) => {
-      const wireName = field.criteriaWireNames[model];
-      return wireName === undefined
-        ? []
-        : [
-            {
-              criteriaName: criteriaName(field.token, model, taken),
-              domain: valueTypeFor(field.token) ?? ("string" as const),
-              since: field.since.raw,
-              token: field.token,
-              wireName,
-            },
-          ];
-    })
-    .sort(
-      (left, right) =>
-        compareStrings(left.wireName, right.wireName) || compareStrings(left.token, right.token),
-    );
+  return criteria.sort(
+    (left, right) =>
+      compareStrings(left.wireName, right.wireName) || compareStrings(left.token, right.token),
+  );
 }
 
 function renderWhereFieldsSource(
-  registry: readonly FormatFieldRecord[],
-  valueTypeFor: FormatTypeLookup,
+  criteriaFor: (model: CriteriaModel) => readonly GeneratedWhereField[],
 ): string {
   const lines = [
     'import type { FormatValueType } from "../field_types.js";',
@@ -457,7 +411,7 @@ function renderWhereFieldsSource(
   ];
   for (const model of criteriaModels) {
     lines.push(`const ${model}Fields: readonly WhereField[] = Object.freeze([`);
-    for (const field of generatedWhereFields(registry, model, valueTypeFor)) {
+    for (const field of criteriaFor(model)) {
       const oneLine = `  Object.freeze({ criteriaName: ${JSON.stringify(field.criteriaName)}, domain: ${JSON.stringify(field.domain)}, since: ${JSON.stringify(field.since)}, token: ${JSON.stringify(field.token)}, wireName: ${JSON.stringify(field.wireName)} }),`;
       if (oneLine.length <= 100) lines.push(oneLine);
       else {
@@ -497,13 +451,18 @@ function renderWhereFieldsSource(
 }
 
 export function renderGeneratedFormatSources(
+  aliasesForModel: (
+    fields: readonly GeneratedFormatField[],
+    model: CriteriaModel,
+  ) => ReadonlyMap<string, GeneratedFormatField>,
   fields: readonly GeneratedFormatField[] = GENERATED_FORMAT_FIELDS,
   valueTypeFor: FormatTypeLookup = formatValueType,
 ): Readonly<Record<"format_field_names.ts" | "format_fields.ts" | "where_fields.ts", string>> {
-  const registry = createFormatRegistry(fields);
   return Object.freeze({
     "format_field_names.ts": renderFormatFieldNamesSource(fields),
     "format_fields.ts": renderFormatFieldsSource(fields),
-    "where_fields.ts": renderWhereFieldsSource(registry, valueTypeFor),
+    "where_fields.ts": renderWhereFieldsSource((model) =>
+      criteriaFieldsForModel(aliasesForModel(fields, model), model, valueTypeFor),
+    ),
   });
 }
