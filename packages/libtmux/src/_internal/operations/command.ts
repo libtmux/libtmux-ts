@@ -1,7 +1,13 @@
 import type { CommandOptions, CommandResult } from "../../common.js";
 import type { DaemonGuard } from "../../engine.js";
-import { isTmuxEndpointError, TmuxCommandError, TmuxServerRestartedError } from "../../errors.js";
+import {
+  isTmuxEndpointError,
+  TmuxCommandError,
+  TmuxServerRestartedError,
+  TmuxTransportError,
+} from "../../errors.js";
 import type { TmuxVersionProbe } from "../../types.js";
+import { decodeBackslashReplace } from "../codec/backslash_replace.js";
 import { lastObservedDaemon, observeDaemonRefusal } from "../runtime/context.js";
 import type { RuntimeContext } from "../runtime/context.js";
 import { probeDaemon, probeExecutable, requireCoreVersion } from "../support/versions.js";
@@ -216,6 +222,13 @@ function commandFailure(args: readonly string[], raw: RawCommandResult): TmuxCom
     stdout: result.stdout,
     ...(target === -1 ? {} : { target: args[target + 1] }),
   });
+}
+
+/** Creation can write a complete receipt before a later command fails. */
+export function stdoutAfterFailure(error: unknown): readonly string[] {
+  if (error instanceof TmuxCommandError) return error.stdout;
+  if (error instanceof TmuxTransportError) return decodeBackslashReplace(error.stdout).split("\n");
+  return [];
 }
 
 /** Only a confirmed empty socket permits a first session. */

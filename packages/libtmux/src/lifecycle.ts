@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { decodeBackslashReplace } from "./_internal/codec/backslash_replace.js";
-import { isColdEndpoint, runCommands } from "./_internal/operations/command.js";
+import { isColdEndpoint, runCommands, stdoutAfterFailure } from "./_internal/operations/command.js";
 import { planNewSession, planNewWindow, planSplitWindow } from "./_internal/operations/plans.js";
 import { refreshedHandle } from "./_internal/operations/refreshed.js";
 import { runtimePrototype } from "./_internal/runtime/constructors.js";
@@ -22,7 +21,6 @@ import {
   type LibTmuxErrorCode,
   MultipleMatchesError,
   NoMatchError,
-  TmuxCommandError,
   TmuxTransportError,
 } from "./errors.js";
 import type { Pane } from "./pane.js";
@@ -235,14 +233,8 @@ function receiptAfterFailure(
   kind: ResourceKind,
   marker: string,
 ): OwnershipReceipt | undefined {
-  const lines =
-    error instanceof TmuxCommandError
-      ? error.stdout
-      : error instanceof TmuxTransportError
-        ? decodeBackslashReplace(error.stdout).split("\n")
-        : [];
   try {
-    return receiptFrom(lines, kind, marker);
+    return receiptFrom(stdoutAfterFailure(error), kind, marker);
   } catch (invalidReceipt) {
     throw new TmuxAcquisitionError({
       cause: new AggregateError([error, invalidReceipt], "invalid partial acquisition receipt"),

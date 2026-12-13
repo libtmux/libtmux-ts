@@ -32,12 +32,18 @@ import {
   type DaemonIdentity,
   type RuntimeContext,
 } from "../runtime/context.js";
-import { isPaneId } from "../runtime/ids.js";
+import { isPaneId, isSessionId, isWindowId } from "../runtime/ids.js";
 import { originForHandle, requireOnServer } from "../runtime/live_handle.js";
 import { capabilitySince, hasCapability } from "../support/capabilities.js";
 import { serverUpgradeRemedy } from "../support/versions.js";
 import { acquireServerGraph } from "./acquire.js";
-import { probeVersion, literalFormat, runCommand, runCommands } from "./command.js";
+import {
+  probeVersion,
+  literalFormat,
+  runCommand,
+  runCommands,
+  stdoutAfterFailure,
+} from "./command.js";
 import { detachedServerError, EXIT_UNATTACHED_FORMAT } from "./detached_session.js";
 import { clearWaitChannel } from "./events.js";
 import {
@@ -186,7 +192,7 @@ function requireSpawn(argv: readonly string[], spawn: SpawnOptions): ProgramPlac
  */
 function arming(
   target: string,
-  owned: Owned,
+  kind: Owned["kind"],
   keep: boolean,
   files: RunFiles | undefined,
   lease: Lease | undefined,
@@ -197,19 +203,73 @@ function arming(
       : [["set-option", "-p", "-t", target, "@libtmux-files", files.directory]]),
     ...(lease === undefined
       ? []
-      : leaseTimer(target, owned, keep, files !== undefined, 0, lease.ms / 1000)),
+      : leaseTimer(target, kind, keep, files !== undefined, 0, lease.ms / 1000)),
   ];
 }
 
 interface ProgramSetup {
   readonly probe: readonly string[][];
-  readonly arm: (target: string, owned: Owned) => string[][];
+  readonly arm: (target: string, kind: Owned["kind"]) => string[][];
 }
 
-interface CreatedSession {
+interface CreatedPane {
   readonly daemon: DaemonIdentity;
+  readonly owned: Owned;
   readonly paneId: string;
   readonly exitUnattached: string;
+}
+
+// The final dot distinguishes a complete ID from a prefix in partial stdout.
+const CREATED_PANE = `#{pane_id} #{session_id} #{window_id} #{pid} #{start_time} ${EXIT_UNATTACHED_FORMAT} .`;
+
+function creationReceipt(
+  line: string | undefined,
+  kind: Owned["kind"],
+  expected: DaemonIdentity | undefined,
+): CreatedPane | undefined {
+  const [paneId, sessionId, windowId, pid = "", startTime = "", exitUnattached, end] =
+    line?.split(" ") ?? [];
+  if (
+    !isPaneId(paneId) ||
+    !isSessionId(sessionId) ||
+    !isWindowId(windowId) ||
+    !/^[1-9]\d*$/u.test(pid) ||
+    !/^[1-9]\d*$/u.test(startTime) ||
+    (exitUnattached !== "1" && exitUnattached !== "0") ||
+    end !== "."
+  ) {
+    return undefined;
+  }
+  const daemon = Object.freeze({ pid, startTime });
+  if (expected !== undefined && !sameDaemon(daemon, expected)) return undefined;
+  const owned: Owned =
+    kind === "session"
+      ? { kind, target: sessionId }
+      : kind === "window"
+        ? { kind, target: windowId }
+        : { kind, target: paneId };
+  return { daemon, owned, paneId, exitUnattached };
+}
+
+/** Only tmux's reply tells us what we own. A name can already belong to someone else. */
+async function createProgramPane(
+  runtime: RuntimeContext,
+  kind: Owned["kind"],
+  commands: readonly (readonly string[])[],
+  daemon?: DaemonIdentity,
+): Promise<CreatedPane> {
+  const [line] = await runCommands(runtime, commands, { daemon }).catch(async (error: unknown) => {
+    const created = creationReceipt(stdoutAfterFailure(error)[0], kind, daemon);
+    if (created !== undefined) {
+      await removeOwned(runtime, created.owned, daemon ?? created.daemon).catch(() => undefined);
+    }
+    throw error;
+  });
+  const created = creationReceipt(line, kind, daemon);
+  if (created === undefined) {
+    throw new FormatProtocolError("tmux did not identify the new program pane");
+  }
+  return created;
 }
 
 /** Create the session whose dead placeholder pane the program will be respawned into. */
@@ -218,18 +278,18 @@ async function createSession(
   sessionName: string,
   spawn: SpawnOptions,
   setup: ProgramSetup,
-): Promise<CreatedSession> {
+): Promise<CreatedPane> {
   await requireProgramRun(runtime, true, spawn.signal);
   const target = `=${sessionName}:`;
   const observation = beginDaemonObservation(runtime);
-  const [line = ""] = await runCommands(runtime, [
+  const created = await createProgramPane(runtime, "session", [
     ...setup.probe,
     [
       "new-session",
       "-d",
       "-P",
       "-F",
-      `#{pane_id} #{pid} #{start_time} ${EXIT_UNATTACHED_FORMAT} .`,
+      CREATED_PANE,
       "-s",
       sessionName,
       ...(spawn.width === undefined ? [] : ["-x", String(spawn.width)]),
@@ -251,21 +311,10 @@ async function createSession(
       "history-limit",
       String(spawn.historyLimit ?? DEFAULT_HISTORY_LIMIT),
     ],
-    ...setup.arm(target, { kind: "session", target: `=${sessionName}` }),
+    ...setup.arm(target, "session"),
   ]);
-  const [paneId, pid = "", startTime = "", exitUnattached = "", end] = line.split(" ");
-  if (
-    !isPaneId(paneId) ||
-    !/^[1-9]\d*$/u.test(pid) ||
-    !/^[1-9]\d*$/u.test(startTime) ||
-    end !== "."
-  ) {
-    throw new FormatProtocolError("tmux did not identify the new program pane");
-  }
-  const daemon = Object.freeze({ pid, startTime });
-  // Remember the creating daemon for later raw IDs, even when a run needs no snapshot.
-  recordDaemonIdentity(runtime, observation, daemon);
-  return { daemon, exitUnattached, paneId };
+  recordDaemonIdentity(runtime, observation, created.daemon);
+  return created;
 }
 
 /** tmux acknowledged the launch before a later read reached another daemon. */
@@ -302,8 +351,9 @@ async function createBeside(
   );
   const directory = path === "" ? [] : ["-c", literalFormat(path)];
   if (placement === "split") {
-    const [paneId = ""] = await runCommands(
+    const { paneId, owned } = await createProgramPane(
       runtime,
+      "pane",
       [
         ...setup.probe,
         [
@@ -311,7 +361,7 @@ async function createBeside(
           "-d",
           "-P",
           "-F",
-          "#{pane_id}",
+          CREATED_PANE,
           "-m",
           "",
           "-t",
@@ -321,14 +371,15 @@ async function createBeside(
           ...PLACEHOLDER,
         ],
       ],
-      { daemon },
+      daemon,
     );
-    return { owned: { kind: "pane", target: paneId }, paneId, sessionName };
+    return { owned, paneId, sessionName };
   }
   const name = `libtmux-program-${randomUUID().slice(0, 12)}`;
   const window = `${sessionId}:=${name}`;
-  const [created = ""] = await runCommands(
+  const { paneId, owned } = await createProgramPane(
     runtime,
+    "window",
     [
       ...setup.probe,
       [
@@ -336,7 +387,7 @@ async function createBeside(
         "-d",
         "-P",
         "-F",
-        "#{pane_id}\t#{window_id}",
+        CREATED_PANE,
         "-t",
         `${sessionId}:`,
         "-n",
@@ -347,17 +398,11 @@ async function createBeside(
       ],
       ["set-option", "-w", "-t", window, "remain-on-exit", "on"],
       ["set-option", "-w", "-t", window, "remain-on-exit-format", ""],
-      // -n turns automatic-rename off, so the name holds until a timer fires.
-      ...setup.arm(window, { kind: "window", target: window }),
+      ...setup.arm(window, "window"),
     ],
-    { daemon },
-  ).catch(async (error: unknown) => {
-    // The window can exist though a later command in its list failed.
-    await removeOwned(runtime, { kind: "window", target: window }, daemon).catch(() => undefined);
-    throw error;
-  });
-  const [paneId = "", windowId = ""] = created.split("\t");
-  return { owned: { kind: "window", target: windowId }, paneId, sessionName };
+    daemon,
+  );
+  return { owned, paneId, sessionName };
 }
 
 /** The wrapper and its arguments: argv stays `$0 "$@"`, after what the steps take. */
@@ -612,7 +657,7 @@ async function startProgram(
     const probe = files === undefined ? undefined : join(files.directory, "shared");
     const setup: ProgramSetup = {
       probe: probe === undefined ? [] : [sharedProbe(probe)],
-      arm: (target, armed) => arming(target, armed, keep, files, lease),
+      arm: (target, kind) => arming(target, kind, keep, files, lease),
     };
     let sessionName: string;
     // A split is made by one command, so its files and lease wait for the start list.
@@ -621,18 +666,17 @@ async function startProgram(
       sessionName = `libtmux-program-${randomUUID().slice(0, 12)}`;
       // The last run can leave tmux exiting. Retry setup once if the version
       // check or new-session meets that daemon. The program has yet to run.
-      ({ daemon, paneId, exitUnattached } = await createSession(
+      ({ daemon, paneId, owned, exitUnattached } = await createSession(
         runtime,
         sessionName,
         spawn,
         setup,
-      ).catch<CreatedSession>(async (error: unknown) => {
+      ).catch<CreatedPane>(async (error: unknown) => {
         if (!isServerGone(error)) throw error;
         // A file left by the previous daemon says nothing about its replacement.
         if (probe !== undefined) await rm(probe, { force: true });
         return createSession(runtime, sessionName, spawn, setup);
       }));
-      owned = { kind: "session", target: `=${sessionName}` };
     } else {
       daemon = originForHandle(spawn.from).daemon ?? (await server.daemonIdentity());
       ({ owned, paneId, sessionName } = await createBeside(
@@ -642,7 +686,7 @@ async function startProgram(
         placement === "split" ? "split" : "window",
         setup,
       ));
-      if (placement === "split") armed = setup.arm(paneId, owned);
+      if (placement === "split") armed = setup.arm(paneId, owned.kind);
     }
     if (probe !== undefined) await requireShared(probe);
     if (lease !== undefined) {
@@ -693,9 +737,11 @@ async function startProgram(
     // Nothing else would end a program whose setup failed, or remove what it ran in.
     watcher.abort();
     clearInterval(lease?.timer);
-    if (paneId !== undefined) await stopPane(runtime, paneId, daemon).catch(() => undefined);
-    if (owned !== undefined && spawn.keep !== true) {
-      await removeOwned(runtime, owned, daemon).catch(() => undefined);
+    if (daemon !== undefined) {
+      if (paneId !== undefined) await stopPane(runtime, paneId, daemon).catch(() => undefined);
+      if (owned !== undefined && spawn.keep !== true) {
+        await removeOwned(runtime, owned, daemon).catch(() => undefined);
+      }
     }
     if (files !== undefined) {
       await rm(files.directory, { force: true, recursive: true }).catch(() => undefined);
