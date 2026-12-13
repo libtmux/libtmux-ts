@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { rename, rm } from "node:fs/promises";
+import { readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -20,7 +20,8 @@ import {
 import { PaneSet, TmuxCommandError } from "../../src/index.js";
 import type { Pane } from "../../src/pane.js";
 import { Server } from "../../src/server.js";
-import { tmuxRelease } from "../support/tmux_release.js";
+import { waitForPathPresent } from "../support/converge.js";
+import { tmuxReaches, tmuxRelease } from "../support/tmux_release.js";
 
 const testCellCapture = tmuxRelease === "3.8" || tmuxRelease === "3.8a" ? test : test.skip;
 
@@ -33,7 +34,9 @@ function serverFor(fixture: TestServer, onInvocation?: TmuxInvocationObserver): 
   });
 }
 
-async function withServer(body: (fixture: TestServer) => Promise<void>): Promise<void> {
+async function withServer(
+  body: (fixture: TestServer, directory: string) => Promise<void>,
+): Promise<void> {
   const parent = await makeTestDirectory("ltx-paneio-");
   const published = process.env.LIBTMUX_TEST_RUN_ROOT;
   const runRoot = published ?? join(parent, "run, root");
@@ -44,7 +47,7 @@ async function withServer(body: (fixture: TestServer) => Promise<void>): Promise
       async () => {
         const fixture = await TestServer.create({ runRoot, sessionName: "paneio" });
         await runWithCleanup(
-          () => body(fixture),
+          () => body(fixture, parent),
           () => fixture.dispose(),
         );
       },
@@ -493,6 +496,75 @@ describe("pane input and capture", () => {
           });
         },
       );
+    },
+    40_000,
+  );
+
+  test.skipIf(!tmuxReaches("3.8"))(
+    "identical screens keep distinct pane output and exit status",
+    async () => {
+      await withServer(async (fixture, directory) => {
+        const server = serverFor(fixture);
+        const session = (await server.sessions()).one();
+        await using live = await server.connect({ target: session.id, outputBytes: true });
+
+        async function observe(job: string, status: number) {
+          const ack = join(directory, job + ".input");
+          const tap = join(directory, job + ".output");
+          const window = await session.newWindow({
+            name: job,
+            environment: { ACK: ack, JOB: job, STATUS: String(status) },
+            shellCommand: [
+              "stty -echo",
+              "printf 'ready\\r'",
+              "IFS= read -r token",
+              'printf "%s" "$token" > "$ACK"',
+              "printf 'progress %s\\r\\033[Kdone' \"$JOB\"",
+              "read -r release",
+              'exit "$STATUS"',
+            ].join("; "),
+          });
+          const pane = window.panes.one();
+          await pane.setOption("remain-on-exit", "on");
+          await pane.setOption("remain-on-exit-format", "");
+          await pane.waitForText("ready", { timeoutMs: 5000 });
+          await pane.setOption("@tap", tap);
+          await pane.pipeTo("cat > #{q:@tap}.part && mv #{q:@tap}.part #{q:@tap}");
+          await using output = live.subscribe();
+          const { matched } = await output.armTextMatch(pane.id, "done", { timeoutMs: 5000 });
+          const token = "start-" + job;
+          await Promise.all([matched, pane.sendKeys(token, { literal: true })]);
+          const bytes: number[] = [];
+          const event = await output.find(
+            (item) => {
+              if (item.kind !== "output" || item.paneId !== pane.id) return false;
+              if (item.bytes === undefined) throw new Error("missing output bytes for " + pane.id);
+              bytes.push(...item.bytes);
+              return Buffer.from(bytes).toString().endsWith("done");
+            },
+            { timeoutMs: 5000 },
+          );
+          if (event === undefined || output.dropped !== 0) {
+            throw new Error("indeterminate control output for " + pane.id);
+          }
+          expect(await readFile(ack, "utf8")).toBe(token);
+          await pane.sendKeys("exit", { literal: true });
+          const exit = await pane.waitForExit({ timeoutMs: 5000 });
+          await waitForPathPresent(tap);
+          const native = await readFile(tap);
+          expect(native.toString()).toBe("progress " + job + "\r\x1b[Kdone");
+          expect(Buffer.from(bytes)).toEqual(native);
+          return { exit, screen: await pane.capture(), id: pane.id };
+        }
+
+        const a = await observe("A", 0);
+        const b = await observe("B", 7);
+        expect(a.id).not.toBe(b.id);
+        expect(a.screen.filter(Boolean)).toEqual(["done"]);
+        expect(b.screen).toEqual(a.screen);
+        expect(a.exit).toEqual({ exitCode: 0, signalCode: null });
+        expect(b.exit).toEqual({ exitCode: 7, signalCode: null });
+      });
     },
     40_000,
   );
