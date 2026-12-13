@@ -241,6 +241,9 @@ removes its private session or window. (#405)
 The session lease example shows when an owner can renew or release a session
 and when a native expiry can leave a session behind. (#343)
 
+An opt-in test checks that `refresh-client -l` receives the attached terminal’s
+reply in a tmux paste buffer on tmux 3.6a and later. (#518)
+
 - The quickstart and package examples use private sockets. Each run cleans up its own server, including when an example fails.
   (#322)
 
