@@ -112,6 +112,10 @@ private tmux servers. (#270)
 Parallel program and pane-wait tests keep reading tmux output while another
 test waits for an expected rejection. (#443)
 
+The workspace CLI tests read the exit status only after the shell finishes
+writing it. A successful load can no longer fail the test with an empty
+status file. (#579)
+
 The Linux Bun checks now allow 35 minutes for runner setup and package tests.
 (#309)
 

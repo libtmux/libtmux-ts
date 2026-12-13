@@ -18,6 +18,13 @@ const entry =
   process.env.LIBTMUX_WORKSPACE_CLI_ENTRY ?? new URL("../src/main.ts", import.meta.url).pathname;
 const redirectStdio = new URL("./redirect-stdio.ts", import.meta.url).pathname;
 
+const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+
+function recordExitStatus(path: string): string {
+  const target = quote(path);
+  return `printf '%s' "$?" >${target}.tmp && mv ${target}.tmp ${target}`;
+}
+
 async function fixture(
   body: (server: Server, root: string, env: NodeJS.ProcessEnv) => Promise<void>,
 ) {
@@ -362,9 +369,8 @@ test("human load inside tmux switches the invoking client and returns to its she
       async (result) => {
         await until(async () => (await server.snapshot()).clients.length === 1);
         const pane = shell.panes.at(0)!;
-        const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
         await pane.sendKeys(
-          `${[runtime, entry, "load", source, "-S", server.socketPath!, "--yes"].map(quote).join(" ")} >${quote(join(root, "load.txt"))} 2>&1; printf '%s' "$?" >${quote(done)}`,
+          `${[runtime, entry, "load", source, "-S", server.socketPath!, "--yes"].map(quote).join(" ")} >${quote(join(root, "load.txt"))} 2>&1; ${recordExitStatus(done)}`,
           { enter: true },
         );
         try {
@@ -402,11 +408,10 @@ test("inside tmux, without --yes, answering (n) to the new-session prompt builds
       async (result) => {
         await until(async () => (await server.snapshot()).clients.length === 1);
         const pane = shell.panes.at(0)!;
-        const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
         // The prompt must show on the pane's own screen, so its output is
         // not redirected to a file the way a non-interactive load's is.
         await pane.sendKeys(
-          `${[runtime, entry, "load", source, "-S", server.socketPath!].map(quote).join(" ")}; printf '%s' "$?" >${quote(done)}`,
+          `${[runtime, entry, "load", source, "-S", server.socketPath!].map(quote).join(" ")}; ${recordExitStatus(done)}`,
           { enter: true },
         );
         await until(async () =>
@@ -453,9 +458,8 @@ test("inside tmux, without --yes, answering (a) to the new-session prompt append
       async (result) => {
         await until(async () => (await server.snapshot()).clients.length === 1);
         const pane = shell.panes.at(0)!;
-        const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
         await pane.sendKeys(
-          `${[runtime, entry, "load", source, "-S", server.socketPath!].map(quote).join(" ")}; printf '%s' "$?" >${quote(done)}`,
+          `${[runtime, entry, "load", source, "-S", server.socketPath!].map(quote).join(" ")}; ${recordExitStatus(done)}`,
           { enter: true },
         );
         await until(async () =>
@@ -502,9 +506,8 @@ test("inside tmux, without --yes, answering (n) to the already-running prompt le
       async (result) => {
         await until(async () => (await server.snapshot()).clients.length === 1);
         const pane = shell.panes.at(0)!;
-        const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
         await pane.sendKeys(
-          `${[runtime, entry, "load", source, "-S", server.socketPath!].map(quote).join(" ")}; printf '%s' "$?" >${quote(done)}`,
+          `${[runtime, entry, "load", source, "-S", server.socketPath!].map(quote).join(" ")}; ${recordExitStatus(done)}`,
           { enter: true },
         );
         await until(async () =>
@@ -547,9 +550,8 @@ test("inside tmux, without --yes, answering (y) to the already-running prompt sw
       async (result) => {
         await until(async () => (await server.snapshot()).clients.length === 1);
         const pane = shell.panes.at(0)!;
-        const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
         await pane.sendKeys(
-          `${[runtime, entry, "load", source, "-S", server.socketPath!].map(quote).join(" ")}; printf '%s' "$?" >${quote(done)}`,
+          `${[runtime, entry, "load", source, "-S", server.socketPath!].map(quote).join(" ")}; ${recordExitStatus(done)}`,
           { enter: true },
         );
         await until(async () =>
@@ -598,9 +600,8 @@ test("inside tmux, without --yes, answering (n) to a mismatched already-running 
       async (result) => {
         await until(async () => (await server.snapshot()).clients.length === 1);
         const pane = shell.panes.at(0)!;
-        const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
         await pane.sendKeys(
-          `${[runtime, entry, "load", source, "-S", server.socketPath!].map(quote).join(" ")}; printf '%s' "$?" >${quote(done)}`,
+          `${[runtime, entry, "load", source, "-S", server.socketPath!].map(quote).join(" ")}; ${recordExitStatus(done)}`,
           { enter: true },
         );
         await until(async () =>
@@ -643,10 +644,9 @@ test("a run-shell key binding, with no controlling terminal, still switches the 
       async (result) => {
         await until(async () => (await server.snapshot()).clients.length === 1);
         const pane = (await server.snapshot()).sessions.one({ name: "fixture" }).panes.at(0)!;
-        const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
         // A run-shell binding sets TMUX but never TMUX_PANE, and gives the
         // command no controlling terminal.
-        const command = `env -u TMUX_PANE ${[runtime, entry, "load", source, "-S", server.socketPath!, "--yes"].map(quote).join(" ")} >${quote(out)} 2>&1; printf '%s' "$?" >${quote(rc)}`;
+        const command = `env -u TMUX_PANE ${[runtime, entry, "load", source, "-S", server.socketPath!, "--yes"].map(quote).join(" ")} >${quote(out)} 2>&1; ${recordExitStatus(rc)}`;
         await server.cmd("run-shell", ["--", command], { target: pane.id });
         expect(await readFile(rc, "utf8")).toBe("0");
         const client = (await server.snapshot()).clients.at(0)!;
