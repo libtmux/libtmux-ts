@@ -206,14 +206,60 @@ async function executeProbe(
   }
 }
 
+function versionDeadline(request: CommandRequest): number | undefined {
+  return request.timeoutMs === undefined ? undefined : performance.now() + request.timeoutMs;
+}
+
+function remainingBudget(
+  request: CommandRequest,
+  deadline: number | undefined,
+): { readonly timeoutMs?: number } {
+  checkCancellation(request);
+  if (deadline === undefined) return {};
+  const timeoutMs = Math.ceil(deadline - performance.now());
+  if (timeoutMs <= 0) {
+    throw new TmuxTransportError("command timed out during the tmux version check", {
+      delivery: "not_started",
+      kind: "timeout",
+      subcommand: request.commands[0][0],
+    });
+  }
+  return { timeoutMs };
+}
+
+/** tmux can stop before any field when it runs out of time expanding the format. */
+function incompleteProbe(result: RawCommandResult, marker: string): boolean {
+  if (result.exitCode !== 1 || result.signal !== null || result.stdout.length !== 0) return false;
+  const stderr = decodeBackslashReplace(result.stderr);
+  const prefix = `unknown command: ${marker}`;
+  return (
+    stderr.startsWith(prefix) &&
+    /^(?:[^/\s]+\/(?:[1-9]\d*\/)?)?\n?$/u.test(stderr.slice(prefix.length))
+  );
+}
+
+/** Repeat only our read, once, with a fresh marker and the time still available. */
+export async function readDaemonProbe(
+  transport: CommandTransport,
+  endpoint: EndpointRequest,
+  command?: CommandRequest,
+): Promise<{ readonly marker: string; readonly result: RawCommandResult }> {
+  const { marker, request } = daemonProbe(endpoint);
+  const deadline = versionDeadline(request);
+  const result = await executeProbe(transport, request, command);
+  if (!incompleteProbe(result, marker)) return { marker, result };
+  const next = daemonProbe({ ...endpoint, ...remainingBudget(command ?? request, deadline) });
+  return { marker: next.marker, result: await executeProbe(transport, next.request, command) };
+}
+
 /** Ask this endpoint directly, even if a previous call reached a daemon. */
 export async function probeDaemon(
   transport: CommandTransport,
   endpoint: EndpointRequest,
   command?: CommandRequest,
 ): Promise<ProbeOutcome> {
-  const { marker, request } = daemonProbe(endpoint);
-  return interpretProbe(await executeProbe(transport, request, command), marker);
+  const { marker, result } = await readDaemonProbe(transport, endpoint, command);
+  return interpretProbe(result, marker);
 }
 
 /** Read a live daemon afresh and refuse one below the floor; an absent endpoint is an error. */
@@ -299,7 +345,7 @@ function unavailable(request: CommandRequest, error: TmuxTransportError): TmuxTr
 /**
  * Check each invocation against the daemon that will run it, before it runs.
  *
- * The daemon's version is read once per endpoint, and every invocation then
+ * The transport caches the daemon's version per endpoint. Each invocation
  * carries a fence tmux evaluates in its own command queue: a daemon of another
  * release makes the fence name an unknown command and the list never runs.
  * Live endpoints get `-N`. At an absent endpoint a command that cannot start a
@@ -335,22 +381,11 @@ export class VersionCheckTransport implements CommandTransport {
     if (isDiagnostic(request.globalArgs)) return this.#inner.execute(request);
     const probing = isDaemonProbe(request);
     if (probing !== undefined) return this.#relayProbe(request, probing);
-    const deadline =
-      request.timeoutMs === undefined ? undefined : performance.now() + request.timeoutMs;
+    const deadline = versionDeadline(request);
     let spent = false;
     const budget = (): { readonly timeoutMs?: number } => {
-      if (spent) checkCancellation(request);
-      if (deadline === undefined || !spent)
-        return request.timeoutMs === undefined ? {} : { timeoutMs: request.timeoutMs };
-      const remaining = Math.ceil(deadline - performance.now());
-      if (remaining <= 0) {
-        throw new TmuxTransportError("command timed out during the tmux version check", {
-          delivery: "not_started",
-          kind: "timeout",
-          subcommand: request.commands[0][0],
-        });
-      }
-      return { timeoutMs: remaining };
+      if (spent) return remainingBudget(request, deadline);
+      return request.timeoutMs === undefined ? {} : { timeoutMs: request.timeoutMs };
     };
 
     const key = endpointKey(request);

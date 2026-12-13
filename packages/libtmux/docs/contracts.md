@@ -1135,6 +1135,12 @@ format-field, decoded-value, and handle-alias types.
 
 ## tmux versions
 
+tmux can stop expanding a format partway through the server's version,
+process ID and start time. If its reply ends at one of those field
+boundaries, libtmux tries the read once more within the original deadline.
+The requested command waits for a complete reply. A second incomplete
+reply raises `TmuxTransportError`.
+
 `bun run test:compat` runs the real-tmux gates against every build in
 `LIBTMUX_TMUX_BUILDS` (a directory of prefixes) plus whatever is on PATH, and
 says so when it only found one. CI runs them against both ends of the range and

@@ -105,6 +105,10 @@ tmux refuses a wait, read or cleanup after launch. Check the program's
 effects before retrying a command that may already have run. A failed
 startup wait also clears its pending signal. (#563)
 
+When tmux returns only part of its version and identity, libtmux asks
+once more within the original deadline. A second incomplete reply
+stops the command before it runs. (#565)
+
 `isTmuxEndpointError` identifies command and transport errors with an
 `endpointFailure` of `"absent"`, `"exited"` or `"unreachable"`.
 `isServerGone` accepts the first two. `Server.hasSession` propagates

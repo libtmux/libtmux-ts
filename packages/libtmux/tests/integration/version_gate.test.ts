@@ -13,6 +13,7 @@ import {
 import { NodeSpawnTransport } from "../../src/_internal/transport/node_spawn_transport.js";
 import { TmuxServerRestartedError, VersionTooLowError } from "../../src/errors.js";
 import { Server } from "../../src/server.js";
+import { probeMarker } from "../support/version_probe.js";
 
 /**
  * A query naming a field the server predates is refused, not answered empty.
@@ -79,6 +80,38 @@ async function withServer(body: (fixture: TestServer) => Promise<void>): Promise
     if (done) await rm(parent, { force: true, recursive: true });
   }
 }
+
+test("a cut-off version probe reads the daemon again before one append", async () => {
+  await withServer(async (fixture) => {
+    const native = new NodeSpawnTransport();
+    const markers = new Set<string>();
+    let sent = 0;
+    const server = new Server({
+      environment: fixture.controllerEnvironment,
+      socketPath: fixture.socketPath,
+      tmuxBin: fixture.tmuxExecutable,
+      engine: {
+        async execute(request) {
+          if (request.commands.some(([command]) => command === "set-option")) sent++;
+          const result = await native.execute(request);
+          const marker = probeMarker(request);
+          if (marker === undefined) return result;
+          markers.add(marker);
+          if (markers.size > 1) return result;
+          const stderr = new TextDecoder().decode(result.stderr);
+          return {
+            ...result,
+            stderr: new TextEncoder().encode(stderr.slice(0, stderr.indexOf("/") + 1) + "\n"),
+          };
+        },
+      },
+    });
+    await server.cmd("set-option", ["-ga", "@probe", "x"]);
+    expect(markers.size).toBe(2);
+    expect(sent).toBe(1);
+    expect(await serverFor(fixture).cmd("show-options", ["-gqv", "@probe"])).toEqual(["x"]);
+  });
+}, 40_000);
 
 describe("querying a field the server predates", () => {
   test("reports observation format availability for the connected release", async () => {

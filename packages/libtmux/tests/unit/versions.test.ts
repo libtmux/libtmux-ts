@@ -354,6 +354,73 @@ describe("version probe", () => {
 });
 
 describe("version check", () => {
+  test.each(["", "3.8a/", "3.8a/101/"])(
+    "a cut-off version probe stops after a second incomplete reply (%s)",
+    async (partial) => {
+      const markers: string[] = [];
+      const transport = new VersionCheckTransport({
+        async execute(input) {
+          const marker = probeMarker(input);
+          if (marker === undefined) throw new Error("unexpected dispatch");
+          markers.push(marker);
+          return answer(input, 1, `unknown command: ${marker}${partial}\n`);
+        },
+      });
+      await expect(transport.execute(request())).rejects.toMatchObject({
+        kind: "protocol",
+        delivery: "not_started",
+      });
+      expect(new Set(markers).size).toBe(2);
+      expect(markers).toHaveLength(2);
+    },
+  );
+
+  test.each(["different marker", "extra line", "stdout", "signal", "exit code"])(
+    "a cut-off version probe requires the probe's own reply (%s)",
+    async (reason) => {
+      let calls = 0;
+      const transport = new VersionCheckTransport({
+        async execute(input) {
+          calls++;
+          const marker = reason === "different marker" ? "other" : probeMarker(input);
+          const extra = reason === "extra line" ? "another error\n" : "";
+          const reply = answer(
+            input,
+            reason === "exit code" ? 2 : 1,
+            `unknown command: ${marker}3.8a/\n${extra}`,
+            reason === "stdout" ? "other" : "",
+          );
+          return reason === "signal" ? { ...reply, signal: "SIGTERM" } : reply;
+        },
+      });
+      await expect(transport.execute(request())).rejects.toMatchObject({
+        kind: "protocol",
+        delivery: "not_started",
+      });
+      expect(calls).toBe(1);
+    },
+  );
+
+  test.each(["cancelled", "timeout"])(
+    "a cut-off version probe respects the original request (%s)",
+    async (kind) => {
+      const stop = new AbortController();
+      let calls = 0;
+      const transport = new VersionCheckTransport({
+        async execute(input) {
+          calls++;
+          if (kind === "cancelled") stop.abort();
+          else await new Promise((resolve) => setTimeout(resolve, 50));
+          return answer(input, 1, `unknown command: ${probeMarker(input)}3.8a/\n`);
+        },
+      });
+      await expect(
+        transport.execute(request({ signal: stop.signal, timeoutMs: 10 })),
+      ).rejects.toMatchObject({ kind, delivery: "not_started" });
+      expect(calls).toBe(1);
+    },
+  );
+
   test("probes once, then fences each invocation with the checked release", async () => {
     const tmux = new FakeTmux("3.3a");
     const transport = new VersionCheckTransport(tmux);
