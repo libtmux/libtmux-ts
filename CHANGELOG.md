@@ -149,6 +149,9 @@ its launch response.
 The Node control-mode fixture uses a shorter socket path and reports child
 startup errors while waiting for its readiness marker. (#329)
 
+The MCP idle pane test waits for text to arrive before checking that it
+remains readable after expiry. (#467)
+
 The MCP input-contract tests wait for the framed script to appear before
 checking its permissions and location. (#297)
 
