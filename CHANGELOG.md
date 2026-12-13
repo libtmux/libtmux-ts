@@ -49,6 +49,9 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+The workspace CLI tests check the original child process after cancellation
+or exit. On Linux they recognise a child that exits during the check. (#461)
+
 The test kit keeps reporting cleanup failures to subscribers by name after
 Bun collects unused objects. The original error stays intact. (#451)
 

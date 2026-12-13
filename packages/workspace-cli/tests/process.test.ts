@@ -1,7 +1,12 @@
 import { expect, test } from "bun:test";
-import { readFile } from "node:fs/promises";
 import { Writable } from "node:stream";
-import { resolveNode22, runWithCleanup } from "../../libtmux/src/_internal/test/testkit.js";
+import {
+  awaitProcessExit,
+  type ProcessIdentity,
+  readProcessIdentity,
+  resolveNode22,
+  runWithCleanup,
+} from "../../libtmux/src/_internal/test/testkit.js";
 import { write } from "../src/output.ts";
 import { processRun, tokenize } from "../src/process.ts";
 
@@ -146,7 +151,7 @@ test.skipIf(process.platform !== "linux").each(["cancel", "exit"] as const)(
   async (mode) => {
     const controller = new AbortController();
     const parent = parentWithDescendant(mode);
-    let pid: number | undefined;
+    let descendant: ProcessIdentity | undefined;
     await runWithCleanup(
       async () => {
         const result = await processRun([process.execPath, "-e", parent], {
@@ -154,39 +159,23 @@ test.skipIf(process.platform !== "linux").each(["cancel", "exit"] as const)(
           env: process.env,
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(2000)]),
           output: async (_stream, text) => {
-            pid = Number(text);
+            descendant = await readProcessIdentity(Number(text));
             if (mode === "cancel") controller.abort();
           },
         });
         expect(result.code).toBe(mode === "cancel" ? 130 : 0);
-        expect(pid).toBeGreaterThan(0);
-        const stateOfChild = () =>
-          readFile(`/proc/${pid}/stat`, "utf8").catch((error: unknown) => {
-            if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
-            throw error;
-          });
-        let state = await stateOfChild();
-        const deadline = Date.now() + 500;
-        while (
-          state !== "" &&
-          !state.slice(state.lastIndexOf(")") + 2).startsWith("Z ") &&
-          Date.now() < deadline
-        ) {
-          // eslint-disable-next-line no-await-in-loop -- Signal delivery precedes the process exit transition.
-          await Bun.sleep(10);
-          // eslint-disable-next-line no-await-in-loop -- Observe that same owned process after signal delivery.
-          state = await stateOfChild();
-        }
-        expect(state === "" || state.slice(state.lastIndexOf(")") + 2).startsWith("Z ")).toBe(true);
-        pid = undefined;
+        expect(result.stdout).toMatch(/^[1-9]\d*$/u);
+        // The child can exit before its PID reaches the output callback.
+        if (descendant !== undefined) expect(await awaitProcessExit(descendant, 500)).toBe(true);
+        descendant = undefined;
       },
       async () => {
-        if (pid)
-          try {
-            process.kill(pid, "SIGKILL");
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
-          }
+        if (descendant === undefined || (await awaitProcessExit(descendant, 0))) return;
+        try {
+          process.kill(descendant.pid, "SIGKILL");
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+        }
       },
     );
   },
