@@ -4768,9 +4768,10 @@ await program.pane.sendKeys("hello");
 declare readonly sessionName: string
 ```
 
-The session the program runs in: a detached one of its own, removed with
-it, or with `from` that pane's session, which loses only the program's
-window or split. `tmux attach -t` it to watch the program.
+The session name at launch. Renaming the session leaves this value
+unchanged. Cleanup follows the ID returned by tmux, so reusing the old
+name leaves the new session alone. With `from`, the program owns only
+the window or split it added to that pane's session.
 
 ```ts
 await using program = await server.spawn(["sleep", "1"]);
