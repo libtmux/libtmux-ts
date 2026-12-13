@@ -316,7 +316,7 @@ async function shellArguments(
   const log = join(world.directory, "shell.args");
   await writeFile(
     python,
-    `#!/bin/sh\ncase "$*" in *importlib.metadata*) echo 1.74.0; exit 0;; esac\nfor argument in "$@"; do printf '%s\\n' "$argument"; done > '${log}'\nexit 0\n`,
+    `#!/bin/sh\ncase "$*" in *importlib.metadata*) echo ok; exit 0;; esac\nfor argument in "$@"; do printf '%s\\n' "$argument"; done > '${log}'\nexit 0\n`,
   );
   await chmod(python, 0o700);
   const result = await world.run(["shell", "-c", "print(1)", ...flags], {

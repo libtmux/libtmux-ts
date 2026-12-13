@@ -300,8 +300,8 @@ Outside tmux, load named files with `-d` to create separate sessions.
 
 ## Python shell
 
-[`shell`][cli-shell] uses an interpreter with tmuxp 1.74.0 installed. Set
-`TMUX_WORKSPACE_PYTHON` to choose its executable; otherwise it uses `python3`.
+[`shell`][cli-shell] requires Python 3.11 or newer with tmuxp 1.84.0.
+Set `TMUX_WORKSPACE_PYTHON` to choose the executable. The default is `python3`.
 
 The bridge uses the pinned tmuxp interpreter's shell behavior. Create the
 target session with `load -d` before opening the Python shell. This CLI exposes

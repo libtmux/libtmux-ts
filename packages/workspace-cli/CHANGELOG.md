@@ -32,6 +32,15 @@ are in the [`libtmux` changelog](../libtmux/CHANGELOG.md).
 
 ## Unreleased
 
+**Breaking.** `tmux-workspace shell` works on Python 3.15. The optional
+shell, plugins and custom builders share one tmuxp version. Native
+workspaces still run without Python. (#453)
+
+Before: The selected interpreter needed `tmuxp==1.74.0`.
+
+After: Install `tmuxp==1.84.0` on Python 3.11 or newer and set
+`TMUX_WORKSPACE_PYTHON` to that interpreter.
+
 - `load` accepts implicit windows and unwrapped pane command mappings.
   `search` finds command text in those mappings and in before commands. (#335)
 

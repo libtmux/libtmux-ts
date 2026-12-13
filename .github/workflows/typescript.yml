@@ -324,23 +324,16 @@ jobs:
       - name: Setup uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
-      - name: Cache workspace Python environment
-        id: tmuxp-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/workspace-python
-          key: ${{ runner.os }}-${{ runner.arch }}-tmuxp-1.74.0
-
-      - name: Create the workspace Python environment with tmuxp 1.74.0
-        if: steps.tmuxp-cache.outputs.cache-hit != 'true'
-        run: |
+      - name: Install the workspace Python bridge
+        env:
+          UV_PYTHON: "3.15"
+        run: &workspace_python |
+          version=$(bun -p 'require("./packages/workspace-cli/package.json").config.tmuxp')
+          python="$RUNNER_TEMP/workspace-python/bin/python"
           uv venv "$RUNNER_TEMP/workspace-python"
-          uv pip install --python "$RUNNER_TEMP/workspace-python/bin/python" tmuxp==1.74.0
-
-      - name: Point tests at the workspace Python
-        run: |
-          echo "LIBTMUX_TEST_PYTHON=$RUNNER_TEMP/workspace-python/bin/python" >> "$GITHUB_ENV"
-          echo "TMUX_WORKSPACE_PYTHON=$RUNNER_TEMP/workspace-python/bin/python" >> "$GITHUB_ENV"
+          uv pip install --python "$python" "tmuxp==$version"
+          echo "LIBTMUX_TEST_PYTHON=$python" >> "$GITHUB_ENV"
+          echo "TMUX_WORKSPACE_PYTHON=$python" >> "$GITHUB_ENV"
 
       - name: Cache Bun packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -503,23 +496,8 @@ jobs:
       - name: Setup uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
-      - name: Cache workspace Python environment
-        id: tmuxp-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/workspace-python
-          key: ${{ runner.os }}-${{ runner.arch }}-tmuxp-1.74.0
-
-      - name: Create the workspace Python environment with tmuxp 1.74.0
-        if: steps.tmuxp-cache.outputs.cache-hit != 'true'
-        run: |
-          uv venv "$RUNNER_TEMP/workspace-python"
-          uv pip install --python "$RUNNER_TEMP/workspace-python/bin/python" tmuxp==1.74.0
-
-      - name: Point tests at the workspace Python
-        run: |
-          echo "LIBTMUX_TEST_PYTHON=$RUNNER_TEMP/workspace-python/bin/python" >> "$GITHUB_ENV"
-          echo "TMUX_WORKSPACE_PYTHON=$RUNNER_TEMP/workspace-python/bin/python" >> "$GITHUB_ENV"
+      - name: Install the workspace Python bridge
+        run: *workspace_python
 
       - name: Cache Bun packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -601,23 +579,8 @@ jobs:
       - name: Setup uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
-      - name: Cache workspace Python environment
-        id: tmuxp-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/workspace-python
-          key: ${{ runner.os }}-${{ runner.arch }}-tmuxp-1.74.0
-
-      - name: Create the workspace Python environment with tmuxp 1.74.0
-        if: steps.tmuxp-cache.outputs.cache-hit != 'true'
-        run: |
-          uv venv "$RUNNER_TEMP/workspace-python"
-          uv pip install --python "$RUNNER_TEMP/workspace-python/bin/python" tmuxp==1.74.0
-
-      - name: Point tests at the workspace Python
-        run: |
-          echo "LIBTMUX_TEST_PYTHON=$RUNNER_TEMP/workspace-python/bin/python" >> "$GITHUB_ENV"
-          echo "TMUX_WORKSPACE_PYTHON=$RUNNER_TEMP/workspace-python/bin/python" >> "$GITHUB_ENV"
+      - name: Install the workspace Python bridge
+        run: *workspace_python
 
       - name: Setup tmux ${{ matrix.tmux-version }}
         id: tmux

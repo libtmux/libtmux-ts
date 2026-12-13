@@ -7,7 +7,7 @@ import { scalarText, privatePath, resolveWorkspace } from "./documents.ts";
 import { CliError, colorEnabled, emitJson, OperationOutput, styled, write } from "./output.ts";
 import type { Request } from "./parser.ts";
 import { processRun, tokenize } from "./process.ts";
-import { requireSupportedTmux } from "./supported.ts";
+import { requireSupportedTmux, requireSupportedTmuxp } from "./supported.ts";
 
 function tty(context: CLIContext): boolean {
   return Boolean((context.stdin as { isTTY?: boolean }).isTTY);
@@ -112,23 +112,7 @@ export async function shell(request: Request, context: CLIContext): Promise<numb
       "An interactive Python shell needs a terminal; use -c for captured output",
       2,
     );
-  const python = context.env.TMUX_WORKSPACE_PYTHON || "python3";
-  const signal = context.signal
-    ? AbortSignal.any([context.signal, AbortSignal.timeout(10_000)])
-    : AbortSignal.timeout(10_000);
-  try {
-    const check = await processRun(
-      [python, "-c", "import importlib.metadata; print(importlib.metadata.version('tmuxp'))"],
-      { cwd: context.cwd, env: context.env, signal },
-    );
-    if (check.code || check.stdout.trim() !== "1.74.0") throw new Error("Requires tmuxp 1.74.0");
-  } catch (error) {
-    if (context.signal?.aborted) throw error;
-    throw new CliError(
-      "script_failed",
-      "The Python bridge requires tmuxp 1.74.0; set TMUX_WORKSPACE_PYTHON to its interpreter",
-    );
-  }
+  const python = await requireSupportedTmuxp(context);
   // tmuxp runs the `tmux` on PATH, so that is the executable to judge.
   const selected = new Server({
     environment: context.env,

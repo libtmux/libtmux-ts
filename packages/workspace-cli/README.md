@@ -490,8 +490,9 @@ Most workspaces never start Python. [`shell`][cli-shell] and workspaces that
 select `plugins` or a `workspace_builder` ([hooks][wsconfig-hooks]) need an
 interpreter:
 
-- **[Interpreter](docs/contracts.md#python-shell).** It needs tmuxp 1.74.0.
-  `TMUX_WORKSPACE_PYTHON` picks the executable; otherwise `python3`.
+- **[Interpreter](docs/contracts.md#python-shell).** Use Python 3.11 or newer
+  with tmuxp 1.84.0. Set `TMUX_WORKSPACE_PYTHON` to choose the executable.
+  The default is `python3`.
 - **[Shell](docs/contracts.md#python-shell).** `shell -c` code runs in tmuxp's
   Python context. An interactive shell needs a terminal.
 - **[Native by default](docs/contracts.md#python-plugins-and-custom-builders).**

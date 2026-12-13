@@ -119,13 +119,10 @@ const examples: Record<string, Loads | Refused> = {
   "pane-shell.yaml": {
     session: "Pane shell example",
   },
-  // `plugins` runs through a tmuxp Python bridge that needs tmuxp 1.74.0, and
-  // names a package the example does not ship. No environment loads this file
-  // as it stands, so the interpreter is pinned to a missing one and the
-  // refusal is asserted rather than left to whatever Python the host has.
+  // Use a missing interpreter so the result is independent of the host’s Python packages.
   "plugin-system.yaml": {
     code: "script_failed",
-    message: "Python extensions require tmuxp 1.74.0",
+    message: "The Python bridge requires tmuxp 1.84.0",
     environment: { TMUX_WORKSPACE_PYTHON: "/missing-python" },
   },
   "session-environment.yaml": {

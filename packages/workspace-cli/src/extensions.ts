@@ -16,7 +16,7 @@ import { privatePath, type Document } from "./documents.ts";
 import { expand, normalize, workspaceName } from "./normalize.ts";
 import { CliError, type OperationOutput, write } from "./output.ts";
 import { processRun } from "./process.ts";
-import { requireSupportedTmux } from "./supported.ts";
+import { requireSupportedTmux, requireSupportedTmuxp } from "./supported.ts";
 import { serverEnvironment, type LoadResult } from "./tmux.ts";
 
 export type ExtensionSpec = { data: Document; name: string };
@@ -69,35 +69,16 @@ export async function extensionPlan(
   return { data: config, name };
 }
 
-const runtimeCheck = `
-from importlib.metadata import version
+const builderCheck = `
 import inspect
-if version("tmuxp") != "1.74.0":
-    raise RuntimeError("tmuxp 1.74.0 is required")
 from libtmux import Server
 from tmuxp.workspace.builder import prepended_sys_path, resolve_builder_class, resolve_builder_paths
 if "tmux_bin" not in inspect.signature(Server).parameters:
     raise RuntimeError("libtmux Server must accept tmux_bin")
 `;
 
-export async function extensionRuntime(context: CLIContext): Promise<string> {
-  const python = context.env.TMUX_WORKSPACE_PYTHON || "python3";
-  const timeout = AbortSignal.timeout(10_000);
-  try {
-    const result = await processRun([python, "-c", runtimeCheck], {
-      cwd: context.cwd,
-      env: context.env,
-      signal: context.signal ? AbortSignal.any([context.signal, timeout]) : timeout,
-    });
-    if (result.code !== 0) throw new Error(result.stderr.trim());
-  } catch (error) {
-    context.signal?.throwIfAborted();
-    throw new CliError(
-      "script_failed",
-      `Python extensions require tmuxp 1.74.0 and its builder registry: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
-  return python;
+export function extensionRuntime(context: CLIContext): Promise<string> {
+  return requireSupportedTmuxp(context, builderCheck);
 }
 
 const adapter = String.raw`
