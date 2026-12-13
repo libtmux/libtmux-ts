@@ -1,14 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { Buffer } from "node:buffer";
 import { constants } from "node:os";
-import { fileURLToPath } from "node:url";
 import { eventFields } from "../../src/_internal/operations/events.js";
 import { signalName } from "../../src/_internal/operations/program.js";
 import { MarkFilter, markSequences } from "../../src/_internal/operations/program_stream.js";
-
-const PROGRAM = fileURLToPath(
-  new URL("../../src/_internal/operations/program.ts", import.meta.url),
-);
+import { builtModuleUrl, runModule } from "../support/runtime_build.js";
 
 describe("program signal names", () => {
   // tmux writes sys_signame (`term`) where the platform has it, as BSD and macOS
@@ -25,28 +21,20 @@ describe("program signal names", () => {
   });
 });
 
-/** The check spawns a Bun child, which the Node lane cannot; the timer behaves alike on both. */
-const testOnBun = typeof Bun === "undefined" ? test.skip : test;
-
 describe("program sleeps", () => {
-  // An armed timer keeps a script alive after wait() has returned.
-  testOnBun(
-    "leave no timer behind once woken",
-    async () => {
-      const started = performance.now();
-      const child = Bun.spawn(
-        [
-          process.execPath,
-          "-e",
-          `import { sleep } from ${JSON.stringify(PROGRAM)}; const wake = new AbortController(); queueMicrotask(() => wake.abort()); await sleep(60_000, wake.signal);`,
-        ],
-        { stderr: "inherit", stdout: "ignore" },
-      );
-      expect(await child.exited).toBe(0);
-      expect(performance.now() - started).toBeLessThan(30_000);
-    },
-    40_000,
-  );
+  test("leave no timer behind once woken", () => {
+    // A timer left armed after the wake would keep the child alive past runModule's timeout.
+    const result = runModule(`
+      import { sleep } from ${JSON.stringify(builtModuleUrl("_internal/operations/program"))};
+      const wake = new AbortController();
+      const pending = sleep(60_000, wake.signal);
+      wake.abort();
+      await pending;
+      process.stdout.write("awake");
+    `);
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(result.stdout).toBe("awake");
+  }, 10_000);
 });
 
 describe("event payloads", () => {

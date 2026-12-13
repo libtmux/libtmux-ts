@@ -24,7 +24,7 @@ export const PLACEHOLDER: readonly ["true", "libtmux-program-placeholder"] = [
   "true",
   "libtmux-program-placeholder",
 ];
-export const PLACEHOLDER_COMMAND: string = PLACEHOLDER.join(" ");
+const PLACEHOLDER_COMMAND = PLACEHOLDER.join(" ");
 /** A killed pane fires no event, so a wait also reads the pane this often. */
 export const BACKSTOP_MS = 1000;
 /**
