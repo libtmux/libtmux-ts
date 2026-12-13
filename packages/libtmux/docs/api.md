@@ -3862,7 +3862,8 @@ Move this pane into another window as a split.
 
 ```ts
 import { PaneDirection } from "libtmux";
-await pane.joinTo(window.id, { direction: PaneDirection.Below });
+const destination = await session.newWindow({ name: "review" });
+await pane.joinTo(destination, { direction: PaneDirection.Below });
 ```
 
 #### `Pane.enterCopyMode`

@@ -963,7 +963,8 @@ export class Pane {
    *
    * ```ts
    * import { PaneDirection } from "libtmux";
-   * await pane.joinTo(window.id, { direction: PaneDirection.Below });
+   * const destination = await session.newWindow({ name: "review" });
+   * await pane.joinTo(destination, { direction: PaneDirection.Below });
    * ```
    */
   joinTo(target: Pane | Window | string, options?: JoinOptions): Promise<void> {

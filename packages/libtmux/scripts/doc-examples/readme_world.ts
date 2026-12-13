@@ -84,6 +84,8 @@ export interface World {
 export interface WorldRequest {
   /** The block's body, which decides what scenery it needs. */
   readonly code: string;
+  /** A shared shell must be ready for later examples that send keys. */
+  readonly sharedShell?: boolean;
   readonly index: number;
   /** One run root for the whole gate, so one reap can account for every server. */
   readonly runRoot: string;
@@ -144,7 +146,7 @@ async function settleShell(pane: {
 }
 
 /** `Session.fromEnv()` reads `$TMUX_PANE`, so the process has to look attached. */
-function readsTmuxEnvironment(code: string): boolean {
+export function readsTmuxEnvironment(code: string): boolean {
   return /\bfromEnv\s*\(/u.test(code);
 }
 
@@ -282,7 +284,7 @@ async function furnish(input: FurnishRequest): Promise<World> {
   const logs = snapshot.windows.one({ name: "logs", session: { is: { id: session.id } } });
   const detachable = snapshot.clients.toArray().find((each) => !before.has(each.name));
   const pane = editor.panes.one();
-  if (sendsKeys(request.code)) await settleShell(pane);
+  if (request.sharedShell || sendsKeys(request.code)) await settleShell(pane);
 
   if (readsTmuxEnvironment(request.code)) {
     // The example is written from inside tmux. Set only for the block that says
