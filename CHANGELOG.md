@@ -116,6 +116,10 @@ the first call. `Pane.waitForText` works from tmux 3.3a. (#507)
 The pane-output example test waits for its control client to attach before the
 writer emits the marker. (#291)
 
+The pane output example stops its private server even if `list-sessions`
+fails. If tmux refuses shutdown, the example reports the path to the
+live socket. (#585)
+
 Eleven standalone examples keep the private socket reachable and report its
 path if tmux refuses shutdown. The run-to-exit example checks for incomplete
 output before printing the result. (#538)
