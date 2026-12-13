@@ -177,7 +177,8 @@ connection carries notifications for each watched session.
 - [`run_shell_command`][tool-run_shell_command] separates the command's output
   from the shell's echo and reports its exit status on completion.
 - [`wait_for_text`][tool-wait_for_text] reports why the wait ended. After a
-  timeout, check `alreadyOnScreen` for a match that predates the wait.
+  timeout, `alreadyOnScreen` tells you whether the returned screen contains a
+  match. It cannot tell you when the text appeared.
 - [`capture_since`][tool-capture_since] returns the current screen on the
   first call. When it returns a cursor, pass it back to read only new output.
 
@@ -718,16 +719,18 @@ const exit = await callTool<ExitResult>(client, "wait_for_exit", { paneId });
 ### [`wait_for_text`][tool-wait_for_text]: wait for output you did not send
 
 `wait_for_text` waits for new output from another process or person. On
-tmux 3.7 or newer it uses live notifications when available. Without a live
-stream it compares screen captures and can miss text erased between captures.
+tmux 3.7 or newer, a live wait saves its stream position before it checks
+for input echoes. A word that appeared earlier can match when the pane
+prints it again. Without a live stream the wait compares screen captures
+and can miss text erased between captures.
 
 ```text
 wait_for_text  paneId=%1  patterns=['Listening on']  timeoutMs=20000
 ```
 
 - Check `outcome` for `matched`, `timed_out`, `pane_died`, `cancelled`,
-  `output_lost` or `stream_lost`. A timeout can include an earlier match in
-  `screen`. Check `alreadyOnScreen` before waiting again.
+  `output_lost` or `stream_lost`. After a timeout, check `alreadyOnScreen`
+  and `screen` before waiting again.
 - To resume, pass a returned cursor string to the next wait or capture. If
   the cursor is null, omit it and start a fresh wait.
 - `pane_died` ends the wait even when polling. After `stream_lost`, omit the
