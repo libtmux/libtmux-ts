@@ -264,7 +264,7 @@ describe("invocation observer", () => {
     });
     await expect(refused.runShell("true")).rejects.toMatchObject({
       delivery: "not_started",
-      remedy: expect.stringContaining("pin the previous libtmux release"),
+      remedy: "Start or restart the server with tmux 3.3a or newer",
     });
     expect(old.length).toBeGreaterThan(0);
     expect(old.map((report) => report.delivery)).not.toContain("indeterminate");

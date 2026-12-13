@@ -13,6 +13,7 @@ import type {
   CommandTransport,
   RawCommandResult,
 } from "../../src/_internal/transport/types.js";
+import { assertSupportedTmux } from "../../src/common.js";
 import {
   isServerGone,
   isTmuxEndpointError,
@@ -157,9 +158,13 @@ describe("core version floor", () => {
     }
   });
 
-  test("names the remedy for a version below the floor", () => {
-    expect(() => requireCoreVersion("3.2a")).toThrow(
-      /libtmux needs tmux 3\.3a; this server is 3\.2a\. Upgrade tmux and restart the server, or pin the previous libtmux release/u,
+  test("a version check names the required tmux without assuming a running daemon", () => {
+    expect(() => assertSupportedTmux("3.2a")).toThrow(
+      expect.objectContaining({
+        delivery: "not_started",
+        reason: "libtmux needs tmux 3.3a or newer. The reported version is 3.2a",
+        remedy: "Start or restart the server with tmux 3.3a or newer",
+      }),
     );
   });
 
@@ -174,7 +179,7 @@ describe("core version floor", () => {
       }
       expect(caught).toBeInstanceOf(VersionTooLowError);
       const message = (caught as Error).message;
-      expect(message).toContain(`reports "${raw}", an unrecognized version, which is refused`);
+      expect(message).toContain(`The reported version "${raw}" is unrecognized`);
       expect(message).not.toContain(`this server is ${raw}`);
       expect(caught).toMatchObject({ recognized: false });
     },

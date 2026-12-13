@@ -26,6 +26,7 @@ import type {
 import { lastObservedDaemon, type RuntimeContext } from "../runtime/context.js";
 import { requireOnServer } from "../runtime/live_handle.js";
 import { capabilitySince, hasCapability } from "../support/capabilities.js";
+import { serverUpgradeRemedy } from "../support/versions.js";
 import { acquireServerGraph } from "./acquire.js";
 import { probeVersion, literalFormat, runCommand, runCommands } from "./command.js";
 import { detachedServerError, EXIT_UNATTACHED_FORMAT } from "./detached_session.js";
@@ -476,12 +477,13 @@ async function requireProgramRun(
       ? (await probeVersion(runtime, signal === undefined ? {} : { signal })).version
       : (await runtime.capabilities.bind(signal)).tmuxVersion);
   if (hasCapability("program-run", tmuxVersion)) return;
+  const since = capabilitySince("program-run").raw;
   throw new VersionTooLowError({
     criteriaName: "program run",
     delivery: "not_started",
-    remedy: "Upgrade tmux to 3.8 or newer and restart the server",
+    remedy: serverUpgradeRemedy(since),
     serverVersion: tmuxVersion.raw,
-    since: capabilitySince("program-run").raw,
+    since,
   });
 }
 

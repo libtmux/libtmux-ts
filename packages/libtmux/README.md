@@ -2686,11 +2686,15 @@ await Server.withPrivate(async (server) => {
 
 ### [`VersionTooLowError`][ref-versiontoolowerror]: tmux older than 3.3a is refused
 
-A daemon, or an executable that would start one, older than tmux 3.3a is
-refused before anything is sent to it, with a `delivery` of `not_started`.
+libtmux checks the running daemon or, before the first session, the executable
+that would start it. A release older than tmux 3.3a or an unrecognized version
+such as bare `master` raises `VersionTooLowError`. A `delivery` of `not_started`
+means the requested command never ran. The version check itself can reach tmux.
 
-So is a version libtmux does not recognize, such as bare `master`. Upgrade tmux
-and restart the server, or pin the previous libtmux release:
+Start the server with a supported tmux executable. If the daemon is already
+running an older release, upgrading the client alone leaves that daemon in
+place. Connect to a supported server or restart the old one after saving your
+work.
 
 ```ts
 import { VersionTooLowError } from "libtmux";
@@ -2699,9 +2703,9 @@ try {
   await server.newSession({ name: "work" });
 } catch (error) {
   if (error instanceof VersionTooLowError) {
-    error.serverVersion; // what the daemon reported, such as "3.2a"
+    error.serverVersion; // the reported version, such as "3.2a"
     error.since; // "3.3a"
-    error.remedy; // the upgrade-or-pin advice
+    error.remedy; // how to start or restart the server
     error.reason; // the refusal without the remedy
   }
 }
@@ -2882,8 +2886,9 @@ constant surface. Each model is also its own subpath:
 
 - **Unsettled API.** Any `0.1.N` release may change or remove exports. Pin an
   exact version; the [changelog](CHANGELOG.md) marks each break.
-- **No runtime dependencies.** The package installs a tmux client and nothing
-  else.
+- **No runtime npm dependencies.** Install tmux separately. The default
+  engine looks for `tmux` on `PATH`. Pass `tmuxBin` to `new Server()` to
+  choose a different executable.
 - **tmux 3.3a or newer**, checked against the running daemon: see
   [tmux versions](#tmux-versions).
 - **Node.js 22 or newer, or Bun 1.3.14 or newer**, in TypeScript 5.7+ or plain

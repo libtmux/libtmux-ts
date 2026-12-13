@@ -33,7 +33,10 @@ export function requireCoreVersion(raw: string): TmuxVersion {
   return parseTmuxVersion(raw);
 }
 
-const REMEDY = "Upgrade tmux and restart the server, or pin the previous libtmux release";
+/** A version check can fail before the first server starts. */
+export function serverUpgradeRemedy(since: string): string {
+  return `Start or restart the server with tmux ${since} or newer`;
+}
 
 function canParse(raw: string): boolean {
   try {
@@ -49,7 +52,7 @@ function belowMinimum(serverVersion: string, recognized = true): VersionTooLowEr
     criteriaName: "libtmux",
     delivery: "not_started",
     recognized,
-    remedy: REMEDY,
+    remedy: serverUpgradeRemedy(MINIMUM_TMUX),
     serverVersion,
     since: MINIMUM_TMUX,
   });
