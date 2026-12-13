@@ -322,7 +322,12 @@ so one that ignores SIGHUP still ends; it is reported `timed_out`, with
 mid-run, the run holds the library's default lease, which this server renews,
 and once renewals stop, a tmux timer SIGKILLs the program and removes its pane.
 
-It needs tmux 3.8 or newer: earlier releases have no `wait-for -E`, and
+A failed `run_program` or `start_program` call can follow a successful launch.
+If a version check, restart or transport failure leaves the launch uncertain,
+check what the program changed before trying again. For example, if it
+appended to a file, read the file first. A retry can append the same data twice.
+
+A program run needs tmux 3.8 or newer. Earlier releases have no `wait-for -E`, and
 through 3.7c a remain-on-exit pane keeps its pipe open after the program exits.
 The library's
 [program runs contract](https://github.com/libtmux/libtmux-ts/blob/master/packages/libtmux/docs/contracts.md#program-runs) links

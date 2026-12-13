@@ -563,8 +563,10 @@ const ran = await callTool<CommandResult>(client, "run_program", {
   false when scrollback, `maxLines` or the byte limit cut it, when `lostEnd`
   says tmux closed the pane before the end was read, or when the timeout ended
   the program.
-- Needs tmux 3.8 or newer; earlier servers refuse and point at
-  `run_shell_command`. [Program runs](docs/contracts.md#run_program-program-runs).
+- Needs tmux 3.8 or newer. An earlier supported server can suggest
+  `run_shell_command` when it offers that tool and the program never started.
+  If a failure says the program may have run, check its effects before
+  retrying. See [Program runs](docs/contracts.md#run_program-program-runs).
 
 ### [`start_program`][tool-start_program], [`read_program`][tool-read_program] and [`stop_program`][tool-stop_program]: a program that outlives one call
 
@@ -1029,9 +1031,9 @@ const mcp = createTmuxMcpServer(serverFromEnvironment());
   the server with a supported tmux executable.
 - **Features above the floor.** `run_program`, `start_program` and
   `wait_for_exit` need tmux 3.8, live streaming (`LIBTMUX_MCP_LIVE`) 3.7, and
-  `paste_text` 3.4. Below that, the program tools point at `run_shell_command`,
-  `wait_for_exit` and `paste_text` name the version they need, and waits and
-  captures read the pane instead.
+  `paste_text` 3.4. On earlier supported releases, the program tools and
+  `paste_text` name the version they need. Waits and captures can still
+  read the pane without live streaming.
 - **Version check.** [`get_server_info`][tool-get_server_info] reports the
   running `version` and the `minimumVersion`.
 - **Platforms.** Runs on Linux, including WSL. macOS is supported on a
