@@ -1338,12 +1338,17 @@ for await (const chunk of program.stream()) onChunk(chunk);
 await using program = await server.spawn(argv);
 await program.wait({ timeoutMs: 10_000 });
 const screen = await program.output();
+if (screen.lostStart || screen.lostEnd) {
+  throw new Error("The program's screen may be incomplete");
+}
 ```
 
-- `output()` reads the pane as `run`'s `output` does: the terminal's
-  rendering, scrollback included, wrapped lines joined.
-- The ended pane stays for it until `kill()` or `await using` removes the
-  pane; after that, `output()` raises `ObjectNotFoundError`.
+- `screen.text` includes scrollback and joins wrapped lines. `lostStart`
+  means tmux dropped older lines. `lostEnd` means the end mark is missing.
+- Before `wait()`, check `screen.ended`. A live pane can produce more
+  output even when both loss flags are false.
+- After `kill()` or `await using` removes the pane, `output()` raises
+  `ObjectNotFoundError`.
 
 ### [`Program.kill`][ref-program-kill]: end it yourself
 
