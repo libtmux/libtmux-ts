@@ -103,13 +103,18 @@ function waitEchoes(
   return echo.pending === "" ? recentSoFar : [echo.pending, ...recentSoFar];
 }
 
-function captureWaitScreen(context: ToolContext, pane: ReadablePane, signal?: AbortSignal) {
-  return pane.captureBounded({
-    byteLimit: MAX_RESULT_BYTES,
-    joinWrapped: true,
-    lineLimit: effectiveResultLines(context.policy, undefined),
-    ...(signal === undefined ? {} : { signal }),
-  });
+async function captureWaitScreen(context: ToolContext, pane: ReadablePane, signal?: AbortSignal) {
+  try {
+    return await pane.captureBounded({
+      byteLimit: MAX_RESULT_BYTES,
+      joinWrapped: true,
+      lineLimit: effectiveResultLines(context.policy, undefined),
+      ...(signal === undefined ? {} : { signal }),
+    });
+  } catch (error) {
+    if (isCancelled(signal) || !(await paneExists(context, pane, signal))) return undefined;
+    throw error;
+  }
 }
 
 const POLL_MS = 100;
@@ -143,7 +148,7 @@ async function pollForOutput(
     readonly timeoutMs: number;
   },
 ): Promise<WaitReport> {
-  const entry = await captureWaitScreen(context, pane, options.signal).catch(() => undefined);
+  const entry = await captureWaitScreen(context, pane, options.signal);
   const deadline = performance.now() + options.timeoutMs;
   let output = "";
   const report = (outcome: WaitReport["outcome"], matched: string | null): WaitReport => ({
@@ -156,6 +161,7 @@ async function pollForOutput(
     streamFailure: null,
   });
   if (isCancelled(options.signal)) return report("cancelled", null);
+  if (entry === undefined) return report("pane_died", null);
   const identity = await readServerAuthority(context.tmux, options.signal).catch(
     (error: unknown) => {
       if (isCancelled(options.signal)) return undefined;
@@ -164,25 +170,16 @@ async function pollForOutput(
   );
   if (identity === undefined) return report("cancelled", null);
   const screen = new PollingScreen();
-  screen.observe(entry?.lines ?? [], liveEchoRecords(pane.id, identity));
+  screen.observe(entry.lines, liveEchoRecords(pane.id, identity));
   for (;;) {
     if (isCancelled(options.signal)) return report("cancelled", null);
-    // Rows joined on the wrap flag, as the control stream presents them, so a
-    // match straddling the pane's last column is found. A pane that vanished
-    // mid-read fails the capture; it ended the wait, so it answers as that.
     // eslint-disable-next-line no-await-in-loop -- each read follows the last.
-    const capture = await captureWaitScreen(context, pane, options.signal).catch(
-      async (error: unknown) => {
-        if (isCancelled(options.signal)) return undefined;
-        if (!(await paneExists(context, pane, options.signal))) return undefined;
-        throw error;
-      },
-    );
+    const capture = await captureWaitScreen(context, pane, options.signal);
     if (isCancelled(options.signal)) return report("cancelled", null);
     if (capture === undefined) return report("pane_died", null);
     const change = screen.observe(capture.lines, liveEchoRecords(pane.id, identity));
     output = change.output;
-    const hit = change.text === "" ? undefined : options.matches(change.text, change);
+    const hit = options.matches(change.text, change);
     if (hit !== undefined) return report("matched", hit);
     if (performance.now() >= deadline) {
       // eslint-disable-next-line no-await-in-loop -- reached once, on the way out.
@@ -406,7 +403,7 @@ async function renderWait(
     capture !== undefined &&
     (capture.byteClamped || capture.range.clamped || boundedScreen.omittedBytes > 0);
 
-  const alreadyOnScreen = screen !== "" && matches(screen) !== undefined;
+  const alreadyOnScreen = matches(screen) !== undefined;
   const note = waitNote(report, describe, alreadyOnScreen);
   const outputText = renderBoundedText(output, "use shorter waits to collect smaller results");
   const screenText =
@@ -528,6 +525,7 @@ export function registerWait(mcp: ToolRegistrar, context: ToolContext): void {
       return { expression: new RegExp(checked.source, `${checked.flags}g`), pattern };
     });
     return (text, change) => {
+      if (text === "") return undefined;
       if (change === undefined) {
         return compiled.find(({ expression }) => text.search(expression) !== -1)?.pattern;
       }

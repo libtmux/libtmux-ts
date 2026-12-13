@@ -5,7 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { TestServer } from "../../libtmux/src/_internal/test/testkit.js";
 import { testControl } from "../../libtmux/tests/support/tmux_release.js";
-import { structured, withClient, withServer } from "./support/server_harness.js";
+import { serverFor, structured, withClient, withServer } from "./support/server_harness.js";
 
 /** The release of the tmux the fixture runs, as numbers. */
 function release(version: string): readonly [number, number] {
@@ -125,6 +125,38 @@ async function waitByPolling(
   expect(result.isError, JSON.stringify(result.content)).not.toBe(true);
   return structured<PolledWait>(result);
 }
+
+test("polling reports a failed first capture instead of matching old output", async () => {
+  await withServer(async (fixture) => {
+    const admin = serverFor(fixture);
+    const session = await admin.newSession({
+      name: "poll",
+      shellCommand: "printf ready; exec cat",
+    });
+    const pane = session.windows.one().panes.one();
+    await pane.waitForText("ready", { timeoutMs: 3_000 });
+    await admin.setHook(
+      "after-capture-pane",
+      "set-hook -gu after-capture-pane ; show-options -g @missing",
+    );
+    await withClient(
+      fixture,
+      async (client) => {
+        const first = await client.callTool({
+          arguments: { paneId: pane.id, patterns: ["ready"], timeoutMs: 300 },
+          name: "wait_for_text",
+        });
+        expect(first.isError, JSON.stringify(first)).toBe(true);
+        expect(first.structuredContent).toBeUndefined();
+        expect(await waitByPolling(client, pane.id, "ready", 300)).toMatchObject({
+          matched: null,
+          outcome: "timed_out",
+        });
+      },
+      { LIBTMUX_MCP_LIVE: "0" },
+    );
+  });
+}, 10_000);
 
 for (const waitFirst of [true, false]) {
   test(`polling matches output when the wait starts ${waitFirst ? "before" : "after"} sending the command`, async () => {
