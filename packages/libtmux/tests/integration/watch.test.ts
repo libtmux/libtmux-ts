@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { rejects } from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { EventEmitter } from "node:events";
 import { rm, stat } from "node:fs/promises";
@@ -925,13 +926,16 @@ describeControl("Server.watch", () => {
       const server = new Server({
         environment: fixture.controllerEnvironment,
         socketPath: fixture.socketPath,
-        timeoutMs: 1,
+        timeoutMs: 500,
         tmuxBin: fixture.tmuxExecutable,
       });
+      await server.version();
 
-      // One millisecond is shorter than any real tmux round trip, so the
-      // deadline is what ends this rather than tmux answering.
-      await expect(server.snapshot()).rejects.toThrow();
+      // With no shell command, tmux keeps the client waiting on its own timer.
+      await rejects(server.cmd("run-shell", ["-d", "5"]), {
+        kind: "timeout",
+        delivery: "indeterminate",
+      });
     });
   }, 60_000);
 

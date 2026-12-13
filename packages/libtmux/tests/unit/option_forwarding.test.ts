@@ -250,6 +250,20 @@ describe("command option forwarding", () => {
     ]);
   });
 
+  test("passes the server deadline to the snapshot listing", async () => {
+    const requests: TmuxInvocationRequest[] = [];
+    const stop = new Error("stop after recording the listing");
+    const engine = checkedEngine((request) => {
+      requests.push(request);
+      return Promise.reject(stop);
+    });
+    const server = new Server({ engine, timeoutMs: 750 });
+    await server.version();
+    const result = await server.snapshot().catch((error: unknown) => error);
+    expect(result).toBe(stop);
+    expect(requests.map((request) => request.timeoutMs)).toEqual([750]);
+  });
+
   test("lets a per-call signal cancel one command without the server's", async () => {
     const controller = new AbortController();
     const engine = checkedEngine(

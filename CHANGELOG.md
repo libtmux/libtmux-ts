@@ -187,6 +187,10 @@ checking its permissions and location. (#297)
 MCP timing tests keep their elapsed-time bounds when the system clock changes
 during echo or program output. (#326)
 
+`Server.snapshot` tests check that the configured deadline reaches the engine.
+A separate test delays a tmux reply to check the timeout on fast machines.
+(#517)
+
 The last-pane test waits for the child to start before removing its pane.
 Parallel cancellation checks let other tmux clients finish reading their
 replies. (#513)
