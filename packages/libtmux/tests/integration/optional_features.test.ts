@@ -2,7 +2,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
+import { setInterval as ticks } from "node:timers/promises";
 import { makeTestDirectory, resolveControllerIdentity } from "../../src/_internal/test/testkit.js";
+import { safeInteger } from "../../src/common.js";
 import { TmuxCommandError, TmuxTransportError, VersionTooLowError } from "../../src/errors.js";
 import { Server } from "../../src/server.js";
 import { writeReportVersion } from "../support/fake_tmux.js";
@@ -168,12 +170,90 @@ describe("optional features on this tmux", () => {
     }
     for (const name of ["refresh-client", "refresh", "refresh-c"]) {
       // eslint-disable-next-line no-await-in-loop -- each refusal is checked against the same server.
-      expect(await failure(() => server.cmd(name, ["-l"], { target: null }))).toBeInstanceOf(
-        VersionTooLowError,
-      );
+      const error = await failure(() => server.cmd(name, ["-l"], { target: null }));
+      expect(error).toBeInstanceOf(VersionTooLowError);
+      expect(error).toMatchObject({ delivery: "not_started", since: "3.6a" });
     }
     expect(await server.isAlive()).toBe(true);
   });
+
+  test.skipIf(
+    typeof Bun === "undefined" ||
+      process.env.LIBTMUX_TEST_CLIPBOARD !== "1" ||
+      !tmuxAtLeast("3.6a"),
+  )(
+    "an attached terminal answers the clipboard query",
+    async () => {
+      await Server.withPrivate(async (server) => {
+        const socket = server.socketPath;
+        if (socket === undefined) throw new Error("private server has no socket");
+        const session = await server.newSession({ name: "clipboard", shellCommand: "cat" });
+        const term = "xterm-256color";
+        const text = crypto.randomUUID();
+        const query = "\x1b]52;;?";
+        const reply = "\x1b]52;c;" + Buffer.from(text).toString("base64") + "\x07";
+        let pending = "";
+        let requests = 0;
+        await using terminal = new Bun.Terminal({
+          name: term,
+          data(pty, bytes) {
+            // A terminal write can split the OSC 52 query across two reads.
+            pending += Buffer.from(bytes).toString("latin1");
+            if (pending.includes(query)) {
+              requests++;
+              pty.write(reply);
+              pending = "";
+            }
+            pending = pending.slice(1 - query.length);
+          },
+        });
+        const child = Bun.spawn(
+          [server.tmuxBin, "-u", "-N", "-S", socket, "attach-session", "-t", session.id],
+          {
+            terminal,
+            env: { PATH: process.env.PATH, LANG: "C.UTF-8", TERM: term },
+            timeout: 15_000,
+          },
+        );
+        async function waitFor<T>(read: () => Promise<T | undefined>, what: string): Promise<T> {
+          const end = performance.now() + 5_000;
+          for await (const _ of ticks(20)) {
+            const value = await read();
+            if (value !== undefined) return value;
+            if (performance.now() > end || child.exitCode !== null) break;
+          }
+          throw new Error("missing " + what);
+        }
+        try {
+          const client = await waitFor(
+            async () => (await server.clients()).oneOrUndefined(),
+            "attached clipboard client",
+          );
+          expect(client.clientPid).toBe(safeInteger(child.pid));
+          expect(client.session?.id).toBe(session.id);
+          expect(client.termname).toBe(term);
+          expect(requests).toBe(0);
+          expect(await server.listBuffers()).toEqual([]);
+          await server.cmd("refresh-client", ["-t", client.name, "-l"]);
+          const name = await waitFor(
+            async () => (await server.listBuffers())[0],
+            "clipboard buffer",
+          );
+          expect(requests).toBe(1);
+          expect(await server.showBuffer(name)).toEqual([text]);
+          await client.detach();
+          expect(await child.exited).toBe(0);
+          expect((await server.clients()).length).toBe(0);
+          expect((await server.sessions()).one().id).toBe(session.id);
+          console.log({ bun: Bun.version, tmux: (await server.version()).raw, term, requests });
+        } finally {
+          if (child.exitCode === null && child.signalCode === null) child.kill();
+          await child.exited;
+        }
+      });
+    },
+    30_000,
+  );
 
   test("an unreadable layout never reaches a tmux that crashes on it", async () => {
     const { server } = await fixture();
