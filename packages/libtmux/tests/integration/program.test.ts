@@ -1902,9 +1902,9 @@ setInterval(() => undefined, 1000);`,
               }
               if (step === "wait-for") {
                 if (channel === undefined) throw new Error("missing startup channel");
-                await expect(
-                  owner.cmd("wait-for", [channel], { timeoutMs: 250 }),
-                ).rejects.toMatchObject({ kind: "timeout" });
+                await rejects(owner.cmd("wait-for", [channel], { timeoutMs: 250 }), {
+                  kind: "timeout",
+                });
               }
             });
           } finally {
