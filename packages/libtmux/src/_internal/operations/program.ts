@@ -1,4 +1,5 @@
 // Program runs: the program's state once started, and waiting on, reading and ending it.
+import { randomUUID } from "node:crypto";
 import { access, readFile, rm } from "node:fs/promises";
 import { constants as osConstants } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
@@ -7,6 +8,7 @@ import type { DaemonGuard } from "../../engine.js";
 import {
   isServerGone,
   ProgramStartError,
+  TmuxCommandError,
   TmuxObjectNotFoundError,
   TmuxTransportError,
   WaitTimeoutError,
@@ -322,10 +324,40 @@ export async function programStderr(state: ProgramState): Promise<string | undef
   return readFile(path, "utf8");
 }
 
-/** The pane's rendered text, and whether its start or, once ended, its end may be missing. */
+/** The pane's rendered text, and whether its start or end may be missing. */
 export async function programOutput(state: ProgramState): Promise<ProgramOutput> {
+  const { timeoutMs } = state.runtime;
+  const deadline = timeoutMs === undefined ? undefined : performance.now() + timeoutMs;
+  const screen = await readScreen(state, timeoutMs);
+  if (screen !== undefined) return screen;
+
+  // tmux can stop mid-format under load. Read the header and screen together
+  // again, since the pane can change between captures.
+  const remaining = deadline === undefined ? undefined : Math.ceil(deadline - performance.now());
+  if (remaining !== undefined && remaining <= 0) {
+    throw new TmuxTransportError("timed out reading the program screen", {
+      delivery: "replied",
+      kind: "timeout",
+      subcommand: "capture-pane",
+    });
+  }
+  const retry = await readScreen(state, remaining);
+  if (retry !== undefined) return retry;
+  throw new TmuxTransportError("tmux returned an incomplete program screen twice", {
+    delivery: "replied",
+    kind: "protocol",
+    subcommand: "capture-pane",
+  });
+}
+
+async function readScreen(
+  state: ProgramState,
+  timeoutMs: number | undefined,
+): Promise<ProgramOutput | undefined> {
   const { daemon, mark, paneId, runtime } = state;
   const historyCollectedField = "history_collected";
+  // A program can print a plausible status row when the real one is missing.
+  const boundary = randomUUID();
   const [read = "", ...lines] = await runCommands(
     runtime,
     [
@@ -334,25 +366,40 @@ export async function programOutput(state: ProgramState): Promise<ProgramOutput>
         "-p",
         "-t",
         paneId,
-        `#{${historyCollectedField}}\t#{pane_dead}\t#{pane_path}`,
+        `#{${historyCollectedField}}\t#{pane_dead}\t#{pane_path}\t#{pane_id}\t${boundary}`,
       ],
       ["capture-pane", "-p", "-J", "-S", "-", "-E", "-", "-t", paneId],
+      ["display-message", "-p", "-t", paneId, boundary],
     ],
-    { daemon },
+    { daemon, ...(timeoutMs === undefined ? {} : { timeoutMs }) },
   ).catch(async (error: unknown) => {
-    // Only the capture fails for a pane that is gone; say so as a missing pane.
-    await readPane(runtime, paneId, [], { daemon });
+    if (isServerGone(error)) throw paneGone(paneId);
+    // A failed capture can mean the pane is gone. A timeout ends the read.
+    if (error instanceof TmuxCommandError) await readPane(runtime, paneId, [], { daemon });
     throw error;
   });
+  const footer = lines.pop();
+  const [rawCollected = "", dead = "", path, id, header] = read.split("\t");
+  const collected = decodeFormatValue(historyCollectedField, rawCollected);
+  const ended = decodeFormatValue("pane_dead", dead);
+  if (
+    id !== paneId ||
+    header !== boundary ||
+    path === undefined ||
+    typeof collected !== "number" ||
+    collected < 0 ||
+    typeof ended !== "boolean" ||
+    footer !== boundary ||
+    lines.length === 0
+  )
+    return undefined;
+
   let end = lines.length;
   while (end > 0 && lines[end - 1] === "") end -= 1;
-  const [rawCollected = "", dead = "", path = ""] = read.split("\t");
-  const collected = decodeFormatValue(historyCollectedField, rawCollected);
-  const ended = dead === "1";
   return {
     ended,
     lostEnd: ended && path !== mark && !path.startsWith(`${mark}:`),
-    lostStart: typeof collected === "number" && collected > 0,
+    lostStart: collected > 0,
     text: lines.slice(0, end).join("\n"),
   };
 }
