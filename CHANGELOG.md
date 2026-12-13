@@ -49,6 +49,11 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+The [contracts guide](packages/libtmux/docs/contracts.md#handles-and-options)
+shows why a session inherits its history limit even when its own options
+omit it. The guide's TypeScript examples now compile and run with the README.
+(#526)
+
 The test for a batch that closes the last session now waits for the daemon
 to exit before checking the empty socket. (#536)
 
