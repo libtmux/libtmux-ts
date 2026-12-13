@@ -20,9 +20,9 @@ import type { Window } from "../../window.js";
 import { decodeBackslashReplace } from "../codec/backslash_replace.js";
 import type { RuntimeContext } from "../runtime/context.js";
 import {
-  daemonProbe,
   interpretProbe,
   probeDaemon,
+  readDaemonProbe,
   requireCoreVersion,
 } from "../support/versions.js";
 import { endpointFailure } from "../transport/refusal.js";
@@ -167,9 +167,11 @@ export async function killServer(
   for (;;) {
     const remaining = budget(delivery);
     try {
-      const { marker, request } = daemonProbe({ ...endpoint, ...remaining });
       // eslint-disable-next-line no-await-in-loop -- shutdown observations are sequential.
-      const result = await runtime.endpointTransport.execute(request);
+      const { marker, result } = await readDaemonProbe(runtime.endpointTransport, {
+        ...endpoint,
+        ...remaining,
+      });
       const stderr = decodeBackslashReplace(result.stderr).trimEnd();
       const closing =
         result.signal === null &&
