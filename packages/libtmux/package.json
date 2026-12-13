@@ -211,7 +211,7 @@
     "@types/node": "22.20.7",
     "knip": "6.54.0",
     "oxfmt": "0.82.0",
-    "oxlint": "1.94.0",
+    "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",
     "typescript": "7.0.2",
     "typescript-floor": "npm:typescript@5.7.3",
