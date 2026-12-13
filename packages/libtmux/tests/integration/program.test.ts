@@ -814,6 +814,32 @@ describe("program runs", () => {
     40_000,
   );
 
+  testProgramSerial(
+    "keeps its program lease through a slow shared directory check",
+    async () => {
+      await withServer(async (_server, directory, fixture) => {
+        const tmuxBin = await writeTmuxProxy(join(directory, "tmux-slow-files"), {
+          tmux: fixture.tmuxExecutable,
+          rules: [{ when: ": > .*/shared", sleepSeconds: 2.5, passThrough: true }],
+        });
+        const server = new Server({
+          maxInFlight: 1,
+          environment: fixture.controllerEnvironment,
+          socketPath: fixture.socketPath,
+          tmuxBin,
+        });
+
+        await using program = await server.spawn(["cat"], {
+          input: "renewed\n",
+          orphanAfterMs: 1_500,
+        });
+        expect((await program.wait({ timeoutMs: deadlineMs(5_000) })).exitCode).toBe(0);
+        expect(await program.output()).toBe("renewed");
+      });
+    },
+    40_000,
+  );
+
   testProgram(
     "retries session creation once when the tmux client loses its server",
     async () => {

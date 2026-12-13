@@ -190,6 +190,11 @@ function arming(
   ];
 }
 
+interface ProgramSetup {
+  readonly probe: readonly string[][];
+  readonly arm: (target: string, owned: Owned) => string[][];
+}
+
 interface CreatedSession {
   readonly paneId: string;
   readonly exitUnattached: string;
@@ -200,10 +205,11 @@ async function createSession(
   runtime: RuntimeContext,
   sessionName: string,
   spawn: SpawnOptions,
-  arm: (target: string, owned: Owned) => string[][],
+  setup: ProgramSetup,
 ): Promise<CreatedSession> {
   const target = `=${sessionName}:`;
   const [line = ""] = await runCommands(runtime, [
+    ...setup.probe,
     [
       "new-session",
       "-d",
@@ -231,7 +237,7 @@ async function createSession(
       "history-limit",
       String(spawn.historyLimit ?? DEFAULT_HISTORY_LIMIT),
     ],
-    ...arm(target, { kind: "session", target: `=${sessionName}` }),
+    ...setup.arm(target, { kind: "session", target: `=${sessionName}` }),
   ]);
   const [paneId = "", pid = "", startTime = "", exitUnattached = ""] = line.split(" ");
   const seen = lastObservedDaemon(runtime);
@@ -259,7 +265,7 @@ async function createBeside(
   runtime: RuntimeContext,
   from: Pane,
   placement: "split" | "window",
-  arm: (target: string, owned: Owned) => string[][],
+  setup: ProgramSetup,
 ): Promise<Beside> {
   const [sessionId = "", sessionName = "", path = ""] = await readPane(runtime, from.id, [
     "#{session_id}",
@@ -268,25 +274,29 @@ async function createBeside(
   ]);
   const directory = path === "" ? [] : ["-c", literalFormat(path)];
   if (placement === "split") {
-    const [paneId = ""] = await runCommand(runtime, [
-      "split-window",
-      "-d",
-      "-P",
-      "-F",
-      "#{pane_id}",
-      "-m",
-      "",
-      "-t",
-      from.id,
-      ...directory,
-      "--",
-      ...PLACEHOLDER,
+    const [paneId = ""] = await runCommands(runtime, [
+      ...setup.probe,
+      [
+        "split-window",
+        "-d",
+        "-P",
+        "-F",
+        "#{pane_id}",
+        "-m",
+        "",
+        "-t",
+        from.id,
+        ...directory,
+        "--",
+        ...PLACEHOLDER,
+      ],
     ]);
     return { owned: { kind: "pane", target: paneId }, paneId, sessionName };
   }
   const name = `libtmux-program-${randomUUID().slice(0, 12)}`;
   const window = `${sessionId}:=${name}`;
   const [created = ""] = await runCommands(runtime, [
+    ...setup.probe,
     [
       "new-window",
       "-d",
@@ -304,7 +314,7 @@ async function createBeside(
     ["set-option", "-w", "-t", window, "remain-on-exit", "on"],
     ["set-option", "-w", "-t", window, "remain-on-exit-format", ""],
     // -n turns automatic-rename off, so the name holds until a timer fires.
-    ...arm(window, { kind: "window", target: window }),
+    ...setup.arm(window, { kind: "window", target: window }),
   ]).catch(async (error: unknown) => {
     // The window can exist though a later command in its list failed.
     await removeOwned(runtime, { kind: "window", target: window }, undefined).catch(
@@ -343,12 +353,15 @@ function wrapped(
 }
 
 /**
- * Whether the tmux server's machine sees this directory, which a stream and an
- * input are written to: a file its shell creates must appear here.
+ * Ask tmux to write a file before creating the pane, in the same command list.
+ * A cold socket needs the new-session in that list to start the server. Only
+ * the file this process can read proves the directory is shared.
  */
-async function requireShared(runtime: RuntimeContext, directory: string): Promise<void> {
-  const probe = join(directory, "shared");
-  await runCommand(runtime, ["run-shell", "--", literalFormat(`: > ${shellQuote(probe)}`)]);
+function sharedProbe(probe: string): string[] {
+  return ["if-shell", "--", literalFormat(`: > ${shellQuote(probe)}`), "", ""];
+}
+
+async function requireShared(probe: string): Promise<void> {
   if (!(await exists(probe))) {
     throw new ServerNotLocalError(
       "stream, input and separateStderr need a tmux server that shares this process's temporary directory: a file its shell wrote there never arrived",
@@ -550,8 +563,11 @@ export async function spawnProgram(
         ? undefined
         : { ms: orphanAfterMs, renewing: false, timer: undefined, token: 0 };
     const keep = spawn.keep === true;
-    const arm = (target: string, armed: Owned): string[][] =>
-      arming(target, armed, keep, files, lease);
+    const probe = files === undefined ? undefined : join(files.directory, "shared");
+    const setup: ProgramSetup = {
+      probe: probe === undefined ? [] : [sharedProbe(probe)],
+      arm: (target, armed) => arming(target, armed, keep, files, lease),
+    };
     let sessionName: string;
     // A split is made by one command, so its files and lease wait for the start list.
     let armed: string[][] = [];
@@ -564,23 +580,23 @@ export async function spawnProgram(
         runtime,
         sessionName,
         spawn,
-        arm,
+        setup,
       ).catch<CreatedSession>(async (error: unknown) => {
         if (!isServerGone(error)) throw error;
-        return createSession(runtime, sessionName, spawn, arm);
+        // A file left by the previous daemon says nothing about its replacement.
+        if (probe !== undefined) await rm(probe, { force: true });
+        return createSession(runtime, sessionName, spawn, setup);
       }));
     } else {
       ({ owned, paneId, sessionName } = await createBeside(
         runtime,
         spawn.from,
         placement === "split" ? "split" : "window",
-        arm,
+        setup,
       ));
-      if (placement === "split") armed = arm(paneId, owned);
+      if (placement === "split") armed = setup.arm(paneId, owned);
     }
-    // Asked once the pane exists, since a cold socket has no server to ask before.
-    if (files !== undefined) await requireShared(runtime, files.directory);
-    // Renewed from the moment the pane exists, however long the rest of setup takes.
+    if (probe !== undefined) await requireShared(probe);
     if (lease !== undefined) {
       startRenewal(
         { files: files !== undefined, keep, owned, paneId, pin, runtime, watcher },
