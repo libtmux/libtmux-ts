@@ -6,7 +6,7 @@ import { requireLiveCursor, type ToolContext } from "../context.js";
 import { effectiveResultLines, MAX_RESULT_BYTES } from "../policy.js";
 import { toolOffered, type ToolRegistrar } from "../register.js";
 import { boundText, fail, ok, renderBoundedText, tailBytes, tailLines } from "../results.js";
-import { paneCursorSchema, paneIdSchema } from "../schemas.js";
+import { paneCursorInput, paneCursorSchema, paneIdSchema } from "../schemas.js";
 import { isFailure, requirePane } from "../target_resolution.js";
 
 /** How much of a first observation is seeded from the pane's visible screen. */
@@ -137,13 +137,7 @@ export function registerCapture(mcp: ToolRegistrar, context: ToolContext): void 
             : "")
         : "Read the current screen. Live streaming is disabled. Each call returns immediately with a null cursor.",
       inputSchema: {
-        cursor: paneCursorSchema
-          .optional()
-          .describe(
-            live
-              ? "The cursor from your previous capture_since. Omit on the first call."
-              : "Ignored while live streaming is disabled.",
-          ),
+        cursor: paneCursorInput(live),
         maxLines: z
           .number()
           .int()

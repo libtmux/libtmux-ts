@@ -33,6 +33,10 @@ export class ManagedTail implements LiveTail {
     return this.#retired ?? this.#buffer.endReason;
   }
 
+  touch(): void {
+    this.#lastRead = performance.now();
+  }
+
   append(data: string): void {
     this.#buffer.append(data);
   }
@@ -48,12 +52,12 @@ export class ManagedTail implements LiveTail {
   }
 
   async changed(timeoutMs: number, signal?: AbortLike): Promise<PaneTailChange> {
-    this.#lastRead = performance.now();
     this.#waiting += 1;
     try {
       return await this.#buffer.changed(timeoutMs, signal);
     } finally {
       this.#waiting -= 1;
+      this.touch();
     }
   }
 
@@ -62,7 +66,7 @@ export class ManagedTail implements LiveTail {
   }
 
   read(cursor?: string): PaneTailRead {
-    this.#lastRead = performance.now();
+    this.touch();
     return this.#buffer.read(cursor);
   }
 

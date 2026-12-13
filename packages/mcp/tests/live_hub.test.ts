@@ -528,7 +528,7 @@ describe("live hub", () => {
     await hub.close();
   });
 
-  test("re-arms expiry after acquiring an existing tail", async () => {
+  test("an idle tail expires after reacquisition while wall time stands still", async () => {
     const events = new FakeEventStream();
     const closed = { count: 0 };
     const hub = new LiveHub({ connect: async () => fakeConnection(events, closed) } as Server, {
@@ -537,7 +537,6 @@ describe("live hub", () => {
     const wall = spyOn(Date, "now").mockReturnValue(Date.now());
     try {
       const tail = await hub.tail("$1", "%1");
-      await new Promise((resolve) => setTimeout(resolve, 5));
       expect(await hub.tail("$1", "%1")).toBe(tail);
 
       await new Promise((resolve) => setTimeout(resolve, 40));
@@ -545,6 +544,80 @@ describe("live hub", () => {
       expect(closed.count).toBeGreaterThan(0);
     } finally {
       wall.mockRestore();
+      await hub.close();
+    }
+  });
+
+  test("a capture arriving before a late timer cannot revive an expired cursor", async () => {
+    const events = new FakeEventStream();
+    const hub = new LiveHub({
+      connect: async () => fakeConnection(events, { count: 0 }),
+    } as Server);
+    const elapsed = spyOn(performance, "now").mockReturnValue(0);
+    try {
+      const idle = await hub.tail("$1", "%1");
+      const active = await hub.tail("$1", "%2");
+      const waiting = active?.changed(60_000);
+      elapsed.mockReturnValue(30_000);
+      const fresh = await hub.tail("$1", "%1");
+      expect(idle?.endReason).toBe("expired");
+      expect(fresh?.cursorProblem(idle?.cursor)?.kind).toBe("different_stream");
+      expect(await hub.tail("$1", "%2")).toBe(active);
+      events.emit({ data: "ready", kind: "output", paneId: "%2" } as TmuxEvent);
+      expect(await waiting).toBe("changed");
+    } finally {
+      elapsed.mockRestore();
+      await hub.close();
+    }
+  });
+
+  test("repeated captures keep only their own pane alive", async () => {
+    const events = new FakeEventStream();
+    const closed = { count: 0 };
+    const hub = new LiveHub({ connect: async () => fakeConnection(events, closed) } as Server, {
+      lingerMs: 30,
+    });
+    const elapsed = spyOn(performance, "now").mockReturnValue(0);
+    try {
+      const idle = await hub.tail("$1", "%1");
+      const active = await hub.tail("$1", "%2");
+      elapsed.mockReturnValue(20);
+      expect(await hub.tail("$1", "%2")).toBe(active);
+      elapsed.mockReturnValue(35);
+      const repeat = setInterval(() => {
+        void hub.tail("$1", "%2");
+      }, 5);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 70));
+        expect(idle?.endReason).toBe("expired");
+        expect(await hub.tail("$1", "%2")).toBe(active);
+        expect(closed.count).toBe(0);
+      } finally {
+        clearInterval(repeat);
+      }
+    } finally {
+      elapsed.mockRestore();
+      await hub.close();
+    }
+  });
+
+  test("a session listener keeps the link open while its unread pane expires", async () => {
+    const events = new FakeEventStream();
+    const closed = { count: 0 };
+    const hub = new LiveHub({ connect: async () => fakeConnection(events, closed) } as Server, {
+      lingerMs: 10,
+    });
+    try {
+      const listener = await hub.listen("$1", () => undefined);
+      const idle = await hub.tail("$1", "%1");
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(idle?.endReason).toBe("expired");
+      expect(listener?.active).toBe(true);
+      expect(closed.count).toBe(0);
+      listener?.();
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(closed.count).toBeGreaterThan(0);
+    } finally {
       await hub.close();
     }
   });
