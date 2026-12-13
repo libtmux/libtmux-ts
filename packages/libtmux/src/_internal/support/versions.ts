@@ -8,7 +8,7 @@ import {
 } from "../../errors.js";
 import { decodeBackslashReplace } from "../codec/backslash_replace.js";
 import { parseTmuxVersion, releaseAtLeast, type TmuxVersion } from "../runtime/tmux_version.js";
-import { DaemonGuardRefusal, sameDaemon } from "../transport/daemon_guard.js";
+import { refusedByDaemonGuard, sameDaemon } from "../transport/daemon_guard.js";
 import { guardFeatures } from "../transport/features.js";
 import { flattenInvocation } from "../transport/invocation.js";
 import {
@@ -364,9 +364,7 @@ async function checkedInvocation(
     result = await transport.execute(fenced);
   } catch (error) {
     if (
-      error instanceof DaemonGuardRefusal &&
-      error.matches(fenced.commands[0]) &&
-      error.delivery === "not_started" &&
+      refusedByDaemonGuard(error, fenced.commands[0]) &&
       request.daemonGuard !== undefined &&
       request.daemonGuard.generation === undefined
     ) {

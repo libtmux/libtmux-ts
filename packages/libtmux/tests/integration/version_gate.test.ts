@@ -321,8 +321,8 @@ describe("a refused command on the same daemon", () => {
         .cmd("set-option", ["-ag", "@calls", "x"], { target: null })
         .catch((error: unknown) => error);
       expect(attempts).toBe(2);
-      expect(outcome).toBeInstanceOf(TmuxServerRestartedError);
-      expect(outcome).toMatchObject({ delivery: "not_started" });
+      expect(outcome instanceof Error && outcome.constructor).toBe(TmuxServerRestartedError);
+      expect(outcome).toMatchObject({ code: "TmuxServerRestartedError", delivery: "not_started" });
       const value = await serverFor(fixture).cmd("show-options", ["-gqv", "@calls"], {
         target: null,
       });

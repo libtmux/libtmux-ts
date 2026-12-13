@@ -7,18 +7,18 @@ import type { CommandRequest, RawCommandResult } from "./types.js";
 
 export type { DaemonGuard } from "../../engine.js";
 
-/** Only the command whose guard failed can be reconsidered. */
-export class DaemonGuardRefusal extends TmuxServerRestartedError {
-  readonly #first: TmuxCommand;
+// Retain the checked command only while its public restart error is alive.
+const refusedCommands = new WeakMap<TmuxServerRestartedError, TmuxCommand>();
 
-  constructor(first: TmuxCommand) {
-    super("tmux refused the command because its daemon check failed", { subcommand: first[0] });
-    this.#first = first;
-  }
-
-  matches(first: TmuxCommand): boolean {
-    return this.#first.length === first.length && first.every((arg, i) => arg === this.#first[i]);
-  }
+/** A generic restart error or another request's refusal cannot justify a retry. */
+export function refusedByDaemonGuard(
+  error: unknown,
+  first: TmuxCommand,
+): error is TmuxServerRestartedError {
+  if (!(error instanceof TmuxServerRestartedError) || error.delivery !== "not_started")
+    return false;
+  const refused = refusedCommands.get(error);
+  return refused?.length === first.length && first.every((arg, i) => arg === refused[i]);
 }
 
 /** Whether two readings describe the same running daemon. */
@@ -90,7 +90,14 @@ export function guardRequest(request: CommandRequest): GuardedTmuxRequest {
     request: guarded,
     checkResult(result: RawCommandResult): RawCommandResult {
       if (refusedUnknownCommand(refusal, result, first[0])) {
-        throw new DaemonGuardRefusal(first);
+        const error = new TmuxServerRestartedError(
+          "tmux refused the command because its daemon check failed",
+          {
+            subcommand: first[0],
+          },
+        );
+        refusedCommands.set(error, first);
+        throw error;
       }
       return result;
     },
