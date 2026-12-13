@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from "bun:test";
+import { expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
@@ -16,6 +16,8 @@ import {
 import { writeTmuxProxy } from "../../libtmux/tests/support/fake_tmux.js";
 import { run as runCli } from "../src/app.ts";
 import { processRun } from "../src/process.ts";
+
+setDefaultTimeout(deadlineMs(5_000));
 
 async function fixture(
   body: (
@@ -409,90 +411,98 @@ test("native metadata and empty extensions preserve enter false command control"
   });
 });
 
-test("an unset command enter uses the pane default after enter false", async () => {
-  await fixture(async (_server, root, run) => {
-    const source = join(root, "enter-default.json");
-    const marker = join(root, "submitted");
-    await writeFile(
-      source,
-      JSON.stringify({
-        session_name: "enter-default",
-        start_directory: root,
-        windows: [
-          {
-            panes: [
-              {
-                enter: true,
-                shell_command: [{ cmd: ": ; ", enter: false }, "printf executed > submitted"],
-              },
-            ],
-          },
-        ],
-      }),
-    );
-    const loaded = await run(["load", source, "-d", "--json"]);
-    expect(loaded.code, loaded.stderr).toBe(0);
-    const deadline = Date.now() + 3000;
-    // eslint-disable-next-line no-await-in-loop -- The load returns before the shell writes the receipt.
-    while (Date.now() < deadline && !(await Bun.file(marker).exists())) await Bun.sleep(10);
-    expect(await readFile(marker, "utf8").catch(() => "")).toBe("executed");
-  });
-}, 15_000);
+test(
+  "an unset command enter uses the pane default after enter false",
+  async () => {
+    await fixture(async (_server, root, run) => {
+      const source = join(root, "enter-default.json");
+      const marker = join(root, "submitted");
+      await writeFile(
+        source,
+        JSON.stringify({
+          session_name: "enter-default",
+          start_directory: root,
+          windows: [
+            {
+              panes: [
+                {
+                  enter: true,
+                  shell_command: [{ cmd: ": ; ", enter: false }, "printf executed > submitted"],
+                },
+              ],
+            },
+          ],
+        }),
+      );
+      const loaded = await run(["load", source, "-d", "--json"]);
+      expect(loaded.code, loaded.stderr).toBe(0);
+      const deadline = Date.now() + 3000;
+      // eslint-disable-next-line no-await-in-loop -- The load returns before the shell writes the receipt.
+      while (Date.now() < deadline && !(await Bun.file(marker).exists())) await Bun.sleep(10);
+      expect(await readFile(marker, "utf8").catch(() => "")).toBe("executed");
+    });
+  },
+  deadlineMs(15_000),
+);
 
-test("command delay overrides leave later commands using the pane defaults", async () => {
-  await fixture(async (server, root) => {
-    const source = join(root, "delay-defaults.json");
-    await writeFile(
-      source,
-      JSON.stringify({
-        session_name: "delay-defaults",
-        windows: [
-          {
-            panes: [
-              {
-                sleep_before: 0.037,
-                sleep_after: 0.073,
-                shell_command: [
-                  { cmd: ": first", sleep_before: null, sleep_after: null },
-                  { cmd: ": second", sleep_before: 0, sleep_after: null },
-                  { cmd: ": third", sleep_after: 0 },
-                  { cmd: ": fourth", sleep_before: null },
-                  { cmd: ": fifth", sleep_before: 0, sleep_after: 0 },
-                ],
-              },
-            ],
-          },
-        ],
-      }),
-    );
+test(
+  "command delay overrides leave later commands using the pane defaults",
+  async () => {
+    await fixture(async (server, root) => {
+      const source = join(root, "delay-defaults.json");
+      await writeFile(
+        source,
+        JSON.stringify({
+          session_name: "delay-defaults",
+          windows: [
+            {
+              panes: [
+                {
+                  sleep_before: 0.037,
+                  sleep_after: 0.073,
+                  shell_command: [
+                    { cmd: ": first", sleep_before: null, sleep_after: null },
+                    { cmd: ": second", sleep_before: 0, sleep_after: null },
+                    { cmd: ": third", sleep_after: 0 },
+                    { cmd: ": fourth", sleep_before: null },
+                    { cmd: ": fifth", sleep_before: 0, sleep_after: 0 },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+      );
 
-    using sends = spyOn(Pane.prototype, "sendKeys");
-    const schedule = timers.setTimeout;
-    const waits: [milliseconds: number, sent: number][] = [];
-    using _timer = spyOn(timers, "setTimeout").mockImplementation((delay, value, options) => {
-      if (delay === 37 || delay === 73) waits.push([delay, sends.mock.calls.length]);
-      return schedule(delay, value, options);
+      using sends = spyOn(Pane.prototype, "sendKeys");
+      const schedule = timers.setTimeout;
+      const waits: [milliseconds: number, sent: number][] = [];
+      using _timer = spyOn(timers, "setTimeout").mockImplementation((delay, value, options) => {
+        if (delay === 37 || delay === 73) waits.push([delay, sends.mock.calls.length]);
+        return schedule(delay, value, options);
+      });
+      const output = new Writable({
+        write(_chunk, _encoding, done) {
+          done();
+        },
+      });
+      const code = await runCli(["load", source, "-d", "--json", "-S", server.socketPath!], {
+        cwd: root,
+        env: { ...process.env, HOME: root, TMUX: "", TMUX_PANE: "", TMUX_BIN: server.tmuxBin },
+        stdin: Readable.from([]),
+        stdout: output,
+        stderr: output,
+      });
+      expect(code).toBe(0);
+      expect(sends).toHaveBeenCalledTimes(5);
+      expect(waits).toEqual([
+        [37, 2],
+        [73, 4],
+      ]);
     });
-    const output = new Writable({
-      write(_chunk, _encoding, done) {
-        done();
-      },
-    });
-    const code = await runCli(["load", source, "-d", "--json", "-S", server.socketPath!], {
-      cwd: root,
-      env: { ...process.env, HOME: root, TMUX: "", TMUX_PANE: "", TMUX_BIN: server.tmuxBin },
-      stdin: Readable.from([]),
-      stdout: output,
-      stderr: output,
-    });
-    expect(code).toBe(0);
-    expect(sends).toHaveBeenCalledTimes(5);
-    expect(waits).toEqual([
-      [37, 2],
-      [73, 4],
-    ]);
-  });
-}, 15_000);
+  },
+  deadlineMs(15_000),
+);
 
 extensionTest("Python plugin output stays separate from native ownership records", async () => {
   await fixture(async (server, root, run) => {
@@ -864,55 +874,59 @@ test("a window with five or more panes reclaims space between splits", async () 
   });
 });
 
-test("layout corpus preserves an independent keeper", async () => {
-  const corpus = (await Bun.file(
-    new URL("../../libtmux/tests/fixtures/layout-preflight.json", import.meta.url),
-  ).json()) as {
-    id: string;
-    layout: string;
-    pane_count: number;
-    expected_valid: Record<string, boolean>;
-  }[];
-  await fixture(async (server, root, run) => {
-    const before = await server.snapshot();
-    const keeper = before.sessions.one({ name: "fixture" });
-    const version = (await server.versionAtLeast("3.5")) ? "3.7c" : "3.3a";
-    const config = join(root, "layouts.json");
-    for (const item of corpus) {
-      // eslint-disable-next-line no-await-in-loop -- Each case reuses the same owned endpoint and file.
-      await writeFile(
-        config,
-        JSON.stringify({
-          session_name: "layout-case",
-          windows: [
-            { layout: item.layout, panes: Array.from({ length: item.pane_count }, () => null) },
-          ],
-        }),
-      );
-      // eslint-disable-next-line no-await-in-loop -- Capture the result before replacing its input.
-      const result = await run(["load", config, "-d", "--json"]);
-      expect(result.code === 0, item.id + ": " + result.stdout + result.stderr).toBe(
-        item.expected_valid[version]!,
-      );
-      // eslint-disable-next-line no-await-in-loop -- Authenticate the keeper after each layout.
-      const after = await server.snapshot();
-      expect(after.daemonIdentity, item.id).toEqual(before.daemonIdentity);
-      const retained = after.sessions.one({ id: keeper.id });
-      expect(
-        retained.windows.toArray().map((window) => window.id),
-        item.id,
-      ).toEqual(keeper.windows.toArray().map((window) => window.id));
-      expect(
-        retained.panes.toArray().map((pane) => pane.id),
-        item.id,
-      ).toEqual(keeper.panes.toArray().map((pane) => pane.id));
-      for (const session of after.sessions.toArray()) {
-        // eslint-disable-next-line no-await-in-loop -- Only this case's owned session is removed.
-        if (session.id !== keeper.id) await session.kill();
+test(
+  "layout corpus preserves an independent keeper",
+  async () => {
+    const corpus = (await Bun.file(
+      new URL("../../libtmux/tests/fixtures/layout-preflight.json", import.meta.url),
+    ).json()) as {
+      id: string;
+      layout: string;
+      pane_count: number;
+      expected_valid: Record<string, boolean>;
+    }[];
+    await fixture(async (server, root, run) => {
+      const before = await server.snapshot();
+      const keeper = before.sessions.one({ name: "fixture" });
+      const version = (await server.versionAtLeast("3.5")) ? "3.7c" : "3.3a";
+      const config = join(root, "layouts.json");
+      for (const item of corpus) {
+        // eslint-disable-next-line no-await-in-loop -- Each case reuses the same owned endpoint and file.
+        await writeFile(
+          config,
+          JSON.stringify({
+            session_name: "layout-case",
+            windows: [
+              { layout: item.layout, panes: Array.from({ length: item.pane_count }, () => null) },
+            ],
+          }),
+        );
+        // eslint-disable-next-line no-await-in-loop -- Capture the result before replacing its input.
+        const result = await run(["load", config, "-d", "--json"]);
+        expect(result.code === 0, item.id + ": " + result.stdout + result.stderr).toBe(
+          item.expected_valid[version]!,
+        );
+        // eslint-disable-next-line no-await-in-loop -- Authenticate the keeper after each layout.
+        const after = await server.snapshot();
+        expect(after.daemonIdentity, item.id).toEqual(before.daemonIdentity);
+        const retained = after.sessions.one({ id: keeper.id });
+        expect(
+          retained.windows.toArray().map((window) => window.id),
+          item.id,
+        ).toEqual(keeper.windows.toArray().map((window) => window.id));
+        expect(
+          retained.panes.toArray().map((pane) => pane.id),
+          item.id,
+        ).toEqual(keeper.panes.toArray().map((pane) => pane.id));
+        for (const session of after.sessions.toArray()) {
+          // eslint-disable-next-line no-await-in-loop -- Only this case's owned session is removed.
+          if (session.id !== keeper.id) await session.kill();
+        }
       }
-    }
-  });
-}, 40_000);
+    });
+  },
+  deadlineMs(40_000),
+);
 
 test.each([false, true])(
   "all layouts precede scripts and borrowed mutations (append=%s)",
