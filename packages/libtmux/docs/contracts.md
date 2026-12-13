@@ -1,8 +1,9 @@
 # Contracts
 
-The detail the [README](../README.md) summarises, moved here unchanged from the
-sections it names. The hosted [API reference](https://libtmux.org/en/ts/latest/reference/)
-and [topics](https://libtmux.org/en/ts/latest/topics/) cover the same ground by symbol.
+The [README](../README.md) shows how to run each operation. This guide covers
+what callers can rely on, from snapshot consistency to recovery after a failed
+command. Look up individual methods in the
+[API reference](https://libtmux.org/en/ts/latest/reference/).
 
 ## Snapshots and handles
 
@@ -82,20 +83,15 @@ promise persistence, serialization, automatic refresh or application readiness.
 
 ## Querying
 
-Most programs need equality and a relation: `one({ id })` to re-find something
-they already hold, `{ session: { is: { id } } }` to scope to it. Consumers
-in this repository use those and nothing else, and `.filter()` covers the rest
-of what a program that built the server itself wants.
+Use `one({ id })` to find a handle again and `{ session: { is: { id } } }` to
+scope a query to a session. Use [operators and relations](../README.md#operators-strings-andornot-regular-expressions-and-relations)
+to search by the fields you know.
 
-The operators below are for the other case — a caller exploring a server it did
-not build, or one holding a query it did not write: a saved filter, a `--where`
-flag, an argument from an agent. That is also what `encodeWhereDocument` and
-[`decodeWhereDocument`](https://libtmux.org/en/ts/latest/reference/selection-decodewheredocument/) are for, and why criteria are
-data. If you know the ids, you do not need any of this.
+To save a query or accept one from a caller, use `encodeWhereDocument` and
+[`decodeWhereDocument`](https://libtmux.org/en/ts/latest/reference/selection-decodewheredocument/).
 
-Which fields those are comes from tmux's own `format.c`, and an integration test
-holds every one of them to a live server on each version CI runs. Anything else
-is left exactly as tmux sent it, empty string included.
+The [criteria reference](criteria.md) lists the fields for each kind of
+handle. The field names come from tmux's `format.c`.
 
 Criteria take decoded values as well as wire text. A non-null decoded value
 lowers to its exact wire spelling. A `null` criterion instead matches every
@@ -136,60 +132,59 @@ between the read and the write. Any ordinary `resize` unzooms first, so a size
 and a zoom cannot both hold.
 
 A window's placement is measured from the session's selected window, since the
-command addresses the session. `shellCommand` runs something other than the
-default shell. tmux hands it to a
-shell, so a whole command line works, and it replaces the shell rather than
-running inside it — when it exits the window or pane closes, unless
-`remain-on-exit` says otherwise:
+command addresses the session. [`shellCommand`](../README.md#shellcommand-run-something-other-than-the-shell)
+replaces the default shell. When the command exits, the pane closes unless
+`remain-on-exit` keeps it open.
 
-A tmux id is unique only within one running daemon, so `@1` exists on every
-server that has a window. Passing a handle from a different server raises
-`TypeError` rather than addressing whatever holds that id here — which is what
-a bare id cannot be checked for, since a string carries no server.
+Two daemons can both have a window named by `@1`. Passing a handle from a
+different server raises `TypeError`. A bare id carries no server identity.
 
 A handle names a placement, because one window can sit in two sessions at
 once. Moving a window leaves the handle pointing at a placement
 that no longer exists, so read the moved window back from a fresh snapshot
 instead of reusing the handle that moved it.
 
-The choosers and popups all need a client, and they divide on what awaiting
-one means. A popup and a menu stay open until someone dismisses them, and tmux
-answers only then, so the promise reports that it is over:
-
-<!-- static: each stays on screen until a person dismisses it -->
-
-```ts
-await pane.displayPopup("less README.md");
-await pane.displayMenu("Pane", [
-  { command: "kill-pane", key: "k", name: "Kill" },
-]);
-```
-
-The rest resolve as soon as the chooser is on screen. Awaiting one tells you it
-opened, never what was chosen — measured on tmux 3.7c, where `choose-tree`
-returns in milliseconds against the seconds a menu spends waiting to be
-dismissed. Bind a tmux command to the selection if you need to act on it:
+[Popups, menus and choosers](../README.md#panedisplaypopup-and-the-choosers-need-a-client)
+need an attached client. A popup or menu resolves when the user dismisses it.
+A chooser resolves when it opens. Bind a tmux command to act on the selection.
 
 ## Handles and options
 
-`refreshed` answers with a new handle rather than advancing this one, so use
-what it returns. `equals` compares the connection and daemon generation as well
-as the tmux id, because `%1` is unique only within one running daemon — two
-servers both have one, and so does the pane that replaced it after a restart.
-`sameTmuxIdAs` is the raw-id comparison when that is genuinely what you want.
-Every handle also has `showOptions` / `setOption` / `unsetOption`, and `format`
-for tmux's own field names. [`Pane.pipeTo`](https://libtmux.org/en/ts/latest/reference/pane-pane-pipeto/) streams a pane to a command for as
-long as the pipe is open, and [`Server.saveBuffer`](https://libtmux.org/en/ts/latest/reference/server-server-savebuffer/) writes a buffer to a file
-without bringing it back through this process. Those read one object's own view: a session that
-has set nothing reports nothing, while the values actually governing it are
-tmux's global defaults. [`Server.showGlobalOptions`](https://libtmux.org/en/ts/latest/reference/server-server-showglobaloptions/), [`setGlobalOption`](https://libtmux.org/en/ts/latest/reference/server-server-setglobaloption/) and
-[`unsetGlobalOption`](https://libtmux.org/en/ts/latest/reference/server-server-unsetglobaloption/) reach those, taking `"session"` or `"window"` for which
-table — `history-limit` and `default-shell` live in the first, `remain-on-exit`
-in the second, and none of the three is readable any other way.
-`showResolvedOptions` includes built-in and user options from the object's
-own table and its parents. A session inherits the global session table. A
-window inherits the global window table, and a pane inherits through its
-window. When a name appears at several levels, the closest setting wins.
+Use the new handle returned by `refreshed()`. The old handle still describes
+its original snapshot. `equals()` compares the connection, daemon generation
+and tmux id. Use `sameTmuxIdAs()` to compare just the ids.
+
+`showOptions()` returns the settings on the object itself. Use
+`showResolvedOptions()` to include inherited settings. A session inherits the
+global session table. A window inherits the global window table, and a pane
+inherits through its window. The closest setting wins.
+
+This session inherits its history limit. Only the second read finds it.
+
+```ts
+import { Server } from "libtmux";
+
+await Server.withPrivate(async (server) => {
+  const session = await server.newSession({ name: "work" });
+  await server.setGlobalOption("session", "history-limit", "4000");
+  const local = await session.showOptions();
+  const effective = await session.showResolvedOptions();
+  console.log(local.get("history-limit")); // undefined
+  console.log(effective.get("history-limit")); // "4000"
+});
+```
+
+To read or change the defaults, use
+[`Server.showGlobalOptions`](https://libtmux.org/en/ts/latest/reference/server-server-showglobaloptions/),
+[`setGlobalOption`](https://libtmux.org/en/ts/latest/reference/server-server-setglobaloption/) or
+[`unsetGlobalOption`](https://libtmux.org/en/ts/latest/reference/server-server-unsetglobaloption/).
+Pass `"session"` for `history-limit` and `default-shell`, or `"window"` for
+`remain-on-exit`.
+
+Use [`Pane.pipeTo`](https://libtmux.org/en/ts/latest/reference/pane-pane-pipeto/)
+to stream pane output to a command and
+[`Server.saveBuffer`](https://libtmux.org/en/ts/latest/reference/server-server-savebuffer/)
+to write a buffer directly to a file.
 
 The option maps preserve spaces and asterisks in user option names. tmux's
 line-based listing cannot delimit a user option name containing a newline.
@@ -223,7 +218,7 @@ batch.
 For a command this package does not model, or one whose output you want raw,
 [`pipeline`](https://libtmux.org/en/ts/latest/reference/server-server-pipeline/) takes arguments and returns a result per command, in order — so a
 creating command's `-P -F` lands where you asked for it and a silent command
-stays empty rather than shifting the one behind it:
+retains its [place in the results](../README.md#serverpipeline-raw-arguments-one-result-each).
 
 `pipeline` stops at the first failure and leaves earlier changes applied.
 A tmux refusal can give a `TmuxCommandError` for the failed command. Take a
@@ -844,7 +839,7 @@ stream leaves the borrowed server alive, and client exit loses its history.
 That bound is this side's. tmux keeps its own, and its remedy for a client that
 lets a pane's output back up is to kill it — five minutes behind and the whole
 connection goes with `too far behind`. `pauseAfterSeconds` asks tmux to pause
-the one pane instead:
+that pane. See [pacing a busy pane](../README.md#pauseafterseconds-pace-a-busy-pane).
 
 tmux then reports `pause` for the pane it stopped, the connection asks it back
 at once, and `continue` follows. The pair records what was missed; there is
@@ -889,12 +884,11 @@ that observer. It never replays a mutation.
 The API is the same `Server`. Connecting adds the observer and daemon binding;
 commands, including [`loadBuffer`](https://libtmux.org/en/ts/latest/reference/server-server-loadbuffer/), still use the server's engine.
 
-`waitFor` subscribes before it reads, so a change landing between the two is
-still seen rather than leaving you waiting on something that already happened:
+[`waitFor`](../README.md#waitfor-wait-for-something-to-happen) subscribes before
+it reads, so it can observe a change that arrives during the read.
 
-To wait for a single event, `find` takes the first match and answers
-`undefined` on its deadline. It raises instead when the connection ends, so the
-`undefined` a caller reports on is only ever the thing not happening:
+To wait for a single event, use `find`. It returns the first match or
+`undefined` if the deadline expires. It throws if the connection ends.
 
 ### Match future pane output
 
@@ -1018,8 +1012,8 @@ and `signal` cancels the wait as it cancels the command.
 
 An engine can put tmux behind SSH, a container, or a daemon. It receives the
 complete invocation, including environment, stdin, cancellation, and deadline.
-This runnable example keeps execution local on the current server's socket; a
-remote runner has the same obligations:
+The [engine example](../README.md#tmuxengine-put-tmux-behind-ssh-a-container-or-a-daemon)
+runs locally. A remote runner has the same obligations.
 
 The seam is one structured invocation in and bytes plus status out. One at the
 graph would make every implementer responsible for framing, capability gating
@@ -1045,15 +1039,17 @@ concurrent mutations safe to reorder.
 Typed option and hook methods treat names as literal data, including `#`. Use
 `cmd` when deliberately asking tmux to expand a computed name.
 
-Window and pane scopes report only what was set on them, never inherited
-values. [`OptionScope`](https://libtmux.org/en/ts/latest/reference/constants-optionscope/) supplies the same lowercase scope values when a named
+See [Handles and options](#handles-and-options) for inherited values.
+[`OptionScope`](https://libtmux.org/en/ts/latest/reference/constants-optionscope/) supplies the same lowercase scope values when a named
 constant is clearer than a string literal.
 
-[`removeEnvironment`](https://libtmux.org/en/ts/latest/reference/server-server-removeenvironment/) is the middle row and [`unsetEnvironment`](https://libtmux.org/en/ts/latest/reference/server-server-unsetenvironment/) is the last: the
-first leaves an entry saying "unset this before spawning", which is how tmux
-keeps a stale `SSH_AUTH_SOCK` out of a new pane. Removal marks are routine
-rather than exotic — tmux's own `update-environment` puts several in every
-session. [`SetEnvironmentOptions`](https://libtmux.org/en/ts/latest/reference/types-setenvironmentoptions/) covers tmux's `-F` and `-h` as `expandFormat`
+[`removeEnvironment`](https://libtmux.org/en/ts/latest/reference/server-server-removeenvironment/)
+marks a variable for removal from new processes, so a stale `SSH_AUTH_SOCK`
+stays out of a new pane. [`unsetEnvironment`](https://libtmux.org/en/ts/latest/reference/server-server-unsetenvironment/)
+deletes the entry. See the [environment states](../README.md#environments).
+
+tmux's `update-environment` can add removal marks to a session.
+[`SetEnvironmentOptions`](https://libtmux.org/en/ts/latest/reference/types-setenvironmentoptions/) covers tmux's `-F` and `-h` as `expandFormat`
 and `hidden`, and [`EnvironmentScope`](https://libtmux.org/en/ts/latest/reference/types-environmentscope/) names the two scopes.
 
 ## Errors
@@ -1253,10 +1249,11 @@ value that failed, which Zod reports only by type.
 
 ## Documentation gates
 
-Every TypeScript block in this README is typechecked against the working tree by
-`bun run typecheck:readme`, each one on its own, so a snippet here cannot drift
-from the signature it documents.
+From the repository root, run `bun run --cwd packages/libtmux typecheck:readme`
+to check TypeScript examples in the library README and guides, including this
+page. Run `bun run --cwd packages/libtmux test:readme` to exercise the examples
+against tmux. The report distinguishes blocks covered by a runnable example
+from blocks with a stated reason to skip execution.
 
-`bun run typecheck:ambient-free` compiles a consumer against the emitted
-declarations with no ambient types in scope — no `@types/node`, no DOM — so the
-published types cannot start requiring either without the gate saying so.
+`bun run --cwd packages/libtmux typecheck:ambient-free` compiles a consumer
+against the emitted declarations without Node or DOM types.
