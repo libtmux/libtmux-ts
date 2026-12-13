@@ -50,6 +50,10 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+- `findOrCreatePane` checks up to 64 panes per tmux invocation on tmux 3.8
+  and later for option names up to 128 bytes. Longer names and older releases
+  keep one read per pane. (#514)
+
 ## 0.1.5 (2026-12-13)
 
 `libtmux` 0.1.5 targets tmux 3.3a through 3.8a on Node 22+ and Bun 1.3.14+ with
