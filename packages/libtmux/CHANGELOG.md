@@ -118,6 +118,11 @@ error on refusal.
 **After:** Use `return guarded.checkResult(result)`. The guard checks both
 output streams and the process status.
 
+A slow version or identity check can refuse a command on a live server.
+After confirming the command never ran, libtmux can try once more on
+the same server within the original deadline. A second refusal there
+leaves your existing handles usable. (#569)
+
 `isTmuxEndpointError` identifies command and transport errors with an
 `endpointFailure` of `"absent"`, `"exited"` or `"unreachable"`.
 `isServerGone` accepts the first two. `Server.hasSession` propagates
