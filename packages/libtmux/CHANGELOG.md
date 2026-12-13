@@ -297,6 +297,12 @@ value. (#172)
 
 ### Added
 
+- **Breaking.** `Program.output()` reports whether the pane has ended and
+  whether either end of the capture may be missing. **Before:** `await
+  program.output()` returned a string. **After:** Read
+  `(await program.output()).text` for that string. Check `ended`, `lostStart`
+  and `lostEnd` on the same result before using the final screen. (#551)
+
 - `Program.streamBytes` yields owned byte chunks from the terminal copy, with
   invalid UTF-8 and NUL intact. (#299)
 

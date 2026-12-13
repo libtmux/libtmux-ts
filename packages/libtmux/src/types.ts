@@ -893,9 +893,9 @@ export interface SpawnOptions {
   readonly height?: number;
   /**
    * Lines of scrollback kept for {@link Program.output}, for `"session"`, up to
-   * tmux's 2147483647. Defaults to 100000; older lines are dropped, and
-   * {@link ProgramResult.lostStart} says so. It bounds the output too: at most
-   * this many rows plus the screen's, each `width` columns, the newest kept.
+   * tmux's 2147483647. Defaults to 100000. When older lines scroll out,
+   * {@link Program.output} and {@link Server.run} report `lostStart`.
+   * The capture keeps at most this many rows plus the visible screen.
    */
   readonly historyLimit?: number;
   /**
@@ -984,6 +984,18 @@ export interface ProgramExit {
   readonly exitCode: number | null;
   /** The signal that ended the process, such as `"SIGKILL"`, or null. */
   readonly signalCode: string | null;
+}
+
+/** The screen and scrollback at the time of a {@link Program.output} call. */
+export interface ProgramOutput {
+  /** What tmux rendered, with wrapped lines joined. */
+  readonly text: string;
+  /** Whether the program's pane had stopped when tmux read the screen. */
+  readonly ended: boolean;
+  /** Whether the first lines scrolled past the history limit. */
+  readonly lostStart: boolean;
+  /** Whether the pane ended without its end mark. Always false on a live pane. */
+  readonly lostEnd: boolean;
 }
 
 /** What {@link Server.run} reports once the program has ended or been stopped. */

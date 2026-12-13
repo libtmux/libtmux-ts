@@ -556,12 +556,16 @@ bytes differently.
 
 ### Output and streams
 
-- `output()` and `run`'s `output` are `capture-pane` of the program's pane,
-  scrollback included and wrapped lines joined. Tabs and trailing spaces are
-  kept, colors dropped, and blank lines after the last printed one left out,
-  since the pane's unused rows read as blank too. What a program draws on the
-  alternate screen, as `less` and `vim` do, is gone once it leaves that screen;
-  `stream()` has every byte.
+- `Program.output()` reads the screen and its status in one tmux command
+  list. `ended` is false while the pane is live. Once it ends, `lostEnd`
+  reports a missing end mark even if the last visible line looks complete.
+  Use `wait()` for the exit status.
+- The result's `text` and `Server.run`'s `output` include scrollback and
+  join wrapped lines. tmux keeps tabs and trailing spaces and applies
+  colors and cursor movement. The capture drops blank lines at the end
+  because they look like unused rows. After a program leaves the alternate
+  screen, only the terminal copy can still contain what it wrote there.
+  Use `streamBytes()` to read that copy.
 - The pane's history, up to its limit, is the run's memory in the tmux server.
 - `lostStart` reads `#{history_collected}`, the lines tmux dropped past
   `historyLimit`; `history_size` stays below the limit after tmux drops a chunk,

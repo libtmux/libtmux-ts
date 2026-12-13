@@ -257,6 +257,16 @@ describe("program runs", () => {
         const result = await server.run(["seq", "1", "3000"], { historyLimit: 1000 });
         expect(result).toMatchObject({ lostEnd: false, lostStart: true });
         expect(result.output.endsWith("2999\n3000")).toBe(true);
+
+        await using program = await server.spawn(["seq", "1", "3000"], { historyLimit: 1000 });
+        // Observe the exit independently, before Program.wait can cache it.
+        await program.pane.waitForExit({ timeoutMs: 10_000 });
+        expect(await program.output()).toEqual({
+          ended: true,
+          lostEnd: false,
+          lostStart: true,
+          text: result.output,
+        });
       });
     },
     40_000,
@@ -589,16 +599,15 @@ describe("program runs", () => {
       await withServer(async (server) => {
         // Ignores the pty's SIGHUP and the first SIGTERM, so only the SIGKILL ends it.
         const stubborn = ["sh", "-c", "trap '' HUP TERM; echo ready; sleep 30"];
-        const program = await server.spawn(stubborn);
-        // Its traps are set once it says so; a kill before that tests nothing.
-        let shown = "";
-        for (let attempt = 0; attempt < 200 && shown !== "ready"; attempt += 1) {
-          // eslint-disable-next-line no-await-in-loop -- read until it is ready.
-          shown = await program.output();
-          // eslint-disable-next-line no-await-in-loop -- not ready yet.
-          if (shown !== "ready") await new Promise((resolve) => setTimeout(resolve, 25));
-        }
-        expect(shown).toBe("ready");
+        await using program = await server.spawn(stubborn);
+        // Its traps are set once it says so. A kill before that tests nothing.
+        await program.pane.waitForText("ready", { timeoutMs: 10_000 });
+        expect(await program.output()).toEqual({
+          ended: false,
+          lostEnd: false,
+          lostStart: false,
+          text: "ready",
+        });
         const pid = await panePid(server, program.pane.id);
         expect(processExists(pid)).toBe(true);
         await program.kill();
@@ -713,7 +722,12 @@ describe("program runs", () => {
           expect((await strict.run(["echo", "hi"])).output).toBe("hi");
           await using program = await strict.spawn(["sh", "-c", "sleep 0.5; echo later"]);
           expect(await program.wait({ timeoutMs: 10_000 })).toMatchObject({ exitCode: 0 });
-          expect(await program.output()).toBe("later");
+          expect(await program.output()).toEqual({
+            ended: true,
+            lostEnd: false,
+            lostStart: false,
+            text: "later",
+          });
           // The option still holds for every session but the program's own.
           await strict.cmd("new-session", ["-d", "-s", "person"]);
           expect(await strict.hasSession("person")).toBe(false);
@@ -834,7 +848,7 @@ describe("program runs", () => {
           orphanAfterMs: 1_500,
         });
         expect((await program.wait({ timeoutMs: deadlineMs(5_000) })).exitCode).toBe(0);
-        expect(await program.output()).toBe("renewed");
+        expect((await program.output()).text).toBe("renewed");
       });
     },
     40_000,
@@ -1438,7 +1452,7 @@ describe("program runs", () => {
         }
         await writeFile(gate, "");
         await program.wait({ timeoutMs: 10_000 });
-        const child = Number(await program.output());
+        const child = Number((await program.output()).text);
         expect(processExists(child)).toBe(true);
         try {
           // Past the timer, which leaves nothing to see for a dead pane.
@@ -1733,6 +1747,12 @@ setInterval(() => undefined, 1000);`,
         })();
         await rejects(reading, OutputLostError);
         expect(text).toBe("hi\r\n");
+        expect(await streamed.output()).toEqual({
+          ended: true,
+          lostEnd: true,
+          lostStart: false,
+          text: "hi",
+        });
       });
     },
     40_000,
