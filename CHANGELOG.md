@@ -55,6 +55,10 @@ removed the same run’s empty owner escrow. (#412)
 regenerates the native catalogue from a local tmux checkout. Each release
 records its source revision. (#225)
 
+`tmuxCatalogue("3.8a")` and `Server.capabilities()` recognize the
+[tmux 3.8a release](https://github.com/tmux/tmux/releases/tag/3.8a).
+Pull requests run against tmux 3.3a and 3.8a. (#426)
+
 The Linux workflow runs its test commands beside an outer private tmux server
 and checks that they leave its socket and sessions alone. (#143)
 

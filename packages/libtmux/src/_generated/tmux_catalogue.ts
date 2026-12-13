@@ -933,4 +933,11 @@ export const CATALOGUE_UPDATES: readonly CatalogueUpdate[] = [
       "window-zoomed": { scopes: ["window"], since: "3.8" },
     },
   },
+  {
+    release: "3.8a",
+    revision: "f07aba2f99e150d262f28844c2ccd6a8a34fb809",
+    commands: {},
+    options: {},
+    hooks: {},
+  },
 ];

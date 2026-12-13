@@ -359,7 +359,7 @@ describe("the command", () => {
     expect(outputs.jobs).toBe("1");
     expect(outputs["primary-bun"]).toBe("1.4.5");
     expect(JSON.parse(outputs["compat-bun"] ?? "[]")).toEqual(["1.3.14"]);
-    expect(outputs["latest-tmux"]).toBe("3.8");
+    expect(outputs["latest-tmux"]).toBe("3.8a");
     expect((JSON.parse(outputs.tmux ?? "[]") as unknown[]).length).toBe(1);
   });
 
