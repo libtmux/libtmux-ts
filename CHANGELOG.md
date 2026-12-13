@@ -49,6 +49,9 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+The test kit keeps reporting cleanup failures to subscribers by name after
+Bun collects unused objects. The original error stays intact. (#451)
+
 ## 0.1.5 (2026-12-13)
 
 Versions: `libtmux` 0.1.5, `@libtmux/mcp` 0.1.5, `@libtmux/workspace` 0.1.5 and
