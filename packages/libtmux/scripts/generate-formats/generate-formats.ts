@@ -17,9 +17,9 @@ import type { FormatFieldName, FormatValueType } from "../../src/field_types.js"
 
 export interface GenerateFormatsOptions {
   readonly mode: "check" | "write";
-  readonly handleDirectory?: string;
-  readonly outputDirectory: string;
-  readonly selectionSourcePath?: string;
+  readonly sourceDirectory: string;
+  readonly includeHandles?: boolean;
+  readonly includeSelection?: boolean;
 }
 
 const usage = "usage: generate-formats.ts (--check|--write)";
@@ -684,39 +684,40 @@ export async function generateFormats(options: GenerateFormatsOptions): Promise<
   const valueTypes = await readValueTypes(new Set(vocabulary.map(({ token }) => token)));
   const valueTypeFor = (token: string) => valueTypes.get(token);
   const generated = renderGeneratedFormatSources(vocabulary, valueTypeFor);
+  const privateDirectory = join(options.sourceDirectory, "_generated");
   const expected = new Map<string, string>([
-    [join(options.outputDirectory, "format_field_names.ts"), renderPrivateFieldNamesSource()],
+    [join(privateDirectory, "format_field_names.ts"), renderPrivateFieldNamesSource()],
     [
-      join(options.outputDirectory, "format_fields.ts"),
+      join(privateDirectory, "format_fields.ts"),
       `${GENERATED_BANNER}\n\n${generated["format_fields.ts"] ?? ""}`,
     ],
     [
-      join(options.outputDirectory, "..", "field_types.ts"),
+      join(options.sourceDirectory, "field_types.ts"),
       renderPublicFieldTypesSource(
         generated["format_field_names.ts"] ?? "",
         valueTypes,
         vocabulary,
       ),
     ],
-    [join(options.outputDirectory, "field_types.ts"), renderFieldTypesSource(valueTypes)],
-    [join(options.outputDirectory, "field_aliases.ts"), renderFieldAliasesSource(vocabulary)],
+    [join(privateDirectory, "field_types.ts"), renderFieldTypesSource(valueTypes)],
+    [join(privateDirectory, "field_aliases.ts"), renderFieldAliasesSource(vocabulary)],
     [
-      join(options.outputDirectory, "where_fields.ts"),
+      join(privateDirectory, "where_fields.ts"),
       `${GENERATED_BANNER}\n\n${renderGeneratedWhereFieldsSource(generated["where_fields.ts"])}`,
     ],
   ]);
-  if (options.selectionSourcePath !== undefined) {
-    const currentSelection = await readFile(options.selectionSourcePath, "utf8");
+  if (options.includeSelection) {
+    const selectionSourcePath = join(options.sourceDirectory, "selection.ts");
+    const currentSelection = await readFile(selectionSourcePath, "utf8");
     expected.set(
-      options.selectionSourcePath,
+      selectionSourcePath,
       renderSelectionWithGeneratedWhereTypes(currentSelection, vocabulary, valueTypeFor),
     );
   }
-  const directory = options.handleDirectory;
-  if (directory !== undefined) {
+  if (options.includeHandles) {
     const handles = await Promise.all(
       ALIAS_MODELS.map(async (model) => {
-        const path = join(directory, `${model}.ts`);
+        const path = join(options.sourceDirectory, `${model}.ts`);
         return [path, renderHandle(await readFile(path, "utf8"), model, vocabulary)] as const;
       }),
     );
@@ -741,10 +742,10 @@ if (import.meta.main) {
   } else {
     try {
       await generateFormats({
-        handleDirectory: join(taskRoot, "src"),
+        includeHandles: true,
+        includeSelection: true,
         mode: arguments_[0] === "--check" ? "check" : "write",
-        outputDirectory: join(taskRoot, "src/_generated"),
-        selectionSourcePath: join(taskRoot, "src/selection.ts"),
+        sourceDirectory: join(taskRoot, "src"),
       });
     } catch (error) {
       console.error(error instanceof Error ? error.message : String(error));

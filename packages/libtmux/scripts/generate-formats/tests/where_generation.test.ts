@@ -392,7 +392,6 @@ function occurrences(source: string, value: string): number {
 describe("generated Where contract", () => {
   test("writes exact relation metadata and only the delimited cyclic interfaces", async () => {
     const temporary = await makeTestDirectory("ltx-where-generation-");
-    const outputDirectory = join(temporary, "_generated");
     const selectionSourcePath = join(temporary, "selection.ts");
     const prefix = Buffer.from('\ufeffexport type SentinelBefore = "before";\r\n\r\n');
     const suffix = Buffer.from('\r\n\r\nexport type SentinelAfter = "after";\r\n');
@@ -403,14 +402,14 @@ describe("generated Where contract", () => {
     ]);
     const options = {
       mode: "write" as const,
-      outputDirectory,
-      selectionSourcePath,
+      includeSelection: true,
+      sourceDirectory: temporary,
     };
     try {
       await writeFile(selectionSourcePath, selectionSkeleton);
 
       await generateFormats(options);
-      const whereSourcePath = join(outputDirectory, "where_fields.ts");
+      const whereSourcePath = join(temporary, "_generated/where_fields.ts");
       const whereModule = (await import(
         `${pathToFileURL(whereSourcePath).href}?generated=${String(Date.now())}`
       )) as { readonly WHERE_RELATIONS_V1?: unknown };
@@ -560,11 +559,10 @@ describe("generated Where contract", () => {
     },
   ])("rejects $name markers without changing any controlled file", async ({ selectionSource }) => {
     const temporary = await makeTestDirectory("ltx-where-markers-");
-    const outputDirectory = join(temporary, "_generated");
     const selectionSourcePath = join(temporary, "selection.ts");
     const options = {
-      outputDirectory,
-      selectionSourcePath,
+      includeSelection: true,
+      sourceDirectory: temporary,
     };
 
     try {

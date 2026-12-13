@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FormatFieldName, FormatScope } from "../../../src/_generated/format_field_names.js";
@@ -394,21 +394,26 @@ describe("format registry", () => {
   });
 
   test("check mode detects exact-byte drift without rewriting it", async () => {
-    const outputDirectory = await makeTestDirectory("ltx5-generated-");
+    const temporary = await makeTestDirectory("ltx5-generated-");
+    const sourceDirectory = join(temporary, "src");
     try {
-      await generateFormats({ mode: "write", outputDirectory });
-      await expect(generateFormats({ mode: "check", outputDirectory })).resolves.toBeUndefined();
+      await generateFormats({ mode: "write", sourceDirectory });
+      expect(await readdir(temporary)).toEqual(["src"]);
+      expect(await readFile(join(sourceDirectory, "field_types.ts"))).toEqual(
+        await readFile(join(tsRootPath, "src/field_types.ts")),
+      );
+      await expect(generateFormats({ mode: "check", sourceDirectory })).resolves.toBeUndefined();
 
-      const generatedPath = join(outputDirectory, "format_fields.ts");
+      const generatedPath = join(sourceDirectory, "_generated/format_fields.ts");
       const drifted = `${await readFile(generatedPath, "utf8")}drift\n`;
       await writeFile(generatedPath, drifted);
 
-      await expect(generateFormats({ mode: "check", outputDirectory })).rejects.toThrow(
+      await expect(generateFormats({ mode: "check", sourceDirectory })).rejects.toThrow(
         "generated format outputs are out of date",
       );
       expect(await readFile(generatedPath, "utf8")).toBe(drifted);
     } finally {
-      await rm(outputDirectory, { force: true, recursive: true });
+      await rm(temporary, { force: true, recursive: true });
     }
   });
 
