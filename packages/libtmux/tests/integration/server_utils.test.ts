@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { chmod, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   prepareRunRoot,
   reapOwnedRunRoot,
@@ -79,6 +79,39 @@ describe("server utilities", () => {
         },
       );
     });
+  }, 40_000);
+
+  test("a private scope waits for a daemon already shutting down", async () => {
+    const directory = await makeTestDirectory("ltx-private-stop-");
+    let socket = "";
+    await runWithCleanup(
+      async () => {
+        await Server.withPrivate(async (server) => {
+          socket = server.socketPath!;
+          await server.newSession({ name: "work", shellCommand: "cat" });
+          await server.setEnvironment("LTX_JOB", directory);
+          // A foreground job keeps the listener open after kill-server answers.
+          const job = server
+            .ifShell(
+              ': > "$LTX_JOB/ready"; sleep 1; : > "$LTX_JOB/done"',
+              "display-message -p done",
+            )
+            .catch(() => undefined);
+          await runWithCleanup(
+            async () => {
+              await waitForPathPresent(join(directory, "ready"), 5000);
+              await server.cmd("kill-server");
+            },
+            async () => {
+              await job;
+            },
+          );
+        });
+        expect(await readFile(join(directory, "done"), "utf8")).toBe("");
+        await expect(stat(dirname(socket))).rejects.toMatchObject({ code: "ENOENT" });
+      },
+      () => rm(directory, { force: true, recursive: true }),
+    );
   }, 40_000);
 
   test("answers has-session without treating absence as failure", async () => {
