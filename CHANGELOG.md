@@ -49,6 +49,9 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+The `Server.watch()` type test now fails if its switch misses an event.
+The type checker names the event that still needs a case. (#473)
+
 Contributor installs use Node 22.20.7 types across the workspace. The
 package check catches a conflicting version in the root override. (#469)
 
