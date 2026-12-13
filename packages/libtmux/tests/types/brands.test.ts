@@ -19,13 +19,10 @@ const session = parseSessionId(rawSession);
 const pane = parsePaneId("%3");
 const window = parseWindowId("@2");
 
-const sessionInput: SessionIdInput = session;
-const paneInput: PaneIdInput = pane;
-const windowInput: WindowIdInput = window;
+const _sessionInput: SessionIdInput = session;
+const _paneInput: PaneIdInput = pane;
+const _windowInput: WindowIdInput = window;
 
-void sessionInput;
-void paneInput;
-void windowInput;
 parseSessionId("$1");
 parseSessionId(raw);
 parseSessionId(session);
@@ -72,46 +69,28 @@ declare const paneHandle: Pane;
 declare const sessionHandle: Session;
 declare const windowHandle: Window;
 
-const sessionOutput: SessionId = sessionHandle.id;
-const windowOutput: WindowId = windowHandle.id;
-const paneOutput: PaneId = paneHandle.id;
-const placedSessionOutput: SessionId = windowHandle.format.session_id;
-const paneSessionOutput: SessionId = paneHandle.format.session_id;
-const paneWindowOutput: WindowId = paneHandle.format.window_id;
-const clientPaneOutput: PaneId | "" | null = clientHandle.format.pane_id;
+const _sessionOutput: SessionId = sessionHandle.id;
+const _windowOutput: WindowId = windowHandle.id;
+const _paneOutput: PaneId = paneHandle.id;
+const _placedSessionOutput: SessionId = windowHandle.format.session_id;
+const _paneSessionOutput: SessionId = paneHandle.format.session_id;
+const _paneWindowOutput: WindowId = paneHandle.format.window_id;
+const _clientPaneOutput: PaneId | "" | null = clientHandle.format.pane_id;
 
-const rawSessionOutput: SessionId = sessionHandle.format.session_id;
-const rawWindowOutput: WindowId = windowHandle.format.window_id;
-const rawPaneOutput: PaneId = paneHandle.format.pane_id;
-const optionalRawPaneOutput: PaneId | "" | null = sessionHandle.format.pane_id;
-const nextSessionOutput: SessionId | null = sessionHandle.nextSessionId;
-const rawNextSessionOutput: SessionId | "" | null = sessionHandle.format.next_session_id;
+const _rawSessionOutput: SessionId = sessionHandle.format.session_id;
+const _rawWindowOutput: WindowId = windowHandle.format.window_id;
+const _rawPaneOutput: PaneId = paneHandle.format.pane_id;
+const _optionalRawPaneOutput: PaneId | "" | null = sessionHandle.format.pane_id;
+const _nextSessionOutput: SessionId | null = sessionHandle.nextSessionId;
+const _rawNextSessionOutput: SessionId | "" | null = sessionHandle.format.next_session_id;
 
-void [
-  sessionOutput,
-  windowOutput,
-  paneOutput,
-  placedSessionOutput,
-  paneSessionOutput,
-  paneWindowOutput,
-  clientPaneOutput,
-  rawSessionOutput,
-  rawWindowOutput,
-  rawPaneOutput,
-  optionalRawPaneOutput,
-  nextSessionOutput,
-  rawNextSessionOutput,
-];
-
-const dynamicSessionInput: SessionIdInput = raw;
-const dynamicWindowInput: WindowIdInput = raw;
-const dynamicPaneInput: PaneIdInput = raw;
-void [dynamicSessionInput, dynamicWindowInput, dynamicPaneInput];
+const _dynamicSessionInput: SessionIdInput = raw;
+const _dynamicWindowInput: WindowIdInput = raw;
+const _dynamicPaneInput: PaneIdInput = raw;
 
 // @ts-expect-error A branded pane output remains invalid session input.
-const wrongSessionInput: SessionIdInput = paneHandle.id;
+const _wrongSessionInput: SessionIdInput = paneHandle.id;
 // @ts-expect-error A branded session output remains invalid window input.
-const wrongWindowInput: WindowIdInput = sessionHandle.id;
+const _wrongWindowInput: WindowIdInput = sessionHandle.id;
 // @ts-expect-error A branded window output remains invalid pane input.
-const wrongPaneInput: PaneIdInput = windowHandle.id;
-void [wrongSessionInput, wrongWindowInput, wrongPaneInput];
+const _wrongPaneInput: PaneIdInput = windowHandle.id;

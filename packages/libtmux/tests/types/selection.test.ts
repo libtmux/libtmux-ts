@@ -127,7 +127,7 @@ declare const dynamicPaneId: string;
 declare const paneId: PaneId;
 declare const windowId: WindowId;
 
-void sessions.length;
+type _Length = Expect<Equal<typeof sessions.length, number>>;
 void sessions.at(-1);
 void sessions.toArray();
 void sessions.where({ name: "main" });
@@ -156,12 +156,9 @@ void clients.count();
 
 const callbackFiltered = sessions.filter(
   (value: Session, index: number, values: readonly Session[]) => {
-    void value.id;
-    void index;
-    void values[0]?.name;
     // @ts-expect-error callback values are readonly.
     values[0] = session;
-    return true;
+    return values[index]?.id === value.id;
   },
 );
 type _CallbackResult = Expect<Equal<typeof callbackFiltered, Selection<Session>>>;
@@ -177,9 +174,9 @@ sessions.filter(function (this: typeof thisArgument, value: Session) {
 }, thisArgument);
 
 // @ts-expect-error Selection is a type-only interface, not a constructor value.
-void new Selection<Session>();
+new Selection<Session>();
 // @ts-expect-error Selection accepts exactly one type parameter.
-type InvalidSelection = Selection<Session, SessionWhere>;
+type _InvalidSelection = Selection<Session, SessionWhere>;
 // @ts-expect-error callback filtering requires a predicate.
 sessions.filter();
 // @ts-expect-error callback filtering does not accept declarative criteria.
@@ -189,7 +186,7 @@ sessions.where((value: Session) => value.name === "main");
 // @ts-expect-error Session criteria do not accept Window fields.
 sessions.where({ window_id: "@1" });
 // A client is queryable like any other model, by its own fields.
-const controlClients = clients.where({ controlMode: "1" });
+clients.where({ controlMode: "1" });
 clients.first({ tty: "" });
 // @ts-expect-error Client criteria do not accept another model's fields.
 clients.where({ paneId: "%1" });
@@ -198,17 +195,9 @@ sessions.get({ name: "main" });
 // @ts-expect-error Selection has no Array mutation surface.
 sessions.push(session);
 // @ts-expect-error Selection has no direct index signature.
-void sessions[0];
+type _NoIndex = (typeof sessions)[0];
 // @ts-expect-error QueryList is intentionally absent.
-type MissingQueryList = import("../../src/selection.js").QueryList<Session>;
-type PresentClientWhere = import("../../src/selection.js").ClientWhere;
+type _MissingQueryList = import("../../src/selection.js").QueryList<Session>;
+type _PresentClientWhere = import("../../src/selection.js").ClientWhere;
 // @ts-expect-error scalar helper types remain private implementation details.
-type MissingStringFilter = import("../../src/selection.js").StringFilter;
-
-void callbackFiltered;
-void controlClients;
-void narrowed;
-void (null as unknown as InvalidSelection);
-void (null as unknown as MissingQueryList);
-void (null as unknown as PresentClientWhere);
-void (null as unknown as MissingStringFilter);
+type _MissingStringFilter = import("../../src/selection.js").StringFilter;

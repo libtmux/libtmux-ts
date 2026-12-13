@@ -125,14 +125,8 @@ for (const criteria of sessionCases) void applyWhere(sessions, criteria);
 for (const criteria of windowCases) void applyWhere(windows, criteria);
 for (const criteria of paneCases) void applyWhere(panes, criteria);
 
-type SessionDepthOne = NonNullable<SessionWhere["windows"]>;
-type SessionDepthTwo = NonNullable<WindowWhere["session"]>;
-type SessionDepthThree = NonNullable<SessionWhere["panes"]>;
-type SessionDepthFour = NonNullable<PaneWhere["window"]>;
-type SessionDepthFive = NonNullable<WindowWhere["linkedSessions"]>;
-
-void (null as unknown as SessionDepthOne);
-void (null as unknown as SessionDepthTwo);
-void (null as unknown as SessionDepthThree);
-void (null as unknown as SessionDepthFour);
-void (null as unknown as SessionDepthFive);
+type _SessionDepthOne = NonNullable<SessionWhere["windows"]>;
+type _SessionDepthTwo = NonNullable<WindowWhere["session"]>;
+type _SessionDepthThree = NonNullable<SessionWhere["panes"]>;
+type _SessionDepthFour = NonNullable<PaneWhere["window"]>;
+type _SessionDepthFive = NonNullable<WindowWhere["linkedSessions"]>;

@@ -263,23 +263,17 @@ type _PaneRawPid = Expect<Equal<Pane["format"]["pane_pid"], string | null>>;
 type _PaneActive = Expect<Equal<Pane["active"], boolean | null>>;
 type _SessionCreated = Expect<Equal<Session["created"], Date | null>>;
 
-declare const typedSession: Session;
-declare const typedPane: Pane;
-declare const typedWindow: Window;
-declare const typedClient: Client;
-// The scalar aliases are model-scoped; the complete tmux row remains the
-// deliberate escape hatch for a caller that really needs a cross-model token.
-void typedSession.name;
-void typedSession.format.pane_pid;
+// Cross-model tokens are available on the complete row.
+type _SessionPanePid = Expect<Equal<Session["format"]["pane_pid"], string | null>>;
+type _SessionNameAlias = Expect<Equal<Session["name"], string | null>>;
 // @ts-expect-error pane fields are not session handle properties.
-void typedSession.panePid;
+type _ForeignPanePid = Session["panePid"];
 // @ts-expect-error session fields are not pane handle properties.
-void typedPane.sessionName;
+type _ForeignSessionName = Pane["sessionName"];
 // @ts-expect-error client fields are not window handle properties.
-void typedWindow.clientPid;
+type _ForeignClientPid = Window["clientPid"];
 // @ts-expect-error pane fields are not client handle properties.
-void typedClient.paneZ;
-void typedPane.panePid;
+type _ForeignPaneZ = Client["paneZ"];
 
 type _ServerEquals = Expect<Equal<Server["equals"], (other: unknown) => boolean>>;
 type _ClientEquals = Expect<Equal<Client["equals"], (other: unknown) => boolean>>;
@@ -391,7 +385,6 @@ type _WinlinkRefForHandle = Expect<
   >
 >;
 
-declare const pane: Pane;
 declare const graph: NormalizedGraph;
 declare const projectionRecord: ProjectionRecord;
 declare const server: Server;
@@ -401,18 +394,17 @@ declare const structuralServer: StructuralServer;
 declare const structuralSession: StructuralSession;
 declare const window: Window;
 
-void new Server();
-void new Server(serverOptions);
-void [Client, Pane, Server, Session, Window];
+new Server();
+new Server(serverOptions);
 
 // @ts-expect-error child handles can only be materialized internally.
-void new Client();
+new Client();
 // @ts-expect-error child handles can only be materialized internally.
-void new Pane();
+new Pane();
 // @ts-expect-error child handles can only be materialized internally.
-void new Session();
+new Session();
 // @ts-expect-error child handles can only be materialized internally.
-void new Window();
+new Window();
 
 // @ts-expect-error child ownership is readonly.
 session.server = server;
@@ -424,37 +416,37 @@ server.socketName = "changed";
 serverOptions.tmux_bin = "changed";
 
 // @ts-expect-error complete structural rows are not nominal Session handles.
-void (structuralSession satisfies Session);
+const _asSession: Session = structuralSession;
 // @ts-expect-error public Server shape is not an authentic Server instance.
-void (structuralServer satisfies Server);
+const _asServer: Server = structuralServer;
 // @ts-expect-error model classes remain nominal despite identical scalar surfaces.
-void (session satisfies Pane);
+const _asPane: Pane = session;
 // @ts-expect-error model classes remain nominal despite identical scalar surfaces.
-void (window satisfies Client);
+const _asClient: Client = window;
 
 // @ts-expect-error criteria scalars are not authenticated graph-record evidence.
 void materializeClientRecord(server, graph, projectionRecord.scalars);
 
 // The escape hatch takes a command with optional arguments.
-void (server.cmd as (command: string, args?: readonly string[]) => Promise<readonly string[]>);
+export const commandOutput: Promise<readonly string[]> = server.cmd("list-sessions");
+void server.cmd("list-panes", ["-a"]);
 // @ts-expect-error reads go through a snapshot, not the server handle.
-void server.read;
+type _MissingRead = Server["read"];
 // @ts-expect-error a server is constructed, not made by a static factory.
-void Server.create;
+type _MissingCreate = (typeof Server)["create"];
 // @ts-expect-error the environment factory is Session.fromEnv.
-void Server.from_env;
+type _MissingFromEnv = (typeof Server)["from_env"];
 // @ts-expect-error selection is reached from a snapshot, not the server handle.
-void server.select;
+type _MissingSelect = Server["select"];
 // @ts-expect-error criteria belong to a Selection, not to a handle.
-void session.where;
-void pane;
+type _MissingWhere = Session["where"];
 // @ts-expect-error on_init is not a constructor option.
-void new Server({ on_init: () => undefined });
+new Server({ on_init: () => undefined });
 // The options these two replaced are gone, and asserting on a deleted type
 // name would satisfy `@ts-expect-error` with "cannot find name" rather than
 // with the rejection it claims to prove. This is the live one.
 // @ts-expect-error an observer is a function, not a sink object.
-void new Server({ onInvocation: { warn: () => undefined } });
+new Server({ onInvocation: { warn: () => undefined } });
 
 export type {
   _AllNominalModels,
@@ -572,7 +564,7 @@ export const snapshotFree: PlannedOperation<void> = {
   argv: ["kill-session"],
   needsSnapshot: false,
   // @ts-expect-error a snapshot-free resolver is handed none
-  resolve: (snapshot) => void snapshot.sessions,
+  resolve: (snapshot) => snapshot.sessions.count(),
 };
 export const snapshotFreeIgnoring: PlannedOperation<void> = {
   argv: ["kill-session"],
@@ -633,7 +625,7 @@ type _UnknownDelivery = Expect<Equal<UnknownSlot["delivery"], "indeterminate" | 
 // @ts-expect-error target order is retained as a readonly list.
 paneGroup.panes.push(cancelPane);
 // @ts-expect-error groups accept pane handles, not raw ids.
-void new PaneSet(["%0"]);
+new PaneSet(["%0"]);
 
 declare const locatedText: TextLocatorResult;
 export const locatedStart: number | undefined =
@@ -642,7 +634,7 @@ export const locatedStart: number | undefined =
 locatedText.observation.lines.push("later");
 if (locatedText.status !== "unique") {
   // @ts-expect-error only a unique result has a strict single match.
-  void locatedText.match.startUtf16;
+  type _AmbiguousStart = typeof locatedText.match.startUtf16;
 }
 
 declare const retainedTail: PaneTail;

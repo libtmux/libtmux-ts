@@ -33,10 +33,9 @@ export async function selectWindowIn(
   held?: Pick<Placement, "daemon" | "windowId">,
 ): Promise<void> {
   const scope = sessionId == null ? [] : ["-t", sessionId];
-  if (target === "last") return void (await runCommand(runtime, ["last-window", ...scope]));
-  if (target === "next") return void (await runCommand(runtime, ["next-window", ...scope]));
-  if (target === "previous") {
-    return void (await runCommand(runtime, ["previous-window", ...scope]));
+  if (target === "last" || target === "next" || target === "previous") {
+    await runCommand(runtime, [`${target}-window`, ...scope]);
+    return;
   }
   const qualified = sessionId == null ? target : `${sessionId}:${target}`;
   const select = ["select-window", "-t", qualified];

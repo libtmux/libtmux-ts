@@ -637,7 +637,9 @@ describeControl("Server.watch", () => {
       const server = serverFor(fixture);
       const events = server.watch();
       const drained = (async () => {
-        for await (const _event of events) void _event;
+        for await (const _event of events) {
+          // Drain until disposal ends the stream.
+        }
       })();
 
       // `await using` compiles to exactly this call; tests/types/watch.test.ts

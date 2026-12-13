@@ -66,7 +66,7 @@ describe("optional features on this tmux", () => {
     expect(await failure(() => server.connect())).toBeInstanceOf(VersionTooLowError);
     expect(
       await failure(async () => {
-        for await (const event of server.watch()) void event;
+        for await (const _event of server.watch()) break;
       }),
     ).toMatchObject({ criteriaName: "control mode", delivery: "not_started", since: "3.7" });
     expect(tmux(socket, env, "list-clients").out).toBe("");

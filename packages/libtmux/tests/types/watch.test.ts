@@ -30,12 +30,12 @@ declare const server: Server;
 
 export async function disposesOnScopeExit(): Promise<void> {
   await using events = server.watch();
-  for await (const event of events) void event;
+  for await (const _event of events) break;
 }
 
 export async function disposesWithOptions(): Promise<void> {
   await using events = server.watch({ bufferSize: 8, target: "work" });
-  void events.dropped;
+  type _Dropped = Expect<Equal<typeof events.dropped, number>>;
   await events.close();
 }
 
@@ -87,13 +87,9 @@ export async function narrowsOnKind(): Promise<string> {
       case "unknown":
         return `${event.name}${event.args.join("")}`;
     }
+    return event satisfies never;
   }
   return "";
-}
-
-/** Every member of the union is handled above, so the switch is exhaustive. */
-export function exhaustive(event: TmuxEvent): never | void {
-  void event;
 }
 
 declare const stream: TmuxEventStream;
@@ -106,9 +102,9 @@ export async function findNarrowsWithTypePredicate(): Promise<void> {
   type _FindNarrows = Expect<Equal<typeof event, TmuxOutputEvent | undefined>>;
 
   if (event !== undefined) {
-    void event.data;
+    type _Output = Expect<Equal<typeof event.data, string>>;
     // @ts-expect-error output events have no window id.
-    void event.windowId;
+    type _NoWindow = typeof event.windowId;
   }
 }
 
@@ -117,7 +113,6 @@ export async function findWithTruthyPredicate(): Promise<void> {
     candidate.kind === "output" ? "yes" : "";
   const event = await stream.find(matchesOutput);
   type _FindRemainsBroad = Expect<Equal<typeof event, TmuxEvent | undefined>>;
-  void event;
 }
 
 /**

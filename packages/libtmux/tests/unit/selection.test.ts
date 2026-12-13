@@ -392,7 +392,7 @@ describe("Selection collection contract", () => {
     );
     const requestCount = harness.sessions.transport.requests.length;
 
-    void [...selection];
+    expect([...selection]).toEqual([...harness.sessions.values]);
     void selection.at(-1);
     void selection.toArray();
     void selection.filter(() => true);

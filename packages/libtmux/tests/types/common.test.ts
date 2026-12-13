@@ -31,7 +31,7 @@ import {
   WindowDirection,
   WINDOW_DIRECTION_FLAG_MAP,
 } from "../../src/constants.js";
-import type { LibTmuxErrorCode, WaitTimeoutError } from "../../src/errors.js";
+import type { LibTmuxErrorCode, Query, WaitTimeoutError } from "../../src/errors.js";
 import { MultipleMatchesError, NoMatchError, QueryValidationError } from "../../src/errors.js";
 import * as exception from "../../src/exc.js";
 import {
@@ -63,30 +63,10 @@ import type {
 } from "../../src/types.js";
 import type { Equal, Expect } from "./assert.js";
 
-declare const options: CommandOptions;
 declare const result: CommandResult;
 declare const outcome: CommandOutcome;
-declare const ref: LogicalRef;
 declare const sessionRef: SessionRef;
-declare const windowRef: WindowRef;
-declare const paneRef: PaneRef;
-
-void options.signal;
-void options.stdin;
-void result.cmd;
-void result.stdout;
-void result.stderr;
-void result.exitCode;
-void outcome.delivery;
-void outcome.result;
-void outcome.status;
-void ref.connection;
-void ref.epoch;
-void ref.id;
-void ref.kind;
-void sessionRef.id;
-void windowRef.id;
-void paneRef.id;
+type _LogicalRef = Expect<Equal<LogicalRef, SessionRef | WindowRef | PaneRef>>;
 
 // @ts-expect-error Command results are readonly snapshots.
 result.exitCode = 1;
@@ -97,8 +77,7 @@ sessionRef.kind = "window";
 // @ts-expect-error Flag maps are readonly.
 RESIZE_ADJUSTMENT_DIRECTION_FLAG_MAP[ResizeAdjustmentDirection.Up] = "-D";
 // @ts-expect-error The sentinel is nominal rather than a plain object.
-const plainDefaultScope: DefaultOptionScope = {};
-void plainDefaultScope;
+const _plainDefaultScope: DefaultOptionScope = {};
 
 const exceptionCause = new Error("cause");
 const noMatch = new NoMatchError({
@@ -120,9 +99,9 @@ const invalidQuery = new QueryValidationError({
   message: "Invalid query",
 });
 
-void noMatch.query;
-void multipleMatches.count;
-void invalidQuery.code;
+type _MissingQuery = Expect<Equal<typeof noMatch.query, Query | undefined>>;
+type _MatchCount = Expect<Equal<typeof multipleMatches.count, number | undefined>>;
+type _InvalidCode = Expect<Equal<typeof invalidQuery.code, LibTmuxErrorCode>>;
 type _ExceptionNamespace = Expect<
   Equal<
     keyof typeof exception,
@@ -147,17 +126,12 @@ type _ExceptionNamespace = Expect<
     | "WaitTimeoutError"
   >
 >;
-void OptionScope.Server;
-void RootOptionScope.Server;
-void PaneDirection.Above;
-void ResizeAdjustmentDirection.Up;
-void WindowDirection.Before;
-void DEFAULT_OPTION_SCOPE;
-void RESIZE_ADJUSTMENT_DIRECTION_FLAG_MAP;
-void WINDOW_DIRECTION_FLAG_MAP;
-void PANE_DIRECTION_FLAG_MAP;
-void OPTION_SCOPE_FLAG_MAP;
-void HOOK_SCOPE_FLAG_MAP;
+type _ServerScope = Expect<Equal<typeof OptionScope.Server, "server">>;
+type _RootScope = Expect<Equal<typeof RootOptionScope, typeof OptionScope>>;
+type _Above = Expect<Equal<typeof PaneDirection.Above, "ABOVE">>;
+type _Up = Expect<Equal<typeof ResizeAdjustmentDirection.Up, "UP">>;
+type _Before = Expect<Equal<typeof WindowDirection.Before, "BEFORE">>;
+type _DefaultScope = Expect<Equal<typeof DEFAULT_OPTION_SCOPE, DefaultOptionScope>>;
 
 type _DeliveryStatus = Expect<
   Equal<DeliveryStatus, "not_started" | "written" | "replied" | "indeterminate">
@@ -308,10 +282,7 @@ export type {
 // three deep in places, and a literal on the parent makes the child's
 // declaration an illegal override.
 declare const waitTimeout: WaitTimeoutError;
-const matchesCode: boolean = waitTimeout.code === "WaitTimeoutError";
+const _matchesCode: boolean = waitTimeout.code === "WaitTimeoutError";
 // @ts-expect-error no error in this package is named this.
-const typoInCode: boolean = waitTimeout.code === "WaitTimeoutErrro";
-const anyCode: LibTmuxErrorCode = "TmuxCommandError";
-void matchesCode;
-void typoInCode;
-void anyCode;
+const _typoInCode: boolean = waitTimeout.code === "WaitTimeoutErrro";
+const _anyCode: LibTmuxErrorCode = "TmuxCommandError";

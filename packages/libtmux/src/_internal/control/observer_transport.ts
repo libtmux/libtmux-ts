@@ -207,8 +207,7 @@ async function withMaterializedStdin(
       ...command.slice(1, -1),
       location.inputPath,
     ]);
-    const { stdin: staged, ...withoutStdin } = request;
-    void staged;
+    const { stdin: _stdin, ...withoutStdin } = request;
     const guarded = boundRequest(
       Object.freeze({
         ...withoutStdin,
