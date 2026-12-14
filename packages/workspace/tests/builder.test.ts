@@ -172,6 +172,41 @@ describe("workspace builder", () => {
     expect(implicit.windows.map((window) => window.panes)).toEqual([[{}], [{}]]);
   });
 
+  test("defaults omitted, null, and bare window entries while still rejecting windows: []", () => {
+    const omitted = parseWorkspace({ session_name: "omitted" });
+    const nulled = parseWorkspace({ session_name: "nulled", windows: null });
+    const yaml = parseWorkspaceYaml("session_name: bare\nwindows:\n  -\n  - window_name: editor\n");
+
+    expect(omitted.windows).toEqual([{ panes: [{}] }]);
+    expect(nulled.windows).toEqual([{ panes: [{}] }]);
+    expect(yaml.windows).toEqual([{ panes: [{}] }, { panes: [{}], window_name: "editor" }]);
+    expect(() => parseWorkspace({ session_name: "empty", windows: [] })).toThrow();
+  });
+
+  test("applies and converges an implicit-window workspace against real tmux", async () => {
+    const directory = await makeTestDirectory("ltx-ws-implicit-");
+    markerDirectories.push(directory);
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const first = await applyWorkspace(server, {
+        session_name: "implicit-live",
+        start_directory: directory,
+      });
+      expect(first.windows.count()).toBe(1);
+      expect(first.panes.count()).toBe(1);
+      expect(first.panes.one().format.pane_current_path).toBe(directory);
+
+      const second = await applyWorkspace(server, {
+        session_name: "implicit-live",
+        start_directory: directory,
+        windows: null,
+      });
+      expect(second.id).toBe(first.id);
+      expect(second.windows.count()).toBe(1);
+      expect(second.panes.count()).toBe(1);
+    });
+  }, 40_000);
+
   test("gives each initial pane directory precedence over its parents", async () => {
     const root = await makeTestDirectory("ltx-workspace-cwd-");
     const workspaceDirectory = join(root, "workspace");

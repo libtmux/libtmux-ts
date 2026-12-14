@@ -100,21 +100,25 @@ Applying the same workspace to that server again reuses the session.
 A workspace is plain data in [tmuxp](https://tmuxp.git-pull.com/)'s shape, so
 the field names are the ones people already know. This package reads these:
 
-| Field                  | On                      | Effect                                          |
-| ---------------------- | ----------------------- | ----------------------------------------------- |
-| `session_name`         | workspace               | The session to build or converge                |
-| `start_directory`      | workspace, window, pane | Working directory, inherited downward           |
-| `options`              | workspace, window       | String, finite number, or boolean tmux values   |
-| `window_name`          | window                  | Renamed if it differs                           |
-| `layout`               | window                  | Applied once the pane count settles             |
-| `panes`                | window                  | A string is shorthand for `{ shell_command }`   |
-| `shell_command`        | pane                    | One command or a list, sent in order            |
-| `shell_command_before` | window                  | Run in every pane of the window, before its own |
-| `focus`                | window, pane            | Selected last, so the final one wins            |
+| Field                  | On                      | Effect                                                   |
+| ---------------------- | ----------------------- | -------------------------------------------------------- |
+| `session_name`         | workspace               | The session to build or converge                         |
+| `windows`              | workspace               | Windows to build; omitting or `null` gives one blank one |
+| `start_directory`      | workspace, window, pane | Working directory, inherited downward                    |
+| `options`              | workspace, window       | String, finite number, or boolean tmux values            |
+| `window_name`          | window                  | Renamed if it differs                                    |
+| `layout`               | window                  | Applied once the pane count settles                      |
+| `panes`                | window                  | A string is shorthand for `{ shell_command }`            |
+| `shell_command`        | pane                    | One command or a list, sent in order                     |
+| `shell_command_before` | window                  | Run in every pane of the window, before its own          |
+| `focus`                | window, pane            | Selected last, so the final one wins                     |
 
 - [`WorkspaceInput`][wsref-workspaceinput] is the type
   [`applyWorkspace`][wsref-applyworkspace] accepts.
   [`Workspace`][wsref-workspace] is the same data after validation.
+- Omitting `windows`, setting `windows: null`, or listing a bare `null` window
+  entry (YAML `-`) creates one blank window; explicit `windows: []` is
+  rejected.
 - `start_directory` resolves pane, then window, then workspace, as
   [`paneStartDirectory`][wsref-panestartdirectory] and
   [`windowStartDirectory`][wsref-windowstartdirectory] do.
