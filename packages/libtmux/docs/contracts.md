@@ -1208,25 +1208,31 @@ are the refused commands, the releases they affect, and what happens there:
 - Names containing `:` or `.`: exactly 3.7. tmux answers "invalid window name"
   and changes nothing.
 
-The regular suite checks the clipboard refusal on older daemons.
-`refresh-client -l` raises `VersionTooLowError` with `delivery: "not_started"`
-below tmux 3.6a. The [feature table](../README.md#features-above-the-floor)
-lists the error for each guarded operation.
+The regular integration suite exercises both halves of the clipboard contract
+with an attached `xterm-256color` client (`Bun.Terminal`) on Linux:
 
-On tmux 3.6a or newer, run the attached clipboard test from a checkout with
-Bun and the `xterm-256color` terminfo entry. It stays opt-in because it needs
-a pseudoterminal and a clipboard-capable terminal description.
+- Below tmux 3.6a, `refresh-client -l` raises `VersionTooLowError` with
+  `delivery: "not_started"` before dispatch, leaving both the server and the
+  attached client alive.
+- On tmux 3.6a or newer, the attached-client tests verify both a full OSC 52
+  query/reply round trip and early client disconnect before a reply. Node lanes
+  skip the attached-client cases because they use `Bun.Terminal`.
 
 ```console
-$ LIBTMUX_TEST_CLIPBOARD=1 bun test \
-    packages/libtmux/tests/integration/optional_features.test.ts \
-    -t 'an attached terminal'
+$ bun test packages/libtmux/tests/integration/optional_features.test.ts \
+    -t 'clipboard'
 ```
 
-The test attaches a client to a private server. Bun answers the terminal's
-OSC 52 query with a random string. The test checks the string in a tmux paste
-buffer, detaches the client and prints the Bun and tmux versions, terminal
-name and query count. It never reads the system clipboard.
+Measured with Bun 1.4.5 and `TERM=xterm-256color` against unguarded raw
+`tmux refresh-client -l` vs the library guard (`5` runs per configuration on
+Linux arm64):
+
+| tmux                         | Library guard (`refused` / `alive`) | Raw early disconnect (`server died`) | Raw OSC 52 reply (`buffer matched`) |
+| ---------------------------- | ----------------------------------- | ------------------------------------ | ----------------------------------- |
+| `3.3a`                       | `5/5` refused, `5/5` alive          | `5/5` died (`0/5` queries)           | `5/5` died immediately (`0/5`)      |
+| `3.4`                        | `5/5` refused, `5/5` alive          | `4/5` died (`5/5` queries)           | —                                   |
+| `3.5`, `3.6`                 | `5/5` refused, `5/5` alive each     | `5/5` died (`5/5` queries) each      | —                                   |
+| `3.6a`, `3.7`, `3.8`, `3.8a` | allowed                             | `0/5` died (`5/5` alive) each        | `5/5` matched (`0/5` died) each     |
 
 On exact tmux 3.7 the guard refuses a direct `break-pane` that has no `-n` and
 a direct `break-pane -n NAME` that has no `-P`. It accepts `break-pane -n NAME
