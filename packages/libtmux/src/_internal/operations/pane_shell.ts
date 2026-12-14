@@ -145,7 +145,7 @@ export async function runPaneShell(
         const shell = shellCommandSupport(status.command);
         if (shell.kind !== "supported") {
           throw new LibTmuxError(
-            `${pane.id} is running ${shell.name || "an unknown program"}. Run the command in a supported POSIX shell pane.`,
+            `${pane.id} is running ${shell.name || "an unknown program"}. Run the command in a supported shell pane.`,
           );
         }
         if (status.synchronize) {
@@ -153,7 +153,7 @@ export async function runPaneShell(
             `${pane.id} has synchronize-panes enabled. Disable it before running a framed command.`,
           );
         }
-        return pane;
+        return { dialect: shell.dialect, pane };
       },
       checkPane: async (signal) => {
         try {

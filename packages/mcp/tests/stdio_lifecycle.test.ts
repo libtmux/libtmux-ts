@@ -417,3 +417,62 @@ for (const runtime of ["bun", "node"] as const) {
     15_000,
   );
 }
+
+if (Bun.which("fish") !== null) {
+  testControl(
+    "run_shell_command runs and recovers via C-c in an interactive fish pane",
+    async () => {
+      await withServer(async (fixture) => {
+        const fish = Bun.which("fish") ?? "fish";
+        const server = serverFor(fixture);
+        await server.setGlobalOption("session", "default-shell", fish);
+        await server.setGlobalOption("session", "default-command", `exec ${fish} --no-config -i`);
+        await withProgram(
+          fixture,
+          "bun",
+          async ({ client }) => {
+            const created = await client.callTool({
+              name: "create_session",
+              arguments: { name: "fish-mcp" },
+            });
+            const { paneId } = structured<{ paneId: string }>(created);
+            const run = (command: string, timeoutMs: number) =>
+              client.callTool({
+                name: "run_shell_command",
+                arguments: { command, paneId, timeoutMs },
+              });
+            const ok = await run("set -l x fish-mcp; echo $x; exit 7", 4_000);
+            expect(ok.structuredContent, JSON.stringify(ok.content)).toMatchObject({
+              exitStatus: 7,
+              outcome: "completed",
+              output: "fish-mcp",
+              paneId,
+            });
+            const timed = await run("cat", 1_000);
+            expect(timed.structuredContent).toMatchObject({
+              outcome: "timed_out",
+              paneId,
+              stillRunning: true,
+            });
+            const sent = await client.callTool({
+              name: "send_keys",
+              arguments: { enter: false, keys: "C-c", paneId },
+            });
+            expect(sent.isError).not.toBe(true);
+            await delay(150);
+            const recovered = await run("printf '%s\\n' recovered", 3_000);
+            expect(recovered.structuredContent, JSON.stringify(recovered.content)).toMatchObject({
+              exitStatus: 0,
+              outcome: "completed",
+              output: "recovered",
+              paneId,
+            });
+          },
+          undefined,
+          null,
+        );
+      });
+    },
+    20_000,
+  );
+}

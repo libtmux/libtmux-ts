@@ -19,7 +19,7 @@ import {
   VersionTooLowError,
   type Pane,
 } from "libtmux";
-import { shellCommandSupport } from "libtmux/shell-command";
+import { shellCommandSupport, type ShellDialect } from "libtmux/shell-command";
 import { z } from "zod";
 import {
   isPaneInputConflict,
@@ -62,7 +62,7 @@ const INHERIT_TIMEOUT_MS = 10_000;
 const MAX_INPUT_BYTES = 1_048_576;
 
 /**
- * Run `command` in a pane's idle POSIX shell through the framing, holding the
+ * Run `command` in a pane's idle supported shell through the framing, holding the
  * pane's input for the run, or answer why it cannot be run there.
  */
 async function runInShell(
@@ -106,7 +106,7 @@ async function runInShell(
         if (isFailure(final) || final.signature !== initial.signature) {
           throw RUN_TRANSITION;
         }
-        return final.pane;
+        return { dialect: final.dialect, pane: final.pane };
       },
       initial.plan.observation.authority,
     );
@@ -292,6 +292,7 @@ function commandFollowups(policy: Policy, paneId: string, result: FramedResult):
 }
 
 interface RunPreflight {
+  readonly dialect: ShellDialect;
   readonly pane: Pane;
   readonly plan: PaneInputPlan;
   readonly signature: string;
@@ -310,13 +311,14 @@ function runPreflight(plan: PaneInputPlan, paneId: string): ReturnType<typeof fa
     });
   }
 
-  const { kind, name: running } = shellCommandSupport(pane.currentCommand);
-  if (kind !== "supported") {
+  const support = shellCommandSupport(pane.currentCommand);
+  const running = support.name;
+  if (support.kind !== "supported") {
     return fail({
       hint:
-        kind === "unsupported"
-          ? "Use send_keys, or run the command in a pane running sh, bash, dash, or zsh."
-          : "Use send_keys if input belongs to that program, or choose a pane at a supported POSIX shell prompt.",
+        support.kind === "unsupported"
+          ? "Use send_keys, or run the command in a pane running sh, bash, dash, zsh, or fish."
+          : "Use send_keys if input belongs to that program, or choose a pane at a supported shell prompt.",
       reason:
         running === ""
           ? `Pane ${paneId} has no trusted foreground shell state.`
@@ -325,6 +327,7 @@ function runPreflight(plan: PaneInputPlan, paneId: string): ReturnType<typeof fa
   }
 
   return {
+    dialect: support.dialect,
     pane,
     plan,
     signature: plan.signature,
@@ -738,7 +741,7 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
             "With fromPaneId, first read the variables that pane's idle shell exported, by " +
               "typing one env command into it, and run the program with them: true for " +
               'all, or a list of names, such as ["PATH", "VIRTUAL_ENV"], for only those. ' +
-              "The shell must be a POSIX one at its prompt, as run_shell_command requires. " +
+              "The shell must be a supported interactive one at its prompt, as run_shell_command requires. " +
               "argv[0] is then found on the shell's PATH, and one missing exits 127.",
           ),
         input: z

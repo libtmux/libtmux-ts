@@ -1,5 +1,9 @@
 import type { AbortLike, Pane } from "libtmux";
-import { runFramedShellCommand, type ShellCommandResult } from "libtmux/shell-command";
+import {
+  runFramedShellCommand,
+  type ShellCommandResult,
+  type ShellDialect,
+} from "libtmux/shell-command";
 import { sameInputAuthority, type InputAuthority, type ToolContext } from "./context.js";
 import { dispatchPaneKeys, paneProcessId } from "./pane_input.js";
 import { effectiveWaitMs } from "./policy.js";
@@ -197,7 +201,9 @@ export async function runFramedCommand(
   timeoutMs: number | undefined,
   signal?: AbortLike,
   suppressHistory = true,
-  beforeDispatch?: (signal: AbortLike) => Promise<Pane>,
+  beforeDispatch?: (
+    signal: AbortLike,
+  ) => Promise<Pane | { readonly dialect: ShellDialect; readonly pane: Pane }>,
   authority?: InputAuthority,
 ): Promise<FramedResult> {
   let dispatchedPane = pane;

@@ -27,12 +27,14 @@ field against the tool's `outputSchema` whether or not `isError` is set, so a
 failure with its own diagnostic shape is rejected as a protocol violation and
 the model never reads the reason. `fail()` returns text alone for this.
 
-**`run_shell_command` uses Core's POSIX shell framing.** The wrapper
-suspends Bash and zsh debug traps while setting up the markers. It removes the
-marker from the command's subshell before restoring traps and running the
-command. fish, csh, and PowerShell have different grammar, so the tool refuses
-them even with `force`. Code with the tmux socket's authority can inspect the
-pane.
+**`run_shell_command` uses Core's shell framing for POSIX shells and `fish`.**
+POSIX wrappers suspend Bash and zsh debug traps while setting up the markers
+and remove the marker from the command's subshell before restoring traps and
+running the command. `fish` wrappers serialize non-exported globals and
+interactive/`config.fish` functions into an isolated `fish --no-config` child
+wrapped in a non-interactive `fish` `SIGINT` handler. `csh`, `tcsh`, and
+PowerShell remain unsupported, so the tool refuses them even with `force`. Code
+with the tmux socket's authority can inspect the pane.
 
 Core stages the framed script in a tmux buffer, writes it with `save-buffer`
 into a fresh `mkdtemp` directory on the tmux server's host, and types only

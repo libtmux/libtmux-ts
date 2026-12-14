@@ -3808,12 +3808,14 @@ runCommand(
 ): Promise<ShellCommandResult>
 ```
 
-Run one framed command in this pane's existing POSIX shell.
+Run one framed command in this pane's existing interactive shell.
 
-The command inherits the shell's directory, variables and functions.
-It runs in a subshell, so changes leave the interactive shell where it was.
-An exit status requires the command's own frame. A shell's OSC 133
-completion is additional evidence while the observation is open.
+Supports POSIX shells (`sh`, `bash`, `dash`, `zsh`, `ksh`, `mksh`, `ash`)
+and `fish`. The command inherits the shell's directory, variables and
+functions. It runs isolated from the interactive shell, so changes leave the
+pane's shell where it was. An exit status requires the command's own frame.
+A shell's OSC 133 completion is additional evidence while the observation
+is open.
 
 Read `outcome` and `outputComplete` before using the bounded output.
 Another writer can change shell state or print between the markers.

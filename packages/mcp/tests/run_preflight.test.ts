@@ -140,7 +140,7 @@ function snapshot(
 const transitions = [
   ["mode entry", { inMode: 1 }, false, identity, authority],
   ["pane death", { dead: true }, false, identity, authority],
-  ["foreground shell", { currentCommand: "fish" }, false, identity, authority],
+  ["foreground shell", { currentCommand: "csh" }, false, identity, authority],
   ["supported shell identity", { currentCommand: "bash" }, false, identity, authority],
   ["pane disappearance", { absent: true }, false, identity, authority],
   ["configured cohort", { synchronized: true }, true, identity, authority],
@@ -464,4 +464,46 @@ test("a transient send reservation blocks a run across ToolContext instances", a
   expect(second.isError).toBe(true);
   expect(second.content[0]?.text).toContain("pane input");
   expect(sent).toEqual(["x"]);
+});
+
+test("run_shell_command accepts fish and refuses csh with updated shell hint", async () => {
+  const sent: string[] = [];
+  const tail = new PaneTail("%1");
+  const buffers = fakeBuffers();
+  const fishSnap = snapshot(sent, tail, { currentCommand: "fish" }, false, buffers);
+  const cshSnap = snapshot(sent, tail, { currentCommand: "csh" }, false, buffers);
+  const fishContext = {
+    hub: { closed: false, tail: async () => tail },
+    identity: async () => identity,
+    observeInput: async () => ({ authority, identity, snapshot: fishSnap }),
+    policy: resolvePolicy({}),
+    snapshot: async () => fishSnap,
+    tmux: buffers.tmux,
+  } as unknown as ToolContext;
+  const cshContext = {
+    hub: { closed: false, tail: async () => tail },
+    identity: async () => identity,
+    observeInput: async () => ({ authority, identity, snapshot: cshSnap }),
+    policy: resolvePolicy({}),
+    snapshot: async () => cshSnap,
+    tmux: buffers.tmux,
+  } as unknown as ToolContext;
+
+  const fishRun = collectInputHandlers(fishContext).get("run_shell_command");
+  const cshRun = collectInputHandlers(cshContext).get("run_shell_command");
+  if (fishRun === undefined || cshRun === undefined) {
+    throw new Error("run_shell_command was not registered");
+  }
+
+  const ok = await fishRun({ command: "true", paneId: "%1" }, {});
+  expect(ok.isError).toBeUndefined();
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toContain(".fish");
+
+  const refused = await cshRun({ command: "true", paneId: "%1" }, {});
+  expect(refused.isError).toBe(true);
+  const msg = refused.content[0]?.text ?? "";
+  expect(msg).toContain("csh");
+  expect(msg).toContain("fish");
+  expect(sent).toHaveLength(1);
 });

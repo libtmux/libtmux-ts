@@ -6,7 +6,7 @@ import {
 } from "../../libtmux/src/_internal/test/testkit.js";
 
 const REQUIRED_SHELLS = [
-  ["fish", "non-POSIX-shell refusal"],
+  ["fish", "fish shell command framing"],
   ["zsh", "Zsh trap-state preservation"],
 ] as const;
 const missingShells = REQUIRED_SHELLS.filter(([name]) => Bun.which(name) === null);

@@ -420,7 +420,7 @@ appear in what it typed or in the command's inherited shell state, and reports
 the real exit status.
 
 `run_shell_command` additionally requires a singular configured cohort and a
-supported POSIX foreground shell.
+supported foreground shell (POSIX shells or `fish`).
 
 It checks once before reservation and live tail setup, then takes one fresh
 check after setup immediately before the first and only wrapper dispatch.

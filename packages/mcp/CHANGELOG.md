@@ -47,6 +47,11 @@ are in the [root changelog](../../CHANGELOG.md).
 
 ## Unreleased
 
+- `run_shell_command` now supports interactive `fish` panes alongside POSIX
+  shells, staging `.fish` scripts cleanly, reporting `fish` in
+  unsupported-shell hints, and keeping `csh`, `tcsh`, and PowerShell
+  refused. (#605)
+
 ## 0.1.6 (2026-12-14)
 
 No entries for `@libtmux/mcp`.
