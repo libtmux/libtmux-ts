@@ -8,6 +8,7 @@ import {
   extractVersionLiterals,
 } from "./bun_version_pins/bun_version_pins.js";
 import { parseCiMatrix } from "./ci_matrix/ci_matrix.js";
+import { shellPrerequisiteFailures } from "./doc_lifecycle/doc_lifecycle.js";
 import {
   changelogFailures,
   readPackageChangelogs,
@@ -246,6 +247,7 @@ for (const file of files) {
   }
 
   if (isPublicReadme(file)) {
+    failures.push(...shellPrerequisiteFailures(file, markdown));
     for (const block of fencedBlocks(markdown)) {
       if (!installerInBlock.test(block.body)) continue;
       for (const [name, version] of packages) {
