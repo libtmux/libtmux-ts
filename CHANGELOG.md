@@ -50,11 +50,15 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
-`packages/libtmux/tests/integration/optional_features.test.ts` runs the
-attached `xterm-256color` clipboard refusal (`< 3.6a`), OSC 52 reply (`>= 3.6a`),
-and early-disconnect control tests by default under Bun, and [the contracts
-guide](packages/libtmux/docs/contracts.md#feature-guards) records the observed
-tmux `3.3a`–`3.8a` counts. (#604)
+- `packages/libtmux/tests/integration/optional_features.test.ts` runs the
+  attached `xterm-256color` clipboard refusal (`< 3.6a`), OSC 52 reply (`>= 3.6a`),
+  and early-disconnect control tests by default under Bun, and [the contracts
+  guide](packages/libtmux/docs/contracts.md#feature-guards) records the observed
+  tmux `3.3a`–`3.8a` counts. (#604)
+- `bun run docs:claims` now rejects `mktemp`, cleanup `trap`, `unset TMUX`,
+  and manual `tmux` server setup/teardown commands in public README shell
+  blocks via `scripts/doc_lifecycle`, and `examples/quickstart/showcase.test.ts`
+  exercises concurrent isolated runs. (#606)
 
 ## 0.1.6 (2026-12-14)
 
