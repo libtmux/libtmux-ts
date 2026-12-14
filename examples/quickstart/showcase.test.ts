@@ -37,6 +37,13 @@ test.each(examples)(
   30_000,
 );
 
+test("isolates concurrent private examples", async () => {
+  await Promise.all([
+    verifyExample("navigate.ts", "work / editor / 2 panes"),
+    verifyExample("create-window.ts", "created build"),
+  ]);
+}, 30_000);
+
 test.skipIf(!runsPrograms)(
   "run-to-exit.ts prints the completed program's output",
   () => verifyExample("../program/run-to-exit.ts", "program finished"),
