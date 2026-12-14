@@ -1,6 +1,6 @@
 {
   "name": "libtmux",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Typed control of tmux for Node.js, Bun, and TypeScript: immutable snapshots, declarative queries, and zero runtime dependencies.",
   "keywords": [
     "automation",

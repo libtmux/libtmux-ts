@@ -29,6 +29,7 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 <!-- toc -->
 
 - [Unreleased](#unreleased)
+- [0.1.7 (2026-12-14)](#017-2026-12-14)
 - [0.1.6 (2026-12-14)](#016-2026-12-14)
 - [0.1.5 (2026-12-13)](#015-2026-12-13)
 - [0.1.4 (2026-11-22)](#014-2026-11-22)
@@ -50,15 +51,36 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
-- `packages/libtmux/tests/integration/optional_features.test.ts` runs the
-  attached `xterm-256color` clipboard refusal (`< 3.6a`), OSC 52 reply (`>= 3.6a`),
-  and early-disconnect control tests by default under Bun, and [the contracts
-  guide](packages/libtmux/docs/contracts.md#feature-guards) records the observed
-  tmux `3.3a`–`3.8a` counts. (#604)
-- `bun run docs:claims` now rejects `mktemp`, cleanup `trap`, `unset TMUX`,
-  and manual `tmux` server setup/teardown commands in public README shell
-  blocks via `scripts/doc_lifecycle`, and `examples/quickstart/showcase.test.ts`
-  exercises concurrent isolated runs. (#606)
+## 0.1.7 (2026-12-14)
+
+Versions: `libtmux` 0.1.7, `@libtmux/mcp` 0.1.7, `@libtmux/workspace` 0.1.7 and
+`@libtmux/workspace-cli` 0.1.7.
+
+`0.1.7` adds interactive `fish` shell command framing in `libtmux` and
+`@libtmux/mcp`, aligns `@libtmux/workspace` with omitted/`null`/bare `-` window
+shorthands, enables attached-client clipboard tests by default, and enforces
+self-contained example lifecycles in documentation checks.
+
+- [`libtmux`](packages/libtmux/CHANGELOG.md#017-2026-12-14): supports
+  interactive `fish` panes in `Pane.runCommand` and `runFramedShellCommand`
+  (#605), and runs attached `xterm-256color` clipboard tests by default under
+  Bun (#604).
+- [`@libtmux/mcp`](packages/mcp/CHANGELOG.md#017-2026-12-14): supports
+  interactive `fish` panes in `run_shell_command` and `inheritShell`. (#605)
+- [`@libtmux/workspace`](packages/workspace/CHANGELOG.md#017-2026-12-14):
+  defaults omitted or `null` `windows` and bare `null` window entries to one
+  blank window while rejecting explicit `windows: []`. (#607)
+- [`@libtmux/workspace-cli`](packages/workspace-cli/CHANGELOG.md#017-2026-12-14):
+  no package-specific changes.
+- Tooling & docs: `bun run docs:claims` rejects shell setup/teardown
+  prerequisites (`mktemp`, cleanup `trap`, `unset TMUX`, manual `tmux`
+  lifecycle commands) in public README shell blocks via `scripts/doc_lifecycle`,
+  and `examples/quickstart/showcase.test.ts` verifies concurrent isolated runs.
+  (#606)
+- `packages/libtmux/tests/integration/optional_features.test.ts` runs attached
+  `xterm-256color` clipboard refusal (`< 3.6a`), OSC 52 reply (`>= 3.6a`), and
+  early-disconnect control tests under Bun, with counts (`3.3a`–`3.8a`) in
+  [contracts guide](packages/libtmux/docs/contracts.md#refused-commands). (#604)
 
 ## 0.1.6 (2026-12-14)
 

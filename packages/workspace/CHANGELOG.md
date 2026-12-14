@@ -17,6 +17,7 @@ are in the [root changelog](../../CHANGELOG.md).
 <!-- toc -->
 
 - [Unreleased](#unreleased)
+- [0.1.7 (2026-12-14)](#017-2026-12-14)
 - [0.1.6 (2026-12-14)](#016-2026-12-14)
 - [0.1.5 (2026-12-13)](#015-2026-12-13)
 - [0.1.4 (2026-11-22)](#014-2026-11-22)
@@ -46,6 +47,8 @@ are in the [root changelog](../../CHANGELOG.md).
 <!-- /toc -->
 
 ## Unreleased
+
+## 0.1.7 (2026-12-14)
 
 - `parseWorkspace`, `parseWorkspaceYaml`, and `applyWorkspace` now default
   omitted or `null` `windows` and bare `null` window entries (YAML `-`) to one

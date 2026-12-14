@@ -21,6 +21,7 @@ Entries of that kind from before it existed are listed below.
 <!-- toc -->
 
 - [Unreleased](#unreleased)
+- [0.1.7 (2026-12-14)](#017-2026-12-14)
 - [0.1.6 (2026-12-14)](#016-2026-12-14)
 - [0.1.5 (2026-12-13)](#015-2026-12-13)
 - [0.1.4 (2026-11-22)](#014-2026-11-22)
@@ -51,6 +52,13 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+## 0.1.7 (2026-12-14)
+
+`libtmux` 0.1.7 adds interactive `fish` pane support to `Pane.runCommand` and
+`runFramedShellCommand` and enables attached-client clipboard integration checks
+under Bun, alongside coordinated `@libtmux/mcp` 0.1.7, `@libtmux/workspace`
+0.1.7, and `@libtmux/workspace-cli` 0.1.7 releases.
+
 - `Pane.runCommand` and `runFramedShellCommand` now support interactive `fish`
   panes alongside POSIX shells (`sh`, `bash`, `dash`, `zsh`, `ksh`, `mksh`,
   `ash`). The pure-`fish` wrapper carries non-read-only, non-exported globals
@@ -58,6 +66,11 @@ Entries of that kind from before it existed are listed below.
   child `fish --no-config` process guarded by `--on-signal INT` while keeping
   directory, variable, and function changes isolated from the parent shell;
   `csh`, `tcsh`, and PowerShell remain refused. (#605)
+- `packages/libtmux/tests/integration/optional_features.test.ts` runs attached
+  `xterm-256color` clipboard refusal (`< 3.6a`), OSC 52 reply (`>= 3.6a`), and
+  early-disconnect control tests by default under Bun, and [the contracts
+  guide](docs/contracts.md#refused-commands) records the observed tmux
+  `3.3a`–`3.8a` counts. (#604)
 
 ## 0.1.6 (2026-12-14)
 
