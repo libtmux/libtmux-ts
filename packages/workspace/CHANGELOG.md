@@ -47,6 +47,11 @@ are in the [root changelog](../../CHANGELOG.md).
 
 ## Unreleased
 
+- `parseWorkspace`, `parseWorkspaceYaml`, and `applyWorkspace` now default
+  omitted or `null` `windows` and bare `null` window entries (YAML `-`) to one
+  blank window with an implicit pane, while continuing to reject explicit
+  `windows: []`. (#607)
+
 ## 0.1.6 (2026-12-14)
 
 No entries for `@libtmux/workspace`.

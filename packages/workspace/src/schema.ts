@@ -52,6 +52,10 @@ export const windowSchema = z.strictObject({
   window_name: z.string().refine(isTmuxName, { message: NAME_MESSAGE }).optional(),
 });
 
+const windowEntrySchema = z
+  .union([z.null(), windowSchema])
+  .transform((entry) => entry ?? { panes: [{}] });
+
 /**
  * A tmuxp-shaped workspace description.
  *
@@ -64,8 +68,11 @@ export const workspaceSchema = z.strictObject({
   options: workspaceOptionsSchema.optional(),
   session_name: z.string().refine(isTmuxName, { message: NAME_MESSAGE }),
   start_directory: z.string().optional(),
-  // A session always has at least one window, so a workspace with none does not
-  // describe a reachable state: applying it would create a session and then try
-  // to prune its windows to zero.
-  windows: z.array(windowSchema).min(1),
+  // A session always has at least one window, so explicit `windows: []` does
+  // not describe a reachable state; omitted or `null` windows (and bare `null`
+  // entries from YAML `-`) default to one blank window with an implicit pane.
+  windows: z
+    .union([z.array(windowEntrySchema).min(1), z.null()])
+    .optional()
+    .transform((windows) => windows ?? [{ panes: [{}] }]),
 });

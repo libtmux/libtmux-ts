@@ -47,7 +47,7 @@ export type WorkspaceInput = {
   options?: Record<string, WorkspaceOptionValue> | undefined;
   session_name: string;
   start_directory?: string | undefined;
-  windows: WorkspaceWindowInput[];
+  windows?: (WorkspaceWindowInput | null)[] | null | undefined;
 };
 
 /** Validate a parsed workspace, rejecting anything the schema does not allow. */
