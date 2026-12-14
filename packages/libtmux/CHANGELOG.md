@@ -21,6 +21,7 @@ Entries of that kind from before it existed are listed below.
 <!-- toc -->
 
 - [Unreleased](#unreleased)
+- [0.1.6 (2026-12-14)](#016-2026-12-14)
 - [0.1.5 (2026-12-13)](#015-2026-12-13)
 - [0.1.4 (2026-11-22)](#014-2026-11-22)
 - [0.1.3 (2026-11-22)](#013-2026-11-22)
@@ -50,12 +51,27 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
-The guide shows how to count panes and clients on a private server and
-check whether tmux reports a pane's output generation. (#555)
+## 0.1.6 (2026-12-14)
 
-- `findOrCreatePane` checks up to 64 panes per tmux invocation on tmux 3.8
-  and later for option names up to 128 bytes. Longer names and older releases
-  keep one read per pane. (#514)
+`libtmux` 0.1.6 batches `findOrCreatePane` pane-option reads on tmux 3.8+,
+expands client and option guides with AST-checked runnable examples, and adds
+screen/byte verification alongside coordinated `@libtmux/mcp` 0.1.6,
+`@libtmux/workspace` 0.1.6, and `@libtmux/workspace-cli` 0.1.6 releases.
+
+- `findOrCreatePane` checks up to 64 panes per tmux invocation on tmux 3.8 and
+  later for option names up to 128 bytes (2 invocations instead of 7 on
+  6 panes); longer option names and older releases keep one read per pane.
+  (#514)
+- The [contracts guide](docs/contracts.md#handles-and-options) and library guide
+  add runnable TypeScript examples for counting panes and clients on a private
+  server, checking whether tmux reports a pane's output generation, and reading
+  inherited tmux options. (#526, #555)
+- Pane I/O integration tests verify native `pipe-pane` bytes alongside control
+  captures when distinct exit statuses (such as `0` and `7`) leave identical
+  screens. (#515)
+- Aligns workspace `@types/node` (`22.20.7`), `oxlint` (`1.97.0`),
+  `oxlint-tsgolint` (`Server.watch()` exhaustiveness), and
+  `@libtmux/workspace-cli` pane readiness skips. (#469, #473, #475, #509)
 
 ## 0.1.5 (2026-12-13)
 

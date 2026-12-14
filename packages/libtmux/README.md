@@ -2839,7 +2839,7 @@ An MCP client launches it from this configuration:
   "mcpServers": {
     "tmux": {
       "command": "npx",
-      "args": ["-y", "@libtmux/mcp@0.1.5"],
+      "args": ["-y", "@libtmux/mcp@0.1.6"],
       "env": { "LIBTMUX_SOCKET": "agent" }
     }
   }
@@ -2905,7 +2905,7 @@ Choose a socket name you control. If `workspace-cli-demo` already names a
 server, `load` uses it.
 
 ```console
-$ npx -y @libtmux/workspace-cli@0.1.5 load ./workspace.yaml \
+$ npx -y @libtmux/workspace-cli@0.1.6 load ./workspace.yaml \
     -L workspace-cli-demo \
     -d
 ```

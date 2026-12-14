@@ -29,6 +29,7 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 <!-- toc -->
 
 - [Unreleased](#unreleased)
+- [0.1.6 (2026-12-14)](#016-2026-12-14)
 - [0.1.5 (2026-12-13)](#015-2026-12-13)
 - [0.1.4 (2026-11-22)](#014-2026-11-22)
 - [0.1.3 (2026-11-22)](#013-2026-11-22)
@@ -49,6 +50,30 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+## 0.1.6 (2026-12-14)
+
+Versions: `libtmux` 0.1.6, `@libtmux/mcp` 0.1.6, `@libtmux/workspace` 0.1.6 and
+`@libtmux/workspace-cli` 0.1.6.
+
+`0.1.6` batches `findOrCreatePane` identity reads on tmux 3.8+ (reducing 6-pane
+lookups from 7 invocations to 2), skips unnecessary readiness waits on blank or
+custom-shell panes in `@libtmux/workspace-cli`, expands contracts and guide
+examples across `libtmux`, and hardens MCP example error reporting, test
+cleanup diagnostics, and stream/screen verification.
+
+- [`libtmux`](packages/libtmux/CHANGELOG.md#016-2026-12-14): batches
+  `findOrCreatePane` up to 64 panes per invocation on tmux 3.8+ (`<= 128`-byte
+  option names) and adds runnable client, pane-generation, and inherited-option
+  guide examples.
+- [`@libtmux/mcp`](packages/mcp/CHANGELOG.md#016-2026-12-14): no
+  package-specific changes (`examples/mcp-agent` preserves tool errors cleanly).
+- [`@libtmux/workspace`](packages/workspace/CHANGELOG.md#016-2026-12-14): no
+  package-specific changes.
+- [`@libtmux/workspace-cli`](packages/workspace-cli/CHANGELOG.md#016-2026-12-14):
+  skips pane readiness waits on blank, `shell`, and `window_shell` panes.
+
+### Development
+
 Contributor installs use oxlint 1.97.0 to check the library and workspace
 for unsafe declaration merges. (#509)
 
@@ -60,13 +85,10 @@ package check catches a conflicting version in the root override. (#469)
 
 `examples/mcp-agent` reports the tool name and the server’s explanation
 when a call fails. A command with a nonzero exit status still returns
-its output and status. (#495)
+its output and status, and the tournament test remains standalone. (#495)
 
 The MCP test for shared control clients now checks shutdown when the
 reader receives its reply, even if the sender is still waiting. (#491)
-
-The MCP polling test now detects a match on echoed input when a pane writes
-its reply on the same line. (#485)
 
 The MCP polling test now detects a match on echoed input when a pane writes
 its reply on the same line. (#485)
@@ -83,9 +105,9 @@ Program lease tests release the caller even if a pane disappears during a
 check. The Node tests start the caller on Node with the built library.
 (#528)
 
-- `Pane.capture` can show the same screen for two jobs with different output
-  and exit statuses. The pane I/O tests compare both jobs against native tmux
-  on tmux 3.8 and later. (#515)
+`Pane.capture` can show the same screen for two jobs with different output
+and exit statuses. The pane I/O tests compare both jobs against native tmux
+on tmux 3.8 and later. (#515)
 
 The workspace CLI tests check the original child process after cancellation
 or exit. On Linux they recognise a child that exits during the check. (#461)
