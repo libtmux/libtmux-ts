@@ -51,6 +51,14 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+- `Pane.runCommand` and `runFramedShellCommand` now support interactive `fish`
+  panes alongside POSIX shells (`sh`, `bash`, `dash`, `zsh`, `ksh`, `mksh`,
+  `ash`). The pure-`fish` wrapper carries non-read-only, non-exported globals
+  and interactive/`config.fish` functions up to 16,384 characters into a
+  child `fish --no-config` process guarded by `--on-signal INT` while keeping
+  directory, variable, and function changes isolated from the parent shell;
+  `csh`, `tcsh`, and PowerShell remain refused. (#605)
+
 ## 0.1.6 (2026-12-14)
 
 `libtmux` 0.1.6 batches `findOrCreatePane` pane-option reads on tmux 3.8+,
