@@ -1426,7 +1426,7 @@ await service.kill();
 
 ### [`Pane.runCommand`](docs/api.md#paneruncommand): use the pane's shell
 
-Run inside a POSIX shell when the command needs that shell's directory,
+Run inside an existing POSIX or `fish` shell when the command needs that shell's directory,
 variables, or functions. Use [`Server.run`][ref-server-run] for an owned pane.
 `Pane.runCommand` requires tmux 3.3a or newer.
 

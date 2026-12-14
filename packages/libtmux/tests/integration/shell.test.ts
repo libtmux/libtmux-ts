@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   prepareRunRoot,
@@ -10,7 +11,12 @@ import {
   makeTestDirectory,
 } from "../../src/_internal/test/testkit.js";
 import { safeInteger } from "../../src/common.js";
-import { TmuxCommandError, TmuxTransportError, VersionTooLowError } from "../../src/errors.js";
+import {
+  LibTmuxError,
+  TmuxCommandError,
+  TmuxTransportError,
+  VersionTooLowError,
+} from "../../src/errors.js";
 import { Server } from "../../src/server.js";
 import { Session } from "../../src/session.js";
 import {
@@ -57,6 +63,8 @@ async function withServer(body: (fixture: TestServer) => Promise<void>): Promise
 const testCaptured = tmuxAtLeast("3.5") ? test : test.skip;
 const testNativeWait = tmuxAtLeast("3.8") ? test : test.skip;
 const testStaging = tmuxAtLeast("3.4") ? test : test.skip;
+const hasFish = spawnSync("sh", ["-c", "command -v fish"], { stdio: "ignore" }).status === 0;
+const testFish = hasFish ? test : test.skip;
 
 function recordStaging(
   server: Server,
@@ -679,4 +687,145 @@ describe("shell execution and pane movement", () => {
     },
     40_000,
   );
+
+  testFish(
+    "runs framed commands in an interactive fish pane with isolation and history suppression",
+    async () => {
+      await withServer(async (fixture) => {
+        const home = await makeTestDirectory("ltx-fish-home-");
+        try {
+          await mkdir(join(home, "cfg/fish"), { recursive: true });
+          await writeFile(
+            join(home, "cfg/fish/config.fish"),
+            "function ltx_cfg_fn; echo CFG:$argv; end\n",
+          );
+          const server = serverFor(fixture);
+          const session = await server.newSession({
+            environment: {
+              HOME: home,
+              XDG_CONFIG_HOME: join(home, "cfg"),
+              XDG_DATA_HOME: join(home, "data"),
+            },
+            name: "fish-shell",
+            shellCommand: "exec fish -i",
+          });
+          const pane = session.panes.one();
+          await pane.waitForText(">", { timeoutMs: 4_000 }).catch(() => undefined);
+          await pane.sendKeys(
+            "set -g LTX_V kept; set -g EMPTY_LIST; set -g BIG_VAR (string repeat -n 120000 Z); " +
+              "echo IN_HIST_MARKER; printf 'FISH_READY\\n'",
+          );
+          await pane.waitForText(/^FISH_READY$/u, { timeoutMs: 4_000 });
+
+          const inherited = await pane.runCommand(
+            'printf "%s|%d|%d\\n" "$LTX_V" (count $EMPTY_LIST) (count $argv); ltx_cfg_fn ok; set -g LTX_V changed; cd /tmp; exit 7',
+            { timeoutMs: 5_000 },
+          );
+          expect(inherited).toMatchObject({ exitStatus: 7, outcome: "completed" });
+          expect(inherited.output).toContain("kept|0|0");
+          expect(inherited.output).toContain("CFG:ok");
+
+          const parent = await pane.runCommand('printf "%s|%s" "$LTX_V" "$PWD"', {
+            timeoutMs: 5_000,
+          });
+          expect(parent.exitStatus).toBe(0);
+          expect(parent.output).toStartWith("kept|");
+          expect(parent.output).not.toEndWith("|/tmp");
+
+          // Default suppressHistory skips fish_history; explicit suppressHistory: false records it.
+          await pane.runCommand("echo SECRET_FISH", { timeoutMs: 3_000 });
+          await pane.sendKeys("history --save; printf 'H1\\n'", { enter: true, literal: true });
+          await pane.waitForText(/^H1$/u, { timeoutMs: 2_000 });
+          const histSuppressed = await readFile(join(home, "data/fish/fish_history"), "utf8");
+          expect(histSuppressed).toContain("IN_HIST_MARKER");
+          expect(histSuppressed).not.toContain("__ltx_");
+
+          await pane.runCommand("echo VISIBLE_FISH", {
+            suppressHistory: false,
+            timeoutMs: 3_000,
+          });
+          await pane.sendKeys("history --save; printf 'H2\\n'", { enter: true, literal: true });
+          await pane.waitForText(/^H2$/u, { timeoutMs: 2_000 });
+          const histRecorded = await readFile(join(home, "data/fish/fish_history"), "utf8");
+          expect(histRecorded.length).toBeGreaterThan(histSuppressed.length);
+          expect(histRecorded).toContain("begin; set -l __ltx_");
+
+          // Timeout + C-c + prompt recovery keeps currentCommand as fish, not sh.
+          const timedOut = await pane.runCommand("sleep 5", { timeoutMs: 800 });
+          expect(timedOut.outcome).toBe("timed_out");
+          await pane.sendKeys("C-c", { enter: false, literal: false });
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          const recovered = await pane.runCommand("echo RECOVERED", { timeoutMs: 5_000 });
+          expect(recovered).toMatchObject({ exitStatus: 0, outcome: "completed" });
+          expect(recovered.output).toContain("RECOVERED");
+        } finally {
+          await rm(home, { force: true, recursive: true });
+        }
+      });
+    },
+    30_000,
+  );
+
+  if (tmuxAtLeast("3.4") && hasFish) {
+    test("falls back to inline fish framing when a staged script is unreadable", async () => {
+      await withServer(async (fixture) => {
+        const server = serverFor(fixture);
+        const session = await server.newSession({ shellCommand: "exec fish --no-config -i" });
+        const pane = (await server.snapshot()).panes.one({ id: session.panes.one().id });
+        await pane.waitForText(">", { timeoutMs: 4_000 }).catch(() => undefined);
+        const paths: string[] = [];
+        let dispatches = 0;
+        const result = await runFramedShellCommand(
+          pane,
+          "printf 'fish inline frame'; exit 27",
+          { timeoutMs: 5_000 },
+          {
+            buffers: recordStaging(server, paths),
+            checkPane: async (signal) =>
+              (await server.snapshot({ signal })).panes.exists({ id: pane.id }) ? "alive" : "gone",
+            async dispatch(target, line, options) {
+              dispatches += 1;
+              if (dispatches === 1) {
+                const [path] = paths;
+                if (path === undefined) throw new Error("fish frame was not staged");
+                await rm(path);
+              }
+              await target.sendKeys(line, { ...options, literal: true });
+            },
+            openTranscript: async () => undefined,
+            settlementProbeTimeoutMs: 2_000,
+          },
+        );
+        try {
+          expect(result).toMatchObject({
+            exitStatus: 27,
+            outcome: "completed",
+            output: "fish inline frame",
+          });
+          expect(dispatches).toBe(2);
+          const [path] = paths;
+          if (path === undefined) throw new Error("fish frame was not staged");
+          expect(existsSync(dirname(path))).toBe(false);
+        } finally {
+          await session.kill();
+          await result.settled;
+        }
+      });
+    }, 30_000);
+  }
+
+  test("refuses non-shell programs in Pane.runCommand", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const session = await server.newSession({
+        shellCommand: "exec sleep 30",
+      });
+      const pane = session.panes.one();
+      const thrown = await pane
+        .runCommand("echo should-not-run", { timeoutMs: 2_000 })
+        .then(() => undefined)
+        .catch((error: unknown) => error);
+      expect(thrown).toBeInstanceOf(LibTmuxError);
+    });
+  }, 20_000);
 });

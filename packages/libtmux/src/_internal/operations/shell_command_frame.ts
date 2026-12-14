@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { shellQuote } from "./shell_quote.js";
+import type { ShellDialect } from "../../shell-command.js";
+import { fishQuote, shellQuote } from "./shell_quote.js";
 
 const INHERITED_TRAP_LIMIT = 64 * 1024;
+const INHERITED_FISH_STATE_CHAR_LIMIT = 16 * 1024;
 
 function captureInheritedTraps(scope: string, traps: string, status: string): string {
   const stem = `_t${scope.slice(-10)}`;
@@ -30,12 +32,97 @@ function captureInheritedTraps(scope: string, traps: string, status: string): st
   );
 }
 
+function octalBytes(value: string): string {
+  return [...Buffer.from(value, "utf8")]
+    .map((byte) => `\\0${byte.toString(8).padStart(3, "0")}`)
+    .join("");
+}
+
+function fishFrame(command: string, id: string, suppressHistory: boolean): string {
+  const prefix = suppressHistory ? " " : "";
+  const scope = `__ltx_${randomId()}`;
+  const normalized = command.replace(/\r\n?/gu, "\n");
+  if (normalized.includes("\0")) throw new TypeError("command must not contain NUL bytes");
+  const encoded = octalBytes(normalized);
+  const encodedMarker = octalBytes(id);
+  // Interactive fish aborts any trailing line statements when SIGINT arrives, so
+  // a non-interactive outer fish with `--on-signal INT` keeps the wrapper alive
+  // without switching `pane_current_command` away from `fish`.
+  // Inner `${scope}_*` locals clear `$argv` before `eval` runs user commands.
+  const innerRunner = fishQuote(
+    `set -l ${scope}_s $argv[1]; set -l ${scope}_c $argv[2]; set argv; eval $${scope}_s; set -e ${scope}_s; eval $${scope}_c`,
+  );
+  const outerRunner = fishQuote(
+    "function __ltx_i --on-signal INT; end; " +
+      'command printf "%s\\n" "$argv[2]_S"; ' +
+      `command $argv[1] --no-config -c ${innerRunner} "$argv[3]" "$argv[4]"; ` +
+      "set -l __ltx_r $status; " +
+      'command printf "%s %s %s\\n" "$argv[2]_E" $__ltx_r "$argv[2]_D"',
+  );
+  const appendEntry =
+    `set -l __ltx_el (string length -- $__ltx_e); ` +
+    `set -l __ltx_nl (builtin math $__ltx_sl + $__ltx_el); ` +
+    `if test $__ltx_nl -le ${INHERITED_FISH_STATE_CHAR_LIMIT}; ` +
+    `set __ltx_st "$__ltx_st$__ltx_e"; set __ltx_sl $__ltx_nl; ` +
+    `end; `;
+  return (
+    `${prefix}begin; ` +
+    `set -l ${scope}_s ''; ` +
+    `set -l __ltx_b (builtin status fish-path); ` +
+    `set -l __ltx_p (begin; set -l IFS; command printf '%bX' '${encoded}' | string collect; end); ` +
+    `set -l __ltx_p (begin; set -l IFS; string sub -e -1 -- $__ltx_p; end); ` +
+    `set -l __ltx_m (command printf '%b' '${encodedMarker}'); ` +
+    `set -l __ltx_st ""; ` +
+    `set -l __ltx_sl 0; ` +
+    `for __ltx_v in (set -g --names); ` +
+    `if not set -qx -- $__ltx_v; ` +
+    `switch $__ltx_v; ` +
+    `case argv history pipestatus status CMD_DURATION COLUMNS LINES EUID IFS _ "fish_*" "__*" "___*" version umask hostname; ` +
+    `case "*"; ` +
+    `set -l __ltx_sh (begin; set -lx LC_ALL C; set --show -- $__ltx_v | string collect; end); ` +
+    `if not string match -q "*read-only*" -- $__ltx_sh; ` +
+    `set -l __ltx_e ""; ` +
+    `if test (count $$__ltx_v) -gt 0; ` +
+    `set -l __ltx_vl (string escape -- $$__ltx_v | string join " "); ` +
+    `set __ltx_e "set -g $__ltx_v $__ltx_vl"\\n; ` +
+    `else; ` +
+    `set __ltx_e "set -g $__ltx_v"\\n; ` +
+    `end; ` +
+    appendEntry +
+    `end; ` +
+    `end; ` +
+    `end; ` +
+    `end; ` +
+    `for __ltx_f in (builtin functions -n); ` +
+    `switch $__ltx_f; ` +
+    `case "__ltx_*"; ` +
+    `case "*"; ` +
+    `set -l __ltx_sr (builtin functions -D -- $__ltx_f); ` +
+    `if test "$__ltx_sr" = "stdin" -o "$__ltx_sr" = "-"; or begin; test -n "$__fish_config_dir"; and string match -q -- "$__fish_config_dir/*" "$__ltx_sr"; end; ` +
+    `set -l __ltx_fd (begin; set -l IFS; builtin functions -- $__ltx_f | string collect; end); ` +
+    `set -l __ltx_e "$__ltx_fd"\\n; ` +
+    appendEntry +
+    `end; ` +
+    `end; ` +
+    `end; ` +
+    `set __ltx_st "$__ltx_st"true; ` +
+    `command $__ltx_b --no-config -c ${outerRunner} $__ltx_b $__ltx_m $__ltx_st $__ltx_p; ` +
+    `end`
+  );
+}
+
 /**
  * Build one shell input line whose optional leading space suppresses history.
  * The wrapper keeps its marker out of the command's inherited environment.
  */
-export function frame(command: string, id: string, suppressHistory: boolean): string {
+export function frame(
+  command: string,
+  id: string,
+  suppressHistory: boolean,
+  dialect: ShellDialect = "posix",
+): string {
   if (!/^ltx[0-9a-f]{10}$/u.test(id)) throw new TypeError("invalid command frame id");
+  if (dialect === "fish") return fishFrame(command, id, suppressHistory);
   const prefix = suppressHistory ? " " : "";
   const scope = `__ltx_${randomId()}`;
   const marker = `${scope}_marker`;
@@ -45,12 +132,8 @@ export function frame(command: string, id: string, suppressHistory: boolean): st
   const trapStatus = `${scope}_trap_status`;
   const normalized = command.replace(/\r\n?/gu, "\n");
   if (normalized.includes("\0")) throw new TypeError("command must not contain NUL bytes");
-  const encoded = [...Buffer.from(normalized, "utf8")]
-    .map((byte) => `\\0${byte.toString(8).padStart(3, "0")}`)
-    .join("");
-  const encodedMarker = [...Buffer.from(id, "utf8")]
-    .map((byte) => `\\0${byte.toString(8).padStart(3, "0")}`)
-    .join("");
+  const encoded = octalBytes(normalized);
+  const encodedMarker = octalBytes(id);
   return (
     `${prefix}( ${options}=$-; set +x; set +e; ` +
     captureInheritedTraps(scope, traps, trapStatus) +
@@ -74,13 +157,15 @@ export function frame(command: string, id: string, suppressHistory: boolean): st
 /** A framing marker: `<id>_S` or `<id>_E`, as the shell prints it. */
 const MARKER = /\b(ltx[0-9a-f]+)_([SE])\b/u;
 /** A staged dispatch echoes the path to its private script. */
-const FRAMING_ECHO = /(?:^|\s)\. '[^']*\/ltx[0-9a-f]+\.sh'/u;
+const FRAMING_ECHO = /(?:^|\s)(?:\.|-r|source) '[^']*\/ltx[0-9a-f]+\.(?:sh|fish)'/u;
 
 /** An inline dispatch echoes its independent shell scope before the payload. */
-const INLINE_ECHO = /(?:^|\s)\( (__ltx_[0-9a-f]{10})_options=\$-; set \+x; set \+e; /u;
+const INLINE_ECHO =
+  /(?:^|\s)(?:\( (__ltx_[0-9a-f]{10})_options=\$-; set \+x; set \+e; |begin; set -l (__ltx_[0-9a-f]{10})_s ''; )/u;
 
 export function inlineFrameScope(line: string): string | undefined {
-  return INLINE_ECHO.exec(line)?.[1];
+  const match = INLINE_ECHO.exec(line);
+  return match?.[1] ?? match?.[2];
 }
 
 /**
@@ -104,8 +189,16 @@ export function inlineFrameScope(line: string): string | undefined {
  * appear in the stream the moment the line was typed and read as a failure on
  * every successful run.
  */
-export function sourcingDispatch(path: string, id: string): string {
+export function sourcingDispatch(
+  path: string,
+  id: string,
+  dialect: ShellDialect = "posix",
+): string {
   if (!/^ltx[0-9a-f]{10}$/u.test(id)) throw new TypeError("invalid command frame id");
+  if (dialect === "fish") {
+    const quoted = fishQuote(path);
+    return `if test -r ${quoted}; source ${quoted}; else; command printf '%s_N\\n' '${id}'; end`;
+  }
   const quoted = shellQuote(path);
   return `if [ -r ${quoted} ]; then . ${quoted}; else command printf '%s_N\\n' '${id}'; fi`;
 }

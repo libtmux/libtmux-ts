@@ -5,14 +5,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   frame,
+  inlineFrameScope,
   parseFramedOutput,
   randomId,
   sawSourcingFailure,
   sourcingDispatch,
   withoutForeignFraming,
 } from "../../src/_internal/operations/shell_command_frame.js";
+import { fishQuote } from "../../src/_internal/operations/shell_quote.js";
 import type { Pane } from "../../src/pane.js";
-import { runFramedShellCommand } from "../../src/shell-command.js";
+import {
+  MAX_FRAMED_COMMAND_BYTES,
+  runFramedShellCommand,
+  shellCommandSupport,
+} from "../../src/shell-command.js";
 
 function which(command: string): string | null {
   const result = spawnSync("sh", ["-c", 'command -v "$1"', "sh", command], { encoding: "utf8" });
@@ -454,6 +460,150 @@ describe("framing ids", () => {
       const minted = `ltx${randomId()}`;
       const seen = withoutForeignFraming(`ours\n${minted}_S\ntheirs`, "ltxnottheone");
       expect(seen.foreignOutputSuspected, `${minted} was not recognised as framing`).toBe(true);
+    }
+  });
+});
+
+describe("fish command framing", () => {
+  const fishPath = which("fish");
+
+  function runFish(source: string): {
+    readonly status: number | null;
+    readonly stderr: string;
+    readonly stdout: string;
+  } {
+    const result = spawnSync(fishPath ?? "fish", ["--no-config", "-c", source], {
+      encoding: "utf8",
+    });
+    return { status: result.status, stderr: result.stderr, stdout: result.stdout };
+  }
+
+  test("classifies fish as supported while refusing csh and PowerShell", () => {
+    expect(shellCommandSupport("fish")).toEqual({
+      dialect: "fish",
+      kind: "supported",
+      name: "fish",
+    });
+    expect(shellCommandSupport("-fish")).toEqual({
+      dialect: "fish",
+      kind: "supported",
+      name: "fish",
+    });
+    expect(shellCommandSupport("csh")).toEqual({ kind: "unsupported", name: "csh" });
+    expect(shellCommandSupport("tcsh")).toEqual({ kind: "unsupported", name: "tcsh" });
+    expect(shellCommandSupport("pwsh")).toEqual({ kind: "unsupported", name: "pwsh" });
+  });
+
+  test("quotes backslashes and single quotes for fish", () => {
+    expect(fishQuote("a\\b'c")).toBe("'a\\\\b\\'c'");
+  });
+
+  test("keeps fish frames on one physical line and below PTY bounds", () => {
+    const empty = frame("echo ok\necho two", "ltxabc123def0", true, "fish");
+    const unsuppressed = frame("echo ok", "ltxabc123def0", false, "fish");
+    const worst = frame(
+      "\u2603".repeat(Math.floor(MAX_FRAMED_COMMAND_BYTES / 3)),
+      "ltxabc123def0",
+      true,
+      "fish",
+    );
+    expect(empty.startsWith(" ")).toBe(true);
+    expect(empty).not.toContain("\n");
+    expect(unsuppressed.startsWith(" ")).toBe(false);
+    expect(Buffer.byteLength(empty)).toBeLessThan(3 * 1024);
+    expect(Buffer.byteLength(worst)).toBeLessThan(16 * 1024);
+  });
+
+  test("strips peer fish inline frames and wrapped sourcing echoes", () => {
+    const mineId = "ltxbbbbbbbbbb";
+    const peerId = "ltxaaaaaaaaaa";
+    const ownScope = inlineFrameScope(frame("echo mine", mineId, true, "fish"));
+    const peerInline = frame("echo SECRET_PEER", peerId, true, "fish");
+    const body = [
+      "mine-start",
+      peerInline,
+      `${peerId}_S`,
+      "peer-out",
+      `${peerId}_E 0 ${peerId}_D`,
+      `if test -r '/tmp/ltx-1/${peerId}.fish';`,
+      `source '/tmp/ltx-1/${peerId}.fish'; else; ...`,
+      "mine-end",
+    ].join("\n");
+    const cleaned = withoutForeignFraming(body, mineId, ownScope);
+    expect(cleaned.foreignOutputSuspected).toBe(true);
+    expect(cleaned.text).toBe("mine-start\nmine-end");
+  });
+
+  const testFish = fishPath === null ? test.skip : test;
+
+  testFish("isolates fish state, handles empty and oversized globals, and clears argv", () => {
+    const id = "ltxabc123def0";
+    const setup = [
+      "set -g LTX_V1 (printf 'val\\nwith '\\''q'\\'' and $x' | string collect)",
+      "set -gx LTX_EXP exp_val",
+      "set -g LTX_LIST a 'b c'",
+      "set -g EMPTY_LIST",
+      "set -g EMPTY_STR ''",
+      "set -g BIG_VAR (string repeat -n 120000 Z)",
+      "function functions; echo HIJACK_FNS; end",
+      "function printf; echo HIJACK_PRINTF; end",
+      'function ltx_fn; echo "fn:$argv"; end',
+    ].join("\n");
+    const inner = [
+      'command printf "%s|%s|%s|%s|%d|%d\\n" "$LTX_V1" "$LTX_EXP" "$LTX_LIST[2]" "$EMPTY_STR" (count $EMPTY_LIST) (count $argv)',
+      "ltx_fn 42",
+      "set -g LTX_V1 mutated",
+      "cd /tmp",
+      "exit 7",
+    ].join("; ");
+    const after = 'command printf "\\nAFTER:%s|%s\\n" "$LTX_V1" "$PWD"';
+    const result = runFish(`${setup}\n${frame(inner, id, false, "fish")}\n${after}`);
+
+    expect(result.status).toBe(0);
+    const parsed = parseFramedOutput(result.stdout, id);
+    expect(parsed).toMatchObject({ exitStatus: 7, outputComplete: true });
+    expect(parsed?.output).toContain("val\nwith 'q' and $x|exp_val|b c||0|0");
+    expect(parsed?.output).toContain("fn:42");
+    expect(result.stdout).toContain("AFTER:val\nwith 'q' and $x|");
+    expect(result.stdout).not.toEndWith("|/tmp\n");
+  });
+
+  testFish("closes the fish frame on syntax errors and trailing comments", () => {
+    const commentId = "ltxabc123def1";
+    const commentResult = runFish(
+      frame("command printf 'pre\\n' # comment", commentId, false, "fish"),
+    );
+    expect(commentResult.status).toBe(0);
+    expect(parseFramedOutput(commentResult.stdout, commentId)).toMatchObject({
+      exitStatus: 0,
+      output: "pre",
+    });
+
+    const syntaxId = "ltxabc123def2";
+    const syntaxResult = runFish(frame("if test 1 -eq 1", syntaxId, false, "fish"));
+    expect(syntaxResult.status).toBe(0);
+    const parsed = parseFramedOutput(syntaxResult.stdout, syntaxId);
+    expect(parsed).toBeDefined();
+    expect(parsed?.exitStatus).toBeGreaterThan(0);
+  });
+
+  testFish("sourcingDispatch signals missing script and runs readable fish script", () => {
+    const id = `ltx${randomId()}`;
+    const readable = join(tmpdir(), `ltx-readable-${id}.fish`);
+    const missing = runFish(sourcingDispatch(join(tmpdir(), `ltx-absent-${id}.fish`), id, "fish"));
+    expect(missing.status).toBe(0);
+    expect(sawSourcingFailure(missing.stdout, id)).toBe(true);
+
+    writeFileSync(readable, "command printf '%s\\n' fish-sourced-ok\n");
+    try {
+      const dispatch = sourcingDispatch(readable, id, "fish");
+      expect(sawSourcingFailure(dispatch, id)).toBe(false);
+      const found = runFish(dispatch);
+      expect(found.status).toBe(0);
+      expect(found.stdout).toContain("fish-sourced-ok");
+      expect(sawSourcingFailure(found.stdout, id)).toBe(false);
+    } finally {
+      rmSync(readable, { force: true });
     }
   });
 });

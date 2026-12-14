@@ -1100,4 +1100,41 @@ describe("command framing", () => {
     expect(result.commandStarted).toBe(true);
     await expect(result.settled).resolves.toBeUndefined();
   });
+
+  test("stages a .fish script when beforeDispatch selects fish dialect", async () => {
+    const sent: string[] = [];
+    const tail = new PaneTail("%1");
+    const buffers = fakeBuffers();
+    const pane = {
+      cmd: async (_command: string, args: readonly string[]) => {
+        const line = args.at(-1) ?? "";
+        sent.push(line);
+        const { id } = dispatchedFrame(buffers.source());
+        tail.append(`${id}_S\nfish-ok\n${id}_E 0 ${id}_D\n`);
+      },
+      format: { session_id: "$1" },
+      id: "%1",
+    } as unknown as Pane;
+    const context = {
+      hub: { closed: false, tail: async () => tail },
+      policy: resolvePolicy({}),
+      snapshot: async () => ({ panes: { first: () => pane } }),
+      tmux: buffers.tmux,
+    } as unknown as ToolContext;
+
+    const result = await runFramedCommand(
+      context,
+      pane,
+      "echo fish-ok",
+      1_000,
+      undefined,
+      true,
+      async () => ({ dialect: "fish", pane }),
+    );
+
+    expect(result).toMatchObject({ exitStatus: 0, outcome: "completed", output: "fish-ok" });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toStartWith(" if test -r ");
+    expect(sent[0]).toContain(".fish'; source ");
+  });
 });

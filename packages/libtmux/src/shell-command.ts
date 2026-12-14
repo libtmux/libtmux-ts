@@ -20,20 +20,26 @@ import type { Server } from "./server.js";
 import type { AbortLike } from "./types.js";
 
 const POSIX_SHELLS = new Set(["ash", "bash", "dash", "ksh", "mksh", "sh", "zsh"]);
-const OTHER_SHELLS = new Set(["csh", "elvish", "fish", "ion", "nu", "pwsh", "tcsh", "xonsh"]);
+const OTHER_SHELLS = new Set(["csh", "elvish", "ion", "nu", "pwsh", "tcsh", "xonsh"]);
 
-/** Classify tmux's foreground program name for the POSIX framing. */
-export function shellCommandSupport(command: string | null | undefined): {
-  readonly kind: "supported" | "unsupported" | "other";
-  readonly name: string;
-} {
+/** Framing dialects implemented for interactive pane shells. */
+export type ShellDialect = "fish" | "posix";
+
+/** Classify tmux's foreground program name for framed shell execution. */
+export function shellCommandSupport(
+  command: string | null | undefined,
+):
+  | { readonly dialect: ShellDialect; readonly kind: "supported"; readonly name: string }
+  | { readonly kind: "other" | "unsupported"; readonly name: string } {
   const name = command?.replace(/^-/, "") ?? "";
-  const kind = POSIX_SHELLS.has(name)
-    ? "supported"
-    : OTHER_SHELLS.has(name)
-      ? "unsupported"
-      : "other";
-  return { kind, name } as const;
+  if (POSIX_SHELLS.has(name)) {
+    return { dialect: "posix", kind: "supported", name };
+  }
+  if (name === "fish") {
+    return { dialect: "fish", kind: "supported", name };
+  }
+  const kind = OTHER_SHELLS.has(name) ? "unsupported" : "other";
+  return { kind, name };
 }
 
 /** Allow for octal encoding, its framing, and tmux's argument quoting. */
@@ -124,10 +130,13 @@ export interface CommandTranscript {
 
 /** Observation and input policy supplied by the caller that owns the pane. */
 export interface FramedCommandDriver {
-  readonly beforeDispatch?: (signal: AbortLike) => Promise<Pane>;
+  readonly beforeDispatch?: (
+    signal: AbortLike,
+  ) => Promise<Pane | { readonly dialect: ShellDialect; readonly pane: Pane }>;
   /** Staging also requires a reservation through settlement. */
   readonly buffers?: Pick<Server, "deleteBuffer" | "loadBuffer" | "saveBuffer" | "versionAtLeast">;
   readonly checkPane: (signal: AbortLike) => Promise<"alive" | "gone" | "unknown">;
+  readonly dialect?: ShellDialect;
   readonly dispatch: (pane: Pane, line: string, options: CommandOptions) => Promise<void>;
   readonly openTranscript: (signal: AbortLike) => Promise<CommandTranscript | undefined>;
   readonly settlementProbeTimeoutMs?: number;
@@ -232,15 +241,18 @@ async function stageScript(
   buffers: NonNullable<FramedCommandDriver["buffers"]>,
   source: string,
   id: string,
+  dialect: ShellDialect,
+  suppressHistory: boolean,
   request: () => CommandOptions,
 ): Promise<{ readonly directory: string; readonly line: string }> {
   const directory = await mkdtemp(join(tmpdir(), "ltx-"));
-  const path = join(directory, `${id}.sh`);
+  const path = join(directory, `${id}.${dialect === "fish" ? "fish" : "sh"}`);
   try {
     // The 0700 directory protects the script even if an older tmux writes a public file.
     await buffers.loadBuffer(id, source, request());
     await buffers.saveBuffer(id, path, request());
-    return { directory, line: sourcingDispatch(path, id) };
+    const prefix = suppressHistory ? " " : "";
+    return { directory, line: `${prefix}${sourcingDispatch(path, id, dialect)}` };
   } catch (error) {
     await removeScript(directory);
     throw error;
@@ -274,8 +286,8 @@ export async function runFramedShellCommand(
     throw new TypeError(`command must not exceed ${String(MAX_FRAMED_COMMAND_BYTES)} UTF-8 bytes`);
   }
   const id = `ltx${randomId()}`;
-  const source = frame(command, id, options.suppressHistory !== false);
-  const scope = inlineFrameScope(source);
+  const normalized = command.replace(/\r\n?/gu, "\n");
+  if (normalized.includes("\0")) throw new TypeError("command must not contain NUL bytes");
   const stop = new AbortController();
   const deadline = performance.now() + budget;
   let stoppedBy: ShellStop = "timed_out";
@@ -303,16 +315,32 @@ export async function runFramedShellCommand(
   try {
     let tail = await driver.openTranscript(stop.signal);
     if (stopped()) return stoppedBeforeStart(budget, stoppedBy);
-    const target = (await driver.beforeDispatch?.(stop.signal)) ?? pane;
+    const prepared = await driver.beforeDispatch?.(stop.signal);
+    const target = prepared === undefined ? pane : "pane" in prepared ? prepared.pane : prepared;
+    const inferred = shellCommandSupport(target.currentCommand);
+    const dialect: ShellDialect =
+      prepared !== undefined && "dialect" in prepared
+        ? prepared.dialect
+        : (driver.dialect ?? (inferred.kind === "supported" ? inferred.dialect : "posix"));
     if (stopped()) return stoppedBeforeStart(budget, stoppedBy);
 
+    const suppressHistory = options.suppressHistory !== false;
+    const source = frame(command, id, suppressHistory, dialect);
+    const scope = inlineFrameScope(source);
     let line = source;
     if (
       settlement !== undefined &&
       driver.buffers !== undefined &&
       (await driver.buffers.versionAtLeast("3.4", { signal: stop.signal }))
     ) {
-      const staged = await stageScript(driver.buffers, source, id, request);
+      const staged = await stageScript(
+        driver.buffers,
+        source,
+        id,
+        dialect,
+        suppressHistory,
+        request,
+      );
       line = staged.line;
       scriptDirectory = staged.directory;
     }

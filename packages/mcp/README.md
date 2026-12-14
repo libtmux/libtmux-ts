@@ -544,7 +544,7 @@ const ran = await callTool<CommandResult>(client, "run_program", {
   `placement: "split"` beside the pane, where a person sees it run.
 - `inheritShell: true` adds the variables that pane's shell exported; a list
   such as `["PATH", "VIRTUAL_ENV"]` adds only those. The shell must be an idle
-  POSIX one, as `run_shell_command` requires.
+  POSIX or `fish` one, as `run_shell_command` requires.
 - `keep: true` leaves the pane, dead and showing the output, for a person to
   read and close. Set it only when a person asked to see the run.
 - `input` is the program's stdin, read from a private file the pane never shows.
@@ -646,8 +646,9 @@ notifications, and returns `exitStatus`, `outcome`, and the output in one call.
 run_shell_command  paneId=%1  command='make test'  timeoutMs=60000
 ```
 
-- It needs a singular input cohort and a supported POSIX foreground shell; fish,
-  csh, and PowerShell are refused, even with `force`.
+- It needs a singular input cohort and a supported foreground shell (`sh`,
+  `bash`, `dash`, `zsh`, `ksh`, `mksh`, `ash`, or `fish`); `csh`, `tcsh`, and
+  PowerShell are refused, even with `force`.
 - The command runs in a subshell: its `cd`, `export`, functions, and traps do
   not reach the parent shell.
 - If `timed_out` leaves `stillRunning: true`, wait for the command to finish or

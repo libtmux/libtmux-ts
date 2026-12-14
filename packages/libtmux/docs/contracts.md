@@ -633,9 +633,15 @@ bytes differently.
 
 ## Shell commands
 
-`Pane.runCommand` sends input to an existing POSIX shell. A subshell inherits
-the interactive shell's directory, variables, and functions. Changes the
-command makes to its shell do not persist in the pane's interactive shell.
+`Pane.runCommand` sends input to an existing interactive POSIX shell or `fish`
+pane. POSIX frames run inside a subshell (`( ... )`) that inherits the shell's
+directory, variables, options, functions, and inherited `ERR`/`DEBUG` traps (up
+to 64 KiB). `fish` frames serialize non-read-only, non-exported globals and
+interactive/`config.fish` functions (up to 16,384 characters, bounded below
+Linux's 128 KiB `MAX_ARG_STRLEN`) into a child `fish --no-config` instance
+guarded by an outer non-interactive `fish` process handling `SIGINT`. In both
+dialects, changes the command makes to its shell do not persist in the pane's
+interactive shell.
 
 The command's matching start and completion markers delimit the output. A
 cooperating shell can also emit OSC 133 D. It can belong to a different
@@ -654,8 +660,8 @@ this call's observation. An interrupted command reports partial output after
 its captured start marker and returns empty output when that marker is absent.
 Core types the frame inline, subject to the shell's terminal input
 limits. Accepted input can still execute. Read `delivery` before sending
-another command. Core and MCP both refuse unsupported shells. Fish
-requires separate framing and qualification.
+another command. Core and MCP both refuse unsupported shells (`csh`, `tcsh`,
+`pwsh`, `nu`, etc.).
 
 ## Pane output and history fields
 
