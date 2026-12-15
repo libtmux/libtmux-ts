@@ -87,7 +87,7 @@ const expectedDevDependencies = {
   // `overrides` pins it for the whole workspace, so a manifest naming anything
   // else would name a version that does not install.
   "@types/node": "22.20.7",
-  knip: "6.54.0",
+  knip: "6.56.0",
   oxfmt: "0.83.0",
   oxlint: "1.98.0",
   "oxlint-tsgolint": "7.0.2009",
