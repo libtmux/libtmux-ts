@@ -149,6 +149,7 @@ export interface PanePlans {
  * use {@link Pane.runCommand}.
  */
 export class Pane {
+  // oxlint-disable-next-line no-unused-private-class-members -- type-level nominal brand.
   declare private readonly paneBrand: undefined;
   /**
    * The server this pane belongs to.

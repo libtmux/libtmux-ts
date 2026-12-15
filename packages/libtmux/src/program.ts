@@ -31,6 +31,7 @@ import type {
  * Requires tmux 3.8 or newer.
  */
 export class Program implements AsyncDisposable {
+  // oxlint-disable-next-line no-unused-private-class-members -- type-level nominal brand.
   declare private readonly programBrand: undefined;
   /**
    * The pane the program runs in.

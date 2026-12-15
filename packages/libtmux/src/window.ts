@@ -136,6 +136,7 @@ function placementOf(window: Window): Placement {
  * use {@link Server.windows} to find its new location.
  */
 export class Window {
+  // oxlint-disable-next-line no-unused-private-class-members -- type-level nominal brand.
   declare private readonly windowBrand: undefined;
   /**
    * The server this handle addresses.

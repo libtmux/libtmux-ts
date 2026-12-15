@@ -73,6 +73,7 @@ export interface SessionPlans {
  * {@link Session.showResolvedOptions} includes inherited settings.
  */
 export class Session {
+  // oxlint-disable-next-line no-unused-private-class-members -- type-level nominal brand.
   declare private readonly sessionBrand: undefined;
   /**
    * The server this handle addresses.

@@ -19,6 +19,7 @@ export type GraphSourceId = string & {
 };
 
 declare class GraphRecordRefNominal {
+  // oxlint-disable-next-line no-unused-private-class-members -- type-level nominal brand.
   private readonly graphRecordRefBrand: undefined;
 }
 
@@ -85,6 +86,7 @@ export interface GraphRecord {
 }
 
 declare class NormalizedGraphNominal {
+  // oxlint-disable-next-line no-unused-private-class-members -- type-level nominal brand.
   private readonly normalizedGraphBrand: undefined;
 }
 
