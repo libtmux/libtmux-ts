@@ -125,8 +125,8 @@ length of a concise man page entry.
 
 Follow [libtmux/.github `WRITING.md`](https://github.com/libtmux/.github/blob/main/WRITING.md#markdown)
 for CommonMark formatting, 80-column repository prose wrapping (tables, badges,
-and long URLs excepted), unwrapped PR/issue bodies, and single-command
-`console` blocks prefixed with `$ `.
+and long URLs excepted), unwrapped release notes, PR, issue, and comment
+bodies, and single-command `console` blocks prefixed with `$ `.
 
 - Use plain CommonMark only: never use GitHub-only alert blocks (`> [!NOTE]`,
   `> [!WARNING]`), which render as literal markers on npmjs.com and external
