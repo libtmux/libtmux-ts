@@ -49,6 +49,7 @@ export async function buildServerSnapshot(
   server: Server,
   runtime: RuntimeContext,
   signal?: AbortLike,
+  timeoutMs?: number | null,
 ): Promise<ServerSnapshot> {
-  return buildSnapshotFromGraph(server, await acquireServerGraph(runtime, signal));
+  return buildSnapshotFromGraph(server, await acquireServerGraph(runtime, signal, timeoutMs));
 }

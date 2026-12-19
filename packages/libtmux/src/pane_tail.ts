@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import { TerminalTextFilter } from "./_internal/codec/text_filter.js";
 import { checkOptions, PANE_TAIL_OPTIONS } from "./_internal/option_shapes.js";

@@ -47,11 +47,9 @@ import { buildServerSnapshot } from "./snapshot.js";
  * identity in the reply itself, since `new-session` can start the daemon.
  * Remove those fields before giving the plan its original result.
  *
- * `options` reaches the command; its `signal` reaches that snapshot too,
- * because a caller who passed one means it for the create as a whole. A
- * snapshot takes no `timeoutMs` of its own — the server's applies. Dropping
- * either typed exactly like honouring it: `newSession({ signal })` ran
- * against an already-aborted signal and reported success.
+ * `options` reaches the command; its `signal` and remaining `timeoutMs` budget
+ * reach the follow-up snapshot too, because a caller who passed them means them
+ * for the create as a whole (`null` clears the snapshot deadline as well).
  */
 async function runPlan<T>(
   server: Server,
@@ -61,6 +59,10 @@ async function runPlan<T>(
   },
   options: CommandOptions = {},
 ): Promise<T> {
+  const deadline =
+    options.timeoutMs === undefined || options.timeoutMs === null
+      ? undefined
+      : performance.now() + options.timeoutMs;
   const argv = [...plan.argv];
   const flagIndex = argv.indexOf("-F");
   if (flagIndex === -1 || flagIndex + 1 >= argv.length) {
@@ -86,11 +88,28 @@ async function runPlan<T>(
     });
   }
   const lines = [fields.join("\t"), ...rest];
-  const snapshot = await buildServerSnapshot(server, runtime, options.signal).catch(
-    (error: unknown) => {
-      throw plan.explainSnapshotFailure?.(error, lines) ?? error;
-    },
-  );
+  let snapshotTimeoutMs: number | null | undefined;
+  if (options.timeoutMs === null) {
+    snapshotTimeoutMs = null;
+  } else if (deadline !== undefined) {
+    const remainingMs = Math.ceil(deadline - performance.now());
+    if (remainingMs <= 0) {
+      throw new TmuxTransportError("timed out reading snapshot after creation", {
+        delivery: "replied",
+        kind: "timeout",
+        subcommand: plan.argv[0] ?? "",
+      });
+    }
+    snapshotTimeoutMs = remainingMs;
+  }
+  const snapshot = await buildServerSnapshot(
+    server,
+    runtime,
+    options.signal,
+    snapshotTimeoutMs,
+  ).catch((error: unknown) => {
+    throw plan.explainSnapshotFailure?.(error, lines) ?? error;
+  });
   if (!sameDaemon({ pid, startTime }, snapshot.daemonIdentity)) {
     throw new TmuxServerRestartedError(
       "tmux restarted after creation and before the new handle could be resolved",

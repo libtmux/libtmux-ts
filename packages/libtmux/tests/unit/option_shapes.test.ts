@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { readApiSurface, readRootApiSurface } from "../../scripts/api_surface/api_surface.js";
-import { checkOptions, type OptionShape } from "../../src/_internal/option_shapes.js";
+import {
+  checkCaptureBounds,
+  checkOptions,
+  type OptionShape,
+} from "../../src/_internal/option_shapes.js";
 import * as api from "../../src/index.js";
 import { runFramedShellCommand } from "../../src/shell_command.js";
 
@@ -247,7 +251,30 @@ describe("capture bounds and positional argument checks", () => {
         'Pane.waitForCapture.capture: option "start" must be an integer or "-", not string',
       ),
     );
+    await expect(pane.capture({ start: -2_147_483_649 })).rejects.toThrow(
+      new RangeError('Pane.capture: option "start" must be between -2147483648 and 32767'),
+    );
+    await expect(pane.capture({ end: 32_768 })).rejects.toThrow(
+      new RangeError('Pane.capture: option "end" must be between -2147483648 and 32767'),
+    );
+    await expect(emptySet.capture({ start: -2_147_483_649 })).rejects.toThrow(
+      new RangeError('PaneSet.capture: option "start" must be between -2147483648 and 32767'),
+    );
+    await expect(
+      pane.waitForCapture({ present: "x" }, { capture: { end: 32_768 } }),
+    ).rejects.toThrow(
+      new RangeError(
+        'Pane.waitForCapture.capture: option "end" must be between -2147483648 and 32767',
+      ),
+    );
 
     expect(calls).toBe(0);
+  });
+
+  test("accepts tmux capture row bounds at INT_MIN and SHRT_MAX", () => {
+    expect(() =>
+      checkCaptureBounds("Pane.capture", { start: -2_147_483_648, end: 32_767 }),
+    ).not.toThrow();
+    expect(() => checkCaptureBounds("Pane.capture", { start: "-", end: "-" })).not.toThrow();
   });
 });

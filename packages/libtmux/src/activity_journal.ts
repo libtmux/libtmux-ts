@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { invocationStatus } from "./_internal/operations/request.js";
 import {
   ACTIVITY_JOURNAL_OPTIONS,

@@ -3,7 +3,12 @@ import { Buffer } from "node:buffer";
 import { constants } from "node:os";
 import { eventFields } from "../../src/_internal/operations/events.js";
 import { signalName } from "../../src/_internal/operations/program.js";
+import { startRenewal } from "../../src/_internal/operations/program_lease.js";
 import { MarkFilter, markSequences } from "../../src/_internal/operations/program_stream.js";
+import { TmuxConnection } from "../../src/_internal/runtime/connection.js";
+import { createRuntimeContext } from "../../src/_internal/runtime/context.js";
+import type { ConnectionAlias, DaemonEpoch, PaneId } from "../../src/common.js";
+import { TmuxServerRestartedError } from "../../src/errors.js";
 import { builtModuleUrl, runModule } from "../support/runtime_build.js";
 
 describe("program signal names", () => {
@@ -104,5 +109,60 @@ describe("end marks", () => {
     readBuffer[0] = 0;
     expect(filter.push(Buffer.from("[0m")).toString()).toBe("\x1b[0m");
     expect(filter.seen).toBe(false);
+  });
+});
+
+describe("program lease renewal", () => {
+  test("stops renewing and aborts the watcher when readPane reports a daemon restart", async () => {
+    let calls = 0;
+    const runtime = createRuntimeContext({
+      connection: new TmuxConnection({ executable: "tmux", socketName: "lease-restart" }),
+      connectionAlias: "lease-restart" as ConnectionAlias,
+      daemonEpoch: 0 as DaemonEpoch,
+      transport: {
+        execute() {
+          calls += 1;
+          if (calls === 1) {
+            return Promise.resolve({
+              cmd: ["tmux"],
+              exitCode: 1,
+              signal: null,
+              stderr: new TextEncoder().encode("can't find pane: %1\n"),
+              stdout: new Uint8Array(),
+            });
+          }
+          return Promise.reject(
+            new TmuxServerRestartedError("restarted", { delivery: "not_started" }),
+          );
+        },
+      },
+    });
+    const watcher = new AbortController();
+    const lease = { ms: 30, token: 0, renewing: false, timer: undefined };
+    startRenewal(
+      {
+        daemon: { pid: "42", startTime: "1700000000" },
+        files: false,
+        keep: false,
+        owned: { kind: "pane", target: "%1" as PaneId },
+        paneId: "%1",
+        runtime,
+        watcher,
+      },
+      lease,
+    );
+    try {
+      await new Promise<void>((resolve) => {
+        const deadline = setTimeout(resolve, 100);
+        watcher.signal.addEventListener("abort", () => {
+          clearTimeout(deadline);
+          resolve();
+        });
+      });
+      expect(watcher.signal.aborted).toBe(true);
+      expect(calls).toBe(2);
+    } finally {
+      clearInterval(lease.timer);
+    }
   });
 });

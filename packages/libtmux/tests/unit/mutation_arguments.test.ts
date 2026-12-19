@@ -21,6 +21,8 @@ import type {
 } from "../../src/_internal/transport/types.js";
 import type { ConnectionAlias, DaemonEpoch } from "../../src/common.js";
 import { PANE_DIRECTION_FLAG_MAP, PaneDirection, WindowDirection } from "../../src/constants.js";
+import { TmuxTransportError } from "../../src/errors.js";
+import { Server } from "../../src/server.js";
 import { splitSize } from "../../src/types.js";
 import { answerVersionProbe, probeMarker } from "../support/version_probe.js";
 
@@ -423,5 +425,88 @@ describe("environment command arguments", () => {
     );
 
     expect(args).toEqual(["show-environment", "-t", "$0", "--", "-h"]);
+  });
+});
+
+describe("direct creation timeoutMs budget", () => {
+  function runtimeWithTimeout(transport: Recorder, timeoutMs: number) {
+    return createRuntimeContext({
+      connection: new TmuxConnection({ executable: "tmux", socketName: "mutation-arguments" }),
+      connectionAlias: "mutation-arguments" as ConnectionAlias,
+      daemonEpoch: 0 as DaemonEpoch,
+      timeoutMs,
+      transport,
+    });
+  }
+
+  function creationTransport(delayMs: number, snapshotTimeouts: (number | undefined)[]) {
+    let calls = 0;
+    const transport: Recorder = {
+      requests: [],
+      async execute(request: CommandRequest): Promise<RawCommandResult> {
+        transport.requests.push(request);
+        if (probeMarker(request) !== undefined) {
+          return answerVersionProbe(request, "3.8");
+        }
+        calls += 1;
+        if (calls === 1) {
+          if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+          return {
+            cmd: [request.executable, ...flattenInvocation(request)],
+            exitCode: 0,
+            signal: null,
+            stderr: new Uint8Array(),
+            stdout: new TextEncoder().encode("$1\t42\t1700000000\t.\n"),
+          };
+        }
+        snapshotTimeouts.push(request.timeoutMs);
+        throw new Error("snapshot reached");
+      },
+    };
+    return transport;
+  }
+
+  test("rejects without starting the follow-up snapshot once timeoutMs is spent", async () => {
+    const snapshotTimeouts: (number | undefined)[] = [];
+    const transport = creationTransport(30, snapshotTimeouts);
+    const server = new Server({ engine: transport, timeoutMs: 30_000 });
+
+    const error = await newSession(server, runtimeWithTimeout(transport, 30_000), {
+      name: "work",
+      timeoutMs: 10,
+    }).catch((cause: unknown) => cause);
+
+    expect(error).toBeInstanceOf(TmuxTransportError);
+    expect(error).toMatchObject({ kind: "timeout", delivery: "replied" });
+    expect(snapshotTimeouts).toEqual([]);
+  });
+
+  test("passes the remaining timeoutMs budget to the follow-up snapshot", async () => {
+    const snapshotTimeouts: (number | undefined)[] = [];
+    const transport = creationTransport(25, snapshotTimeouts);
+    const server = new Server({ engine: transport, timeoutMs: 30_000 });
+
+    const error = await newSession(server, runtimeWithTimeout(transport, 30_000), {
+      name: "work",
+      timeoutMs: 2_000,
+    }).catch((cause: unknown) => cause);
+
+    expect(error).toBeInstanceOf(Error);
+    expect(snapshotTimeouts).toHaveLength(1);
+    expect(snapshotTimeouts[0]).toBeGreaterThan(0);
+    expect(snapshotTimeouts[0]).toBeLessThan(2_000);
+  });
+
+  test("clears the follow-up snapshot deadline when timeoutMs is null", async () => {
+    const snapshotTimeouts: (number | undefined)[] = [];
+    const transport = creationTransport(0, snapshotTimeouts);
+    const server = new Server({ engine: transport, timeoutMs: 30_000 });
+
+    await newSession(server, runtimeWithTimeout(transport, 30_000), {
+      name: "work",
+      timeoutMs: null,
+    }).catch(() => undefined);
+
+    expect(snapshotTimeouts).toEqual([undefined]);
   });
 });

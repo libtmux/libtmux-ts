@@ -526,7 +526,10 @@ export interface CaptureOptions extends CommandOptions {
    * screen" whenever there is nothing on it.
    */
   readonly alternateScreen?: boolean;
-  /** Last row to capture. Zero is the top visible row, negative offsets reach into history, and `"-"` means the end of the visible pane. */
+  /**
+   * Last row to capture. Zero is the top visible row, negative offsets reach
+   * into history, and `"-"` means the end of the visible pane.
+   */
   readonly end?: number | "-";
   /**
    * Keep the escape sequences that colour and style the text, tmux's `-e`.
@@ -546,13 +549,13 @@ export interface CaptureOptions extends CommandOptions {
 export interface BoundedCaptureOptions extends Pick<CommandOptions, "signal" | "timeoutMs"> {
   /** Maximum UTF-8 bytes in the native grid response. */
   readonly byteLimit: number;
-  /** Last row. Zero is the top visible row and negative offsets reach into history. */
+  /** Last row; omits `"-"` because bounded reads clamp by `lineLimit` and `byteLimit`. */
   readonly end?: number;
   /** Join wrapped lines, matching tmux's `-J`. */
   readonly joinWrapped?: boolean;
   /** Maximum physical rows to read, before joining wrapped lines. */
   readonly lineLimit: number;
-  /** First row. Zero is the top visible row and negative offsets reach into history. */
+  /** First row; omits `"-"` because bounded reads clamp by `lineLimit` and `byteLimit`. */
   readonly start?: number;
 }
 

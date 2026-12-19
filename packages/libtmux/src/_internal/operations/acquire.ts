@@ -74,6 +74,7 @@ async function acquireServerObservation(
   listings: readonly GuardedListing[],
   signal?: AbortLike,
   attemptsRemaining = MAX_ACQUISITION_ATTEMPTS,
+  timeoutMs?: number | null,
 ): Promise<{
   readonly capabilities: TmuxCapabilities;
   readonly daemon: DaemonIdentity;
@@ -81,6 +82,7 @@ async function acquireServerObservation(
 }> {
   const observation = beginDaemonObservation(runtime);
   const capabilities = await runtime.capabilities.bind(signal);
+  const effectiveTimeoutMs = timeoutMs !== undefined ? (timeoutMs ?? undefined) : runtime.timeoutMs;
   let grouped: GuardedListGroupResult;
   try {
     grouped = await executeGuardedListGroup({
@@ -88,7 +90,7 @@ async function acquireServerObservation(
       connection: runtime.connection,
       listings,
       ...(signal === undefined ? {} : { signal }),
-      ...(runtime.timeoutMs === undefined ? {} : { timeoutMs: runtime.timeoutMs }),
+      ...(effectiveTimeoutMs === undefined ? {} : { timeoutMs: effectiveTimeoutMs }),
       transport: runtime.transport,
     });
   } catch (error) {
@@ -98,14 +100,14 @@ async function acquireServerObservation(
       attemptsRemaining > 1 &&
       !signal?.aborted
     ) {
-      return acquireServerObservation(runtime, listings, signal, attemptsRemaining - 1);
+      return acquireServerObservation(runtime, listings, signal, attemptsRemaining - 1, timeoutMs);
     }
     throw error;
   }
   const daemon = daemonIdentityOf(grouped.daemon, grouped.listings);
   if (!observeDaemonIdentity(runtime, observation, capabilities, daemon)) {
     if (attemptsRemaining > 1) {
-      return acquireServerObservation(runtime, listings, signal, attemptsRemaining - 1);
+      return acquireServerObservation(runtime, listings, signal, attemptsRemaining - 1, timeoutMs);
     }
     throw new LibTmuxError("daemon changed repeatedly during acquisition");
   }
@@ -159,11 +161,14 @@ export async function acquireServerVersion(
 export async function acquireServerGraph(
   runtime: RuntimeContext,
   signal?: AbortLike,
+  timeoutMs?: number | null,
 ): Promise<NormalizedGraph> {
   const { capabilities, daemon, listings } = await acquireServerObservation(
     runtime,
     ACQUISITION_LISTINGS,
     signal,
+    MAX_ACQUISITION_ATTEMPTS,
+    timeoutMs,
   );
   const [sessions = [], windows = [], panes = [], clients = []] = listings;
 

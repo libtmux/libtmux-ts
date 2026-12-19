@@ -490,17 +490,26 @@ function receivedKind(value: unknown): string {
   return Array.isArray(value) ? "array" : kindOf(value);
 }
 
-/** Refuse `start` or `end` capture bounds that are neither safe integers nor `"-"`. */
+const CAPTURE_ROW_MIN = -2_147_483_648;
+const CAPTURE_ROW_MAX = 32_767;
+
+/** Refuse `start` or `end` capture bounds outside tmux's `INT_MIN..SHRT_MAX` range or wrong kind. */
 export function checkCaptureBounds(call: string, options: unknown): void {
   if (options === undefined || kindOf(options) !== "object" || Array.isArray(options)) return;
   const record = options as Record<string, unknown>;
   for (const key of ["start", "end"] as const) {
     const value = record[key];
     if (value === undefined || value === "-") continue;
-    if (typeof value === "number" && Number.isSafeInteger(value)) continue;
-    throw new TypeError(
-      `${call}: option "${key}" must be an integer or "-", not ${receivedKind(value)}`,
-    );
+    if (typeof value !== "number" || !Number.isSafeInteger(value)) {
+      throw new TypeError(
+        `${call}: option "${key}" must be an integer or "-", not ${receivedKind(value)}`,
+      );
+    }
+    if (value < CAPTURE_ROW_MIN || value > CAPTURE_ROW_MAX) {
+      throw new RangeError(
+        `${call}: option "${key}" must be between ${String(CAPTURE_ROW_MIN)} and ${String(CAPTURE_ROW_MAX)}`,
+      );
+    }
   }
 }
 
