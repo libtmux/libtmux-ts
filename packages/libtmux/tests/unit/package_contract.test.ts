@@ -184,13 +184,10 @@ describe("package contract", () => {
       "ActivityJournal",
       "Client",
       "LibTmuxError",
-      "LibTmuxException",
       "MINIMUM_TMUX",
       "MultipleMatchesError",
       "MultipleObjectsError",
-      "MultipleObjectsReturned",
       "NoMatchError",
-      "ObjectDoesNotExist",
       "ObjectNotFoundError",
       "OptionScope",
       "OutputLostError",
@@ -210,13 +207,10 @@ describe("package contract", () => {
       "TmuxAcquisitionError",
       "TmuxBatchError",
       "TmuxCommandError",
-      "TmuxServerRestarted",
       "TmuxServerRestartedError",
       "TmuxTransportError",
       "UnsupportedCellCaptureError",
-      "VersionTooLow",
       "VersionTooLowError",
-      "WaitTimeout",
       "WaitTimeoutError",
       "Window",
       "WindowDirection",
@@ -308,7 +302,6 @@ describe("package contract", () => {
       "./capabilities",
       "./common",
       "./errors",
-      "./exc",
       "./constants",
       "./types",
       "./field-types",
@@ -352,12 +345,6 @@ describe("package contract", () => {
       import: "./dist/errors.js",
       default: "./dist/errors.js",
     });
-    expect(packageManifest.exports["./exc"]).toEqual({
-      types: "./dist/exc.d.ts",
-      bun: "./src/exc.ts",
-      import: "./dist/exc.js",
-      default: "./dist/exc.js",
-    });
     expect(packageManifest.exports["./constants"]).toEqual({
       types: "./dist/constants.d.ts",
       bun: "./src/constants.ts",
@@ -377,10 +364,10 @@ describe("package contract", () => {
       default: "./dist/field_types.js",
     });
     expect(packageManifest.exports["./shell-command"]).toEqual({
-      types: "./dist/shell-command.d.ts",
-      bun: "./src/shell-command.ts",
-      import: "./dist/shell-command.js",
-      default: "./dist/shell-command.js",
+      types: "./dist/shell_command.d.ts",
+      bun: "./src/shell_command.ts",
+      import: "./dist/shell_command.js",
+      default: "./dist/shell_command.js",
     });
     expect(packageManifest.exports["./pane-tail"]).toEqual({
       types: "./dist/pane_tail.d.ts",
@@ -427,7 +414,6 @@ describe("package contract", () => {
     const { TmuxBatchError } = await import("libtmux");
     expect(TmuxBatchError.code).toBe("TmuxBatchError");
     expect((await import("libtmux/errors")).TmuxBatchError).toBe(TmuxBatchError);
-    expect(await import("libtmux/exc")).not.toHaveProperty("TmuxBatchError");
   });
 
   test("pins the complete dependency boundary to the accepted runtime floors", async () => {
@@ -529,7 +515,7 @@ describe("package contract", () => {
     }
 
     // A scan that matched nothing would report a clean tree.
-    expect(tags).toBeGreaterThanOrEqual(35);
+    expect(tags).toBe(0);
     expect(missing).toEqual([]);
   });
 
@@ -699,7 +685,7 @@ describe("package contract", () => {
         join(temporary, "consumer.ts"),
         `import {
   Client,
-  LibTmuxException,
+  LibTmuxError,
   NoMatchError,
   Pane,
   Server,
@@ -803,7 +789,7 @@ void [
   rawModalPane,
   observationQuery,
   modalQuery,
-  LibTmuxException,
+  LibTmuxError,
   NoMatchError,
   ServerFromSubpath,
 ];

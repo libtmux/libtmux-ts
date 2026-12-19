@@ -7,10 +7,10 @@ import * as index from "../../src/index.js";
 /**
  * Every error a doc comment promises can be caught by its name.
  *
- * A caller who reads `@throws WaitTimeout` reaches for
- * `import { WaitTimeout } from "libtmux"`, at the same import site as every
- * other error they catch. `WaitTimeout` was not there: it sat in `exc.ts` long
- * before anything threw it, so when `waitFor` began throwing it
+ * A caller who reads `@throws WaitTimeoutError` reaches for
+ * `import { WaitTimeoutError } from "libtmux"`, at the same import site as
+ * every other error they catch. Previously a timeout error sat in `errors.ts`
+ * long before anything threw it, so when `waitFor` began throwing it
  * and its doc comment began promising it, nobody added the export — the
  * behaviour moved, the sentence moved, and the export stayed where it was.
  *

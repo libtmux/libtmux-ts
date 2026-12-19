@@ -1,6 +1,6 @@
 import { pathToFileURL } from "node:url";
 import { Server } from "libtmux";
-import { VersionTooLowError, WaitTimeoutError } from "libtmux/exc";
+import { VersionTooLowError, WaitTimeoutError } from "libtmux/errors";
 
 const shell = "env PS1='observe$ ' PROMPT_COMMAND= bash --noprofile --norc -i";
 const markedShell =

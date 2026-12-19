@@ -179,17 +179,13 @@ export async function breakPane(
 }
 
 /**
- * The axis flags a join takes, refusing the two spellings together.
+ * The axis flags a join takes.
  *
- * `direction` names a side, which is what tmux's `-b` pairing exists for;
- * `vertical` names only the axis and cannot reach "above" or "left".
+ * `direction` names a side, which is what tmux's `-b` pairing exists for.
  */
 function joinAxis(options: JoinOptions): readonly string[] {
-  if (options.direction !== undefined && options.vertical !== undefined) {
-    throw new TypeError("Choose direction without the deprecated vertical option");
-  }
   if (options.direction !== undefined) return PANE_DIRECTION_FLAG_MAP[options.direction];
-  return options.vertical === false ? ["-h"] : [];
+  return [];
 }
 
 /** Move a pane into another window, joining it as a split. */

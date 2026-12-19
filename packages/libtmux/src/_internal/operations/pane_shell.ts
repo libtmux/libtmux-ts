@@ -12,7 +12,7 @@ import {
   type CommandTranscript,
   type ShellCommandOptions,
   type ShellCommandResult,
-} from "../../shell-command.js";
+} from "../../shell_command.js";
 import type { AbortLike } from "../../types.js";
 import { runtimeForHandle } from "../runtime/live_handle.js";
 

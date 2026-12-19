@@ -212,6 +212,9 @@ for (const { blocks: found, file } of perReadme) {
             skipLibCheck: true,
             paths: {
               libtmux: [join(repositoryRoot, "packages/libtmux/src/index.ts")],
+              "libtmux/shell-command": [
+                join(repositoryRoot, "packages/libtmux/src/shell_command.ts"),
+              ],
               "libtmux/*": [join(repositoryRoot, "packages/libtmux/src/*.ts")],
               "@libtmux/mcp": [join(repositoryRoot, "packages/mcp/src/server.ts")],
               "@libtmux/workspace": [join(repositoryRoot, "packages/workspace/src/builder.ts")],

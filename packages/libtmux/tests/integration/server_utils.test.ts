@@ -324,7 +324,6 @@ describe("server utilities", () => {
       const server = serverFor(fixture);
       expect(await server.isAlive()).toBe(true);
       await expect(server.checkAlive()).resolves.toBeUndefined();
-      await expect(server.raiseIfDead()).resolves.toBeUndefined();
 
       const absent = new Server({
         environment: fixture.controllerEnvironment,
@@ -335,7 +334,6 @@ describe("server utilities", () => {
       // A socket that was never created is a negative answer, not a failure.
       expect(await absent.isAlive()).toBe(false);
       await expect(absent.checkAlive()).rejects.toThrow(/list-sessions failed/);
-      await expect(absent.raiseIfDead()).rejects.toThrow(/list-sessions failed/);
     });
   }, 40_000);
 

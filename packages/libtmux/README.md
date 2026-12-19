@@ -2560,16 +2560,14 @@ try {
 - Catch [`ObjectNotFoundError`][ref-objectnotfounderror] for "not there, however
   you asked", and [`MultipleObjectsError`][ref-multipleobjectserror] for its
   counterpart. Import errors from `libtmux` or `libtmux/errors`.
-- [`parseLegacyWhere`][ref-parselegacywhere] on `libtmux/selection` converts
-  Python-style `name__contains=` filters, for code being ported.
 
 ### Migrating from alpha.9
 
-Use the canonical names. The old ones remain deprecated aliases to the same
-constructors, so existing `instanceof` checks still work.
+Use the canonical names. The deprecated compatibility aliases (`libtmux/exc`,
+`parseLegacyWhere`, `Server.raiseIfDead`, and `vertical` on `SplitOptions` /
+`JoinOptions`) were removed.
 
-- `error.name` reports the canonical name; use `libtmux/errors` for new imports
-  (`libtmux/exc` remains for compatibility).
+- `error.name` reports the canonical name; import errors from `libtmux/errors`.
 - `QueryValidationError.code` is now `reason`, because every error now carries
   a `code` naming its own class.
 
@@ -2588,29 +2586,20 @@ constructors, so existing `instanceof` checks still work.
   is unchanged.
 - A `TmuxEngine` that resolves without a numeric `exitCode` raises
   `TmuxTransportError` with `kind: "contract"`.
-- Use [`server.checkAlive()`][ref-server-checkalive] in place of the deprecated
-  [`server.raiseIfDead()`][ref-server-raiseifdead]; both reject when the server
-  cannot be reached.
-
-The compatibility call:
-
-```ts
-await server.raiseIfDead();
-```
-
-The canonical call:
+- Use [`server.checkAlive()`][ref-server-checkalive], which rejects when the
+  server cannot be reached.
 
 ```ts
 await server.checkAlive();
 ```
 
-For [`pane.split()`][ref-pane-split], `window.split()` and planned splits:
+For [`pane.split()`][ref-pane-split], `window.split()`, `pane.joinTo()`, and
+planned splits:
 
 - Replace `vertical: true` with `direction: PaneDirection.Below`, and
   `vertical: false` with `direction: PaneDirection.Right`.
-- Omitting both still splits below.
-- Passing `vertical` with `direction` throws `TypeError` before executing a
-  command.
+- Omitting `direction` on `split()` still splits below.
+- Passing `vertical` is now rejected as an unknown option.
 
 ## Test your own code
 
@@ -3029,7 +3018,6 @@ MIT
 [ref-pane-zoom]: https://libtmux.org/en/ts/latest/reference/pane-pane-zoom/
 [ref-panedirection]: https://libtmux.org/en/ts/latest/reference/constants-panedirection/
 [ref-panewhere]: https://libtmux.org/en/ts/latest/reference/selection-panewhere/
-[ref-parselegacywhere]: https://libtmux.org/en/ts/latest/reference/selection-parselegacywhere/
 [ref-queryvalidationerror]: https://libtmux.org/en/ts/latest/reference/errors-queryvalidationerror/
 [ref-recordinvocations]: https://libtmux.org/en/ts/latest/reference/testing-recordinvocations/
 [ref-reference]: https://libtmux.org/en/ts/latest/reference/
@@ -3053,7 +3041,6 @@ MIT
 [ref-server-newsession]: https://libtmux.org/en/ts/latest/reference/server-server-newsession/
 [ref-server-panes]: https://libtmux.org/en/ts/latest/reference/server-server-panes/
 [ref-server-pipeline]: https://libtmux.org/en/ts/latest/reference/server-server-pipeline/
-[ref-server-raiseifdead]: https://libtmux.org/en/ts/latest/reference/server-server-raiseifdead/
 [ref-server-run]: https://libtmux.org/en/ts/latest/reference/server-server-run/
 [ref-server-spawn]: https://libtmux.org/en/ts/latest/reference/server-server-spawn/
 [ref-program]: https://libtmux.org/en/ts/latest/reference/program-program/

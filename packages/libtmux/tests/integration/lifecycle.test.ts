@@ -222,7 +222,7 @@ describe("resource ownership", () => {
       const window = (await server.windows()).one();
       await window.resize({ height: 120, width: 100 });
       const first = window.panes.one();
-      const split = () => first.plan.split({ vertical: true, size: "10%" });
+      const split = () => first.plan.split({ direction: libtmux.PaneDirection.Below, size: "10%" });
       const [empty, trimmed, prefixed, literal, worker] = await server.batch([
         split(),
         split(),

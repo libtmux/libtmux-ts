@@ -665,10 +665,7 @@ async function serialized<T>(
 ): Promise<T> {
   cancelled(signal);
   const before = queues.get(parent) ?? Promise.resolve();
-  let finish: () => void = () => {};
-  const done = new Promise<void>((resolve) => {
-    finish = resolve;
-  });
+  const { promise: done, resolve: finish } = Promise.withResolvers<void>();
   // A cancelled waiter settles immediately, but its place still follows its predecessor.
   // Otherwise a third caller could overtake the request that is currently running.
   const after = before.then(() => done);
@@ -732,6 +729,8 @@ export async function findOrCreateSession(
   });
 }
 
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
 /**
  * Match a window's exact name within this session. Duplicate names raise MultipleMatchesError.
  * Calls sharing this Session object serialize; other handles and external clients can race.
@@ -749,7 +748,7 @@ export async function findOrCreateSession(
 export async function findOrCreateWindow(
   session: Session,
   name: string,
-  options: Omit<NewWindowOptions, "name"> = {},
+  options: DistributiveOmit<NewWindowOptions, "name"> = {},
 ): Promise<FindOrCreateResult<Window>> {
   checkOptions("findOrCreateWindow", options, UNNAMED_WINDOW_OPTIONS);
   checkStringArg("findOrCreateWindow", "name", name);

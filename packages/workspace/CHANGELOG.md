@@ -49,6 +49,9 @@ are in the [root changelog](../../CHANGELOG.md).
 
 ## Unreleased
 
+- `parseWorkspace` and `WorkspaceInput` accept plain string session and window
+  names validated through `isTmuxName` narrowing to branded `TmuxName`.
+
 ## 0.1.8 (2026-12-18)
 
 No entries for `@libtmux/workspace`.

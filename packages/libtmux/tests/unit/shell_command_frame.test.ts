@@ -18,7 +18,7 @@ import {
   MAX_FRAMED_COMMAND_BYTES,
   runFramedShellCommand,
   shellCommandSupport,
-} from "../../src/shell-command.js";
+} from "../../src/shell_command.js";
 
 function which(command: string): string | null {
   const result = spawnSync("sh", ["-c", 'command -v "$1"', "sh", command], { encoding: "utf8" });

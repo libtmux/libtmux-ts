@@ -1,4 +1,3 @@
-import { PANE_ALIASES } from "./_generated/field_aliases.js";
 import { setHook, showHooks, unsetHook } from "./_internal/operations/hooks.js";
 import {
   chooseBuffer,
@@ -101,7 +100,6 @@ import {
   WATCH_PANE_SCREEN_OPTIONS,
 } from "./_internal/option_shapes.js";
 import {
-  installLiveHandlePrototype,
   liveHandlesEqual,
   liveHandlesShareTmuxId,
   originGraphForHandle,
@@ -115,7 +113,7 @@ import { LibTmuxError } from "./errors.js";
 import type { DecodedFormatValue, RowWithIdentities } from "./field_types.js";
 import type { Server } from "./server.js";
 import type { Session } from "./session.js";
-import type { ShellCommandOptions, ShellCommandResult } from "./shell-command.js";
+import type { ShellCommandOptions, ShellCommandResult } from "./shell_command.js";
 import type {
   AllPaneTextResult,
   AnyPaneTextResult,
@@ -165,8 +163,7 @@ export interface PanePlans {
   readonly kill: () => PlannedOperation<void>;
   readonly killIfWindowUnshared: () => PlannedOperation<void>;
   /**
-   * @throws TypeError when `options` combines `direction` with `vertical`, or
-   * carries `stdin`, which a plan cannot feed.
+   * @throws TypeError when `options` carries `stdin`, which a plan cannot feed.
    */
   readonly split: (options?: PlanOptions<SplitOptions>) => PlannedOperation<Pane>;
 }
@@ -334,8 +331,6 @@ export class Pane {
    * const created = await pane.split({ direction: PaneDirection.Below });
    * created.id;
    * ```
-   *
-   * @throws TypeError when `options` combines `direction` with `vertical`.
    */
   split(options?: SplitOptions): Promise<Pane> {
     const refused = rejectedOptions("Pane.split", options, SPLIT_OPTIONS);
@@ -1379,8 +1374,6 @@ export class Pane {
   declare readonly wrapFlag: DecodedFormatValue<"wrap_flag"> | null;
   // </libtmux-generated-fields>
 }
-
-installLiveHandlePrototype(Pane.prototype, PANE_ALIASES);
 
 /**
  * Return the first matching pane and an outcome for every input slot.

@@ -3,7 +3,7 @@ import { compileWhere } from "../../src/_internal/selection/compile.js";
 import { createProjectedSelection } from "../../src/_internal/selection/evaluate.js";
 import { foldCase } from "../../src/_internal/selection/scalar.js";
 import { safeInteger } from "../../src/common.js";
-import { NoMatchError, QueryValidationError } from "../../src/exc.js";
+import { NoMatchError, QueryValidationError } from "../../src/errors.js";
 import {
   compileBoundedRegex,
   decodeWhereDocument,

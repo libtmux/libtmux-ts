@@ -1,4 +1,3 @@
-import { WINDOW_ALIASES } from "./_generated/field_aliases.js";
 import { setHook, showHooks, unsetHook } from "./_internal/operations/hooks.js";
 import { killTarget, splitWindow } from "./_internal/operations/mutations.js";
 import {
@@ -53,7 +52,6 @@ import {
   SPLIT_OPTIONS,
 } from "./_internal/option_shapes.js";
 import {
-  installLiveHandlePrototype,
   liveHandlesEqual,
   liveHandlesShareTmuxId,
   originForHandle,
@@ -99,8 +97,7 @@ export interface WindowPlans {
   readonly kill: () => PlannedOperation<void>;
   readonly removePlacement: () => PlannedOperation<void>;
   /**
-   * @throws TypeError when `options` combines `direction` with `vertical`, or
-   * carries `stdin`, which a plan cannot feed.
+   * @throws TypeError when `options` carries `stdin`, which a plan cannot feed.
    */
   readonly split: (options?: PlanOptions<SplitOptions>) => PlannedOperation<Pane>;
 }
@@ -332,8 +329,6 @@ export class Window {
    * const created = await window.split({ direction: PaneDirection.Below });
    * created.id;
    * ```
-   *
-   * @throws TypeError when `options` combines `direction` with `vertical`.
    */
   split(options?: SplitOptions): Promise<Pane> {
     const refused = rejectedOptions("Window.split", options, SPLIT_OPTIONS);
@@ -785,5 +780,3 @@ export class Window {
   declare readonly zoomedFlag: DecodedFormatValue<"window_zoomed_flag"> | null;
   // </libtmux-generated-fields>
 }
-
-installLiveHandlePrototype(Window.prototype, WINDOW_ALIASES);

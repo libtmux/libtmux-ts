@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readApiSurface, readRootApiSurface } from "../../scripts/api_surface/api_surface.js";
 import { checkOptions, type OptionShape } from "../../src/_internal/option_shapes.js";
 import * as api from "../../src/index.js";
-import { runFramedShellCommand } from "../../src/shell-command.js";
+import { runFramedShellCommand } from "../../src/shell_command.js";
 
 const shape: OptionShape = {
   name: ["string"],

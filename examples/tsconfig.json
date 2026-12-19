@@ -7,6 +7,7 @@
     "paths": {
       "@libtmux/mcp": ["../packages/mcp/src/server.ts"],
       "libtmux": ["../packages/libtmux/src/index.ts"],
+      "libtmux/shell-command": ["../packages/libtmux/src/shell_command.ts"],
       "libtmux/*": ["../packages/libtmux/src/*.ts"]
     }
   },

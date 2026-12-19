@@ -1,4 +1,4 @@
-import { LibTmuxException } from "../../exc.js";
+import { LibTmuxError } from "../../errors.js";
 import type { Server } from "../../server.js";
 import type { AbortLike, ServerSnapshot } from "../../types.js";
 import type { NormalizedGraph } from "../graph/model.js";
@@ -22,10 +22,10 @@ export async function buildSnapshotFromGraph(
 ): Promise<ServerSnapshot> {
   const daemonIdentity = graph.capture.daemon;
   if (daemonIdentity === undefined) {
-    throw new LibTmuxException("live acquisition omitted the daemon identity");
+    throw new LibTmuxError("live acquisition omitted the daemon identity");
   }
   if (graph.capture.tmuxVersion === undefined) {
-    throw new LibTmuxException("live acquisition omitted the daemon version");
+    throw new LibTmuxError("live acquisition omitted the daemon version");
   }
   const capabilities = capabilityReport({
     daemon: daemonIdentity,

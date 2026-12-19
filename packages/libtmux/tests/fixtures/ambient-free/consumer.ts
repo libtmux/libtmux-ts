@@ -75,7 +75,7 @@ export async function findOutput(): Promise<void> {
 // The ordinary surface resolves with no ambient types in scope.
 export const activePane = session.activePane;
 export const stdin = commandOptions.stdin;
-export const vertical = joinOptions.vertical;
+export const direction = joinOptions.direction;
 export const append = setOptionOptions.append;
 void pane.toString();
 void snapshot.panes.where({ currentCommand: "vim" }).one();

@@ -23,7 +23,7 @@ import {
   type FramedCommandDriver,
   type FramedResult,
   runFramedShellCommand,
-} from "../../src/shell-command.js";
+} from "../../src/shell_command.js";
 import { testControl, tmuxAtLeast } from "../support/tmux_release.js";
 
 function serverFor(fixture: TestServer): Server {

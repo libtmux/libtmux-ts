@@ -243,13 +243,7 @@ export interface NewSessionOptions extends CommandOptions {
   readonly windowName?: string;
 }
 
-/**
- * Where a new window lands, and what runs in it.
- *
- * tmux moves existing windows up to make room when a direction is given, so
- * an index a caller is holding can change.
- */
-export interface NewWindowOptions extends CommandOptions {
+interface NewWindowOptionsBase extends CommandOptions {
   /**
    * Variables to set in the process this starts, tmux's `-e`.
    *
@@ -258,23 +252,6 @@ export interface NewWindowOptions extends CommandOptions {
    * session's, which every later pane in it inherits too.
    */
   readonly environment?: Readonly<Record<string, string>>;
-  /**
-   * Place the window before or after the session's current window.
-   *
-   * Relative to whichever window the session has selected, not to a window
-   * named here — the command addresses the session, so that is the anchor tmux
-   * measures from. Without this or `index`, tmux uses the first free index.
-   * Cannot be combined with `index`.
-   */
-  readonly direction?: WindowDirection;
-  /**
-   * Create at this exact index, including below the session's `base-index`.
-   *
-   * Accepts integers from 0 through 2147483647. An occupied index fails without
-   * replacing its window. Invalid values and combining this with `direction`
-   * throw TypeError before sending a command.
-   */
-  readonly index?: number;
   /**
    * The window's literal name. A `#` stays part of the name.
    *
@@ -293,6 +270,39 @@ export interface NewWindowOptions extends CommandOptions {
   /** Literal working directory for the new pane. */
   readonly startDirectory?: string;
 }
+
+/**
+ * Where a new window lands, and what runs in it.
+ *
+ * tmux moves existing windows up to make room when a direction is given, so
+ * an index a caller is holding can change.
+ */
+export type NewWindowOptions = NewWindowOptionsBase &
+  (
+    | {
+        /**
+         * Place the window before or after the session's current window.
+         *
+         * Relative to whichever window the session has selected, not to a window
+         * named here — the command addresses the session, so that is the anchor tmux
+         * measures from. Without this or `index`, tmux uses the first free index.
+         * Cannot be combined with `index`.
+         */
+        readonly direction?: WindowDirection;
+        readonly index?: never;
+      }
+    | {
+        readonly direction?: never;
+        /**
+         * Create at this exact index, including below the session's `base-index`.
+         *
+         * Accepts integers from 0 through 2147483647. An occupied index fails without
+         * replacing its window. Invalid values and combining this with `direction`
+         * throw TypeError before sending a command.
+         */
+        readonly index?: number;
+      }
+  );
 
 declare const splitCellSizeBrand: unique symbol;
 
@@ -342,6 +352,11 @@ export type SplitPercentage = `${ZeroToNinetyNine}%` | "100%";
  */
 export type SplitSize = SplitCellSize | SplitPercentage;
 
+declare const tmuxNameBrand: unique symbol;
+
+/** A session or window name that every supported tmux stores unchanged. */
+export type TmuxName = string & { readonly [tmuxNameBrand]: true };
+
 /**
  * Test whether a value is a name every supported tmux stores unchanged.
  *
@@ -355,7 +370,7 @@ export type SplitSize = SplitCellSize | SplitPercentage;
  * const name = isTmuxName(value) ? value : undefined;
  * ```
  */
-export function isTmuxName(value: unknown): value is string {
+export function isTmuxName(value: unknown): value is TmuxName {
   return typeof value === "string" && isName(value);
 }
 
@@ -397,12 +412,7 @@ export function splitSize(value: number | string): SplitSize {
   throw new TypeError("size must be an integer percentage from 0% to 100%");
 }
 
-/**
- * Which side the new pane takes, how big it is, and what runs in it.
- *
- * Without a size tmux halves the pane it splits.
- */
-export interface SplitOptions extends CommandOptions {
+interface SplitOptionsBase extends CommandOptions {
   /**
    * Variables to set in the process this starts, tmux's `-e`.
    *
@@ -418,14 +428,6 @@ export interface SplitOptions extends CommandOptions {
    * `"30%"` literal is that share of the pane. Without it tmux halves the pane.
    */
   readonly size?: SplitSize;
-  /**
-   * Which side of this pane the new one takes.
-   *
-   * tmux splits below by default and offers no other way to say "above" or
-   * "left" than pairing the axis with `-b`, so a boolean cannot express half
-   * of the choices. Combining this with `vertical` throws `TypeError`.
-   */
-  readonly direction?: PaneDirection;
   /** Literal working directory for the new pane. */
   readonly startDirectory?: string;
   /**
@@ -436,12 +438,21 @@ export interface SplitOptions extends CommandOptions {
    * closes, unless `remain-on-exit` says otherwise.
    */
   readonly shellCommand?: string;
+}
+
+/**
+ * Which side the new pane takes, how big it is, and what runs in it.
+ *
+ * Without a size tmux halves the pane it splits.
+ */
+export interface SplitOptions extends SplitOptionsBase {
   /**
-   * @deprecated Use `direction: PaneDirection.Below` for `true` or
-   * `direction: PaneDirection.Right` for `false`. Exported in 0.1.x; no removal is scheduled. Do not
-   * combine with `direction`.
+   * Which side of this pane the new one takes.
+   *
+   * tmux splits below by default and offers no other way to say "above" or
+   * "left" than pairing the axis with `-b`.
    */
-  readonly vertical?: boolean;
+  readonly direction?: PaneDirection;
 }
 
 /**
@@ -482,17 +493,9 @@ export interface JoinOptions extends CommandOptions {
    *
    * The same four choices `SplitOptions.direction` gives, for the same
    * reason: tmux reaches "above" and "left" only by pairing the axis with
-   * `-b`, so a boolean names half of them. Combining this with `vertical`
-   * throws `TypeError`.
+   * `-b`.
    */
   readonly direction?: PaneDirection;
-  /**
-   * @deprecated Use `direction: PaneDirection.Below` for `true` or
-   * `direction: PaneDirection.Right` for `false`, matching
-   * {@link SplitOptions.direction}. Exported in 0.1.x; no removal is scheduled. Do not combine with
-   * `direction`.
-   */
-  readonly vertical?: boolean;
 }
 
 /** Options for writing a tmux option. */
@@ -1708,6 +1711,11 @@ export interface TmuxReconnectingEvent {
   readonly kind: "reconnecting";
 }
 
+// A predicate on one kind can narrow a shared payload only if each kind has its own union member.
+type EventByKind<Event extends { readonly kind: string }> = {
+  [Kind in Event["kind"]]: Event & { readonly kind: Kind };
+}[Event["kind"]];
+
 /**
  * Anything a control-mode connection can deliver, as one discriminated union.
  *
@@ -1721,21 +1729,21 @@ export type TmuxEvent =
   | TmuxClientSessionChangedEvent
   | TmuxExitEvent
   | TmuxLayoutChangeEvent
-  | TmuxMessageEvent
+  | EventByKind<TmuxMessageEvent>
   | TmuxOutputEvent
-  | TmuxPaneFlowEvent
+  | EventByKind<TmuxPaneFlowEvent>
   | TmuxPaneModeChangedEvent
-  | TmuxPasteBufferEvent
+  | EventByKind<TmuxPasteBufferEvent>
   | TmuxReconnectedEvent
   | TmuxReconnectingEvent
-  | TmuxSessionEvent
+  | EventByKind<TmuxSessionEvent>
   | TmuxSessionWindowChangedEvent
   | TmuxSessionsChangedEvent
   | TmuxSubscriptionEvent
   | TmuxUnknownEvent
-  | TmuxWindowLifecycleEvent
+  | EventByKind<TmuxWindowLifecycleEvent>
   | TmuxWindowPaneChangedEvent
-  | TmuxWindowRenamedEvent;
+  | EventByKind<TmuxWindowRenamedEvent>;
 
 /**
  * The part of `AbortSignal` this package uses.
@@ -2073,7 +2081,7 @@ export type BatchResults<Plans extends readonly PlannedOperation<unknown>[]> = {
  * describes a command without running one, so there is nothing to feed `stdin`
  * to.
  */
-export type PlanOptions<T extends CommandOptions> = Omit<T, "stdin">;
+export type PlanOptions<T extends CommandOptions> = T extends unknown ? Omit<T, "stdin"> : never;
 
 /** One budget and request ceiling for an ordered wait over panes. */
 export interface PaneTextGroupOptions {
