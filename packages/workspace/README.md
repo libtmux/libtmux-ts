@@ -393,7 +393,7 @@ Load it detached on a server you control. If a server already uses the
 socket name `workspace-demo`, the command connects to it.
 
 ```console
-$ npx -y @libtmux/workspace-cli@0.1.7 load ./workspace.yaml \
+$ npx -y @libtmux/workspace-cli@0.1.8 load ./workspace.yaml \
     -L workspace-demo \
     -d
 ```

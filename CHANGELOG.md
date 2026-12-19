@@ -29,6 +29,7 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 <!-- toc -->
 
 - [Unreleased](#unreleased)
+- [0.1.8 (2026-12-18)](#018-2026-12-18)
 - [0.1.7 (2026-12-14)](#017-2026-12-14)
 - [0.1.6 (2026-12-14)](#016-2026-12-14)
 - [0.1.5 (2026-12-13)](#015-2026-12-13)
@@ -51,13 +52,32 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
-### Development
+## 0.1.8 (2026-12-18)
 
-`bun run ratchet`, from `packages/libtmux`, holds counts the library should
-have fewer of to recorded ceilings: root and subpath exports, methods on
-`Server` and `Pane`, `@deprecated` tags, README length and over-long comments.
-The `static` CI job runs it, and a count that falls fails until its ceiling is
-lowered.
+Versions: `libtmux` 0.1.8, `@libtmux/mcp` 0.1.8, `@libtmux/workspace` 0.1.8 and
+`@libtmux/workspace-cli` 0.1.8.
+
+`0.1.8` verifies daemon identity on direct creation replies, preserves
+linked-window split placement, prefixes server-scope fields on non-server
+handles, validates options bags and core positional arguments before calling
+tmux, types `CaptureOptions.start` and `end` for `"-"`, documents the
+`null`-vs-`undefined` contract, and adds the `ratchet` CI gate.
+
+- [`libtmux`](packages/libtmux/CHANGELOG.md#018-2026-12-18): verifies daemon
+  identity on direct creations and preserves linked-window split placement
+  (#616); renames server-scope aliases on non-server handles to `server*`,
+  validates options bags and core positional arguments, types `start`/`end` as
+  `number | "-"`, documents the `null`-vs-`undefined` contract, and moves the
+  `Server` overview to `docs/server.md` (#617).
+- [`@libtmux/mcp`](packages/mcp/CHANGELOG.md#018-2026-12-18): no
+  package-specific changes.
+- [`@libtmux/workspace`](packages/workspace/CHANGELOG.md#018-2026-12-18): no
+  package-specific changes.
+- [`@libtmux/workspace-cli`](packages/workspace-cli/CHANGELOG.md#018-2026-12-18):
+  no package-specific changes.
+- Development: `bun run ratchet`, from `packages/libtmux`, holds export,
+  method, deprecation, README, and comment counts to committed ceilings in the
+  `static` CI job. (#617)
 
 ## 0.1.7 (2026-12-14)
 

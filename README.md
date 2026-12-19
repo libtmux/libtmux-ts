@@ -128,7 +128,7 @@ It starts a session named `work` if no server answers there.
   "mcpServers": {
     "tmux": {
       "command": "npx",
-      "args": ["-y", "@libtmux/mcp@0.1.7"],
+      "args": ["-y", "@libtmux/mcp@0.1.8"],
       "env": {
         "LIBTMUX_SOCKET": "agent",
         "LIBTMUX_START_SESSION": "work",
@@ -190,7 +190,7 @@ Use a socket name you control. If `workspace-cli-demo` already names a
 server, `load` uses it. The detached session stays open after the command exits.
 
 ```console
-$ npx -y @libtmux/workspace-cli@0.1.7 load ./workspace.yaml \
+$ npx -y @libtmux/workspace-cli@0.1.8 load ./workspace.yaml \
     -L workspace-cli-demo \
     -d
 ```

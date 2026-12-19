@@ -21,6 +21,7 @@ Entries of that kind from before it existed are listed below.
 <!-- toc -->
 
 - [Unreleased](#unreleased)
+- [0.1.8 (2026-12-18)](#018-2026-12-18)
 - [0.1.7 (2026-12-14)](#017-2026-12-14)
 - [0.1.6 (2026-12-14)](#016-2026-12-14)
 - [0.1.5 (2026-12-13)](#015-2026-12-13)
@@ -52,6 +53,15 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+## 0.1.8 (2026-12-18)
+
+`libtmux` 0.1.8 verifies daemon identity on direct creation replies, preserves
+linked-window split placement, disambiguates server-scope fields with a
+`server` prefix, validates options bags and core positional arguments before
+invoking tmux, types `CaptureOptions.start` and `end` for `"-"`, and moves the
+`Server` overview into `docs/server.md`, alongside coordinated `@libtmux/mcp`
+0.1.8, `@libtmux/workspace` 0.1.8, and `@libtmux/workspace-cli` 0.1.8 releases.
+
 ### Breaking changes
 
 **Breaking.** A handle names the server's values as the server's. `Session`,
@@ -60,7 +70,7 @@ Entries of that kind from before it existed are listed below.
 `#{next_session_id}` as `serverPid`, `serverUid`, `serverUser`,
 `serverVersion`, `serverSocketPath`, `serverStartTime`, `serverConfigFiles`
 and `serverNextSessionId`. The raw row on `format` keeps tmux's names, and
-selection criteria are unchanged.
+selection criteria are unchanged. (#617)
 
 **Before:** `pane.pid` read the daemon's pid, beside `pane.panePid` for the
 process in the pane.
@@ -76,7 +86,7 @@ unknown key was ignored before, so a misspelt option did nothing and said
 nothing. This covers the methods of `Server`, `Session`, `Window`, `Pane`,
 `PaneSet`, `PaneTail`, `Program` and `ActivityJournal`, the `plan` builders,
 the ownership helpers and `runFramedShellCommand`. Code that type-checks
-without a cast is unaffected.
+without a cast is unaffected. (#617)
 
 **Before:** `session.newWindow({ nmae: "logs" })` made an unnamed window, and
 `pane.capture({ start: "bogus" })` passed the string to tmux.
@@ -95,19 +105,19 @@ rule.
   verify the daemon identity in the creation reply before returning a handle,
   throwing `TmuxServerRestartedError` (`delivery: "replied"`) on a restarted
   daemon and `TmuxTransportError` (`kind: "protocol"`) on a damaged reply
-  without retrying the mutation.
+  without retrying the mutation. (#616)
 - `Window.split`, `Pane.split`, `Window.plan.split`, `Pane.plan.split`,
   `ownPane`, and `findOrCreatePane` preserve the caller's session and window
   placement for linked windows and name the created pane when that placement is
-  gone and several remain (`ownPane` wraps it in `TmuxAcquisitionError`).
+  gone and several remain (`ownPane` wraps it in `TmuxAcquisitionError`). (#616)
 
 ### Documentation
 
 - [The server guide](docs/server.md) groups the members of `Server` by task.
   The text moved there from the class's doc comment, which now holds the
-  overview and the example.
+  overview and the example. (#617)
 - [The contracts guide](docs/contracts.md#snapshots-and-handles) states when a
-  missing value is `null` and when it is `undefined`.
+  missing value is `null` and when it is `undefined`. (#617)
 
 ## 0.1.7 (2026-12-14)
 

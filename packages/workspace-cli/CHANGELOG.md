@@ -17,6 +17,7 @@ are in the [root changelog](../../CHANGELOG.md).
 <!-- toc -->
 
 - [Unreleased](#unreleased)
+- [0.1.8 (2026-12-18)](#018-2026-12-18)
 - [0.1.7 (2026-12-14)](#017-2026-12-14)
 - [0.1.6 (2026-12-14)](#016-2026-12-14)
 - [0.1.5 (2026-12-13)](#015-2026-12-13)
@@ -34,6 +35,10 @@ are in the [root changelog](../../CHANGELOG.md).
 <!-- /toc -->
 
 ## Unreleased
+
+## 0.1.8 (2026-12-18)
+
+No entries for `@libtmux/workspace-cli`.
 
 ## 0.1.7 (2026-12-14)
 
