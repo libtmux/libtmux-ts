@@ -9,6 +9,7 @@ import {
   assertOwnedSocketPath,
   makeTestDirectory,
 } from "../../src/_internal/test/testkit.js";
+import { NodeSpawnTransport } from "../../src/_internal/transport/node_spawn_transport.js";
 import { safeInteger } from "../../src/common.js";
 import {
   LibTmuxError,
@@ -77,6 +78,105 @@ async function captureUntil(
 }
 
 describe("lifecycle mutations", () => {
+  test.each([
+    "missing",
+    "truncated",
+    "non-numeric-pid",
+    "non-numeric-start-time",
+    "empty-id",
+  ] as const)(
+    "refuses a %s daemon identity in a successful creation reply",
+    async (fault) => {
+      await withServer(async (fixture) => {
+        const native = new NodeSpawnTransport();
+        const server = new Server({
+          environment: fixture.controllerEnvironment,
+          socketPath: fixture.socketPath,
+          tmuxBin: fixture.tmuxExecutable,
+          engine: {
+            async execute(request) {
+              const reply = await native.execute(request);
+              if (!request.commands.some(([name]) => name === "new-session")) return reply;
+              const line = new TextDecoder().decode(reply.stdout).trimEnd();
+              const parts = line.split("\t");
+              let damaged: string;
+              if (fault === "missing") {
+                damaged = parts.slice(0, 4).join("\t");
+              } else if (fault === "truncated") {
+                damaged = line.slice(0, -1);
+              } else if (fault === "non-numeric-pid") {
+                damaged = line.replace(/\t\d+(\t\d+\t\.)$/u, "\tinvalid$1");
+              } else if (fault === "non-numeric-start-time") {
+                damaged = line.replace(/(\t\d+)\t\d+(\t\.)$/u, "$1\tinvalid$2");
+              } else {
+                parts[0] = "";
+                damaged = parts.join("\t");
+              }
+              expect(damaged).not.toBe(line);
+              return { ...reply, stdout: new TextEncoder().encode(`${damaged}\n`) };
+            },
+          },
+        });
+        await expect(server.newSession({ name: "wanted" })).rejects.toMatchObject({
+          code: "TmuxTransportError",
+          kind: "protocol",
+          delivery: "replied",
+        });
+        expect((await server.sessions()).length).toBe(2);
+      });
+    },
+    40_000,
+  );
+
+  test.each(["new-session", "new-window", "split-window"] as const)(
+    "%s rejects a reused id after a successful reply",
+    async (command) => {
+      await withServer(async (fixture) => {
+        const native = new NodeSpawnTransport();
+        const originalPid = fixture.daemonIdentity.pid;
+        let reused = false;
+        const server = new Server({
+          environment: fixture.controllerEnvironment,
+          socketPath: fixture.socketPath,
+          tmuxBin: fixture.tmuxExecutable,
+          engine: {
+            async execute(request) {
+              const reply = await native.execute(request);
+              if (!request.commands.some(([name]) => name === command) || reply.exitCode !== 0)
+                return reply;
+              const id = new TextDecoder().decode(reply.stdout).trim().split("\t")[0];
+              await fixture.replace("replacement");
+              const other = serverFor(fixture);
+              const replacement =
+                command === "new-session"
+                  ? await other.newSession({ name: "unrelated" })
+                  : command === "new-window"
+                    ? await (await other.sessions()).one().newWindow({ name: "unrelated" })
+                    : await (await other.windows()).one().split();
+              expect(fixture.daemonIdentity.pid).not.toBe(originalPid);
+              expect(id).toBe(replacement.id);
+              reused = true;
+              return reply;
+            },
+          },
+        });
+        const created =
+          command === "new-session"
+            ? server.newSession({ name: "wanted" })
+            : command === "new-window"
+              ? (await server.sessions()).one().newWindow({ name: "wanted" })
+              : (await server.windows()).one().split();
+        const result = await created.catch((error: unknown) => error);
+        expect(reused).toBe(true);
+        expect(result).toMatchObject({
+          code: "TmuxServerRestartedError",
+          delivery: "replied",
+        });
+      });
+    },
+    40_000,
+  );
+
   test.each(["destroy-unattached", "exit-unattached"])(
     "names %s when it ends a detached session",
     async (option) => {

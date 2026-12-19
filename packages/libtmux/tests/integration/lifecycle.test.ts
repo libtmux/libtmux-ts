@@ -252,6 +252,21 @@ describe("resource ownership", () => {
     });
   }, 60_000);
 
+  test("owns new panes at the linked placement they came from", async () => {
+    await withFixture(async (fixture) => {
+      const server = fixtureServer(fixture);
+      const source = (await server.windows()).one();
+      await source.link({ index: 9 });
+      const linked = (await server.windows()).one({ index: 9 });
+      await using split = await libtmux.ownPane(linked);
+      const result = await libtmux.findOrCreatePane(linked, { option: "@role", value: "worker" });
+      if (!result.created) throw new Error("expected a newly created worker");
+      await using worker = result.owner;
+      expect(split.value.window?.index).toBe(linked.index);
+      expect(worker.value.window?.index).toBe(linked.index);
+    });
+  }, 40_000);
+
   test("cancelling a pane lookup after an option read prevents a split", async () => {
     await withFixture(async (fixture) => {
       const controller = new AbortController();

@@ -16,7 +16,7 @@ interface Placement {
   readonly format: CompleteFormatRow;
 }
 
-const samePlacement = (left: Placement, right: Placement): boolean =>
+export const samePlacement = (left: Placement, right: Placement): boolean =>
   left.format.session_id === right.format.session_id &&
   left.format.window_id === right.format.window_id &&
   left.format.window_index === right.format.window_index;

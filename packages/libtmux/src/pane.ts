@@ -291,7 +291,7 @@ export class Pane {
    * @throws TypeError when `options` combines `direction` with `vertical`.
    */
   split(options?: SplitOptions): Promise<Pane> {
-    return splitWindow(this.server, runtimeForHandle(this), this.id, options);
+    return splitWindow(this.server, runtimeForHandle(this), this, options);
   }
 
   /**
@@ -333,7 +333,7 @@ export class Pane {
       killIfWindowUnshared: () => bindPlan(this, planKillPaneIfUnshared(this.id)),
       split: (options?: PlanOptions<SplitOptions>) => {
         refuseStdin(options, "pane.plan.split");
-        return bindPlan(this, planSplitWindow(this.id, options));
+        return bindPlan(this, planSplitWindow(this, options));
       },
     };
   }

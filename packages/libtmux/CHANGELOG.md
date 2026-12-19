@@ -52,6 +52,18 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+### Fixes
+
+- `Server.newSession`, `Session.newWindow`, `Window.split`, and `Pane.split`
+  verify the daemon identity in the creation reply before returning a handle,
+  throwing `TmuxServerRestartedError` (`delivery: "replied"`) on a restarted
+  daemon and `TmuxTransportError` (`kind: "protocol"`) on a damaged reply
+  without retrying the mutation.
+- `Window.split`, `Pane.split`, `Window.plan.split`, `Pane.plan.split`,
+  `ownPane`, and `findOrCreatePane` preserve the caller's session and window
+  placement for linked windows and name the created pane when that placement is
+  gone and several remain (`ownPane` wraps it in `TmuxAcquisitionError`).
+
 ## 0.1.7 (2026-12-14)
 
 `libtmux` 0.1.7 adds interactive `fish` pane support to `Pane.runCommand` and
