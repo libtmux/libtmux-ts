@@ -67,6 +67,13 @@ package:
   highlights with concrete numbers above any commit list, then link the full
   changelog.
 
+- **Compare final releases directly.** A final release entry explains the
+  complete net user-facing delta since the previous final release, excluding
+  prereleases (`alpha`, `beta`, `rc`). Fold intervening prerelease changes
+  under the final release heading, remove superseded prerelease headings, drop
+  prerelease-only churn, and never write a promotion stub. See
+  [`libtmux/.github` `WRITING.md`](https://github.com/libtmux/.github/blob/main/WRITING.md#changelog-and-release-notes).
+
 ## API documentation
 
 Write TSDoc without restating the type signature. Document what the type system
