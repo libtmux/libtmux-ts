@@ -141,9 +141,8 @@ await Server.withPrivate(async (server) => {
 ```
 
 - Most programs need only equality and a relation:
-  [`one({ id })`][ref-selection-one]
-  re-finds something you hold, and `{ session: { is: { id } } }` scopes a query
-  to it.
+  [`one({ id })`][ref-selection-one] re-finds something you hold, and
+  `{ session: { is: { id } } }` scopes a query to it.
 - The operators below are for a caller exploring a server it did not build, or
   running a query it did not write: a saved filter, a `--where` flag, an
   agent's argument.

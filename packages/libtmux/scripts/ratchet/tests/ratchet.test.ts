@@ -59,10 +59,13 @@ test("a summary with no full stop is the whole first paragraph", () => {
   ]);
 });
 
-test("single-line doc blocks are counted and decorative triple-star dividers are ignored", () => {
-  const source = ["/*** divider ***/", `/** ${"x".repeat(125)} */`, "export const a = 1;"].join(
-    "\n",
-  );
+test("single-line doc blocks are counted and decorative comments are ignored", () => {
+  const source = [
+    "/*** divider ***/",
+    "/**/",
+    `/** ${"x".repeat(125)} */`,
+    "export const a = 1;",
+  ].join("\n");
   expect(docBlocks(source)).toEqual([{ proseLines: 1, summary: "x".repeat(125) }]);
 });
 

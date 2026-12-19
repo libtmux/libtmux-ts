@@ -63,7 +63,7 @@ interface DocBlock {
 /** The prose of each doc comment in `source`. */
 export function docBlocks(source: string): readonly DocBlock[] {
   const blocks: DocBlock[] = [];
-  for (const match of source.matchAll(/\/\*\*(?!\*)([^]*?)\*\//gu)) {
+  for (const match of source.matchAll(/\/\*\*(?!\*|\/)([^]*?)\*\//gu)) {
     const lines = (match[1] ?? "").split("\n").map((line) => line.replace(/^\s*\* ?/u, ""));
     const firstParagraph: string[] = [];
     let proseLines = 0;

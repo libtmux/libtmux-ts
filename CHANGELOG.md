@@ -68,9 +68,8 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 - `libtmux`: removed deprecated Python-compatibility aliases, tightened option
   unions and type narrowing, fixed `sideEffects: false` purity, propagated
-  creation `timeoutMs` into follow-up snapshots, aborted lease renewal on
-  `TmuxServerRestartedError`, and bounded capture rows to tmux's
-  `INT_MIN..SHRT_MAX` range.
+  creation `timeoutMs` through follow-up snapshots, aborted lease renewal on
+  restart, and bounded capture rows.
 - `@libtmux/workspace`: accepted refined `TmuxName` values from `isTmuxName`.
 
 ## 0.1.8 (2026-12-18)

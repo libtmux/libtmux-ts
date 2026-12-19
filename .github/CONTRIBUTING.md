@@ -252,10 +252,9 @@ $ bun run ci:config
 
 Then, from `packages/libtmux`, the library's own gates — `lint:unused`,
 `ratchet`, `typecheck`, `typecheck:tests`, `typecheck:readme`,
-`typecheck:symbols`,
-`docs:api:check`, `docs:criteria:check`, `generate:check`, and `build`.
-Everything after the build needs the emitted declarations it produced:
-`typecheck:ambient-free`, `typecheck:tooling`, `test:package`, and
+`typecheck:symbols`, `docs:api:check`, `docs:criteria:check`, `generate:check`,
+and `build`. Everything after the build needs the emitted declarations it
+produced: `typecheck:ambient-free`, `typecheck:tooling`, `test:package`, and
 `test:install`. Then `test:types`, `test:node`, and `test:coverage`.
 
 `ratchet` holds counts the library should have fewer of, such as root exports
@@ -483,8 +482,7 @@ tmux in the `tmux` job and the newest in the Bun and Node jobs. Dispatch
 preview branches, and tmux master.
 `.github/ci-matrix.txt` lists the releases and Bun versions, and
 `scripts/ci_plan/plan-ci.ts` turns it into the workflow's matrices. The
-`required` job
-is the one check that passes only when every planned job did.
+`required` job is the one check that passes only when every planned job did.
 
 Dispatch the `typescript` workflow on any branch to run it against tmux
 versions, tags, branches or commits of github.com/tmux/tmux, and against other

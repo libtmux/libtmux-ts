@@ -509,4 +509,36 @@ describe("direct creation timeoutMs budget", () => {
 
     expect(snapshotTimeouts).toEqual([undefined]);
   });
+
+  test("bounds a cold capability probe to the caller's remaining timeoutMs", async () => {
+    let calls = 0;
+    const transport: Recorder = {
+      requests: [],
+      async execute(request: CommandRequest): Promise<RawCommandResult> {
+        transport.requests.push(request);
+        if (probeMarker(request) !== undefined) {
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          return answerVersionProbe(request, "3.8");
+        }
+        calls += 1;
+        return {
+          cmd: [request.executable, ...flattenInvocation(request)],
+          exitCode: 0,
+          signal: null,
+          stderr: new Uint8Array(),
+          stdout: new TextEncoder().encode("$1\t42\t1700000000\t.\n"),
+        };
+      },
+    };
+    const server = new Server({ engine: transport, timeoutMs: 30_000 });
+
+    const error = await newSession(server, runtimeWithTimeout(transport, 30_000), {
+      name: "work",
+      timeoutMs: 40,
+    }).catch((cause: unknown) => cause);
+
+    expect(calls).toBe(1);
+    expect(error).toBeInstanceOf(TmuxTransportError);
+    expect(error).toMatchObject({ kind: "timeout" });
+  });
 });

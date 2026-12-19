@@ -35,9 +35,8 @@ await Server.withPrivate(async (server) => {
 - A notification this version does not model arrives as
   `{ kind: "unknown", name, args }` rather than being dropped.
 - The stream is an `AsyncDisposable`, so `await using` ends the tmux process
-  when
-  the scope exits, including on a thrown error. `events.close()` is the same
-  operation where `lib` lacks `ESNext.Disposable`.
+  when the scope exits, including on a thrown error. `events.close()` is the
+  same operation where `lib` lacks `ESNext.Disposable`.
 - A consumer that falls behind loses its oldest events; `events.dropped` counts
   them and `bufferSize` sets the bound. [More](contracts.md#watching).
 

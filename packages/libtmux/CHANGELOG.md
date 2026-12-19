@@ -93,7 +93,7 @@ time. (#618)
 
 - `isTmuxName`: narrow to branded `TmuxName`; event `find()` narrows by
   discriminant. (#618)
-- Handle modules: move prototype installation out of module evaluation so
+- `live_handle.ts`: move prototype installation out of module evaluation so
   bundler tree-shaking matches `"sideEffects": false`. (#618)
 - `src/shell_command.ts`: rename from `src/shell-command.ts` (keeping the
   `./shell-command` subpath) and convert pure deferred promises to
@@ -101,7 +101,7 @@ time. (#618)
 
 ### Documentation
 
-- `README.md` and `docs/`: split `README.md` into a front door with guides
+- `packages/libtmux/README.md`: split into a front door with task guides
   (`queries.md`, `mutations.md`, `observations.md`, `options.md`, `programs.md`,
   `testing.md`), deduplicate `docs/watch.md` and `docs/observations.md`, update
   stale `server*` field names in `docs/queries.md` and `docs/contracts.md`, add

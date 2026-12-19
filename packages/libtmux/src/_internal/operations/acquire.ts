@@ -1,4 +1,4 @@
-import { LibTmuxError } from "../../errors.js";
+import { LibTmuxError, TmuxTransportError } from "../../errors.js";
 import type { AbortLike, ServerCapabilities } from "../../types.js";
 import { FormatProtocolError } from "../codec/guard_codec.js";
 import {
@@ -68,6 +68,53 @@ export function daemonIdentityOf(
   return daemon;
 }
 
+async function bindWithin(
+  runtime: RuntimeContext,
+  signal: AbortLike | undefined,
+  deadline: number | undefined,
+): Promise<TmuxCapabilities> {
+  if (deadline === undefined) return runtime.capabilities.bind(signal);
+  const remainingMs = Math.ceil(deadline - performance.now());
+  if (remainingMs <= 0) {
+    throw new TmuxTransportError("timed out probing tmux capabilities", {
+      delivery: "indeterminate",
+      kind: "timeout",
+      subcommand: "run-shell",
+    });
+  }
+  const controller = new AbortController();
+  let timedOut = false;
+  const onAbort = (): void => {
+    controller.abort(signal?.reason);
+  };
+  if (signal?.aborted === true) {
+    controller.abort(signal.reason);
+  } else {
+    signal?.addEventListener("abort", onAbort, { once: true });
+  }
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, remainingMs);
+  timer.unref?.();
+  try {
+    return await runtime.capabilities.bind(controller.signal);
+  } catch (error) {
+    if (timedOut && signal?.aborted !== true) {
+      throw new TmuxTransportError("timed out probing tmux capabilities", {
+        cause: error,
+        delivery: "indeterminate",
+        kind: "timeout",
+        subcommand: "run-shell",
+      });
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
+  }
+}
+
 /** Read identity and optional listings, with one retry for a short row or daemon change. */
 async function acquireServerObservation(
   runtime: RuntimeContext,
@@ -75,14 +122,32 @@ async function acquireServerObservation(
   signal?: AbortLike,
   attemptsRemaining = MAX_ACQUISITION_ATTEMPTS,
   timeoutMs?: number | null,
+  deadline = timeoutMs !== undefined && timeoutMs !== null
+    ? performance.now() + timeoutMs
+    : undefined,
 ): Promise<{
   readonly capabilities: TmuxCapabilities;
   readonly daemon: DaemonIdentity;
   readonly listings: GuardedListGroupResult["listings"];
 }> {
   const observation = beginDaemonObservation(runtime);
-  const capabilities = await runtime.capabilities.bind(signal);
-  const effectiveTimeoutMs = timeoutMs !== undefined ? (timeoutMs ?? undefined) : runtime.timeoutMs;
+  const capabilities = await bindWithin(runtime, signal, deadline);
+  let effectiveTimeoutMs: number | undefined;
+  if (timeoutMs === null) {
+    effectiveTimeoutMs = undefined;
+  } else if (deadline !== undefined) {
+    const remainingMs = Math.ceil(deadline - performance.now());
+    if (remainingMs <= 0) {
+      throw new TmuxTransportError("timed out reading server snapshot", {
+        delivery: "indeterminate",
+        kind: "timeout",
+        subcommand: listings[0]?.listCommand ?? "list-sessions",
+      });
+    }
+    effectiveTimeoutMs = remainingMs;
+  } else {
+    effectiveTimeoutMs = runtime.timeoutMs;
+  }
   let grouped: GuardedListGroupResult;
   try {
     grouped = await executeGuardedListGroup({
@@ -100,14 +165,28 @@ async function acquireServerObservation(
       attemptsRemaining > 1 &&
       !signal?.aborted
     ) {
-      return acquireServerObservation(runtime, listings, signal, attemptsRemaining - 1, timeoutMs);
+      return acquireServerObservation(
+        runtime,
+        listings,
+        signal,
+        attemptsRemaining - 1,
+        timeoutMs,
+        deadline,
+      );
     }
     throw error;
   }
   const daemon = daemonIdentityOf(grouped.daemon, grouped.listings);
   if (!observeDaemonIdentity(runtime, observation, capabilities, daemon)) {
-    if (attemptsRemaining > 1) {
-      return acquireServerObservation(runtime, listings, signal, attemptsRemaining - 1, timeoutMs);
+    if (attemptsRemaining > 1 && !signal?.aborted) {
+      return acquireServerObservation(
+        runtime,
+        listings,
+        signal,
+        attemptsRemaining - 1,
+        timeoutMs,
+        deadline,
+      );
     }
     throw new LibTmuxError("daemon changed repeatedly during acquisition");
   }
