@@ -358,13 +358,15 @@ export class ControlConnection {
     if (attachment.kind === "attached") return Promise.resolve();
     if (attachment.kind === "failed") return Promise.reject(attachment.error);
     if (attachment.promise === undefined) {
-      attachment.promise = new Promise<void>((resolve, reject) => {
-        if (this.#closed) {
-          reject(new Error(this.#reason ?? "tmux control connection is closed"));
-          return;
-        }
-        attachment.settle = { reject, resolve };
-      });
+      if (this.#closed) {
+        attachment.promise = Promise.reject(
+          new Error(this.#reason ?? "tmux control connection is closed"),
+        );
+        return attachment.promise;
+      }
+      const { promise, reject, resolve } = Promise.withResolvers<void>();
+      attachment.promise = promise;
+      attachment.settle = { reject, resolve };
     }
     return attachment.promise;
   }

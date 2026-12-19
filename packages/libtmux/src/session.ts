@@ -1,4 +1,3 @@
-import { SESSION_ALIASES } from "./_generated/field_aliases.js";
 import { readTmuxEnvironment } from "./_internal/operations/env.js";
 import {
   getEnvironment,
@@ -36,7 +35,6 @@ import {
   SNAPSHOT_OPTIONS,
 } from "./_internal/option_shapes.js";
 import {
-  installLiveHandlePrototype,
   liveHandlesEqual,
   liveHandlesShareTmuxId,
   originForHandle,
@@ -641,5 +639,3 @@ export class Session {
   declare readonly serverVersion: DecodedFormatValue<"version"> | null;
   // </libtmux-generated-fields>
 }
-
-installLiveHandlePrototype(Session.prototype, SESSION_ALIASES);

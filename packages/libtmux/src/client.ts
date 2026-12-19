@@ -1,9 +1,7 @@
-import { CLIENT_ALIASES } from "./_generated/field_aliases.js";
 import { refreshedHandle } from "./_internal/operations/refreshed.js";
 import { paneOfPlacement, sessionOf, windowOfPlacement } from "./_internal/operations/relations.js";
 import { detachClient, switchClient } from "./_internal/operations/shell.js";
 import {
-  installLiveHandlePrototype,
   liveHandlesEqual,
   originGraphForHandle,
   requireSameServer,
@@ -192,5 +190,3 @@ export class Client {
   declare readonly serverVersion: DecodedFormatValue<"version"> | null;
   // </libtmux-generated-fields>
 }
-
-installLiveHandlePrototype(Client.prototype, CLIENT_ALIASES);

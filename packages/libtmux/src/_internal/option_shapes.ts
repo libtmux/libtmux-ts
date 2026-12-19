@@ -132,7 +132,6 @@ export const JOIN_OPTIONS = {
   stdin: ["object", "string"],
   timeoutMs: ["null", "number"],
   direction: ["string"],
-  vertical: ["boolean"],
 } as const;
 
 export const JOURNAL_READ_OPTIONS = {
@@ -392,7 +391,6 @@ export const SPLIT_OPTIONS = {
   shellCommand: ["string"],
   size: ["number", "string"],
   startDirectory: ["string"],
-  vertical: ["boolean"],
 } as const;
 
 export const UNNAMED_SESSION_OPTIONS = {

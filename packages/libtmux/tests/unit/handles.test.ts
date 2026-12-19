@@ -407,6 +407,7 @@ describe("server and runtime foundations", () => {
         ([key, value]) => key.length > 0 && (value === undefined || typeof value === "string"),
       ),
     ).toBe(true);
+    // @ts-expect-error runtime refusal for JavaScript callers combining both socket options.
     expect(() => new Server({ socketName: "named", socketPath: "/tmp/handles.sock" })).toThrow(
       "socketName and socketPath are mutually exclusive",
     );
@@ -745,7 +746,56 @@ describe("authenticated handle materialization", () => {
     expect(client.format.pane_z).toBeNull();
   });
 
-  test("defines child snapshot accessors on each concrete prototype", () => {
+  test("defines child snapshot accessors on each concrete prototype", async () => {
+    // Handles install prototype accessors lazily on first materialization.
+    const fixture = runtimeFixture();
+    const graph = await graphFor(fixture.runtime, [
+      source("sessions", "list-sessions", [
+        completeFormatRow({ session_id: "$1", session_name: "session-one" }),
+      ]),
+      source("windows", "list-windows", [
+        completeFormatRow({
+          session_id: "$1",
+          window_id: "@1",
+          window_index: "2",
+          window_name: "window-one",
+        }),
+      ]),
+      source("panes", "list-panes", [
+        completeFormatRow({
+          pane_id: "%1",
+          pane_title: "pane-one",
+          session_id: "$1",
+          window_id: "@1",
+          window_index: "2",
+        }),
+      ]),
+      source("clients", "list-clients", [completeFormatRow({ client_name: "client-one" })]),
+    ]);
+    const sessionProjection = projectionFor(graph, "sessions");
+    const windowProjection = projectionFor(graph, "windows");
+    const paneProjection = projectionFor(graph, "panes");
+    await Promise.all([
+      materializeProjectionRecord(
+        fixture.server,
+        sessionProjection,
+        graph,
+        projectionRecord(sessionProjection),
+      ),
+      materializeProjectionRecord(
+        fixture.server,
+        windowProjection,
+        graph,
+        projectionRecord(windowProjection),
+      ),
+      materializeProjectionRecord(
+        fixture.server,
+        paneProjection,
+        graph,
+        projectionRecord(paneProjection),
+      ),
+      materializeClientRecord(fixture.server, graph, graphRecordRef(graph, "clients")),
+    ]);
     for (const [Child, aliases] of [
       [Session, SESSION_ALIASES],
       [Window, WINDOW_ALIASES],

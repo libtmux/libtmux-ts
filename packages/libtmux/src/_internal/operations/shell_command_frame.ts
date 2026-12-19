@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ShellDialect } from "../../shell-command.js";
+import type { ShellDialect } from "../../shell_command.js";
 import { fishQuote, shellQuote } from "./shell_quote.js";
 
 const INHERITED_TRAP_LIMIT = 64 * 1024;

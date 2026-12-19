@@ -33,10 +33,10 @@ import {
 } from "../../src/constants.js";
 import type { LibTmuxErrorCode, Query, WaitTimeoutError } from "../../src/errors.js";
 import { MultipleMatchesError, NoMatchError, QueryValidationError } from "../../src/errors.js";
-import * as exception from "../../src/exc.js";
 import {
   isSafeInteger as rootIsSafeInteger,
   isSplitSize as rootIsSplitSize,
+  isTmuxName,
   OptionScope as RootOptionScope,
   safeInteger as rootSafeInteger,
   splitSize as rootSplitSize,
@@ -60,8 +60,20 @@ import type {
   SplitCellSize,
   SplitPercentage,
   SplitSize,
+  TmuxName,
 } from "../../src/types.js";
 import type { Equal, Expect } from "./assert.js";
+
+declare const input: unknown;
+if (isTmuxName(input)) {
+  const _branded: Expect<Equal<typeof input, TmuxName>> = true;
+}
+
+declare const nameOrIndex: string | number;
+if (!isTmuxName(nameOrIndex)) {
+  // @ts-expect-error A rejected name such as "bad:name" is still a string.
+  nameOrIndex.toFixed(0);
+}
 
 declare const result: CommandResult;
 declare const outcome: CommandOutcome;
@@ -102,30 +114,6 @@ const invalidQuery = new QueryValidationError({
 type _MissingQuery = Expect<Equal<typeof noMatch.query, Query | undefined>>;
 type _MatchCount = Expect<Equal<typeof multipleMatches.count, number | undefined>>;
 type _InvalidCode = Expect<Equal<typeof invalidQuery.code, LibTmuxErrorCode>>;
-type _ExceptionNamespace = Expect<
-  Equal<
-    keyof typeof exception,
-    | "LibTmuxError"
-    | "LibTmuxException"
-    | "MultipleMatchesError"
-    | "MultipleObjectsError"
-    | "MultipleObjectsReturned"
-    | "NoMatchError"
-    | "ObjectDoesNotExist"
-    | "ObjectNotFoundError"
-    | "QueryValidationError"
-    | "TmuxCommandError"
-    | "TmuxObjectDoesNotExist"
-    | "TmuxObjectNotFoundError"
-    | "TmuxServerRestarted"
-    | "TmuxServerRestartedError"
-    | "TmuxTransportError"
-    | "VersionTooLow"
-    | "VersionTooLowError"
-    | "WaitTimeout"
-    | "WaitTimeoutError"
-  >
->;
 type _ServerScope = Expect<Equal<typeof OptionScope.Server, "server">>;
 type _RootScope = Expect<Equal<typeof RootOptionScope, typeof OptionScope>>;
 type _Above = Expect<Equal<typeof PaneDirection.Above, "ABOVE">>;
@@ -248,7 +236,6 @@ type _RootSplitSizeProof = Expect<Equal<typeof rootSplitSize, typeof splitSize>>
 export type {
   _CommandOutcomeKeys,
   _DeliveryStatus,
-  _ExceptionNamespace,
   _HookScope,
   _OperationStatus,
   _OptionScope,

@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import {
-  LibTmuxException,
+  LibTmuxError,
   MultipleMatchesError,
-  MultipleObjectsReturned,
+  MultipleObjectsError,
   NoMatchError,
-  ObjectDoesNotExist,
+  ObjectNotFoundError,
   QueryValidationError,
-  TmuxObjectDoesNotExist,
-} from "../../src/exc.js";
+  TmuxObjectNotFoundError,
+} from "../../src/errors.js";
 
 function nestedQuery(edges: number): Record<string, unknown> {
   const root: Record<string, unknown> = {};
@@ -42,14 +42,14 @@ function arrayQueryDepth(depth: number): Record<string, unknown> {
 describe("query exceptions", () => {
   test("preserve query, count, subcommand, message, and cause", () => {
     const cause = new Error("transport detail");
-    const error = new MultipleObjectsReturned({
+    const error = new MultipleObjectsError({
       cause,
       count: 2,
       query: { pane_id: "%3" },
       subcommand: "list-panes",
     });
 
-    expect(error).toBeInstanceOf(LibTmuxException);
+    expect(error).toBeInstanceOf(LibTmuxError);
     expect(error.name).toBe("MultipleObjectsError");
     expect(error.count).toBe(2);
     expect(error.query).toEqual({ pane_id: "%3" });
@@ -58,36 +58,25 @@ describe("query exceptions", () => {
     expect(String(error)).toBe("list-panes: Multiple objects returned (2): pane_id='%3'");
   });
 
-  test("keeps canonical query errors in the compatibility hierarchy", () => {
-    expect(new NoMatchError({ query: { window_id: "@2" } })).toBeInstanceOf(ObjectDoesNotExist);
-    expect(new MultipleMatchesError({ count: 2 })).toBeInstanceOf(MultipleObjectsReturned);
-    expect(new TmuxObjectDoesNotExist()).toBeInstanceOf(ObjectDoesNotExist);
+  test("keeps canonical query errors in the hierarchy", () => {
+    expect(new NoMatchError({ query: { window_id: "@2" } })).toBeInstanceOf(ObjectNotFoundError);
+    expect(new MultipleMatchesError({ count: 2 })).toBeInstanceOf(MultipleObjectsError);
+    expect(new TmuxObjectNotFoundError()).toBeInstanceOf(ObjectNotFoundError);
   });
 
-  test("keeps error constructors identical across public and compatibility imports", async () => {
+  test("keeps error constructors identical across public imports", async () => {
     const errors = await import("libtmux/errors");
-    const legacy = await import("libtmux/exc");
     const root = await import("libtmux");
 
-    expect(legacy.LibTmuxException).toBe(errors.LibTmuxError);
     expect(root.LibTmuxError).toBe(errors.LibTmuxError);
-    expect(root.LibTmuxException).toBe(errors.LibTmuxError);
-    expect(legacy.ObjectDoesNotExist).toBe(errors.ObjectNotFoundError);
-    expect(legacy.MultipleObjectsReturned).toBe(errors.MultipleObjectsError);
-    expect(legacy.TmuxObjectDoesNotExist).toBe(errors.TmuxObjectNotFoundError);
-    expect(legacy.VersionTooLow).toBe(errors.VersionTooLowError);
-    expect(legacy.WaitTimeout).toBe(errors.WaitTimeoutError);
-    expect(legacy.TmuxServerRestarted).toBe(errors.TmuxServerRestartedError);
-
     const cause = new Error("connection closed");
     const restarted = new errors.TmuxServerRestartedError("daemon replaced", { cause });
-    expect(restarted).toBeInstanceOf(legacy.TmuxServerRestarted);
-    expect(restarted).toBeInstanceOf(root.LibTmuxException);
+    expect(restarted).toBeInstanceOf(root.LibTmuxError);
     expect(restarted.cause).toBe(cause);
     expect(restarted.delivery).toBe("not_started");
     expect(restarted.name).toBe("TmuxServerRestartedError");
-    expect(new errors.NoMatchError()).toBeInstanceOf(legacy.ObjectDoesNotExist);
-    expect(new errors.MultipleMatchesError()).toBeInstanceOf(legacy.MultipleObjectsReturned);
+    expect(new errors.NoMatchError()).toBeInstanceOf(errors.ObjectNotFoundError);
+    expect(new errors.MultipleMatchesError()).toBeInstanceOf(errors.MultipleObjectsError);
   });
 
   test("formats every valid depth-64 criterion without a depth sentinel", () => {

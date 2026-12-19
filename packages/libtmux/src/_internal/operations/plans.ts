@@ -149,20 +149,13 @@ function splitWindowArgs(
   target: string | null,
   options: PlanOptions<SplitOptions>,
 ): readonly string[] {
-  if (options.direction !== undefined && options.vertical !== undefined) {
-    throw new TypeError("Choose direction without the deprecated vertical option");
-  }
   return [
     "split-window",
     "-d",
     "-P",
     "-F",
     "#{pane_id}",
-    ...(options.direction === undefined
-      ? options.vertical === false
-        ? ["-h"]
-        : []
-      : PANE_DIRECTION_FLAG_MAP[options.direction]),
+    ...(options.direction === undefined ? [] : PANE_DIRECTION_FLAG_MAP[options.direction]),
     ...(target == null ? [] : ["-t", target]),
     ...(options.size === undefined ? [] : ["-l", renderSplitSize(options.size)]),
     ...(options.startDirectory === undefined ? [] : ["-c", literalFormat(options.startDirectory)]),

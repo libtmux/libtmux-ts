@@ -98,11 +98,6 @@ describe("error identity", () => {
     expect(declarations.length).toBeGreaterThanOrEqual(12);
   });
 
-  test("keeps a deprecated alias reporting the canonical name", () => {
-    expect(new errors.WaitTimeout("x").name).toBe("WaitTimeoutError");
-    expect(new errors.LibTmuxException("x").code).toBe("LibTmuxError");
-  });
-
   /**
    * The reason the identifier is a declared literal rather than
    * `new.target.name`: a constructor's `name` is its identifier, and a

@@ -1,3 +1,10 @@
+import {
+  CLIENT_ALIASES,
+  PANE_ALIASES,
+  SESSION_ALIASES,
+  WINDOW_ALIASES,
+} from "../../_generated/field_aliases.js";
+import type { FormatFieldName } from "../../_generated/format_field_names.js";
 import type { Client } from "../../client.js";
 import { LibTmuxError, QueryValidationError } from "../../errors.js";
 import type { Pane } from "../../pane.js";
@@ -6,7 +13,7 @@ import type { Session } from "../../session.js";
 import type { Window } from "../../window.js";
 import { runtimePrototype } from "../runtime/constructors.js";
 import { runtimeForServer, type RuntimeContext } from "../runtime/context.js";
-import { initializeLiveHandle } from "../runtime/live_handle.js";
+import { initializeLiveHandle, installLiveHandlePrototype } from "../runtime/live_handle.js";
 import {
   graphRecordForRef,
   isGraphRecordRef,
@@ -104,12 +111,26 @@ async function validateRuntimeCapture(server: Server, graph: NormalizedGraph): P
   }
 }
 
+function aliasesForModel(model: GraphRecord["model"]): Readonly<Record<string, FormatFieldName>> {
+  switch (model) {
+    case "client":
+      return CLIENT_ALIASES;
+    case "pane":
+      return PANE_ALIASES;
+    case "session":
+      return SESSION_ALIASES;
+    case "window":
+      return WINDOW_ALIASES;
+  }
+}
+
 function initialize<Handle extends Child>(
   prototype: object,
   server: Server,
   graph: NormalizedGraph,
   record: GraphRecord,
 ): Handle {
+  installLiveHandlePrototype(prototype, aliasesForModel(record.model));
   const handle = Object.create(prototype) as Handle;
   return initializeLiveHandle(handle, {
     entity: record.entity,

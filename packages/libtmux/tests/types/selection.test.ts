@@ -6,16 +6,15 @@ import { Client } from "../../src/client.js";
 import type { PaneId, WindowId } from "../../src/common.js";
 import { Pane } from "../../src/pane.js";
 import * as selectionModule from "../../src/selection.js";
-import {
-  parseLegacyWhere,
-  type ClientWhere,
-  type PaneWhere,
-  type RegexCriteriaData,
-  type Selection,
-  type SessionWhere,
-  type WhereDocumentV1,
-  type WhereOf,
-  type WindowWhere,
+import type {
+  ClientWhere,
+  PaneWhere,
+  RegexCriteriaData,
+  Selection,
+  SessionWhere,
+  WhereDocumentV1,
+  WhereOf,
+  WindowWhere,
 } from "../../src/selection.js";
 import { Server } from "../../src/server.js";
 import { Session } from "../../src/session.js";
@@ -68,10 +67,6 @@ type StructuralSession = CompleteFormatRow & {
   readonly server: Server;
 };
 
-type ExpectedParseLegacyWhere = <Model extends "session" | "window">(
-  model: Model,
-  input: unknown,
-) => Extract<WhereDocumentV1, { readonly model: Model }>;
 type ExpectedCreateProjectedSelection = <Kind extends "client" | "pane" | "session" | "window">(
   model: Kind,
   values: readonly ModelForKind<Kind>[],
@@ -103,14 +98,13 @@ type _ClientWhere = Expect<Equal<WhereOf<Client>, ClientWhere>>;
 type _ServerWhere = Expect<Equal<WhereOf<Server>, never>>;
 type _UnknownWhere = Expect<Equal<WhereOf<unknown>, never>>;
 type _StructuralWhere = Expect<Equal<WhereOf<StructuralSession>, never>>;
-type _ParseLegacyWhere = Expect<Equal<typeof parseLegacyWhere, ExpectedParseLegacyWhere>>;
 type _CreateProjectedSelection = Expect<
   Equal<typeof createProjectedSelection, ExpectedCreateProjectedSelection>
 >;
 type _RuntimeExports = Expect<
   Equal<
     keyof typeof selectionModule,
-    "compileBoundedRegex" | "decodeWhereDocument" | "encodeWhereDocument" | "parseLegacyWhere"
+    "compileBoundedRegex" | "decodeWhereDocument" | "encodeWhereDocument"
   >
 >;
 type _RegexData = Expect<

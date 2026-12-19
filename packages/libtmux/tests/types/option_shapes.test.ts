@@ -1,11 +1,14 @@
 import type * as shapes from "../../src/_internal/option_shapes.js";
 import type { ActivityJournal, ActivityJournalOptions } from "../../src/activity_journal.js";
 import type { CommandOptions } from "../../src/common.js";
+import type { PaneDirection, WindowDirection } from "../../src/constants.js";
+import type { findOrCreateWindow, ownWindow } from "../../src/lifecycle.js";
 import type { Pane } from "../../src/pane.js";
 import type { PaneSetOptions } from "../../src/pane_set.js";
 import type { PaneTailOptions } from "../../src/pane_tail.js";
-import type { ServerOptions } from "../../src/server.js";
-import type { ShellCommandOptions } from "../../src/shell-command.js";
+import type { Server, ServerOptions } from "../../src/server.js";
+import type { Session } from "../../src/session.js";
+import type { ShellCommandOptions } from "../../src/shell_command.js";
 import type {
   BoundedCaptureOptions,
   CaptureCellsOptions,
@@ -28,6 +31,7 @@ import type {
   PaneStabilityOptions,
   PaneTextGroupOptions,
   PasteBufferOptions,
+  PlanOptions,
   PopupOptions,
   ProgramStreamOptions,
   ProgramWaitOptions,
@@ -118,7 +122,9 @@ type KindOf<Value> = Value extends null
             ? "function"
             : "object";
 
-type KindsOf<Options> = { -readonly [Name in keyof Options]-?: KindOf<Options[Name]> };
+type KindsOf<Options, Keys extends keyof Options = keyof Options> = {
+  -readonly [Name in Keys]-?: KindOf<Options[Name]>;
+};
 type Listed<Shape> = {
   -readonly [Name in keyof Shape]: Shape[Name] extends readonly (infer Kind)[] ? Kind : never;
 };
@@ -181,3 +187,72 @@ export type _CaptureBoundsChecked = [
   typeof _badCapture,
   typeof _badCaptureRows,
 ];
+
+// Mutually exclusive option pairs reject invalid combinations on literals and variables.
+declare const ServerCtor: typeof Server;
+declare const session: Session;
+declare const ownWindowFn: typeof ownWindow;
+declare const findOrCreateWindowFn: typeof findOrCreateWindow;
+declare const badServerVar: { socketName: string; socketPath: string };
+declare const badWindowVar: { direction: WindowDirection; index: number };
+declare const okServerName: ServerOptions;
+declare const okWindowDir: NewWindowOptions;
+
+function checkExclusiveOptions(): readonly unknown[] {
+  new ServerCtor();
+  new ServerCtor({});
+  new ServerCtor({ socketName: "a" });
+  new ServerCtor({ socketPath: "/tmp/a" });
+  new ServerCtor(okServerName);
+  // @ts-expect-error socketName and socketPath are mutually exclusive.
+  new ServerCtor({ socketName: "a", socketPath: "/tmp/a" });
+  // @ts-expect-error socketName and socketPath are mutually exclusive via variable.
+  new ServerCtor(badServerVar);
+
+  void session.newWindow();
+  void session.newWindow({});
+  void session.newWindow({ direction: "after" as WindowDirection });
+  void session.newWindow({ index: 2 });
+  void session.newWindow(okWindowDir);
+  // @ts-expect-error direction and index are mutually exclusive.
+  void session.newWindow({ direction: "after" as WindowDirection, index: 2 });
+  // @ts-expect-error direction and index are mutually exclusive via variable.
+  void session.newWindow(badWindowVar);
+
+  void session.plan.newWindow({ direction: "after" as WindowDirection });
+  void session.plan.newWindow({ index: 2 });
+  // @ts-expect-error PlanOptions distributes over NewWindowOptions union.
+  void session.plan.newWindow({ direction: "after" as WindowDirection, index: 2 });
+  // @ts-expect-error PlanOptions distributes over NewWindowOptions union via variable.
+  void session.plan.newWindow(badWindowVar);
+
+  void ownWindowFn(session, { direction: "after" as WindowDirection });
+  void ownWindowFn(session, { index: 2 });
+  // @ts-expect-error ownWindow rejects direction with index.
+  void ownWindowFn(session, { direction: "after" as WindowDirection, index: 2 });
+  // @ts-expect-error ownWindow rejects direction with index via variable.
+  void ownWindowFn(session, badWindowVar);
+
+  void findOrCreateWindowFn(session, "build", { direction: "after" as WindowDirection });
+  void findOrCreateWindowFn(session, "build", { index: 2 });
+  // @ts-expect-error findOrCreateWindow uses distributive Omit and rejects direction with index.
+  void findOrCreateWindowFn(session, "build", { direction: "after" as WindowDirection, index: 2 });
+  // @ts-expect-error findOrCreateWindow rejects direction with index via variable.
+  void findOrCreateWindowFn(session, "build", badWindowVar);
+
+  // Removed deprecated vertical flag is rejected on SplitOptions and JoinOptions.
+  const okSplit: SplitOptions = { direction: "right" as PaneDirection };
+  const okJoin: JoinOptions = { direction: "below" as PaneDirection };
+  // @ts-expect-error vertical was removed from SplitOptions.
+  const badSplit: SplitOptions = { vertical: true };
+  // @ts-expect-error vertical was removed from JoinOptions.
+  const badJoin: JoinOptions = { vertical: false };
+
+  type PlannedWindow = PlanOptions<NewWindowOptions>;
+  const okPlanWindow: PlannedWindow = { direction: "after" as WindowDirection };
+  // @ts-expect-error PlanOptions<NewWindowOptions> rejects direction with index.
+  const badPlanWindow: PlannedWindow = { direction: "after" as WindowDirection, index: 2 };
+
+  return [okSplit, okJoin, badSplit, badJoin, okPlanWindow, badPlanWindow];
+}
+export type _ExclusiveOptionsChecked = ReturnType<typeof checkExclusiveOptions>;

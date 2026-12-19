@@ -235,7 +235,7 @@ if (result.created) {
 async function findOrCreateWindow(
   session: Session,
   name: string,
-  options: Omit<NewWindowOptions, "name"> = {},
+  options: DistributiveOmit<NewWindowOptions, "name"> = {},
 ): Promise<FindOrCreateResult<Window>>;
 ```
 
@@ -373,7 +373,7 @@ if (document.model === "pane") snapshot.panes.where(document.where);
 ### `isTmuxName`
 
 ```ts
-function isTmuxName(value: unknown): value is string;
+function isTmuxName(value: unknown): value is TmuxName;
 ```
 
 Test whether a value is a name every supported tmux stores unchanged.
@@ -728,7 +728,7 @@ await Server.withPrivate(async (server) => {
 
 @throws TypeError if both `socketName` and `socketPath` are given.
 
-[`withPrivate`](#serverwithprivate) · [`withConnection`](#serverwithconnection) · [`colors`](#servercolors) · [`configFile`](#serverconfigfile) · [`socketName`](#serversocketname) · [`socketPath`](#serversocketpath) · [`tmuxBin`](#servertmuxbin) · [`watch`](#serverwatch) · [`connect`](#serverconnect) · [`snapshot`](#serversnapshot) · [`sessions`](#serversessions) · [`windows`](#serverwindows) · [`panes`](#serverpanes) · [`daemonIdentity`](#serverdaemonidentity) · [`clients`](#serverclients) · [`showOptions`](#servershowoptions) · [`showResolvedOptions`](#servershowresolvedoptions) · [`setOption`](#serversetoption) · [`unsetOption`](#serverunsetoption) · [`saveBuffer`](#serversavebuffer) · [`showGlobalOptions`](#servershowglobaloptions) · [`setGlobalOption`](#serversetglobaloption) · [`unsetGlobalOption`](#serverunsetglobaloption) · [`armEvent`](#serverarmevent) · [`fireEvent`](#serverfireevent) · [`createFormatMonitor`](#servercreateformatmonitor) · [`showFormatMonitors`](#servershowformatmonitors) · [`showHooks`](#servershowhooks) · [`setHook`](#serversethook) · [`unsetHook`](#serverunsethook) · [`validateLayouts`](#servervalidatelayouts) · [`capabilities`](#servercapabilities) · [`version`](#serverversion) · [`probeVersion`](#serverprobeversion) · [`versionAtLeast`](#serverversionatleast) · [`formatSupport`](#serverformatsupport) · [`showEnvironment`](#servershowenvironment) · [`getEnvironment`](#servergetenvironment) · [`setEnvironment`](#serversetenvironment) · [`unsetEnvironment`](#serverunsetenvironment) · [`removeEnvironment`](#serverremoveenvironment) · [`newSession`](#servernewsession) · [`kill`](#serverkill) · [`hasSession`](#serverhassession) · [`sourceFile`](#serversourcefile) · [`listCommands`](#serverlistcommands) · [`loadBuffer`](#serverloadbuffer) · [`setBuffer`](#serversetbuffer) · [`showBuffer`](#servershowbuffer) · [`showBufferBytes`](#servershowbufferbytes) · [`listBuffers`](#serverlistbuffers) · [`deleteBuffer`](#serverdeletebuffer) · [`runShell`](#serverrunshell) · [`spawn`](#serverspawn) · [`run`](#serverrun) · [`ifShell`](#serverifshell) · [`isAlive`](#serverisalive) · [`checkAlive`](#servercheckalive) · [`raiseIfDead`](#serverraiseifdead) · [`cmd`](#servercmd) · [`pipeline`](#serverpipeline) · [`batch`](#serverbatch)
+[`withPrivate`](#serverwithprivate) · [`withConnection`](#serverwithconnection) · [`colors`](#servercolors) · [`configFile`](#serverconfigfile) · [`socketName`](#serversocketname) · [`socketPath`](#serversocketpath) · [`tmuxBin`](#servertmuxbin) · [`watch`](#serverwatch) · [`connect`](#serverconnect) · [`snapshot`](#serversnapshot) · [`sessions`](#serversessions) · [`windows`](#serverwindows) · [`panes`](#serverpanes) · [`daemonIdentity`](#serverdaemonidentity) · [`clients`](#serverclients) · [`showOptions`](#servershowoptions) · [`showResolvedOptions`](#servershowresolvedoptions) · [`setOption`](#serversetoption) · [`unsetOption`](#serverunsetoption) · [`saveBuffer`](#serversavebuffer) · [`showGlobalOptions`](#servershowglobaloptions) · [`setGlobalOption`](#serversetglobaloption) · [`unsetGlobalOption`](#serverunsetglobaloption) · [`armEvent`](#serverarmevent) · [`fireEvent`](#serverfireevent) · [`createFormatMonitor`](#servercreateformatmonitor) · [`showFormatMonitors`](#servershowformatmonitors) · [`showHooks`](#servershowhooks) · [`setHook`](#serversethook) · [`unsetHook`](#serverunsethook) · [`validateLayouts`](#servervalidatelayouts) · [`capabilities`](#servercapabilities) · [`version`](#serverversion) · [`probeVersion`](#serverprobeversion) · [`versionAtLeast`](#serverversionatleast) · [`formatSupport`](#serverformatsupport) · [`showEnvironment`](#servershowenvironment) · [`getEnvironment`](#servergetenvironment) · [`setEnvironment`](#serversetenvironment) · [`unsetEnvironment`](#serverunsetenvironment) · [`removeEnvironment`](#serverremoveenvironment) · [`newSession`](#servernewsession) · [`kill`](#serverkill) · [`hasSession`](#serverhassession) · [`sourceFile`](#serversourcefile) · [`listCommands`](#serverlistcommands) · [`loadBuffer`](#serverloadbuffer) · [`setBuffer`](#serversetbuffer) · [`showBuffer`](#servershowbuffer) · [`showBufferBytes`](#servershowbufferbytes) · [`listBuffers`](#serverlistbuffers) · [`deleteBuffer`](#serverdeletebuffer) · [`runShell`](#serverrunshell) · [`spawn`](#serverspawn) · [`run`](#serverrun) · [`ifShell`](#serverifshell) · [`isAlive`](#serverisalive) · [`checkAlive`](#servercheckalive) · [`cmd`](#servercmd) · [`pipeline`](#serverpipeline) · [`batch`](#serverbatch)
 
 ### Properties
 
@@ -756,10 +756,6 @@ The configuration file this server was pointed at, if any.
 new Server({ configFile: "~/.tmux.conf" }).configFile;
 ```
 
-```ts
-new Server({ configFile: "~/.tmux.conf" }).configFile;
-```
-
 #### `Server.socketName`
 
 ```ts
@@ -767,10 +763,6 @@ get socketName(): string | undefined
 ```
 
 The socket name this server addresses, if it was named rather than pathed.
-
-```ts
-new Server({ socketName: "work" }).socketName; // "work"
-```
 
 ```ts
 new Server({ socketName: "work" }).socketName; // "work"
@@ -788,10 +780,6 @@ The socket path this server addresses, if it was given one.
 new Server({ socketPath: "/tmp/tmux-1000/work" }).socketPath;
 ```
 
-```ts
-new Server({ socketPath: "/tmp/tmux-1000/work" }).socketPath;
-```
-
 #### `Server.tmuxBin`
 
 ```ts
@@ -799,10 +787,6 @@ get tmuxBin(): string
 ```
 
 The tmux executable this server runs.
-
-```ts
-new Server().tmuxBin; // "tmux"
-```
 
 ```ts
 new Server().tmuxBin; // "tmux"
@@ -1993,20 +1977,6 @@ read to hang it on.
 await server.checkAlive(); // throws when no tmux server is listening
 ```
 
-#### `Server.raiseIfDead`
-
-```ts
-raiseIfDead(): Promise<void>
-```
-
-Assert the server is reachable, raising with tmux's reason if not.
-
-@deprecated Use [`checkAlive`](#servercheckalive). Exported in 0.1.x; no removal is scheduled.
-
-```ts
-await server.raiseIfDead(); // throws when no tmux server is listening
-```
-
 #### `Server.cmd`
 
 ```ts
@@ -2837,8 +2807,6 @@ split(options?: SplitOptions): Promise<Pane>
 
 Split this window and resolve the created pane.
 
-@throws TypeError when `options` combines `direction` with `vertical`.
-
 ```ts
 import { PaneDirection } from "libtmux";
 const created = await window.split({ direction: PaneDirection.Below });
@@ -3389,8 +3357,6 @@ split(options?: SplitOptions): Promise<Pane>
 ```
 
 Split this pane and resolve the created pane.
-
-@throws TypeError when `options` combines `direction` with `vertical`.
 
 ```ts
 import { PaneDirection } from "libtmux";
@@ -5309,7 +5275,7 @@ described by its doc comment in the file named here.
 | `PaneSetOptions`                | interface | Per-call worker and target limits.                                                                                                                                                                     | `src/pane_set.ts`         |
 | `PaneSetOutcome`                | type      | The outcome at one input index.                                                                                                                                                                        | `src/pane_set.ts`         |
 | `DaemonIdentity`                | type      | Which tmux daemon answered, as tmux itself reports it.                                                                                                                                                 | `src/server.ts`           |
-| `ServerOptions`                 | interface | How to reach a tmux server, and what to assume when it is quiet.                                                                                                                                       | `src/server.ts`           |
+| `ServerOptions`                 | type      | How to reach a tmux server, and what to assume when it is quiet.                                                                                                                                       | `src/server.ts`           |
 | `SessionPlans`                  | interface | What [`Session.plan`](#sessionplan) offers, one entry per mutation it can describe.                                                                                                                    | `src/session.ts`          |
 | `WindowPlans`                   | interface | What [`Window.plan`](#windowplan) offers, one entry per mutation it can describe.                                                                                                                      | `src/window.ts`           |
 | `TmuxAcquisitionError`          | class     | Acquisition failed after a mutation might have run.                                                                                                                                                    | `src/lifecycle.ts`        |
@@ -5394,7 +5360,7 @@ described by its doc comment in the file named here.
 | `PaneStabilitySample`           | interface | The read of a visible pane that completed a stability wait.                                                                                                                                            | `src/types.ts`            |
 | `PlannedOperation`              | type      | A tmux command that has been described but not run.                                                                                                                                                    | `src/types.ts`            |
 | `NewSessionOptions`             | interface | What a new session starts as, and what it is grouped with.                                                                                                                                             | `src/types.ts`            |
-| `NewWindowOptions`              | interface | Where a new window lands, and what runs in it.                                                                                                                                                         | `src/types.ts`            |
+| `NewWindowOptions`              | type      | Where a new window lands, and what runs in it.                                                                                                                                                         | `src/types.ts`            |
 | `PaneCaptureObservation`        | interface | An immutable capture and the time interval in which it was read.                                                                                                                                       | `src/types.ts`            |
 | `PaneCapturePolicy`             | type      | Screen selection and rendering for a pane observation.                                                                                                                                                 | `src/types.ts`            |
 | `PaneCapturePredicate`          | type      | Match the presence or absence of literal text in the sampled screen.                                                                                                                                   | `src/types.ts`            |
@@ -5430,6 +5396,7 @@ described by its doc comment in the file named here.
 | `TmuxFormatSupport`             | interface | Availability of a known format field on the daemon that answered.                                                                                                                                      | `src/types.ts`            |
 | `TmuxLayoutChangeEvent`         | interface | A window's layout changed.                                                                                                                                                                             | `src/types.ts`            |
 | `TmuxMessageEvent`              | interface | tmux reported a message, or an error in its configuration.                                                                                                                                             | `src/types.ts`            |
+| `TmuxName`                      | type      | A session or window name that every supported tmux stores unchanged.                                                                                                                                   | `src/types.ts`            |
 | `TmuxOutputEvent`               | interface | A pane produced output.                                                                                                                                                                                | `src/types.ts`            |
 | `TmuxPaneFlowEvent`             | interface | tmux paused or resumed output for a pane that fell behind.                                                                                                                                             | `src/types.ts`            |
 | `TmuxPaneModeChangedEvent`      | interface | A pane entered or left a mode such as copy mode.                                                                                                                                                       | `src/types.ts`            |
@@ -5498,13 +5465,7 @@ described by its doc comment in the file named here.
 | `PaneDirection`                 | type      | Which side of the current pane a split puts the new one on.                                                                                                                                            | `src/constants.ts`        |
 | `ResizeAdjustmentDirection`     | type      | Which edge a resize moves, in tmux's own terms.                                                                                                                                                        | `src/constants.ts`        |
 | `WindowDirection`               | type      | Where a new window lands relative to the one it was created from.                                                                                                                                      | `src/constants.ts`        |
-| `LibTmuxException`              | alias     | Deprecated: Use `LibTmuxError`.                                                                                                                                                                        | `src/errors.ts`           |
-| `ObjectDoesNotExist`            | alias     | Deprecated: Use `ObjectNotFoundError`.                                                                                                                                                                 | `src/errors.ts`           |
-| `MultipleObjectsReturned`       | alias     | Deprecated: Use `MultipleObjectsError`.                                                                                                                                                                | `src/errors.ts`           |
-| `VersionTooLow`                 | alias     | Deprecated: Use `VersionTooLowError`.                                                                                                                                                                  | `src/errors.ts`           |
-| `WaitTimeout`                   | alias     | Deprecated: Use `WaitTimeoutError`.                                                                                                                                                                    | `src/errors.ts`           |
-| `TmuxServerRestarted`           | alias     | Deprecated: Use `TmuxServerRestartedError`.                                                                                                                                                            | `src/errors.ts`           |
-| `ShellCommandOptions`           | interface | Options for a framed command in an existing pane shell.                                                                                                                                                | `src/shell-command.ts`    |
+| `ShellCommandOptions`           | interface | Options for a framed command in an existing pane shell.                                                                                                                                                | `src/shell_command.ts`    |
 | `HookBindingName`               | type      | A hook name or one indexed element of a built-in hook.                                                                                                                                                 | `src/types.ts`            |
 | `HookName`                      | type      | A built-in hook or a user hook named with tmux's `@` prefix.                                                                                                                                           | `src/types.ts`            |
 | `NativeHookName`                | type      | A built-in hook available at a scope on at least one supported tmux release.                                                                                                                           | `src/types.ts`            |

@@ -119,13 +119,15 @@ export function serverEnvironment(
  */
 export function connection(values: Record<string, unknown>, context: CLIContext): Server {
   const path = values.socket_path ? expandPath(scalarText(values.socket_path), context) : undefined;
+  const socket = path
+    ? { socketPath: path }
+    : values.socket_name
+      ? { socketName: scalarText(values.socket_name) }
+      : {};
   const build = (environment: Record<string, string | undefined>): Server =>
     new Server({
       environment,
-      ...(path ? { socketPath: path } : {}),
-      ...(values.socket_name && !values.socket_path
-        ? { socketName: scalarText(values.socket_name) }
-        : {}),
+      ...socket,
       ...(values.tmux_config_file ? { configFile: scalarText(values.tmux_config_file) } : {}),
       ...(values.colors ? { colors: values.colors as 256 } : {}),
       ...(context.env.TMUX_BIN ? { tmuxBin: context.env.TMUX_BIN } : {}),

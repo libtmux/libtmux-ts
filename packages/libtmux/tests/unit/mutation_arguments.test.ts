@@ -115,20 +115,10 @@ async function invocationsFor(
 }
 
 describe("lifecycle command arguments", () => {
-  test("rejects overlapping split direction options before execution", () => {
-    for (const vertical of [true, false]) {
-      expect(() => planSplitWindow("%0", { direction: PaneDirection.Right, vertical })).toThrow(
-        TypeError,
-      );
-    }
-  });
-
-  test("builds split-window flags for a direction alone or vertical alone", () => {
+  test("builds split-window flags for each direction", () => {
     const base = ["split-window", "-d", "-P", "-F", "#{pane_id}"];
 
     expect(planSplitWindow("%0", {}).argv).toEqual([...base, "-t", "%0"]);
-    expect(planSplitWindow("%0", { vertical: true }).argv).toEqual([...base, "-t", "%0"]);
-    expect(planSplitWindow("%0", { vertical: false }).argv).toEqual([...base, "-h", "-t", "%0"]);
 
     for (const direction of Object.values(PaneDirection)) {
       expect(planSplitWindow("%0", { direction }).argv).toEqual([
@@ -155,6 +145,7 @@ describe("lifecycle command arguments", () => {
       expect(() => newWindow({} as never, runtime, "$4", { index })).toThrow(/index/u);
     }
     expect(() =>
+      // @ts-expect-error runtime refusal for JavaScript callers combining direction and index.
       newWindow({} as never, runtime, "$4", { direction: WindowDirection.After, index: 3 }),
     ).toThrow(/direction/u);
     expect(transport.requests).toHaveLength(0);

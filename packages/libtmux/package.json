@@ -64,12 +64,6 @@
       "import": "./dist/errors.js",
       "default": "./dist/errors.js"
     },
-    "./exc": {
-      "types": "./dist/exc.d.ts",
-      "bun": "./src/exc.ts",
-      "import": "./dist/exc.js",
-      "default": "./dist/exc.js"
-    },
     "./constants": {
       "types": "./dist/constants.d.ts",
       "bun": "./src/constants.ts",
@@ -161,10 +155,10 @@
       "default": "./dist/engine.js"
     },
     "./shell-command": {
-      "types": "./dist/shell-command.d.ts",
-      "bun": "./src/shell-command.ts",
-      "import": "./dist/shell-command.js",
-      "default": "./dist/shell-command.js"
+      "types": "./dist/shell_command.d.ts",
+      "bun": "./src/shell_command.ts",
+      "import": "./dist/shell_command.js",
+      "default": "./dist/shell_command.js"
     },
     "./testing": {
       "types": "./dist/testing.d.ts",

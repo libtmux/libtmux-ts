@@ -12,6 +12,12 @@ import type { Equal, Expect } from "./assert.js";
 
 type _OutputPaneId = Expect<Equal<Extract<TmuxEvent, { kind: "output" }>["paneId"], PaneId>>;
 type _WindowLifecycleId = Expect<Equal<TmuxWindowLifecycleEvent["windowId"], WindowId>>;
+type _ExtractableKinds = Expect<
+  Equal<
+    { [Kind in TmuxEvent["kind"]]: Extract<TmuxEvent, { kind: Kind }>["kind"] }[TmuxEvent["kind"]],
+    TmuxEvent["kind"]
+  >
+>;
 type _SessionWindowIds = Expect<
   Equal<
     Pick<Extract<TmuxEvent, { kind: "session-window-changed" }>, "sessionId" | "windowId">,
@@ -105,6 +111,14 @@ export async function findNarrowsWithTypePredicate(): Promise<void> {
     type _Output = Expect<Equal<typeof event.data, string>>;
     // @ts-expect-error output events have no window id.
     type _NoWindow = typeof event.windowId;
+  }
+}
+
+export async function findNarrowsByKind(): Promise<void> {
+  const event = await stream.find((candidate) => candidate.kind === "window-add");
+  if (event !== undefined) {
+    type _Kind = Expect<Equal<typeof event.kind, "window-add">>;
+    type _Window = Expect<Equal<typeof event.windowId, WindowId>>;
   }
 }
 

@@ -177,10 +177,8 @@ export class NodeSpawnTransport {
     const stderrChunks: Buffer[] = [];
     const stdoutChunks: Buffer[] = [];
 
-    let settleLifecycle!: (value: ClosedProcess) => void;
-    const lifecyclePromise = new Promise<ClosedProcess>((resolve) => {
-      settleLifecycle = resolve;
-    });
+    const { promise: lifecyclePromise, resolve: settleLifecycle } =
+      Promise.withResolvers<ClosedProcess>();
 
     const clearLifecycleTimers = (): void => {
       if (escalationTimer !== undefined) clearTimeout(escalationTimer);

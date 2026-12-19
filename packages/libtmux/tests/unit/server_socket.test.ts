@@ -132,6 +132,7 @@ describe("a socket the caller gives", () => {
 
   test("still conflicts with the other kind of socket", () => {
     expect(
+      // @ts-expect-error runtime refusal for JavaScript callers combining both socket options.
       () => new Server({ environment: both, socketName: "a", socketPath: "/tmp/b.sock" }),
     ).toThrow("socketName and socketPath are mutually exclusive");
   });

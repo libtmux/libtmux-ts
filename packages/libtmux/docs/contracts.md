@@ -1112,19 +1112,15 @@ Two bases sit above those. Catch [`ObjectNotFoundError`](https://libtmux.org/en/
 you asked": a query that matched nothing (`NoMatchError`) and tmux refusing a
 target that does not exist ([`TmuxObjectNotFoundError`](https://libtmux.org/en/ts/latest/reference/errors-tmuxobjectnotfounderror/)) both extend it.
 [`MultipleObjectsError`](https://libtmux.org/en/ts/latest/reference/errors-multipleobjectserror/) is its counterpart and has one subclass today,
-`MultipleMatchesError`; it stays so the pair reads the same, and so code ported
-from Python, which catches `ObjectDoesNotExist` and `MultipleObjectsReturned`,
-has a name to catch. Import library errors from `libtmux` or `libtmux/errors`.
+`MultipleMatchesError`. Import library errors from `libtmux` or `libtmux/errors`.
 
-`libtmux/selection` carries [`parseLegacyWhere`](https://libtmux.org/en/ts/latest/reference/selection-parselegacywhere/), which converts Python-style
-`name__contains=` filter strings into criteria. It is for code being ported
-rather than written fresh, so it sits on the subpath rather than in the root
-export, as the engine and type inventories do.
-
-Use these error names. The old names remain deprecated aliases to the same
-constructors, so existing `instanceof` checks still work. `error.name` reports
-the canonical name. The `libtmux/exc` entrypoint remains a compatibility export;
-use `libtmux/errors` for new imports.
+The deprecated Python-compatibility aliases (`libtmux/exc`, `LibTmuxException`,
+`ObjectDoesNotExist`, `MultipleObjectsReturned`, `TmuxObjectDoesNotExist`,
+`VersionTooLow`, `WaitTimeout`, `TmuxServerRestarted`,
+`QueryValidationErrorCode`, `parseLegacyWhere`, and `Server.raiseIfDead`) and
+the `vertical` option on `SplitOptions` and `JoinOptions` were removed. Use
+canonical error names from `libtmux/errors`, `where(...)` criteria objects,
+`server.checkAlive()`, and `direction: PaneDirection` instead.
 
 `QueryValidationError.code` is now `reason`, because every error now carries a
 `code` naming its own class.
@@ -1137,14 +1133,12 @@ have no completed exit code. A `TmuxEngine` that resolves without a numeric
 `exitCode` raises `TmuxTransportError` with `kind: "contract"` rather than
 being read as a failed command.
 
-Use [`server.checkAlive()`](https://libtmux.org/en/ts/latest/reference/server-server-checkalive/) in place of the deprecated [`server.raiseIfDead()`](https://libtmux.org/en/ts/latest/reference/server-server-raiseifdead/).
-Both reject when the server cannot be reached.
+Use [`server.checkAlive()`](https://libtmux.org/en/ts/latest/reference/server-server-checkalive/) to reject when the server cannot be reached.
 
-For [`pane.split()`](https://libtmux.org/en/ts/latest/reference/pane-pane-split/), `window.split()` and planned splits, replace
-`vertical: true` with `direction: PaneDirection.Below`, and `vertical: false`
-with `direction: PaneDirection.Right`. Omitting both still splits below. The
-legacy `vertical` option is deprecated; passing it with `direction` throws
-`TypeError` before executing a command.
+For [`pane.split()`](https://libtmux.org/en/ts/latest/reference/pane-pane-split/), `window.split()`, `pane.joinTo()`, and planned splits, use
+`direction: PaneDirection.Below` (previously `vertical: true`) or
+`direction: PaneDirection.Right` (previously `vertical: false`). Omitting
+`direction` still splits below.
 
 ## Entry points and testing
 

@@ -19,7 +19,6 @@ describe("selection package boundary", () => {
       "compileBoundedRegex",
       "decodeWhereDocument",
       "encodeWhereDocument",
-      "parseLegacyWhere",
     ]);
     expect(rootModule.decodeWhereDocument).toBe(selectionModule.decodeWhereDocument);
     expect(rootModule.encodeWhereDocument).toBe(selectionModule.encodeWhereDocument);

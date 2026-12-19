@@ -53,6 +53,40 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+### Breaking changes
+
+**Breaking.** Removed the deprecated Python-compatibility surface: the
+`libtmux/exc` subpath, `LibTmuxException`, `ObjectDoesNotExist`,
+`MultipleObjectsReturned`, `TmuxObjectDoesNotExist`, `VersionTooLow`,
+`WaitTimeout`, `TmuxServerRestarted`, `QueryValidationErrorCode`,
+`Server.raiseIfDead`, and `parseLegacyWhere`.
+
+**Before:** `import { LibTmuxException } from "libtmux/exc"; await server.raiseIfDead();`
+**After:** `import { LibTmuxError } from "libtmux/errors"; await server.checkAlive();`
+
+**Breaking.** Removed the deprecated `vertical` option from `SplitOptions` and
+`JoinOptions` (runtime calls reject it as an unknown option).
+
+**Before:** `await pane.split({ vertical: false });`
+**After:** `await pane.split({ direction: PaneDirection.Right });`
+
+**Breaking.** `ServerOptions` rejects combining `socketName` and `socketPath`,
+and `NewWindowOptions` (plus `PlanOptions<NewWindowOptions>` and
+`findOrCreateWindow`) rejects combining `direction` and `index` at compile
+time.
+
+### Fixes
+
+- `isTmuxName` narrows to branded `TmuxName`, event `find()` narrows by
+  discriminant, and handle modules no longer mutate prototypes at import time
+  so bundler tree-shaking matches `"sideEffects": false`.
+
+### Maintenance
+
+- Renamed internal `src/shell-command.ts` to `src/shell_command.ts` (preserving
+  the `./shell-command` subpath) and converted pure deferred promises to
+  `Promise.withResolvers()`.
+
 ## 0.1.8 (2026-12-18)
 
 `libtmux` 0.1.8 verifies daemon identity on direct creation replies, preserves

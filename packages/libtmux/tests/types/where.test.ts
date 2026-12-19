@@ -5,7 +5,6 @@ import { Pane } from "../../src/pane.js";
 import {
   decodeWhereDocument,
   encodeWhereDocument,
-  parseLegacyWhere,
   type ClientWhere,
   type PaneWhere,
   type RegexCriteriaData,
@@ -500,11 +499,6 @@ sessions.where(sessionCriteria);
 windows.where(windowCriteria);
 panes.where(paneCriteria);
 
-const sessionDocument = parseLegacyWhere("session", { name__contains: "main" });
-const windowDocument = parseLegacyWhere("window", { name__contains: "editor" });
-sessions.where(sessionDocument.where);
-windows.where(windowDocument.where);
-
 // @ts-expect-error scalar comparison objects require at least one comparison.
 sessions.where({ name: {} });
 // @ts-expect-error generated criteria properties are readonly.
@@ -552,12 +546,6 @@ windows.where({ linked_sessions: { some: {} } });
 sessions.where({ children: { some: {} } });
 // @ts-expect-error Session criteria cannot be passed to a Window Selection.
 windows.where({ windows: { some: {} } });
-// @ts-expect-error whole wire documents are not criteria.
-sessions.where(sessionDocument);
-// @ts-expect-error Pane is not a legacy adapter model.
-parseLegacyWhere("pane", { name__contains: "x" });
-// @ts-expect-error Client is not a legacy adapter model.
-parseLegacyWhere("client", { name__contains: "x" });
 
 // A numeric criterion takes a number written as one. Requiring `safeInteger`
 // for a literal made the commonest query in the API a compile error, and the

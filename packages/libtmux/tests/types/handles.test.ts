@@ -117,11 +117,18 @@ type ExpectedServerOptions = {
   // The other public seam, and the reason the no-op logger and warning sink
   // that used to sit in the runtime are gone: this one is reachable.
   readonly onInvocation?: TmuxInvocationObserver;
-  readonly socketName?: string;
-  readonly socketPath?: string;
   readonly timeoutMs?: number | null;
   readonly tmuxBin?: string;
-};
+} & (
+  | {
+      readonly socketName?: string;
+      readonly socketPath?: never;
+    }
+  | {
+      readonly socketName?: never;
+      readonly socketPath?: string;
+    }
+);
 
 type ExpectedRuntimeContextOptions = {
   readonly connection: TmuxConnection;

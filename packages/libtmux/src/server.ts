@@ -176,16 +176,7 @@ export type DaemonIdentity = DaemonGuard;
 // answers "how long before this library gives up on tmux".
 const DEFAULT_TIMEOUT_MS = 30_000;
 
-/**
- * How to reach a tmux server, and what to assume when it is quiet.
- *
- * Every field is optional and every default is tmux's own, except
- * {@link ServerOptions.environment}, which replaces the process environment
- * rather than extending it, and the socket, which `LIBTMUX_SOCKET_PATH` or
- * `LIBTMUX_SOCKET` choose when neither `socketName` nor `socketPath` is given.
- * Those two name the same thing two ways and are mutually exclusive.
- */
-export interface ServerOptions {
+interface ServerOptionsBase {
   readonly colors?: 256;
   readonly configFile?: string;
   /**
@@ -212,24 +203,6 @@ export interface ServerOptions {
    * run is one.
    */
   readonly maxInFlight?: number;
-  /**
-   * The socket name, passed to tmux as `-L`.
-   *
-   * With neither `socketName` nor `socketPath` given, the server reads
-   * `LIBTMUX_SOCKET_PATH`, else `LIBTMUX_SOCKET`, from
-   * {@link ServerOptions.environment}; a variable that is empty or only
-   * whitespace counts as unset. With none set it passes tmux no socket, and tmux
-   * picks the server: the one `TMUX` names inside tmux, otherwise its default
-   * socket. A socket given here is never overridden by either variable.
-   */
-  readonly socketName?: string;
-  /**
-   * The socket path, passed to tmux as `-S`.
-   *
-   * Takes the place of `socketName`; the two are mutually exclusive. See
-   * {@link ServerOptions.socketName} for what is used when neither is given.
-   */
-  readonly socketPath?: string;
   /**
    * Default deadline, in milliseconds, for every command this server runs:
    * 30 seconds unless set. `null` removes it, so commands wait as long as tmux
@@ -271,6 +244,43 @@ export interface ServerOptions {
    */
   readonly engine?: TmuxEngine;
 }
+
+/**
+ * How to reach a tmux server, and what to assume when it is quiet.
+ *
+ * Every field is optional and every default is tmux's own, except
+ * {@link ServerOptions.environment}, which replaces the process environment
+ * rather than extending it, and the socket, which `LIBTMUX_SOCKET_PATH` or
+ * `LIBTMUX_SOCKET` choose when neither `socketName` nor `socketPath` is given.
+ * Those two name the same thing two ways and are mutually exclusive.
+ */
+export type ServerOptions = ServerOptionsBase &
+  (
+    | {
+        /**
+         * The socket name, passed to tmux as `-L`.
+         *
+         * With neither `socketName` nor `socketPath` given, the server reads
+         * `LIBTMUX_SOCKET_PATH`, else `LIBTMUX_SOCKET`, from
+         * {@link ServerOptions.environment}; a variable that is empty or only
+         * whitespace counts as unset. With none set it passes tmux no socket, and tmux
+         * picks the server: the one `TMUX` names inside tmux, otherwise its default
+         * socket. A socket given here is never overridden by either variable.
+         */
+        readonly socketName?: string;
+        readonly socketPath?: never;
+      }
+    | {
+        readonly socketName?: never;
+        /**
+         * The socket path, passed to tmux as `-S`.
+         *
+         * Takes the place of `socketName`; the two are mutually exclusive. See
+         * {@link ServerOptions.socketName} for what is used when neither is given.
+         */
+        readonly socketPath?: string;
+      }
+  );
 
 /**
  * Refuse a call that can only reach a tmux this process can spawn.
@@ -491,10 +501,6 @@ export class Server {
    * ```ts
    * new Server({ configFile: "~/.tmux.conf" }).configFile;
    * ```
-   *
-   * ```ts
-   * new Server({ configFile: "~/.tmux.conf" }).configFile;
-   * ```
    */
   get configFile(): string | undefined {
     return runtimeForServerValue(this)?.connection.configFile;
@@ -502,10 +508,6 @@ export class Server {
 
   /**
    * The socket name this server addresses, if it was named rather than pathed.
-   *
-   * ```ts
-   * new Server({ socketName: "work" }).socketName; // "work"
-   * ```
    *
    * ```ts
    * new Server({ socketName: "work" }).socketName; // "work"
@@ -521,10 +523,6 @@ export class Server {
    * ```ts
    * new Server({ socketPath: "/tmp/tmux-1000/work" }).socketPath;
    * ```
-   *
-   * ```ts
-   * new Server({ socketPath: "/tmp/tmux-1000/work" }).socketPath;
-   * ```
    */
   get socketPath(): string | undefined {
     return runtimeForServerValue(this)?.connection.socketPath;
@@ -532,10 +530,6 @@ export class Server {
 
   /**
    * The tmux executable this server runs.
-   *
-   * ```ts
-   * new Server().tmuxBin; // "tmux"
-   * ```
    *
    * ```ts
    * new Server().tmuxBin; // "tmux"
@@ -1805,19 +1799,6 @@ export class Server {
    */
   checkAlive(): Promise<void> {
     return checkAlive(runtimeForServer(this));
-  }
-
-  /**
-   * Assert the server is reachable, raising with tmux's reason if not.
-   *
-   * @deprecated Use {@link checkAlive}. Exported in 0.1.x; no removal is scheduled.
-   *
-   * ```ts
-   * await server.raiseIfDead(); // throws when no tmux server is listening
-   * ```
-   */
-  raiseIfDead(): Promise<void> {
-    return this.checkAlive();
   }
 
   /**

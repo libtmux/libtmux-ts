@@ -14,6 +14,11 @@ import { OWNERSHIP_OPTION } from "./ownership.js";
 // names the offending field instead of surfacing a TypeError from the call.
 const NAME_MESSAGE = 'must not be empty or hold ":", ".", a control character, or DEL';
 
+// Workspace files contain plain strings. Keep the validator's brand out of the schema output.
+const nameSchema = z
+  .string()
+  .refine((name): boolean => isTmuxName(name), { message: NAME_MESSAGE });
+
 /**
  * Every object here is strict, and that is the point.
  *
@@ -49,7 +54,7 @@ export const windowSchema = z.strictObject({
     .transform((panes) => (panes.length === 0 ? panes.concat({}) : panes)),
   shell_command_before: z.union([z.string(), z.array(z.string())]).optional(),
   start_directory: z.string().optional(),
-  window_name: z.string().refine(isTmuxName, { message: NAME_MESSAGE }).optional(),
+  window_name: nameSchema.optional(),
 });
 
 const windowEntrySchema = z
@@ -66,7 +71,7 @@ const windowEntrySchema = z
  */
 export const workspaceSchema = z.strictObject({
   options: workspaceOptionsSchema.optional(),
-  session_name: z.string().refine(isTmuxName, { message: NAME_MESSAGE }),
+  session_name: nameSchema,
   start_directory: z.string().optional(),
   // A session always has at least one window, so explicit `windows: []` does
   // not describe a reachable state; omitted or `null` windows (and bare `null`
