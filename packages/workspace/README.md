@@ -33,6 +33,23 @@ Part of [libtmux for TypeScript](https://github.com/libtmux/libtmux-ts#readme). 
 > or remove exported identifiers. Pin an exact version, and read the
 > [changelog](CHANGELOG.md) before you upgrade.
 
+<!-- toc -->
+
+- [Quick start](#quick-start)
+- [Describe a session](#describe-a-session)
+- [Apply it](#apply-it)
+- [Remove what you no longer declare](#remove-what-you-no-longer-declare)
+- [Ask before applying](#ask-before-applying)
+- [Handle a failed apply](#handle-a-failed-apply)
+- [Load a file from the shell](#load-a-file-from-the-shell)
+- [Run the worked example](#run-the-worked-example)
+- [What it leaves out](#what-it-leaves-out)
+- [Support and status](#support-and-status)
+- [See also](#see-also)
+- [License](#license)
+
+<!-- /toc -->
+
 ## Quick start
 
 Install the package with `libtmux`, which supplies the [`Server`][ref-server]
@@ -93,6 +110,7 @@ await Server.withPrivate(async (server) => {
 [`applyWorkspace`][wsref-applyworkspace] resolves to the
 [`Session`][ref-session] it built or updated. To keep the session on your own
 tmux server, pass `new Server()` to `applyWorkspace` outside the private scope.
+
 Applying the same workspace to that server again reuses the session.
 
 ## Describe a session
@@ -272,8 +290,12 @@ plan.retains; // surplus plus the policy or sharing reason
 Removals are in [`removesWindows`][wsref-workspaceplan-removeswindows] and
 [`removesPanes`][wsref-workspaceplan-removespanes], renames in
 [`renamesWindows`][wsref-workspaceplan-renameswindows], and what stays and why
-in [`retains`][wsref-workspaceplan-retains]. [`owned`][wsref-workspaceplan-owned]
-says whether this package created the session. What an apply would add is in
+in [`retains`][wsref-workspaceplan-retains].
+
+[`owned`][wsref-workspaceplan-owned] says whether this package created the
+session.
+
+What an apply would add is in
 [`createsSession`][wsref-workspaceplan-createssession],
 [`createsWindows`][wsref-workspaceplan-createswindows] and
 [`createsPanes`][wsref-workspaceplan-createspanes].
@@ -312,10 +334,11 @@ Use `paneInputDelivery` to inspect startup inputs for each pane ID the apply
 resolved. Each entry follows the declaration order for that placement, with
 `shell_command_before` first.
 
-This example removes a rejected window option and applies the workspace
-again. It replays the one startup command only after checking that the
-first apply left it unsent. A line containing just `recovered` confirms
-that the shell ran the command.
+This example removes a rejected window option and applies the workspace again.
+It replays the one startup command only after checking that the first apply left
+it unsent.
+
+A line containing just `recovered` confirms that the shell ran the command.
 
 ```ts
 import { WorkspaceApplyError, applyWorkspace } from "@libtmux/workspace";

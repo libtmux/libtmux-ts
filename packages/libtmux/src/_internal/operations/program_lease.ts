@@ -77,7 +77,9 @@ async function renew(target: LeaseTarget, lease: Lease): Promise<void> {
       (error instanceof TmuxCommandError &&
         (await readPane(runtime, paneId, [], { daemon }).then(
           () => false,
-          (failure: unknown) => failure instanceof TmuxObjectNotFoundError,
+          (failure: unknown) =>
+            failure instanceof TmuxObjectNotFoundError ||
+            failure instanceof TmuxServerRestartedError,
         )));
     if (gone) {
       clearInterval(lease.timer);

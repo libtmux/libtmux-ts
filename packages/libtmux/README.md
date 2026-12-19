@@ -23,11 +23,9 @@ TypeScript.
 
 </div>
 
-Read a server once into an [immutable snapshot][ref-server-snapshot],
-[query it][ref-selection-where] with declarative criteria,
-[change it][ref-session-newwindow] with typed calls, and
-[hear changes][ref-server-watch] as tmux makes them. For agents, launchers, test
-harnesses and dashboards.
+Read a server into an [immutable snapshot][ref-server-snapshot],
+[query it][ref-selection-where], [change it][ref-session-newwindow], and
+[watch changes][ref-server-watch]. Built for agents, launchers, and tests.
 
 Part of [libtmux for TypeScript](https://github.com/libtmux/libtmux-ts#readme).
 An MCP server, a workspace builder and a workspace command build on this
@@ -96,14 +94,12 @@ $ bun quickstart.mjs
 2
 ```
 
-Handles are immutable values from the instant they were read. The original
-`editor` handle was returned before the split, so `editor.panes.length` stays
-`1`. Read `pane.window` on the returned pane to see both panes without an extra
-tmux read.
+Handles are frozen at the read that created them, so `editor.panes.length`
+stays `1` after the split. Read `pane.window` on the returned pane to see both
+panes with no extra tmux read.
 
-- With no `socketName` or `socketPath`, `new Server()` drives the server your own
-  `tmux` command does: the one `TMUX` names inside tmux, otherwise tmux's
-  default socket.
+- With no `socketName` or `socketPath`, `new Server()` uses the server `tmux`
+  targets: `TMUX` when set, otherwise tmux's default socket.
 - `LIBTMUX_SOCKET_PATH` (a path) or `LIBTMUX_SOCKET` (a name) choose another;
   the path wins. A `socketName` or `socketPath` in
   [`ServerOptions`][ref-serveroptions] is never overridden by them.
@@ -150,12 +146,17 @@ For session events and subscriptions, see the [control-mode guide](docs/watch.md
 
 ## Guides
 
-- [Queries and snapshots](docs/queries.md): read the server once and filter with `Selection.where()`.
-- [Changing sessions, windows, and panes](docs/mutations.md): mutate objects, run batches, and arrange work.
-- [Running programs](docs/programs.md): run programs to completion or drive them in a pane.
-- [Observing panes and watching tmux](docs/observations.md): wait for text and follow control-mode events.
-- [Options, hooks, environments, and tmux versions](docs/options.md): configure tmux and check floors.
-- [Server reference](docs/server.md): sockets, environments, timeouts, engines, and connection behavior.
+- [Queries and snapshots](docs/queries.md): snapshot once and filter with
+  `Selection.where()`.
+- [Changing sessions, windows, and panes](docs/mutations.md): mutate objects,
+  run batches, and arrange layouts.
+- [Running programs](docs/programs.md): run programs to completion or in a pane.
+- [Observing panes and watching tmux](docs/observations.md): wait for text and
+  follow control-mode events.
+- [Options, hooks, environments, and tmux versions](docs/options.md): configure
+  tmux and check floors.
+- [Server reference](docs/server.md): sockets, environments, timeouts, engines,
+  and connections.
 - [Errors and testing](docs/testing.md): handle typed errors and replay recorded fixtures.
 - [Ownership and lifecycle](docs/lifecycle.md): guard temporary sessions, windows, and panes.
 - [Control-mode guide](docs/watch.md): manage `Server.watch()` and subscriptions.
@@ -167,11 +168,11 @@ For session events and subscriptions, see the [control-mode guide](docs/watch.md
 The root export carries the everyday handle, query, operation, error, and
 constant surface. Each model is also its own subpath:
 
-- `libtmux/server`, `libtmux/session`, `libtmux/window`, `libtmux/pane`, `libtmux/pane-set`,
-  `libtmux/program`, `libtmux/client` and `libtmux/selection`.
+- `libtmux/server`, `libtmux/session`, `libtmux/window`, `libtmux/pane`,
+  `libtmux/pane-set`, `libtmux/program`, `libtmux/client`, `libtmux/selection`.
 - `libtmux/pane-tail` to
-  [follow pane output with a cursor](docs/observations.md#panetailopen-retain-output-with-a-cursor).
-- Import `ActivityJournal` from `libtmux/activity-journal` to retain command reports and pane events.
+  [follow output with a cursor](docs/observations.md#panetailopen-retain-output-with-a-cursor).
+- `libtmux/activity-journal` (`ActivityJournal`) for command reports and events.
 - `libtmux/constants`, `libtmux/common` and `libtmux/errors`, as supporting
   subpaths.
 - `libtmux/capabilities` for [offline feature and catalogue queries](docs/options.md#native-capabilities-with-tmuxcatalogue).
@@ -202,16 +203,11 @@ constant surface. Each model is also its own subpath:
 
 ## Support and status
 
-- **Unsettled API.** Any `0.1.N` release may change or remove exports. Pin an
-  exact version; the [changelog](CHANGELOG.md) marks each break.
-- **No runtime npm dependencies.** Install tmux separately. The default
-  engine looks for `tmux` on `PATH`. Pass `tmuxBin` to `new Server()` to
-  choose a different executable.
-- **tmux 3.3a or newer**, checked against the running daemon: see
-  [tmux versions](docs/options.md#tmux-versions).
-- **Node.js 22 or newer, or Bun 1.3.14 or newer**, in TypeScript 5.7+ or plain
-  ESM JavaScript.
-- **Linux**, including WSL. CI runs the real-tmux test suites there only.
+- **Unsettled API.** Any `0.1.N` release may break exports; pin a version.
+- **No runtime npm dependencies.** tmux must be installed (use `tmuxBin` to pick
+  another binary).
+- **tmux 3.3a+**, **Node.js 22+ or Bun 1.3.14+**, **Linux** (including WSL):
+  see [tmux versions](docs/options.md#tmux-versions).
 
 ## License
 

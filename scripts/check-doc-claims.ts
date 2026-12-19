@@ -297,6 +297,14 @@ const tablesOfContents = [
   ...changelogs
     .filter(({ changelog }) => changelog !== undefined)
     .map(({ directory }) => ({ depth: 2, file: `packages/${directory}/CHANGELOG.md` })),
+  { depth: 2, file: "packages/libtmux/docs/contracts.md" },
+  { depth: 3, file: "packages/libtmux/docs/mutations.md" },
+  { depth: 3, file: "packages/libtmux/docs/observations.md" },
+  { depth: 3, file: "packages/libtmux/docs/queries.md" },
+  { depth: 3, file: "packages/libtmux/docs/options.md" },
+  { depth: 2, file: "packages/mcp/README.md" },
+  { depth: 2, file: "packages/workspace/README.md" },
+  { depth: 2, file: "packages/workspace-cli/README.md" },
 ];
 
 interface DocHeading {

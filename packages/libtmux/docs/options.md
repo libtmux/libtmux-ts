@@ -4,18 +4,36 @@ Configure options, hooks, and environments, and check tmux version requirements.
 
 Back to the [libtmux README](../README.md).
 
+<!-- toc -->
+
+- [Options and hooks](#options-and-hooks)
+  - [`Session.setOption`: read and write options and hooks](#sessionsetoption-read-and-write-options-and-hooks)
+- [Environments](#environments)
+  - [`Session.setEnvironment`: seed a variable for every pane](#sessionsetenvironment-seed-a-variable-for-every-pane)
+- [Run inside tmux](#run-inside-tmux)
+  - [`Session.fromEnv`: find the session you are in](#sessionfromenv-find-the-session-you-are-in)
+- [tmux versions](#tmux-versions)
+  - [Named features with `Server.capabilities`](#named-features-with-servercapabilities)
+  - [Native capabilities with `tmuxCatalogue`](#native-capabilities-with-tmuxcatalogue)
+  - [`VersionTooLowError`: tmux older than 3.3a is refused](#versiontoolowerror-tmux-older-than-33a-is-refused)
+  - [Features above the floor](#features-above-the-floor)
+
+<!-- /toc -->
+
 ## Options and hooks
 
 ### [`Session.setOption`][ref-session-setoption]: read and write options and hooks
 
 [`Server.setHook`][ref-server-sethook] accepts built-in names and user hooks
 beginning with `@`. `hookNames("session", await server.version())` lists the
-native hooks available on that daemon for a session handle. Use `"pane"` or
-`"window"` for those handles and `"server"` for global hooks.
-Appending to a built-in hook adds a command. Appending to an `@` user hook
-concatenates its text. tmux 3.8 lists string keys such as `[-1]` after
-numeric indices. See the [options and hooks topic][topic-options-and-hooks]
-for scope and inheritance.
+native hooks available on that daemon for a session handle.
+
+Use `"pane"` or `"window"` for those handles and `"server"` for global hooks.
+Appending to a built-in hook adds a command.
+
+Appending to an `@` user hook concatenates its text. tmux 3.8 lists string keys
+such as `[-1]` after numeric indices. See the
+[options and hooks topic][topic-options-and-hooks] for scope and inheritance.
 
 ```ts
 import { hookNames, Server } from "libtmux";
@@ -63,7 +81,8 @@ await Server.withPrivate(async (server) => {
 ```
 
 - Typed option and hook methods treat names as literal data, including `#`. Use
-  [`cmd`][ref-server-cmd] when you deliberately want tmux to expand a computed name.
+  [`cmd`][ref-server-cmd] when you deliberately want tmux to expand a computed
+  name.
 - Window and pane scopes report only what was set on them, never inherited
   values.
 - [`OptionScope`][ref-optionscope] supplies the lowercase scope values when a
@@ -73,7 +92,8 @@ await Server.withPrivate(async (server) => {
 
 ### [`Session.setEnvironment`][ref-session-setenvironment]: seed a variable for every pane
 
-A session's environment is what tmux hands to the processes it starts. [`Server`][ref-server]
+A session's environment is what tmux hands to the processes it starts.
+[`Server`][ref-server]
 carries the global environment and [`Session`][ref-session] its own:
 
 ```ts
@@ -101,7 +121,8 @@ also answer `undefined`:
 | Marked for removal from child processes | `null`                                         | present                                             |
 | Not carried at all                      | `undefined`                                    | absent                                              |
 
-- [`removeEnvironment`][ref-session-removeenvironment] is the middle row and [`unsetEnvironment`][ref-session-unsetenvironment] is the last. The
+- [`removeEnvironment`][ref-session-removeenvironment] is the middle row and
+  [`unsetEnvironment`][ref-session-unsetenvironment] is the last. The
   first leaves an entry saying "unset this before spawning", which keeps a
   stale `SSH_AUTH_SOCK` out of a new pane.
 - Removal marks are routine: tmux's own `update-environment` puts several in
@@ -133,12 +154,14 @@ pane moves, so the session is resolved through `$TMUX_PANE`.
 - Release candidates are not supported:
   [why](https://libtmux.org/en/tmux/guides/tmux-support/#release-candidates).
 
-### Named features with `Server.capabilities`
+### Named features with [`Server.capabilities`](api.md#servercapabilities)
 
-Read the same feature decisions the library uses before sending commands.
-Each call verifies the connected daemon's identity and refreshes its cached
-version after a restart. The immutable report names the minimum release,
-availability and reason for each feature:
+Read the same feature decisions the library uses before sending commands. Each
+call verifies the connected daemon's identity and refreshes its cached version
+after a restart.
+
+The immutable report names the minimum release, availability and reason for each
+feature:
 
 ```ts
 import { Server } from "libtmux";
@@ -158,8 +181,10 @@ await Server.withPrivate(async (server) => {
 
 `report.workarounds` lists version-specific defects and whether each workaround
 applies. A report describes one observation; later operations check their own
-requirements. `snapshot.capabilities` gives the same report for the daemon that
-answered that snapshot, without another query.
+requirements.
+
+`snapshot.capabilities` gives the same report for the daemon that answered that
+snapshot, without another query.
 
 Use `report.catalogue` for native command, option and hook names. Each option
 lists its scopes, value type and applicable choices. The catalogue names the
@@ -168,7 +193,7 @@ supported release it describes.
 The live call uses ordinary observation commands. Configured command aliases
 and hooks retain their native effects; use a trusted daemon configuration.
 
-### Native capabilities with `tmuxCatalogue`
+### Native capabilities with [`tmuxCatalogue`](api.md#tmuxcatalogue)
 
 ```ts
 import { capabilityManifest, tmuxCatalogue } from "libtmux/capabilities";
@@ -184,14 +209,19 @@ Names present at the support floor use `3.3a` as their earliest recorded
 release. The option methods suggest names by scope and accept dynamic and
 caller-defined `@` names. Option maps carry the text tmux returned.
 
-[`Server.version`][ref-server-version] returns parsed `{ major, minor, suffix, raw }`
-fields. [`versionAtLeast`][ref-server-versionatleast] compares that version with a
+[`Server.version`][ref-server-version] returns parsed
+`{ major, minor, suffix, raw }` fields.
+
+[`versionAtLeast`][ref-server-versionatleast] compares that version with a
 release you supply. Both reuse the version cached for the observed daemon epoch.
 
-Before the first session exists, call [`Server.probeVersion`][ref-server-probeversion].
-It checks the socket on each call. The result pairs `version` with its `source`,
-`"daemon"` for a live server or `"executable"` for the tmux that would start one.
-The probe leaves an empty socket alone.
+Before the first session exists, call
+[`Server.probeVersion`][ref-server-probeversion]. It checks the socket on each
+call.
+
+The result pairs `version` with its `source`, `"daemon"` for a live server or
+`"executable"` for the tmux that would start one. The probe leaves an empty
+socket alone.
 
 ```ts
 import { Server } from "libtmux";
@@ -216,13 +246,16 @@ await Server.withPrivate(async (server) => {
 
 libtmux checks the running daemon or, before the first session, the executable
 that would start it. A release older than tmux 3.3a or an unrecognized version
-such as bare `master` raises `VersionTooLowError`. A `delivery` of `not_started`
-means the requested command never ran. The version check itself can reach tmux.
+such as bare `master` raises `VersionTooLowError`.
+
+A `delivery` of `not_started` means the requested command never ran. The version
+check itself can reach tmux.
 
 Start the server with a supported tmux executable. If the daemon is already
 running an older release, upgrading the client alone leaves that daemon in
-place. Connect to a supported server or restart the old one after saving your
-work.
+place.
+
+Connect to a supported server or restart the old one after saving your work.
 
 ```ts
 import { VersionTooLowError } from "libtmux";
@@ -241,7 +274,9 @@ try {
 
 `MINIMUM_TMUX` is that floor, and
 [`assertSupportedTmux`][ref-assertsupportedtmux] applies the same ranking to a
-version string you already hold. Pass the version alone, without the executable name.
+version string you already hold.
+
+Pass the version alone, without the executable name.
 
 ```ts
 import { assertSupportedTmux, MINIMUM_TMUX } from "libtmux";
@@ -253,11 +288,15 @@ assertSupportedTmux("3.4");
 
 ### Features above the floor
 
-Ordinary operations need tmux 3.3a on the running daemon. When a feature needs
-a newer daemon, catch `VersionTooLowError` to read the required and running
-versions. When a particular release mishandles the supplied arguments, the
-guard throws `TmuxTransportError` with `kind: "protocol"`. Both refusals carry
-`delivery: "not_started"` because the guard stops the requested command before dispatch.
+Ordinary operations need tmux 3.3a on the running daemon. When a feature needs a
+newer daemon, catch `VersionTooLowError` to read the required and running
+versions.
+
+When a particular release mishandles the supplied arguments, the guard throws
+`TmuxTransportError` with `kind: "protocol"`.
+
+Both refusals carry `delivery: "not_started"` because the guard stops the
+requested command before dispatch.
 
 | Feature                                                                                                 | Available on                       | Refusal                                                      |
 | ------------------------------------------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------ |

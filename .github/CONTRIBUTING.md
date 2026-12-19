@@ -79,7 +79,8 @@ $ just nuke
 In a trusted checkout, `mise exec -- <command>` selects a socket from a hash
 of the worktree’s full path. Checkouts with the same directory name get
 different sockets. Run `mise exec -- printenv LIBTMUX_SOCKET` to read the
-name. A shell-supplied `LIBTMUX_SOCKET` overrides the default. Set `LIBTMUX_SOCKET_PATH` to select an absolute socket path. A path
+name. A shell-supplied `LIBTMUX_SOCKET` overrides the default. Set
+`LIBTMUX_SOCKET_PATH` to select an absolute socket path. A path
 takes precedence over a name. Put per-machine values in the root `.env` or
 `.env.local`.
 
@@ -250,9 +251,10 @@ $ bun run ci:config
 ```
 
 Then, from `packages/libtmux`, the library's own gates — `lint:unused`,
-`ratchet`, `typecheck`, `typecheck:tests`, `typecheck:readme`, `typecheck:symbols`,
-`docs:api:check`, `docs:criteria:check`, `generate:check`, and `build`. Everything after the build needs the emitted declarations it produced:
-`typecheck:ambient-free`, `typecheck:tooling`, `test:package`, and
+`ratchet`, `typecheck`, `typecheck:tests`, `typecheck:readme`,
+`typecheck:symbols`, `docs:api:check`, `docs:criteria:check`, `generate:check`,
+and `build`. Everything after the build needs the emitted declarations it
+produced: `typecheck:ambient-free`, `typecheck:tooling`, `test:package`, and
 `test:install`. Then `test:types`, `test:node`, and `test:coverage`.
 
 `ratchet` holds counts the library should have fewer of, such as root exports
@@ -479,8 +481,8 @@ tmux in the `tmux` job and the newest in the Bun and Node jobs. Dispatch
 `typescript.yml` with `scope=full` to test every supported release, any
 preview branches, and tmux master.
 `.github/ci-matrix.txt` lists the releases and Bun versions, and
-`scripts/ci_plan/plan-ci.ts` turns it into the workflow's matrices. The `required` job
-is the one check that passes only when every planned job did.
+`scripts/ci_plan/plan-ci.ts` turns it into the workflow's matrices. The
+`required` job is the one check that passes only when every planned job did.
 
 Dispatch the `typescript` workflow on any branch to run it against tmux
 versions, tags, branches or commits of github.com/tmux/tmux, and against other
@@ -545,7 +547,8 @@ it. Releases are numbered `0.1.N`: `0.1.0`, then `0.1.1`, `0.1.2` and so on,
 each tagged `v0.1.N` and published to `latest`. No release carries an `-alpha`
 or other prerelease tag unless the maintainer asks for one. A prerelease
 requested that way uses `latest` until a version without a prerelease
-identifier has held that tag; later prereleases use their first identifier, such as `rc` in
+identifier has held that tag; later prereleases use their first identifier, such
+as `rc` in
 `0.1.5-rc.1`. The credentialed workflow accepts only `v*` tag pushes and waits
 for that commit to pass the supported Bun, Node, package, and boundary tmux
 (`scope: edges`) gates. Set `GITHUB_EVENT_NAME=workflow_dispatch` when running
@@ -553,7 +556,8 @@ the coordinator locally to use its dry-run mode without an npm identity.
 
 After changing the package versions and internal `libtmux` dependencies, run
 `bun install --lockfile-only`. The release coordinator checks those versions and
-ranges against the release packages in `bun.lock` before packing. It then builds every npm tarball and reads
+ranges against the release packages in `bun.lock` before packing. It then builds
+every npm tarball and reads
 every package, target version, integrity digest, and dist-tag before publishing
 any of them. It publishes those exact tarballs, then checks all registry
 artifacts and tags again. A partial rerun skips an existing version only when

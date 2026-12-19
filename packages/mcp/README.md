@@ -26,14 +26,35 @@
 
 </div>
 
-Part of
-[libtmux for TypeScript](https://github.com/libtmux/libtmux-ts#readme).
+Part of [libtmux for TypeScript](https://github.com/libtmux/libtmux-ts#readme).
 Built on
 [`libtmux`](https://github.com/libtmux/libtmux-ts/tree/master/packages/libtmux).
 
 > Releases are numbered `0.1.N`. The API is not settled: any release may change
 > or remove exported identifiers. Pin an exact version, and read the
 > [changelog](CHANGELOG.md) before you upgrade.
+
+<!-- toc -->
+
+- [Quick start](#quick-start)
+- [Why this exists](#why-this-exists)
+- [Point it at a server](#point-it-at-a-server)
+- [Toolsets and trust](#toolsets-and-trust)
+- [The tools](#the-tools)
+- [Read what panes show](#read-what-panes-show)
+- [Run commands and wait](#run-commands-and-wait)
+- [Build and arrange](#build-and-arrange)
+- [Read and change settings](#read-and-change-settings)
+- [End things](#end-things)
+- [Choosing the right tool](#choosing-the-right-tool)
+- [Resources](#resources)
+- [Embedding it](#embedding-it)
+- [What it leaves out](#what-it-leaves-out)
+- [Support and status](#support-and-status)
+- [See also](#see-also)
+- [License](#license)
+
+<!-- /toc -->
 
 ## Quick start
 
@@ -103,9 +124,11 @@ $ claude mcp add tmux --env LIBTMUX_SOCKET=agent -- \
 }
 ```
 
-Every server gets `inspect,manage,execute`. These configurations therefore ship
-without the `teardown` tools: [`kill_pane`][tool-kill_pane],
-[`kill_window`][tool-kill_window], [`kill_session`][tool-kill_session] and
+Every server gets `inspect,manage,execute`.
+
+These configurations therefore ship without the `teardown` tools:
+[`kill_pane`][tool-kill_pane], [`kill_window`][tool-kill_window],
+[`kill_session`][tool-kill_session] and
 [`clear_pane_scrollback`][tool-clear_pane_scrollback].
 
 [Toolsets and trust](#toolsets-and-trust) says how to opt in.
@@ -116,10 +139,12 @@ Ask the client to call `list_sessions`, then read
 [`tmux://capabilities`][res-capabilities] to see which tools it was offered. The
 [connection guide][guide-verify-and-expand-the-surface] shows the same check.
 
-Call [`get_server_info`][tool-get_server_info] for the connected daemon's version,
-library feature availability and active workarounds. Each feature names its
-minimum release, decision and reason. These describe core library operations;
-the tools this MCP process enables remain listed in `tmux://capabilities`.
+Call [`get_server_info`][tool-get_server_info] for the connected daemon's
+version, library feature availability and active workarounds. Each feature names
+its minimum release, decision and reason.
+
+These describe core library operations; the tools this MCP process enables
+remain listed in `tmux://capabilities`.
 
 ### `bun packages/mcp/src/server.ts`: run it from a clone
 
@@ -368,8 +393,9 @@ libtmux-mcp 0.1.8 serving default, toolsets execute,inspect,manage, 0 named incl
 
 Successful tool results carry typed `structuredContent` alongside text. Tool
 errors carry text and `isError: true`, without `structuredContent`.
-On an empty socket, `list_sessions` suggests `create_session` only when
-the launch policy offers it.
+
+On an empty socket, `list_sessions` suggests `create_session` only when the
+launch policy offers it.
 
 Tools carry the same conservative MCP annotations, so a host that auto-approves
 on annotations alone approves none of them.
@@ -549,16 +575,19 @@ const ran = await callTool<CommandResult>(client, "run_program", {
   read and close. Set it only when a person asked to see the run.
 - `input` is the program's stdin, read from a private file the pane never shows.
   Without it, a program that prompts waits until the timeout.
-- `separateStderr: true` returns stderr as `stderr`, so `output` is stdout alone.
+- `separateStderr: true` returns stderr as `stderr`, so `output` is stdout
+  alone.
   Like `input`, it needs the tmux server on this machine.
 - The program finds commands on this server's `PATH` and gets `PAGER=cat` and
   `GIT_PAGER=cat`. One not found or not executable, or a `startDirectory` it
   cannot enter, fails the call before anything runs, with the reason.
-- `timeoutMs` defaults to 30 seconds, capped by `LIBTMUX_MCP_WAIT_MAX_MS`. Unlike
+- `timeoutMs` defaults to 30 seconds, capped by `LIBTMUX_MCP_WAIT_MAX_MS`.
+  Unlike
   `run_shell_command`'s, it ends the program: SIGTERM, then SIGKILL, reported
   `timed_out`.
 - The pane is removed before the call returns, unless `keep` is set. Should this
-  server die mid-run, tmux ends the program and removes its pane within a minute.
+  server die mid-run, tmux ends the program and removes its pane within a
+  minute.
 - `output` is the terminal's rendering, stderr included. `outputComplete` is
   false when scrollback, `maxLines` or the byte limit cut it, when `lostEnd`
   says tmux closed the pane before the end was read, or when the timeout ended
@@ -722,11 +751,12 @@ const exit = await callTool<ExitResult>(client, "wait_for_exit", { paneId });
 
 ### [`wait_for_text`][tool-wait_for_text]: wait for output you did not send
 
-`wait_for_text` waits for new output from another process or person. On
-tmux 3.7 or newer, a live wait saves its stream position before it checks
-for input echoes. A word that appeared earlier can match when the pane
-prints it again. Without a live stream the wait compares screen captures
-and can miss text erased between captures.
+`wait_for_text` waits for new output from another process or person. On tmux 3.7
+or newer, a live wait saves its stream position before it checks for input
+echoes. A word that appeared earlier can match when the pane prints it again.
+
+Without a live stream the wait compares screen captures and can miss text erased
+between captures.
 
 ```text
 wait_for_text  paneId=%1  patterns=['Listening on']  timeoutMs=20000
@@ -865,7 +895,9 @@ set_history_limit  lines=10000
 [`clear_pane_scrollback`][tool-clear_pane_scrollback],
 [`kill_pane`][tool-kill_pane], [`kill_window`][tool-kill_window], and
 [`kill_session`][tool-kill_session] belong to the `teardown` toolset, which an
-explicitly selected server does not get by default. Name it to opt in:
+explicitly selected server does not get by default.
+
+Name it to opt in:
 
 ```console
 $ LIBTMUX_SOCKET=agent \
@@ -897,9 +929,11 @@ That waits through tmux's notifications and comes back with `exitStatus`,
 
 **When only the output matters, use [`run_program`][tool-run_program].** It
 returns only what the command printed, with no prompt or echo. Keep
-`run_shell_command` for a command that needs that pane's shell. A build longer
-than the wait ceiling goes to [`start_program`][tool-start_program] and is read
-with [`read_program`][tool-read_program].
+`run_shell_command` for a command that needs that pane's shell.
+
+A build longer than the wait ceiling goes to
+[`start_program`][tool-start_program] and is read with
+[`read_program`][tool-read_program].
 
 ```text
 run_program  argv=["git","diff","--stat"]
@@ -914,9 +948,10 @@ a longer command can still surface its own echo.
 
 **Do not re-read the screen.** Use [`snapshot_pane`][tool-snapshot_pane] for
 bounded content and metadata in one response. For later deltas, call
-[`capture_since`][tool-capture_since] once without a cursor. Use the third call
-only if the second returned a cursor string. Substitute that string for the
-example cursor.
+[`capture_since`][tool-capture_since] once without a cursor.
+
+Use the third call only if the second returned a cursor string. Substitute that
+string for the example cursor.
 
 ```text
 snapshot_pane  paneId=%1
@@ -957,10 +992,11 @@ read it once to explain the surface it received, without probing tmux.
 ### `_meta`: what each tool says about itself
 
 Read `name`, `title`, `description`, `annotations`, `inputSchema` and
-`outputSchema` directly from each tool in `tools/list`. The tool's
-`_meta["com.git-pull.libtmux-mcp/capability"]` adds its toolset, process reach,
-effects, possible outputs and controls on input. The matching row in
-`tmux://capabilities` includes both sets of fields.
+`outputSchema` directly from each tool in `tools/list`.
+
+The tool's `_meta["com.git-pull.libtmux-mcp/capability"]` adds its toolset,
+process reach, effects, possible outputs and controls on input. The matching row
+in `tmux://capabilities` includes both sets of fields.
 
 - Process reach is one of `none`, `configured-process`, `pane-input`,
   `pane-command`, or `pane-program`. This server launches tmux clients. No tool
@@ -977,6 +1013,7 @@ effects, possible outputs and controls on input. The matching row in
 
 A host that already has a [`Server`][ref-server-server] mounts the tools on its
 own MCP surface.
+
 [`serverFromEnvironment`][mcpref-mcp-server-serverfromenvironment] reads the
 environment the executable reads:
 
@@ -1010,7 +1047,8 @@ const mcp = createTmuxMcpServer(serverFromEnvironment());
   [`tmux://capabilities`][res-capabilities] is the only resource.
 - **Prompts.** Use the tool workflows directly. For a running program,
   [`start_program`][tool-start_program] returns a server-local `programId`
-  for [`read_program`][tool-read_program] and [`stop_program`][tool-stop_program].
+  for [`read_program`][tool-read_program] and
+  [`stop_program`][tool-stop_program].
 - **Generic mutation.** There is no generic option or environment writer;
   [`set_mouse_enabled`][tool-set_mouse_enabled],
   [`set_history_limit`][tool-set_history_limit], and

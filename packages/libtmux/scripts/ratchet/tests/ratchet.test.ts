@@ -59,6 +59,16 @@ test("a summary with no full stop is the whole first paragraph", () => {
   ]);
 });
 
+test("single-line doc blocks are counted and decorative comments are ignored", () => {
+  const source = [
+    "/*** divider ***/",
+    "/**/",
+    `/** ${"x".repeat(125)} */`,
+    "export const a = 1;",
+  ].join("\n");
+  expect(docBlocks(source)).toEqual([{ proseLines: 1, summary: "x".repeat(125) }]);
+});
+
 test("only a comment run past two lines counts", () => {
   const source = ["// one", "// two", "const a = 1;", "  // one", "  // two", "  // three", ""];
   expect(longCommentRuns(source.join("\n"))).toBe(1);

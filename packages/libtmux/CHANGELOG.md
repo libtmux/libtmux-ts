@@ -59,13 +59,13 @@ Entries of that kind from before it existed are listed below.
 `libtmux/exc` subpath, `LibTmuxException`, `ObjectDoesNotExist`,
 `MultipleObjectsReturned`, `TmuxObjectDoesNotExist`, `VersionTooLow`,
 `WaitTimeout`, `TmuxServerRestarted`, `QueryValidationErrorCode`,
-`Server.raiseIfDead`, and `parseLegacyWhere`.
+`Server.raiseIfDead`, and `parseLegacyWhere`. (#618)
 
 **Before:** `import { LibTmuxException } from "libtmux/exc"; await server.raiseIfDead();`
 **After:** `import { LibTmuxError } from "libtmux/errors"; await server.checkAlive();`
 
 **Breaking.** Removed the deprecated `vertical` option from `SplitOptions` and
-`JoinOptions` (runtime calls reject it as an unknown option).
+`JoinOptions` (runtime calls reject it as an unknown option). (#618)
 
 **Before:** `await pane.split({ vertical: false });`
 **After:** `await pane.split({ direction: PaneDirection.Right });`
@@ -73,31 +73,46 @@ Entries of that kind from before it existed are listed below.
 **Breaking.** `ServerOptions` rejects combining `socketName` and `socketPath`,
 and `NewWindowOptions` (plus `PlanOptions<NewWindowOptions>` and
 `findOrCreateWindow`) rejects combining `direction` and `index` at compile
-time.
+time. (#618)
 
-### Fixes
+### Operations and runtime
 
-- `isTmuxName` narrows to branded `TmuxName`, event `find()` narrows by
-  discriminant, and handle modules no longer mutate prototypes at import time
-  so bundler tree-shaking matches `"sideEffects": false`.
+- `runPlan`: propagate the remaining `options.timeoutMs` budget to the follow-up
+  snapshot via `buildServerSnapshot`, reject with `TmuxTransportError`
+  (`kind: "timeout"`, `delivery: "replied"`) when exhausted, and clear the
+  snapshot deadline when `timeoutMs` is `null`. (#620)
+- `program_lease`: stop renewing and abort the exit watcher immediately when
+  `readPane` rejects with `TmuxServerRestartedError`. (#620)
+- `checkCaptureBounds`: reject `start`/`end` integers outside tmux's
+  `INT_MIN..SHRT_MAX` (`-2147483648..32767`) range with `RangeError` before
+  invoking tmux. (#620)
+- `pane_tail`, `activity_journal`, `shell_command`: import `Buffer` explicitly
+  from `node:buffer`. (#620)
 
-### Maintenance
+### Types and purity
 
-- Renamed internal `src/shell-command.ts` to `src/shell_command.ts` (preserving
-  the `./shell-command` subpath) and converted pure deferred promises to
-  `Promise.withResolvers()`.
+- `isTmuxName`: narrow to branded `TmuxName`; event `find()` narrows by
+  discriminant. (#618)
+- `live_handle.ts`: move prototype installation out of module evaluation so
+  bundler tree-shaking matches `"sideEffects": false`. (#618)
+- `src/shell_command.ts`: rename from `src/shell-command.ts` (keeping the
+  `./shell-command` subpath) and convert pure deferred promises to
+  `Promise.withResolvers()`. (#618)
 
 ### Documentation
 
-- Split `packages/libtmux/README.md` into a concise front door with task guides
-  under `docs/` (`queries.md`, `mutations.md`, `observations.md`, `options.md`,
-  `programs.md`, and `testing.md`), keeping every example compiled and checked.
-- Shortened long TSDoc blocks, summaries, and source comment runs to match
-  `.github/WRITING.md`, and recorded the tmux `3.4` `remain-on-exit`
-  measurement in [the contracts guide](docs/contracts.md).
-- Lowered `ratchet` ceilings to `0` for `comment-runs-over-2-lines`,
-  `doc-blocks-over-10-lines`, and `doc-summaries-over-120-characters`, and to
-  `230` for `readme-lines`.
+- `packages/libtmux/README.md`: split into a front door with task guides
+  (`queries.md`, `mutations.md`, `observations.md`, `options.md`, `programs.md`,
+  `testing.md`), deduplicate `docs/watch.md` and `docs/observations.md`, update
+  stale `server*` field names in `docs/queries.md` and `docs/contracts.md`, add
+  `0.1.8` field renames to `docs/testing.md`, link `Server.equals`/`toString` in
+  `docs/server.md`, add `<!-- toc -->` blocks, wrap prose to 80 columns, and
+  record the tmux `3.4` `remain-on-exit` measurement in `docs/contracts.md`.
+  (#619, #620)
+- `types.ts` and `ratchet.ts`: shorten TSDoc blocks, summaries, and source
+  comments to `.github/WRITING.md`, extend doc-block scanning to single-line
+  `/** ... */` comments, and clarify `BoundedCaptureOptions.start`/`end`.
+  (#619, #620)
 
 ## 0.1.8 (2026-12-18)
 

@@ -27,6 +27,30 @@ Bun 1.3.14 or newer.
 Part of [libtmux for TypeScript](https://github.com/libtmux/libtmux-ts#readme).
 Built on [`libtmux`](https://github.com/libtmux/libtmux-ts/tree/master/packages/libtmux).
 
+<!-- toc -->
+
+- [Quick start](#quick-start)
+- [Install](#install)
+- [Commands](#commands)
+- [Load and capture](#load-and-capture)
+- [Reuse, append and attach](#reuse-append-and-attach)
+- [Layouts, window order and pane readiness](#layouts-window-order-and-pane-readiness)
+- [Write a workspace file](#write-a-workspace-file)
+- [Convert between YAML and JSON](#convert-between-yaml-and-json)
+- [Import from tmuxinator or Teamocil](#import-from-tmuxinator-or-teamocil)
+- [Find and search workspaces](#find-and-search-workspaces)
+- [Inspect a loaded workspace through MCP](#inspect-a-loaded-workspace-through-mcp)
+- [Use it in scripts and CI](#use-it-in-scripts-and-ci)
+- [Use Python plugins, builders and the shell](#use-python-plugins-builders-and-the-shell)
+- [Check your setup](#check-your-setup)
+- [Shell completion](#shell-completion)
+- [What it leaves out](#what-it-leaves-out)
+- [See also](#see-also)
+- [Build from source](#build-from-source)
+- [Development status](#development-status)
+
+<!-- /toc -->
+
 ## Quick start
 
 Install the command globally, which puts [`tmux-workspace`][cli-index] on
@@ -50,8 +74,9 @@ windows:
 
 [`load`][cli-load] leaves the session running in the background. Choose a
 [socket name][topic-socket-and-servers] you control. If a server already uses
-`workspace-cli-demo`, the command connects to it. To start a separate server,
-use an unused name throughout these examples.
+`workspace-cli-demo`, the command connects to it.
+
+To start a separate server, use an unused name throughout these examples.
 
 ```console
 $ tmux-workspace load ./workspace.yaml \
@@ -144,10 +169,13 @@ Each [`tmux-workspace`][cli-index] command has a page in the command reference.
 
 [`load`][cli-load] builds sessions from workspace files; [`freeze`][cli-freeze]
 writes a running session back to a file. Both take `-L` for a socket name or
-`-S` for a socket path. With neither, they use `LIBTMUX_SOCKET_PATH`, else
-`LIBTMUX_SOCKET`, and with none of the four they pass tmux no socket, so tmux
-picks the server: the one `TMUX` names inside tmux, otherwise its default
-socket. [The full rule](docs/contracts.md#choosing-the-server).
+`-S` for a socket path.
+
+With neither, they use `LIBTMUX_SOCKET_PATH`, else `LIBTMUX_SOCKET`, and with
+none of the four they pass tmux no socket, so tmux picks the server: the one
+`TMUX` names inside tmux, otherwise its default socket.
+
+[The full rule](docs/contracts.md#choosing-the-server).
 
 ### [`tmux-workspace load`][cli-load]: build a session from a file
 
@@ -198,6 +226,7 @@ saves JSON, and `-f` overrides the format.
 Without a session name, `freeze` takes the current pane's session or the only
 session on the server
 ([full contract](docs/contracts.md#output-modes-and-saving)).
+
 [Export and reload][guide-export-session] walks through capture and replay.
 
 ## Reuse, append and attach
@@ -408,10 +437,12 @@ It waits for the editor and exits with the editor's status.
 
 ## Inspect a loaded workspace through MCP
 
-The separate [MCP server](https://github.com/libtmux/libtmux-ts/tree/master/packages/mcp)
-inspects loaded workspaces on the same tmux socket. After the Quick start's
-detached load, add it to your MCP client with that socket and the `inspect`
-[toolset][mcpref-policy-toolsets]:
+The separate
+[MCP server](https://github.com/libtmux/libtmux-ts/tree/master/packages/mcp)
+inspects loaded workspaces on the same tmux socket.
+
+After the Quick start's detached load, add it to your MCP client with that
+socket and the `inspect` [toolset][mcpref-policy-toolsets]:
 
 ```json
 {
@@ -442,8 +473,9 @@ name.
 
 Pass a returned pane ID as `paneId`. Bound output with `maxLines` and waits with
 `timeoutMs`. A pending text wait allows other inspection requests on the same
-connection. [`capture_since`][tool-capture_since] reads incrementally, with
-cursors.
+connection.
+
+[`capture_since`][tool-capture_since] reads incrementally, with cursors.
 
 ### [`tmux://capabilities`][res-capabilities]: check the selected socket
 
@@ -484,8 +516,9 @@ must know:
 | 2    | Invalid arguments or execution context                       |
 | 130  | Interrupted                                                  |
 
-A failed `load` can leave completed tmux operations in place. [Exit
-codes][wsref-exit-codes] lists the machine error codes, and the
+A failed `load` can leave completed tmux operations in place.
+
+[Exit codes][wsref-exit-codes] lists the machine error codes, and the
 [automation guide][guide-automation] shows a detached load with streamed
 progress.
 
