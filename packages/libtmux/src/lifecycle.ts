@@ -471,7 +471,7 @@ export async function ownPane(
     parent.server,
     runtimeForHandle(parent),
     "pane",
-    planSplitWindow(parent.id, options),
+    planSplitWindow(parent, options),
     options,
   );
 }
@@ -786,7 +786,7 @@ export async function findOrCreatePane(
     throw new TypeError(
       "pane identity requires a non-reserved user option and a nonempty value without NUL",
     );
-  const plan = planSplitWindow(window.id, options);
+  const plan = planSplitWindow(window, options);
   return serialized(window, options.signal, async () => {
     const runtime = runtimeForHandle(window);
     const current = await refreshedHandle(window, runtime, options.signal);

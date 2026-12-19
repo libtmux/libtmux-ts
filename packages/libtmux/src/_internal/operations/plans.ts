@@ -23,6 +23,7 @@ import {
   detachedSessionError,
 } from "./detached_session.js";
 import { assertName } from "./names.js";
+import { samePlacement } from "./relations.js";
 
 /** What a plan carries of the options its direct call would honour. */
 function planOptions(options: CommandOptions): NonNullable<PlannedOperation<unknown>["options"]> {
@@ -223,15 +224,28 @@ export function planNewWindow(
 }
 
 export function planSplitWindow(
-  target: string | null,
+  target: string | Pane | Window | null,
   options: PlanOptions<SplitOptions> = {},
 ): PlannedOperation<Pane> {
+  const { id, format } =
+    typeof target === "string" || target === null ? { id: target, format: null } : target;
   return {
-    argv: splitWindowArgs(target, options),
+    argv: splitWindowArgs(id, options),
     options: planOptions(options),
     resolve: (snapshot, lines) => {
       const identity = requireIdentity(lines, "split-window");
-      return found(snapshot.panes.first({ id: identity }), "split-window", identity);
+      const matches = snapshot.panes.where({ id: identity });
+      if (format !== null) {
+        const placed = matches.filter((pane) => samePlacement(pane, { format })).first();
+        if (placed !== undefined) return placed;
+        if (matches.length > 1) {
+          throw new LibTmuxError(
+            `split-window created ${identity}, but its original placement is gone and multiple placements remain`,
+            { subcommand: "split-window" },
+          );
+        }
+      }
+      return found(matches.first(), "split-window", identity);
     },
   };
 }

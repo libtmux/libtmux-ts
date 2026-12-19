@@ -308,7 +308,7 @@ export class Window {
    * @throws TypeError when `options` combines `direction` with `vertical`.
    */
   split(options?: SplitOptions): Promise<Pane> {
-    return splitWindow(this.server, runtimeForHandle(this), this.id, options);
+    return splitWindow(this.server, runtimeForHandle(this), this, options);
   }
 
   /**
@@ -328,7 +328,7 @@ export class Window {
       removePlacement: () => bindPlan(this, planRemoveWindowPlacement(placementOf(this))),
       split: (options?: PlanOptions<SplitOptions>) => {
         refuseStdin(options, "window.plan.split");
-        return bindPlan(this, planSplitWindow(this.id, options));
+        return bindPlan(this, planSplitWindow(this, options));
       },
     };
   }

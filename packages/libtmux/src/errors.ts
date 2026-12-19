@@ -618,9 +618,10 @@ export class QueryValidationError extends LibTmuxError {
  * that refuses instead of running.
  *
  * A refusal before a command runs has `delivery: "not_started"`. When a
- * batch's commands reply and its resolving snapshot comes from a replacement
- * daemon, {@link TmuxBatchError} carries the command count and this cause has
- * `delivery: "replied"`.
+ * direct creation (`Server.newSession`, `Session.newWindow`, `Window.split`,
+ * `Pane.split`) or a batch replies and its resolving snapshot comes from a
+ * replacement daemon, this error has `delivery: "replied"` (wrapped in
+ * {@link TmuxBatchError} for batches).
  *
  * A program launch can reach tmux just before a restart. If the new daemon
  * refuses the start acknowledgment, `delivery` is `"indeterminate"`. The

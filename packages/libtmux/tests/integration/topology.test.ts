@@ -206,6 +206,55 @@ describe("window and pane topology", () => {
     });
   }, 40_000);
 
+  test("a split follows the window id to its only remaining placement", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const window = (await server.snapshot()).windows.one();
+      const pane = window.panes.one();
+      await window.move({ index: 5 });
+      const created = await window.split();
+      expect(created.window?.index).toBe(safeInteger(5));
+      const [planned] = await server.batch([pane.plan.split()]);
+      expect(planned.window?.index).toBe(safeInteger(5));
+      expect((await server.panes()).length).toBe(3);
+    });
+  }, 40_000);
+
+  test("names the created pane when its original placement is gone and several remain", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const window = (await server.snapshot()).windows.one();
+      await window.link({ index: 7 });
+      await window.move({ index: 5 });
+      await expect(window.split()).rejects.toThrow(/created %\d+.*multiple placements/u);
+      expect((await server.windows()).first()?.panes.length).toBe(2);
+    });
+  }, 40_000);
+
+  test("resolves direct and planned splits at the linked placement they came from", async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const source = (await server.snapshot()).windows.one();
+      const other = await server.newSession({ name: "work" });
+      await source.link({ index: 9 });
+      await source.link({ session: other, index: 7 });
+      await source.link({ session: other, index: 9 });
+      const linked = (await server.snapshot()).windows
+        .filter((window) => window.session?.id === other.id && window.index === 9)
+        .one();
+      const pane = linked.panes.one();
+      const options = { direction: PaneDirection.Right } as const;
+      const fromWindow = await linked.split(options);
+      const fromPane = await pane.split(options);
+      const planned = await server.batch([linked.plan.split(options), pane.plan.split(options)]);
+
+      for (const created of [fromWindow, fromPane, ...planned]) {
+        expect(created.session?.id).toBe(other.id);
+        expect(created.window?.index).toBe(safeInteger(9));
+      }
+    });
+  }, 40_000);
+
   test("selects a linked window in the session it was reached through", async () => {
     await withServer(async (fixture) => {
       const server = serverFor(fixture);

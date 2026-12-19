@@ -4,6 +4,7 @@ import type { DaemonGuard } from "../../engine.js";
 import {
   isServerGone,
   TmuxCommandError,
+  TmuxServerRestartedError,
   TmuxTransportError,
   VersionTooLowError,
 } from "../../errors.js";
@@ -25,6 +26,7 @@ import {
   readDaemonProbe,
   requireCoreVersion,
 } from "../support/versions.js";
+import { sameDaemon } from "../transport/daemon_guard.js";
 import { endpointFailure } from "../transport/refusal.js";
 import { isColdEndpoint, runCommand } from "./command.js";
 import {
@@ -41,10 +43,9 @@ import { buildServerSnapshot } from "./snapshot.js";
 /**
  * Run one planned operation on its own, resolving what it made into a handle.
  *
- * The same description a batch would carry, spent on a single command: the
- * arguments go out, a snapshot comes back, and the plan reads its result from
- * it. Running one this way costs the snapshot that a batch would have shared,
- * which is the whole of the difference between the two.
+ * A batch checks its daemon across commands. A direct creation needs the
+ * identity in the reply itself, since `new-session` can start the daemon.
+ * Remove those fields before giving the plan its original result.
  *
  * `options` reaches the command; its `signal` reaches that snapshot too,
  * because a caller who passed one means it for the create as a whole. A
@@ -60,12 +61,42 @@ async function runPlan<T>(
   },
   options: CommandOptions = {},
 ): Promise<T> {
-  const lines = await runCommand(runtime, plan.argv, options);
+  const argv = [...plan.argv];
+  const flagIndex = argv.indexOf("-F");
+  if (flagIndex === -1 || flagIndex + 1 >= argv.length) {
+    throw new TmuxTransportError("creation plan is missing -F format argument", {
+      kind: "protocol",
+      delivery: "not_started",
+      subcommand: argv[0] ?? "",
+    });
+  }
+  const formatIndex = flagIndex + 1;
+  // A partial start time can still look like a number. Require the final dot.
+  argv[formatIndex] = `${argv[formatIndex]}\t#{pid}\t#{start_time}\t.`;
+  const [creation = "", ...rest] = await runCommand(runtime, argv, options);
+  const fields = creation.split("\t");
+  const end = fields.pop();
+  const startTime = fields.pop() ?? "";
+  const pid = fields.pop() ?? "";
+  if (end !== "." || !/^[1-9]\d*$/u.test(pid) || !/^[1-9]\d*$/u.test(startTime) || !fields[0]) {
+    throw new TmuxTransportError("tmux returned an invalid creation identity", {
+      kind: "protocol",
+      delivery: "replied",
+      subcommand: argv[0] ?? "",
+    });
+  }
+  const lines = [fields.join("\t"), ...rest];
   const snapshot = await buildServerSnapshot(server, runtime, options.signal).catch(
     (error: unknown) => {
       throw plan.explainSnapshotFailure?.(error, lines) ?? error;
     },
   );
+  if (!sameDaemon({ pid, startTime }, snapshot.daemonIdentity)) {
+    throw new TmuxServerRestartedError(
+      "tmux restarted after creation and before the new handle could be resolved",
+      { delivery: "replied", subcommand: plan.argv[0] ?? "" },
+    );
+  }
   return resolvePlan(plan, snapshot, lines);
 }
 
@@ -89,7 +120,7 @@ export function newWindow(
 export function splitWindow(
   server: Server,
   runtime: RuntimeContext,
-  target: string | null,
+  target: string | Pane | Window | null,
   options: SplitOptions = {},
 ): Promise<Pane> {
   return runPlan(server, runtime, planSplitWindow(target, options), options);
