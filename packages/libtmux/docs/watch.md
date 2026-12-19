@@ -34,17 +34,25 @@ await Server.withPrivate(async (server) => {
   shape with no cast. Names are tmux's own, without the leading `%`.
 - A notification this version does not model arrives as
   `{ kind: "unknown", name, args }` rather than being dropped.
-- The stream is an `AsyncDisposable`, so `await using` ends the tmux process when
+- The stream is an `AsyncDisposable`, so `await using` ends the tmux process
+  when
   the scope exits, including on a thrown error. `events.close()` is the same
   operation where `lib` lacks `ESNext.Disposable`.
 - A consumer that falls behind loses its oldest events; `events.dropped` counts
   them and `bufferSize` sets the bound. [More](contracts.md#watching).
 
+Set `outputBytes: true` on `watch` or `connect` to receive each output event's
+owned `Uint8Array` in `event.bytes`, including invalid UTF-8 and NUL. `data`
+remains decoded text.
+
+`maxBufferedOutputBytes` defaults to 1 MiB per subscriber; `droppedOutputBytes`
+counts discarded raw bytes. A gap cannot be replayed.
+
 ## [`pauseAfterSeconds`][ref-watchoptions]: pace a busy pane
 
 tmux kills a client that lets a pane's output back up, so five minutes behind
-ends the whole connection with `too far behind`. `pauseAfterSeconds` asks tmux to
-pause the one pane instead:
+ends the whole connection with `too far behind`. `pauseAfterSeconds` asks tmux
+to pause the one pane instead:
 
 ```ts
 await using paced = server.watch({ pauseAfterSeconds: 5 });
@@ -132,8 +140,10 @@ const settled = await live.waitFor((server) =>
 ```
 
 To wait for a single event, [`find`][ref-tmuxeventstream] takes the first one
-that matches and gives up on a deadline. Each [`subscribe()`][ref-connected-subscribe] is an
-independent view with its own buffer:
+that matches and gives up on a deadline.
+
+Each [`subscribe()`][ref-connected-subscribe] is an independent view with its
+own buffer:
 
 <!-- static: waits for a window the reader opens -->
 

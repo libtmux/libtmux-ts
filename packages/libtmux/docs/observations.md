@@ -1,14 +1,35 @@
 # Observing panes and watching tmux
 
-Type into a pane, wait for output, and follow live tmux control-mode notifications.
+Type into a pane, wait for output, and follow live tmux control-mode
+notifications.
 
 Back to the [libtmux README](../README.md).
 
+<!-- toc -->
+
+- [Type into a pane and wait](#type-into-a-pane-and-wait)
+  - [`Pane.sendKeys`: type, then read what it said](#panesendkeys-type-then-read-what-it-said)
+  - [`Pane.waitForCapture`: wait for text on screen](#panewaitforcapture-wait-for-text-on-screen)
+  - [`Server.watch`: wait for a pane to print something](#serverwatch-wait-for-a-pane-to-print-something)
+  - [`Pane.waitForStable`: wait for the visible screen to settle](#panewaitforstable-wait-for-the-visible-screen-to-settle)
+  - [`Server.connect`: act, then wait, with an observer](#serverconnect-act-then-wait-with-an-observer)
+  - [`Pane.waitForCommand`: a command's status from the shell's marks](#panewaitforcommand-a-commands-status-from-the-shells-marks)
+  - [`Pane.waitForExit`: wait for a pane you did not start](#panewaitforexit-wait-for-a-pane-you-did-not-start)
+  - [`waitForAnyPaneText` and `waitForAllPaneText`: wait across panes](#waitforanypanetext-and-waitforallpanetext-wait-across-panes)
+- [Watch tmux change](#watch-tmux-change)
+  - [`armTextMatch`: wait for output after sending input](#armtextmatch-wait-for-output-after-sending-input)
+  - [`Server.armEvent` and `Server.createFormatMonitor`: native waits](#serverarmevent-and-servercreateformatmonitor-native-waits)
+  - [`PaneTail.open`: retain output with a cursor](#panetailopen-retain-output-with-a-cursor)
+
+<!-- /toc -->
+
 ## Type into a pane and wait
 
-The last three recipes are literal excerpts of
-[`examples/agent/agent.ts`](https://github.com/libtmux/libtmux-ts/blob/master/examples/agent/agent.ts), which the
-integration suite runs against a real tmux server.
+The [`Server.connect`][ref-server-connect],
+[`Pane.waitForCommand`][ref-pane-waitforcommand], and
+[`Pane.waitForExit`][ref-pane-waitforexit] recipes are literal excerpts of
+[`examples/agent/agent.ts`](https://github.com/libtmux/libtmux-ts/blob/master/examples/agent/agent.ts),
+which the integration suite runs against a real tmux server.
 
 ### [`Pane.sendKeys`][ref-pane-sendkeys]: type, then read what it said
 
@@ -97,7 +118,9 @@ for await (const event of events) {
 
 ### [`Pane.waitForStable`](api.md#panewaitforstable): wait for the visible screen to settle
 
-Wait for the report's first line with [`Pane.waitForText`][ref-pane-waitfortext].
+Wait for the report's first line with
+[`Pane.waitForText`][ref-pane-waitfortext].
+
 Use `visible-text` to compare sampled lines, or `visible-text-and-geometry` to
 compare pane width and height too.
 
@@ -192,7 +215,8 @@ const { exitCode } = await pane.waitForExit({ timeoutMs: 30_000 });
 - It resolves when tmux reports the pane's program exiting, with the status a
   closing pane takes with it, or at once for a pane `remain-on-exit` kept.
 - A pane killed from outside fires no event, and the wait raises
-  `ObjectNotFoundError` within about two seconds of the kill. A read every second
+  `ObjectNotFoundError` within about two seconds of the kill. A read every
+  second
   notices the pane gone, and the event a closing pane fires gets up to a second
   to arrive.
 - Requires tmux 3.8 or newer.
@@ -219,50 +243,12 @@ await Server.withPrivate(async (server) => {
 
 ## Watch tmux change
 
-Open a session-scoped control connection with `server.watch()` on tmux 3.7
-or newer. Await `events.ready()` before the action whose events you need. Keep the
-connection open while you read, then close it with `await using`.
+The [control-mode guide](watch.md) covers opening `Server.watch()` and
+`Server.connect()`, `outputBytes`, `pauseAfterSeconds`, format subscriptions,
+and `waitFor()`.
 
-### [`Server.watch`][ref-server-watch]: hear changes as they happen
-
-Each `watch()` or `connect()` owns a real attached tmux client until it closes:
-
-- The client appears in snapshots and increments `session_attached`.
-- Client hooks and policy such as `destroy-unattached` see it.
-- Several watches or connections create several clients.
-
-```ts
-import { Server } from "libtmux";
-
-await Server.withPrivate(async (server) => {
-  const session = await server.newSession({ name: "work" });
-  await using events = server.watch({ target: session.id });
-  await events.ready();
-  const window = await session.newWindow({ name: "build" });
-  const opened = await events.find(
-    (event) => event.kind === "window-add" && event.windowId === window.id,
-    { timeoutMs: 5_000 },
-  );
-  if (!opened) throw new Error("No window-add for build");
-  console.log(opened.kind, window.name);
-  // window-add build
-});
-```
-
-- Events are a discriminated union, so `event.kind` narrows the rest of the
-  shape with no cast. Names are tmux's own, without the leading `%`.
-- A notification this version does not model arrives as
-  `{ kind: "unknown", name, args }` rather than being dropped.
-- The stream is an `AsyncDisposable`, so `await using` ends the tmux process when
-  the scope exits, including on a thrown error. `events.close()` is the same
-  operation where `lib` lacks `ESNext.Disposable`.
-- A consumer that falls behind loses its oldest events; `events.dropped` counts
-  them and `bufferSize` sets the bound. [More](contracts.md#watching).
-
-Set `outputBytes: true` on `watch` or `connect` to receive each output event's
-owned `Uint8Array` in `event.bytes`, including invalid UTF-8 and NUL. `data`
-remains decoded text. `maxBufferedOutputBytes` defaults to 1 MiB per subscriber;
-`droppedOutputBytes` counts discarded raw bytes. A gap cannot be replayed.
+The recipes below cover text-match waits, tmux 3.8 events and format monitors,
+and `PaneTail` cursors.
 
 ### [`armTextMatch`][ref-tmuxeventstream]: wait for output after sending input
 
@@ -280,13 +266,16 @@ await matched;
 
 A match confirms receipt of decoded text, including terminal echo.
 
-### Wait for a native event or a change in a tmux format
+### [`Server.armEvent`](api.md#serverarmevent) and [`Server.createFormatMonitor`](api.md#servercreateformatmonitor): native waits
 
-On tmux 3.8 or newer, `Server.armEvent` registers a one-shot wait before
-another controller calls `Server.fireEvent`. tmux supplies the target
-fields. The default payload is the native transcript. Request line fields
-when values fit on one line and every event has the same field layout.
-With a native filter, the transcript also includes rejected events.
+On tmux 3.8 or newer, `Server.armEvent` registers a one-shot wait before another
+controller calls `Server.fireEvent`. tmux supplies the target fields. The
+default payload is the native transcript.
+
+Request line fields when values fit on one line and every event has the same
+field layout. With a native filter, the transcript also includes rejected
+events.
+
 An external `wait-for -E -w` can end that wait with only rejected payloads.
 
 ```ts
@@ -300,11 +289,11 @@ if (await server.versionAtLeast("3.8")) {
 }
 ```
 
-Use `Server.createFormatMonitor` when tmux should sample a value once a
-second. The first sample establishes its baseline. Arm the monitor before
-the change you want to observe, and dispose it when finished.
-`Server.showFormatMonitors` lists monitors stored directly in one hook
-table.
+Use `Server.createFormatMonitor` when tmux should sample a value once a second.
+The first sample establishes its baseline. Arm the monitor before the change you
+want to observe, and dispose it when finished.
+
+`Server.showFormatMonitors` lists monitors stored directly in one hook table.
 
 ```ts
 if (await server.versionAtLeast("3.8")) {
@@ -321,8 +310,10 @@ if (await server.versionAtLeast("3.8")) {
 ### [`PaneTail.open`](api.md#panetailopen): retain output with a cursor
 
 `libtmux/pane-tail` follows a pane's filtered text from the time the tail opens.
-Pass a fresh [`Server.watch`][ref-server-watch] stream for its session. The watch
-requires tmux 3.7 or newer. [`Pane.capture`][ref-pane-capture] reads the screen.
+Pass a fresh [`Server.watch`][ref-server-watch] stream for its session. The
+watch requires tmux 3.7 or newer.
+
+[`Pane.capture`][ref-pane-capture] reads the screen.
 
 ```ts
 import { Server } from "libtmux";
@@ -360,145 +351,14 @@ evicted between the saved cursor and the retained text.
 and records the cause in `endReason`.
 [More about pane-tail cursors](contracts.md#retain-pane-output-with-cursors).
 
-### [`pauseAfterSeconds`][ref-watchoptions]: pace a busy pane
+For `pauseAfterSeconds`, `Server.connect()`, format subscriptions, and
+`waitFor()`, see the [control-mode guide](watch.md).
 
-tmux kills a client that lets a pane's output back up, so five minutes behind
-ends the whole connection with `too far behind`. `pauseAfterSeconds` asks tmux to
-pause the one pane instead:
-
-```ts
-await using paced = server.watch({ pauseAfterSeconds: 5 });
-```
-
-tmux then reports `pause` for the pane it stopped, the connection asks it back
-at once, and `continue` follows. The pair records what was missed; there is
-nothing to act on.
-
-### [`Server.connect`][ref-server-connect]: pair commands with the observer
-
-`watch()` is the notification observer. `connect()` adds the same event channel
-and daemon-lifetime tracking to a server; its commands still use ordinary tmux
-processes, and the API is the same [`Server`][ref-server].
-
-- A connection attaches, so it needs a session. `connect()` on a server with
-  none fails with tmux's own words.
-- Name the session with `target`; a client hears about the session it attached
-  to.
-- A connection can reopen itself with `watch({ reconnect: { attempts: 3 } })`,
-  which reports a `reconnected` event. It is off by default.
-
-The connection carries notifications. Each command runs in a separate tmux
-process so aliases and commands that wait can finish independently.
-
-```ts
-import { Server } from "libtmux";
-
-await Server.withPrivate(async (server) => {
-  const session = await server.newSession({ name: "work" });
-  await using live = await server.connect({ target: session.id });
-  await using events = live.subscribe();
-  const window = await session.newWindow({ name: "build" });
-  const opened = await events.find(
-    (event) => event.kind === "window-add" && event.windowId === window.id,
-    { timeoutMs: 5_000 },
-  );
-  if (!opened) throw new Error("No window-add for build");
-  const snapshot = await live.snapshot();
-  console.log(snapshot.windows.count());
-  // 2
-});
-```
-
-### Subscribing to a format
-
-A snapshot reads a format when you ask for it. A subscription reports it when it
-changes:
-
-```ts
-await using events = server.watch({
-  subscriptions: [
-    { format: "#{pane_current_command}", name: "cmd", scope: "all-panes" },
-  ],
-});
-
-const report = await events.find(
-  (event) => event.kind === "subscription-changed",
-);
-if (report?.kind === "subscription-changed")
-  console.log(report.name, report.value);
-```
-
-- tmux expands each subscription at most once per second and reports only when
-  the value differs, so each report marks a change. The first evaluation always
-  reports.
-- `scope` takes a pane or window id, `"all-panes"`, or `"all-windows"`.
-- A connected server adds and drops subscriptions while it runs with
-  [`subscribeFormat`][ref-connected-subscribeformat] and
-  [`unsubscribeFormat`][ref-connected-unsubscribeformat].
-
-### [`waitFor`][ref-connected-waitfor]: wait for something to happen
-
-Most work is "do this, then wait until that". `waitFor` is the join between a
-snapshot and the stream, and it subscribes before it reads, so a change that
-lands in between is still seen:
-
-```ts
-await using live = await server.connect();
-
-await session.newWindow({ name: "build" });
-const settled = await live.waitFor((server) =>
-  server.windows.exists({ name: "build" }),
-);
-```
-
-To wait for a single event, [`find`][ref-tmuxeventstream] takes the first one
-that matches and gives up on a deadline. Each [`subscribe()`][ref-connected-subscribe] is an
-independent view with its own buffer:
-
-<!-- static: waits for a window the reader opens -->
-
-```ts
-const opened = await live
-  .subscribe()
-  .find((event) => event.kind === "window-add");
-```
-
-The same wait, asserting what it returned, and `find` with a deadline that
-answers `undefined` when the thing does not happen:
-
-```ts
-await using connected = await server.connect();
-
-await session.newWindow({ name: "build" });
-const settled = await connected.waitFor((current) =>
-  current.windows.exists({ name: "build" }),
-);
-
-settled.windows.count({ name: "build" }); // 1
-```
-
-```ts
-const opened = await live
-  .subscribe()
-  .find((event) => event.kind === "window-add", {
-    timeoutMs: 5_000,
-  });
-```
-
-The [control-mode guide](watch.md) covers subscriptions, dropped
-events, busy panes, and waiting for a change to appear in a snapshot.
-
-[ref-connected-subscribe]: https://libtmux.org/en/ts/latest/reference/types-connectedserver-subscribe/
-[ref-connected-subscribeformat]: https://libtmux.org/en/ts/latest/reference/types-connectedserver-subscribeformat/
-[ref-connected-unsubscribeformat]: https://libtmux.org/en/ts/latest/reference/types-connectedserver-unsubscribeformat/
-[ref-connected-waitfor]: https://libtmux.org/en/ts/latest/reference/types-connectedserver-waitfor/
 [ref-pane-capture]: https://libtmux.org/en/ts/latest/reference/pane-pane-capture/
 [ref-pane-sendkeys]: https://libtmux.org/en/ts/latest/reference/pane-pane-sendkeys/
 [ref-pane-waitforcommand]: https://libtmux.org/en/ts/latest/reference/pane-pane-waitforcommand/
 [ref-pane-waitforexit]: https://libtmux.org/en/ts/latest/reference/pane-pane-waitforexit/
 [ref-pane-waitfortext]: https://libtmux.org/en/ts/latest/reference/pane-pane-waitfortext/
-[ref-server]: https://libtmux.org/en/ts/latest/reference/server-server/
 [ref-server-connect]: https://libtmux.org/en/ts/latest/reference/server-server-connect/
 [ref-server-watch]: https://libtmux.org/en/ts/latest/reference/server-server-watch/
 [ref-tmuxeventstream]: https://libtmux.org/en/ts/latest/reference/types-tmuxeventstream/
-[ref-watchoptions]: https://libtmux.org/en/ts/latest/reference/types-watchoptions/

@@ -4,6 +4,41 @@ Mutate tmux objects, run batches and pipelines, and choose how work is arranged.
 
 Back to the [libtmux README](../README.md).
 
+<!-- toc -->
+
+- [Change sessions, windows, and panes](#change-sessions-windows-and-panes)
+  - [`Window.rename`: a change leaves the handle at its old instant](#windowrename-a-change-leaves-the-handle-at-its-old-instant)
+  - [`Session.newWindow` and `Window.split`: the everyday calls](#sessionnewwindow-and-windowsplit-the-everyday-calls)
+  - [`Pane.zoom` and `Pane.unzoom`: set a state](#panezoom-and-paneunzoom-set-a-state)
+  - [`PaneDirection`: which side a split lands on](#panedirection-which-side-a-split-lands-on)
+  - [`shellCommand`: run something other than the shell](#shellcommand-run-something-other-than-the-shell)
+  - [`Window.move` and `Window.link`: move and link windows](#windowmove-and-windowlink-move-and-link-windows)
+  - [Handles as targets](#handles-as-targets)
+  - [`Window.unlink` and `Window.removePlacement`](#windowunlink-and-windowremoveplacement)
+  - [`Pane.sendKeys` and `Pane.capture`: pane input and contents](#panesendkeys-and-panecapture-pane-input-and-contents)
+  - [`Pane.pasteBuffer`: paste multiline text](#panepastebuffer-paste-multiline-text)
+  - [`Pane.captureCells`: read the pane grid](#panecapturecells-read-the-pane-grid)
+  - [`Pane.enterCopyMode`: copy mode needs no client](#paneentercopymode-copy-mode-needs-no-client)
+  - [`Pane.displayPopup` and the choosers need a client](#panedisplaypopup-and-the-choosers-need-a-client)
+  - [Server-wide commands and paste buffers](#server-wide-commands-and-paste-buffers)
+  - [`Client.switchTo`: clients, and re-reading a handle](#clientswitchto-clients-and-re-reading-a-handle)
+  - [Describing a handle](#describing-a-handle)
+  - [Comparing handles and reading options](#comparing-handles-and-reading-options)
+  - [`Server.cmd`: a command this package does not model](#servercmd-a-command-this-package-does-not-model)
+- [Run several commands at once](#run-several-commands-at-once)
+  - [`Server.batch`: plan, then run](#serverbatch-plan-then-run)
+  - [`Server.pipeline`: raw arguments, one result each](#serverpipeline-raw-arguments-one-result-each)
+  - [`Server.newSession`: build a workspace](#servernewsession-build-a-workspace)
+- [Choosing how work is arranged](#choosing-how-work-is-arranged)
+  - [`maxInFlight`: how many commands run at once](#maxinflight-how-many-commands-run-at-once)
+  - [`TmuxEngine`: put tmux behind SSH, a container, or a daemon](#tmuxengine-put-tmux-behind-ssh-a-container-or-a-daemon)
+  - [`Server.withConnection`: a connection for one block](#serverwithconnection-a-connection-for-one-block)
+  - [`onInvocation`: see what it runs](#oninvocation-see-what-it-runs)
+  - [Record a bounded `ActivityJournal`](#record-a-bounded-activityjournal)
+  - [Deadlines and cancellation: `timeoutMs` and `signal`](#deadlines-and-cancellation-timeoutms-and-signal)
+
+<!-- /toc -->
+
 ## Change sessions, windows, and panes
 
 Every handle exposes the tmux commands that apply to it. Each returns a promise,
@@ -32,9 +67,9 @@ await Server.withPrivate(async (server) => {
 
 ### [`Session.newWindow`][ref-session-newwindow] and [`Window.split`][ref-window-split]: the everyday calls
 
-[`Window.selectLayout`][ref-window-selectlayout], [`Pane.resize`][ref-pane-resize],
-[`Pane.sendKeys`][ref-pane-sendkeys] and the rest sit beside them. Sessions,
-windows, and panes:
+[`Window.selectLayout`][ref-window-selectlayout],
+[`Pane.resize`][ref-pane-resize], [`Pane.sendKeys`][ref-pane-sendkeys] and the
+rest sit beside them. Sessions, windows, and panes:
 
 ```ts
 import { isSplitSize, isTmuxName, splitSize } from "libtmux";
@@ -124,9 +159,10 @@ await pane.joinTo("other:1");
 await pane.swapWith(otherPane);
 ```
 
-A handle names the placement it was read at, `session:index`, and tmux refuses
-a write when that index now holds another window, with a `LibTmuxError` and no
+A handle names the placement it was read at, `session:index`, and tmux refuses a
+write when that index now holds another window, with a `LibTmuxError` and no
 change. `refreshed()` refuses the same handle, so read it again from a snapshot.
+
 `Session.selectWindow` given a window handle is guarded the same way; given an
 index string such as `"3"` it names whatever holds that index and cannot be
 guarded.
@@ -218,10 +254,9 @@ Captures are separate samples. A `complete` slot carries the tmux reply and
 its value. For `capture`, the value is the captured lines. For `sendKeys`,
 the value is `undefined` and the reply acknowledges submission.
 
-Unsuccessful slots report a reason and retain the original error when
-available. An interrupted submission can be `unknown`. The group never
-retries it.
-See [group limits and cancellation](contracts.md#pane-groups).
+Unsuccessful slots report a reason and retain the original error when available.
+An interrupted submission can be `unknown`. The group never retries it. See
+[group limits and cancellation](contracts.md#pane-groups).
 
 ### [`Pane.pasteBuffer`][ref-pane-pastebuffer]: paste multiline text
 
@@ -275,12 +310,15 @@ if (located.status === "unique") {
 
 The result distinguishes missing, unique and ambiguous matches. It keeps its
 captured text after a redraw; it never follows later pane state. Offsets count
-UTF-16 code units in capture lines joined with LF. See [text locations](contracts.md#text-locations)
-for bounds, multiline matching and capture provenance.
+UTF-16 code units in capture lines joined with LF.
+
+See [text locations](contracts.md#text-locations) for bounds, multiline matching
+and capture provenance.
 
 Use `Pane.watchScreen` when a consumer needs full snapshots of the pane's
-visible text. The initial frame and later geometry, process and reconnect
-resets start a new local epoch. Captures can omit intermediate output.
+visible text. The initial frame and later geometry, process and reconnect resets
+start a new local epoch. Captures can omit intermediate output.
+
 Iterator return, scope exit or an abort ends a pending read.
 
 ```ts
@@ -289,10 +327,11 @@ const first = await screens.next();
 if (!first.done) console.log(first.value.lines.join("\n"));
 ```
 
-On tmux 3.8 or newer, `Pane.captureRows` returns physical rows and each
-recorded history-entry time in Unix seconds. Blank rows and wrapped
-segments remain separate. The timestamp records when tmux moved the row
-into scrollback. The program may have printed it earlier.
+On tmux 3.8 or newer, `Pane.captureRows` returns physical rows and each recorded
+history-entry time in Unix seconds. Blank rows and wrapped segments remain
+separate. The timestamp records when tmux moved the row into scrollback.
+
+The program may have printed it earlier.
 
 ```ts
 if (await server.versionAtLeast("3.8")) {
@@ -427,8 +466,10 @@ console.log(`${pane} stopped responding`);
 
 - `equals` compares the connection and daemon generation as well as the id,
   because `%1` is unique only within one running daemon.
-- `sameTmuxIdAs` is the raw-id comparison; [`refreshed`][ref-window-refreshed] returns a new handle.
-- [`showOptions`][ref-session-showoptions], [`setOption`][ref-session-setoption] and [`unsetOption`][ref-session-unsetoption] read one object's own view; the
+- `sameTmuxIdAs` is the raw-id comparison; [`refreshed`][ref-window-refreshed]
+  returns a new handle.
+- [`showOptions`][ref-session-showoptions], [`setOption`][ref-session-setoption]
+  and [`unsetOption`][ref-session-unsetoption] read one object's own view; the
   global defaults are [`Server.showGlobalOptions`][ref-server-showglobaloptions]
   and its siblings.
 - [`Pane.pipeTo`][ref-pane-pipeto] streams a pane to a command, and
@@ -456,9 +497,11 @@ else, or `null` for a command that takes none. A native refusal can raise
 
 ### [`Server.batch`][ref-server-batch]: plan, then run
 
-[`plan`][ref-session-plan] describes a mutation instead of running it. It takes what the direct call
-takes and resolves to what the direct call resolves to; `batch` runs the planned
-commands in order and resolves all of them from one final snapshot:
+[`plan`][ref-session-plan] describes a mutation instead of running it.
+
+It takes what the direct call takes and resolves to what the direct call
+resolves to; `batch` runs the planned commands in order and resolves all of them
+from one final snapshot:
 
 ```ts
 import { Server } from "libtmux";
@@ -524,10 +567,9 @@ const lines = await created.capture();
   snapshot, so killing the last session resolves instead of failing to read a
   server that is gone.
 
-Both commands below ask for window 7. tmux creates `editor`, then refuses
-`logs` because that index is taken. The program prints `command 1 editor`.
-The count comes from the batch error. A fresh snapshot shows which window
-survived.
+Both commands below ask for window 7. tmux creates `editor`, then refuses `logs`
+because that index is taken. The program prints `command 1 editor`. The count
+comes from the batch error. A fresh snapshot shows which window survived.
 
 ```ts
 import { Server, TmuxBatchError, TmuxCommandError } from "libtmux";
@@ -565,7 +607,8 @@ const [[madeWindow], , [madeOther]] = await server.pipeline([
 - It is not atomic: tmux stops at the first failure and leaves everything
   before it applied.
 - The [`TmuxCommandError`][ref-tmuxcommanderror] names the command that failed.
-- Take a [`snapshot()`][ref-server-snapshot] afterwards when you need to know what survived.
+- Take a [`snapshot()`][ref-server-snapshot] afterwards when you need to know
+  what survived.
 - [Why](contracts.md#batching) the results are positional and each command
   is a separate invocation.
 
@@ -735,7 +778,8 @@ const built = await server.withConnection(async (connected) => {
 });
 ```
 
-- [`pipeline`][ref-server-pipeline] and `batch` stay per-call-site choices, because both stop at the
+- [`pipeline`][ref-server-pipeline] and `batch` stay per-call-site choices,
+  because both stop at the
   first failure.
 - `batch` adds one final snapshot that turns printed ids into handles;
   `pipeline` returns the printed lines directly.
@@ -775,13 +819,17 @@ reports[0]?.durationMs;
 [`examples/observe/`](https://github.com/libtmux/libtmux-ts/blob/master/examples/observe/README.md) runs this against a
 real server, and counts its own reports to check the two costs above.
 
-### Record a bounded activity journal
+### Record a bounded [`ActivityJournal`](api.md#activityjournal)
 
-`ActivityJournal` keeps command metadata and received pane events in memory.
-Its default limits are 256 entries and 65,536 UTF-8 bytes of serialized
-entries. Supply a `capture` callback to retain selected argument text, output
-or error messages. An oversized entry consumes a sequence number and increments
-`discarded.oversized`. Queue overflow, disconnects and a pane’s pause and resume are recorded as gaps. The pane ID identifies which pane lost output during a pause.
+`ActivityJournal` keeps command metadata and received pane events in memory. Its
+default limits are 256 entries and 65,536 UTF-8 bytes of serialized entries.
+
+Supply a `capture` callback to retain selected argument text, output or error
+messages. An oversized entry consumes a sequence number and increments
+`discarded.oversized`.
+
+Queue overflow, disconnects and a pane’s pause and resume are recorded as gaps.
+The pane ID identifies which pane lost output during a pause.
 
 <!-- runs: examples/observe/observe.test.ts -->
 
@@ -806,9 +854,11 @@ try {
 ```
 
 Pass `live.subscribe()` to `journal.consume()` to record an existing control
-connection. Closing the journal releases that subscription. Sequence numbers
-and epochs are local to the recorder. `startingDaemon` records the identity
-supplied at construction. A reconnect begins another epoch.
+connection. Closing the journal releases that subscription. Sequence numbers and
+epochs are local to the recorder.
+
+`startingDaemon` records the identity supplied at construction. A reconnect
+begins another epoch.
 
 ### Deadlines and cancellation: `timeoutMs` and `signal`
 

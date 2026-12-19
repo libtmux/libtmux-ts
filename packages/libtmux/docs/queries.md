@@ -1,8 +1,30 @@
 # Queries and snapshots
 
-Read the server once into an immutable snapshot and query it with declarative criteria.
+Read the server once into an immutable snapshot and query it with declarative
+criteria.
 
 Back to the [libtmux README](../README.md).
+
+<!-- toc -->
+
+- [Read what tmux holds](#read-what-tmux-holds)
+  - [`Server.snapshot`: read the whole server once](#serversnapshot-read-the-whole-server-once)
+  - [`ServerSnapshot`: it never changes](#serversnapshot-it-never-changes)
+  - [`Server.sessions` and its siblings: one snapshot each](#serversessions-and-its-siblings-one-snapshot-each)
+  - [`Window.refreshed`: read one handle at a later instant](#windowrefreshed-read-one-handle-at-a-later-instant)
+- [Find sessions, windows, and panes](#find-sessions-windows-and-panes)
+  - [`Selection.where` and `Selection.filter`: criteria or a predicate](#selectionwhere-and-selectionfilter-criteria-or-a-predicate)
+  - [Operators: strings, AND/OR/NOT, regular expressions and relations](#operators-strings-andornot-regular-expressions-and-relations)
+  - [`ClientWhere`: clients are queryable too](#clientwhere-clients-are-queryable-too)
+  - [`Selection`: immutable, ordered, iterable](#selection-immutable-ordered-iterable)
+  - [Relations are properties](#relations-are-properties)
+  - [Handles read in TypeScript names](#handles-read-in-typescript-names)
+  - [Field values arrive decoded](#field-values-arrive-decoded)
+  - [Criteria take decoded values and wire text](#criteria-take-decoded-values-and-wire-text)
+  - [`QueryValidationError`: numbers must be exact](#queryvalidationerror-numbers-must-be-exact)
+  - [`encodeWhereDocument`: store a query](#encodewheredocument-store-a-query)
+
+<!-- /toc -->
 
 ## Read what tmux holds
 
@@ -44,8 +66,10 @@ before.sessions.length; // unchanged
 (await server.snapshot()).sessions.length; // includes "later"
 ```
 
-To check whether the same daemon still answers on this socket, compare
-the snapshot's pid and start time with [`server.daemonIdentity()`][ref-server-daemonidentity].
+To check whether the same daemon still answers on this socket, compare the
+snapshot's pid and start time with
+[`server.daemonIdentity()`][ref-server-daemonidentity].
+
 This call reads both fields without listing any objects.
 
 ```ts
@@ -88,14 +112,18 @@ why a handle never advances in place.
 
 Ask a snapshot for what you want. [`.where()`][ref-selection-where] takes
 declarative criteria and [`.filter()`][ref-selection-filter] a predicate; they
-are never overloaded into each other. More: the [querying guide][guide-querying]
-and [queries concept][concept-queries].
+are never overloaded into each other.
+
+More: the [querying guide][guide-querying] and
+[queries concept][concept-queries].
 
 ### [`Selection.where`][ref-selection-where] and [`Selection.filter`][ref-selection-filter]: criteria or a predicate
 
-`.where()` takes criteria as data, and [`encodeWhereDocument`][ref-encodewheredocument]
-serializes them in a model-tagged document. `.filter()` takes an ordinary
-predicate, and `.map()` returns an array:
+`.where()` takes criteria as data, and
+[`encodeWhereDocument`][ref-encodewheredocument] serializes them in a
+model-tagged document.
+
+`.filter()` takes an ordinary predicate, and `.map()` returns an array:
 
 ```ts
 import { Server } from "libtmux";
@@ -112,7 +140,8 @@ await Server.withPrivate(async (server) => {
 });
 ```
 
-- Most programs need only equality and a relation: [`one({ id })`][ref-selection-one]
+- Most programs need only equality and a relation:
+  [`one({ id })`][ref-selection-one]
   re-finds something you hold, and `{ session: { is: { id } } }` scopes a query
   to it.
 - The operators below are for a caller exploring a server it did not build, or
@@ -142,8 +171,8 @@ Matching is case-sensitive unless you say otherwise:
 snapshot.sessions.where({ name: { contains: "API", mode: "insensitive" } });
 ```
 
-[`decodeWhereDocument`][ref-decodewheredocument] validates a document read from a
-config file, an MCP call or a CLI. Every field and operator is in the
+[`decodeWhereDocument`][ref-decodewheredocument] validates a document read from
+a config file, an MCP call or a CLI. Every field and operator is in the
 [criteria reference](criteria.md).
 
 ### [`ClientWhere`][ref-clientwhere]: clients are queryable too
@@ -172,9 +201,10 @@ selection.toArray();
 [...selection];
 ```
 
-The cardinality helpers [`first`][ref-selection-first], [`one`][ref-selection-one],
-[`oneOrUndefined`][ref-selection-oneorundefined], [`exists`][ref-selection-exists]
-and [`count`][ref-selection-count] each accept optional criteria:
+The cardinality helpers [`first`][ref-selection-first],
+[`one`][ref-selection-one], [`oneOrUndefined`][ref-selection-oneorundefined],
+[`exists`][ref-selection-exists] and [`count`][ref-selection-count] each accept
+optional criteria:
 
 ```ts
 selection.first({ name: "work" });
@@ -402,10 +432,11 @@ if (!matcher.test("ready-12")) throw new Error("expected a match");
   `pane.currentCommand` and filters on `currentCommand`.
 - Keep the prefix when a shorter name already has a meaning. For example,
   `panePid` selects the process running in a pane, `clientPid` selects a
-  client process and `pid` identifies the daemon. The `sessionWindows`
+  client process and `serverPid` reads the daemon. The `sessionWindows`
   field counts windows and the `windows` relation selects them.
-- Fields that hold one value for the whole server — `version`, `pid`,
-  `socketPath` — are readable on a handle but are not criteria.
+- Fields that hold one value for the whole server — `serverVersion`,
+  `serverPid`, `serverSocketPath` — are readable on a handle but are not
+  criteria.
 
 [concept-queries]: https://libtmux.org/en/ts/latest/concepts/queries/
 [guide-querying]: https://libtmux.org/en/ts/latest/guides/querying-and-filtering/

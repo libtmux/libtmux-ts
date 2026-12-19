@@ -92,11 +92,12 @@ try {
 }
 ```
 
-For `server.run()` and `server.spawn()`, check `delivery` before you retry.
-Only `"not_started"` rules out a launch. With `"indeterminate"`, the
-program may have run. With `"replied"`, tmux acknowledged the launch
-before a later read reached a different daemon.
-[Starting the program](contracts.md#starting-the-program)
+For `server.run()` and `server.spawn()`, check `delivery` before you retry. Only
+`"not_started"` rules out a launch. With `"indeterminate"`, the program may have
+run.
+
+With `"replied"`, tmux acknowledged the launch before a later read reached a
+different daemon. [Starting the program](contracts.md#starting-the-program)
 
 - Reading a stale handle's captured fields still works; only commands are
   refused.
@@ -133,9 +134,10 @@ await Server.withPrivate(async (server) => {
 });
 ```
 
-`rolled_back` means the resource was cleaned up. With `unknown`, inspect
-a fresh snapshot before trying acquisition again. A cleanup retry requires
-the receipt from a failed rollback.
+`rolled_back` means the resource was cleaned up. With `unknown`, inspect a fresh
+snapshot before trying acquisition again. A cleanup retry requires the receipt
+from a failed rollback.
+
 [Acquisition errors](lifecycle.md#dispose-and-recover-from-a-failed-acquisition)
 
 ### [`Server.isAlive`][ref-server-isalive]: ask without raising
@@ -185,11 +187,26 @@ try {
   you asked", and [`MultipleObjectsError`][ref-multipleobjectserror] for its
   counterpart. Import errors from `libtmux` or `libtmux/errors`.
 
-### Migrating from alpha.9
+### Migrating from alpha.9 and 0.1.x
 
-Use the canonical names. The removed Python-compatibility aliases, `libtmux/exc`,
-`QueryValidationErrorCode`, `parseLegacyWhere`, and `server.raiseIfDead()` are no
-longer exported.
+Use the canonical names. The removed Python-compatibility aliases,
+`libtmux/exc`, `QueryValidationErrorCode`, `parseLegacyWhere`, and
+`server.raiseIfDead()` are no longer exported.
+
+In `0.1.8`, the eight server-scope format fields on `Session`, `Window`, `Pane`,
+and `Client` gained the `server` prefix so handle names never read another
+scope's value:
+
+| Previous field  | Current field         |
+| --------------- | --------------------- |
+| `pid`           | `serverPid`           |
+| `uid`           | `serverUid`           |
+| `user`          | `serverUser`          |
+| `version`       | `serverVersion`       |
+| `socketPath`    | `serverSocketPath`    |
+| `startTime`     | `serverStartTime`     |
+| `configFiles`   | `serverConfigFiles`   |
+| `nextSessionId` | `serverNextSessionId` |
 
 - `error.name` reports the canonical name; import errors from `libtmux` or
   `libtmux/errors`.

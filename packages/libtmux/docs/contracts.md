@@ -2,8 +2,37 @@
 
 The [README](../README.md) shows how to run each operation. This guide covers
 what callers can rely on, from snapshot consistency to recovery after a failed
-command. Look up individual methods in the
+command.
+
+Look up individual methods in the
 [API reference](https://libtmux.org/en/ts/latest/reference/).
+
+<!-- toc -->
+
+- [Snapshots and handles](#snapshots-and-handles)
+- [Pane groups](#pane-groups)
+- [Text locations](#text-locations)
+- [Querying](#querying)
+- [Operations](#operations)
+- [Handles and options](#handles-and-options)
+- [Batching](#batching)
+- [Waiting and recipes](#waiting-and-recipes)
+- [Program runs](#program-runs)
+- [Shell commands](#shell-commands)
+- [Pane output and history fields](#pane-output-and-history-fields)
+- [Pane waits](#pane-waits)
+- [Watching](#watching)
+- [Observing](#observing)
+- [Deadlines and cancellation](#deadlines-and-cancellation)
+- [Concurrency and engines](#concurrency-and-engines)
+- [Options and environments](#options-and-environments)
+- [Errors](#errors)
+- [Entry points and testing](#entry-points-and-testing)
+- [tmux versions](#tmux-versions)
+- [Dependencies](#dependencies)
+- [Documentation gates](#documentation-gates)
+
+<!-- /toc -->
 
 ## Snapshots and handles
 
@@ -11,81 +40,105 @@ command. Look up individual methods in the
 fresh snapshot. To read several collections at the same instant, take one
 `snapshot()` and use its collections.
 
-Each attempt reads the daemon identity and four listings in one tmux
-invocation. If the daemon changes or tmux stops expanding a row between
-fields, the library can discard the attempt and repeat the whole read once.
+Each attempt reads the daemon identity and four listings in one tmux invocation.
+If the daemon changes or tmux stops expanding a row between fields, the library
+can discard the attempt and repeat the whole read once.
+
 A second interruption fails the call. The library never combines rows from
 different attempts.
 
 To read one handle at a later instant rather than re-acquiring everything, call
-`refreshed()`. It answers with a _new_ handle and leaves the receiver alone, so
-the snapshot you already hold keeps agreeing with itself — a handle that
-advanced in place would leave `where({ name: "old" })` matching an object whose
-`name` had become `"new"`. A window keeps its placement, so one linked into two
-sessions stays on the one you resolved.
+`refreshed()`.
 
-Absence has two spellings, and each means one thing. A field tmux gave no
-value reads `null`, because the row holds the field and the field is empty. A
-relation or lookup with nothing to answer, such as `pane.window`,
-`session.activePane` or `Selection.first()`, answers `undefined`, because
-there is no object.
+It answers with a _new_ handle and leaves the receiver alone, so the snapshot
+you already hold keeps agreeing with itself — a handle that advanced in place
+would leave `where({ name: "old" })` matching an object whose `name` had become
+`"new"`.
+
+A window keeps its placement, so one linked into two sessions stays on the one
+you resolved.
+
+Absence has two spellings, and each means one thing. A field tmux gave no value
+reads `null`, because the row holds the field and the field is empty.
+
+A relation or lookup with nothing to answer, such as `pane.window`,
+`session.activePane` or `Selection.first()`, answers `undefined`, because there
+is no object.
 
 ## Pane groups
 
 `PaneSet` copies and freezes its ordered pane list. Repeated handles remain
 separate slots. Its `capture` and `sendKeys` methods use the ordinary guarded
 pane operations and retain their native command results and original errors.
+
 Neither method is an atomic snapshot or multi-pane transaction.
 
 `concurrency` defaults to four workers per call and `maxTargets` to 1024 slots.
 Both must be positive safe integers; excess targets raise `RangeError` before
-effects. Empty groups return an empty array. Concurrent calls each have their
-own worker bound. A slow active call retains its worker until it settles;
-queued targets are claimed in input order as workers become available.
+effects. Empty groups return an empty array.
 
-Native `signal` and `timeoutMs` options apply to each dispatched invocation.
-The deadline does not include time queued by the group and is not an overall
-group deadline. Pre-cancelled slots are `skipped` with `not_started` delivery.
+Concurrent calls each have their own worker bound. A slow active call retains
+its worker until it settles; queued targets are claimed in input order as
+workers become available.
+
+Native `signal` and `timeoutMs` options apply to each dispatched invocation. The
+deadline does not include time queued by the group and is not an overall group
+deadline. Pre-cancelled slots are `skipped` with `not_started` delivery.
+
 A conclusive command refusal is `failed`; an interrupted submitted invocation
 with uncertain delivery is `unknown`. Every started call settles before the
 group returns. The group never retries input or closes borrowed servers.
+
 Custom engines retain their existing cancellation obligations.
 
 The result array, slot records, pane references, capture lines and command
-results are immutable. Original error objects retain their identity and are
-not frozen by the group. Values remain available in memory while retained;
-the group supplies no persistent storage, serialization format, replay or
-missed-output recovery. Captured text contains no terminal-column positions.
+results are immutable. Original error objects retain their identity and are not
+frozen by the group.
+
+Values remain available in memory while retained; the group supplies no
+persistent storage, serialization format, replay or missed-output recovery.
+Captured text contains no terminal-column positions.
 
 ## Text locations
 
 `Pane.locateText` captures once and returns literal matches with the immutable
-observation that supplied them. The observation retains the native pane
-reference, capture selection and a before/after interval in this controller's
-monotonic clock. It retains no signal or live action. A redraw, reconnect or
-pane removal cannot change the retained value; a new call takes a new sample.
-Capture errors and cancellation causes propagate unchanged.
+observation that supplied them.
+
+The observation retains the native pane reference, capture selection and a
+before/after interval in this controller's monotonic clock. It retains no signal
+or live action.
+
+A redraw, reconnect or pane removal cannot change the retained value; a new call
+takes a new sample. Capture errors and cancellation causes propagate unchanged.
 
 `status` is `missing`, `unique` or `ambiguous`. Only `unique` exposes `match`.
 Matching is case-sensitive and performs no Unicode normalization. Overlapping
-matches count. Literal LF matches across returned capture lines; the text is
-exactly those lines joined with LF, including the ordinary capture policy that
-removes trailing blank lines. `joinWrapped` also retains trailing spaces,
-so a literal spanning returned lines must include any padding before the LF.
-Line indices refer to returned lines, and offsets count UTF-16 code units with
-exclusive ends. They are not terminal rows or columns. Explicitly requested
-escape sequences count as returned text units.
+matches count.
+
+Literal LF matches across returned capture lines; the text is exactly those
+lines joined with LF, including the ordinary capture policy that removes
+trailing blank lines.
+
+`joinWrapped` also retains trailing spaces, so a literal spanning returned lines
+must include any padding before the LF. Line indices refer to returned lines,
+and offsets count UTF-16 code units with exclusive ends.
+
+They are not terminal rows or columns. Explicitly requested escape sequences
+count as returned text units.
 
 `maxTextCodeUnits` defaults to 1,048,576 and `maxMatches` to 1024. Both must be
 positive safe integers; an empty literal refuses before capture. A literal or
 capture over the text limit raises `RangeError`, never a false missing result.
+
 The text limit admits input to matching and retention; the existing capture
 transport allocates its output first, so this is not a transport memory limit.
 
 At most `maxMatches` locations are retained. One additional match establishes
 truncation and ambiguity, even when the retained limit is one.
-`matchCountAtLeast` is exact unless `truncated` is true. The helper does not
-promise persistence, serialization, automatic refresh or application readiness.
+`matchCountAtLeast` is exact unless `truncated` is true.
+
+The helper does not promise persistence, serialization, automatic refresh or
+application readiness.
 
 ## Querying
 
@@ -100,55 +153,69 @@ The [criteria reference](criteria.md) lists the fields for each kind of
 handle. The field names come from tmux's `format.c`.
 
 Criteria take decoded values as well as wire text. A non-null decoded value
-lowers to its exact wire spelling. A `null` criterion instead matches every
-value that field's decoder treats as absent or invalid, including an empty
-typed field and a time reported as `0`. Serialized bytes use stable tmux field
-names and text values; a decoded `WhereDocumentV1` restores camelCase criteria
-names. The same type therefore covers what you write and what comes back.
+lowers to its exact wire spelling.
 
-A numeric criterion takes any `number`, and a value that is not an exact
-integer — `NaN`, an infinity, a fraction, an unsafe integer — raises
-[`QueryValidationError`](https://libtmux.org/en/ts/latest/reference/errors-queryvalidationerror/) naming the field it was written under. That check is at
-the boundary rather than in the type because the type cannot see a number that
-arrived at runtime, and making the literal case pay for the runtime one cost
-every correct query a `safeInteger` call.
+A `null` criterion instead matches every value that field's decoder treats as
+absent or invalid, including an empty typed field and a time reported as `0`.
+
+Serialized bytes use stable tmux field names and text values; a decoded
+`WhereDocumentV1` restores camelCase criteria names. The same type therefore
+covers what you write and what comes back.
+
+A numeric criterion takes any `number`, and a value that is not an exact integer
+— `NaN`, an infinity, a fraction, an unsafe integer — raises
+[`QueryValidationError`](https://libtmux.org/en/ts/latest/reference/errors-queryvalidationerror/)
+naming the field it was written under.
+
+That check is at the boundary rather than in the type because the type cannot
+see a number that arrived at runtime, and making the literal case pay for the
+runtime one cost every correct query a `safeInteger` call.
 
 `SafeInteger` is what decoded fields carry, so a value read off a handle is
-already proven exact. `safeInteger` authenticates one from elsewhere and throws
-when it is not, and `isSafeInteger` narrows without throwing — useful where you
-want the refusal at the point the value arrives rather than at the query.
+already proven exact.
+
+`safeInteger` authenticates one from elsewhere and throws when it is not, and
+`isSafeInteger` narrows without throwing — useful where you want the refusal at
+the point the value arrives rather than at the query.
 
 A criterion is spelled like the handle accessor it filters, so a pane reads
 `pane.currentCommand` and filters on `currentCommand`. Only the serialized name
-is fixed by the schema. A field keeps its prefix in the rare case where dropping
-it would shadow a relation: `sessionWindows` is a window count, `windows` is the
-windows themselves.
+is fixed by the schema.
 
-Fields that carry one value for the whole server — `version`, `pid`,
-`socketPath` — are readable on a handle but are not criteria, since filtering
-rows by one would match all of them or none.
+A field keeps its prefix in the rare case where dropping it would shadow a
+relation: `sessionWindows` is a window count, `windows` is the windows
+themselves.
+
+Fields that carry one value for the whole server — `serverVersion`,
+`serverPid`, `serverSocketPath` — are readable on a handle but are not
+criteria, since filtering rows by one would match all of them or none.
 
 ## Operations
 
-[`zoom`](https://libtmux.org/en/ts/latest/reference/pane-pane-zoom/) and [`unzoom`](https://libtmux.org/en/ts/latest/reference/pane-pane-unzoom/) set a state rather than flipping one. tmux offers only
-`resize-pane -Z`, which toggles, so each call asks tmux to evaluate
-`#{window_zoomed_flag}` and toggle in the same command — idempotent, one
-invocation, and no window in which someone else's resize changes the answer
-between the read and the write. Any ordinary `resize` unzooms first, so a size
-and a zoom cannot both hold.
+[`zoom`](https://libtmux.org/en/ts/latest/reference/pane-pane-zoom/) and
+[`unzoom`](https://libtmux.org/en/ts/latest/reference/pane-pane-unzoom/) set a
+state rather than flipping one. tmux offers only `resize-pane -Z`, which
+toggles, so each call asks tmux to evaluate `#{window_zoomed_flag}` and toggle
+in the same command — idempotent, one invocation, and no window in which someone
+else's resize changes the answer between the read and the write.
+
+Any ordinary `resize` unzooms first, so a size and a zoom cannot both hold.
 
 A window's placement is measured from the session's selected window, since the
-command addresses the session. [`shellCommand`](mutations.md#shellcommand-run-something-other-than-the-shell)
+command addresses the session.
+
+[`shellCommand`](mutations.md#shellcommand-run-something-other-than-the-shell)
 replaces the default shell. When the command exits, the pane closes unless
 `remain-on-exit` keeps it open.
 
 Two daemons can both have a window named by `@1`. Passing a handle from a
 different server raises `TypeError`. A bare id carries no server identity.
 
-A handle names a placement, because one window can sit in two sessions at
-once. Moving a window leaves the handle pointing at a placement
-that no longer exists, so read the moved window back from a fresh snapshot
-instead of reusing the handle that moved it.
+A handle names a placement, because one window can sit in two sessions at once.
+
+Moving a window leaves the handle pointing at a placement that no longer exists,
+so read the moved window back from a fresh snapshot instead of reusing the
+handle that moved it.
 
 [Popups, menus and choosers](mutations.md#panedisplaypopup-and-the-choosers-need-a-client)
 need an attached client. A popup or menu resolves when the user dismisses it.
@@ -160,18 +227,22 @@ Use the new handle returned by `refreshed()`. The old handle still describes
 its original snapshot. `equals()` compares the connection, daemon generation
 and tmux id. Use `sameTmuxIdAs()` to compare just the ids.
 
-A call refuses an options bag it cannot honour. A key the call does not
-declare, or a value of the wrong kind, is a `TypeError` naming the call and
-the option, and tmux is never reached. A call that answers with a promise
-rejects with it; a constructor, a `plan` builder and a stream throw it. An
-option set to `undefined` counts as absent. For `CaptureOptions`,
-`CaptureRowsOptions`, and `LocateTextOptions`, `start` and `end` accept safe
-integers or `"-"`.
+A call refuses an options bag it cannot honour. A key the call does not declare,
+or a value of the wrong kind, is a `TypeError` naming the call and the option,
+and tmux is never reached.
+
+A call that answers with a promise rejects with it; a constructor, a `plan`
+builder and a stream throw it. An option set to `undefined` counts as absent.
+
+For `CaptureOptions`, `CaptureRowsOptions`, and `LocateTextOptions`, `start` and
+`end` accept safe integers or `"-"`.
 
 `showOptions()` returns the settings on the object itself. Use
 `showResolvedOptions()` to include inherited settings. A session inherits the
-global session table. A window inherits the global window table, and a pane
-inherits through its window. The closest setting wins.
+global session table.
+
+A window inherits the global window table, and a pane inherits through its
+window. The closest setting wins.
 
 This session inherits its history limit. Only the second read finds it.
 
@@ -190,13 +261,16 @@ await Server.withPrivate(async (server) => {
 
 To read or change the defaults, use
 [`Server.showGlobalOptions`](https://libtmux.org/en/ts/latest/reference/server-server-showglobaloptions/),
-[`setGlobalOption`](https://libtmux.org/en/ts/latest/reference/server-server-setglobaloption/) or
+[`setGlobalOption`](https://libtmux.org/en/ts/latest/reference/server-server-setglobaloption/)
+or
 [`unsetGlobalOption`](https://libtmux.org/en/ts/latest/reference/server-server-unsetglobaloption/).
+
 Pass `"session"` for `history-limit` and `default-shell`, or `"window"` for
 `remain-on-exit`.
 
-Use [`Pane.pipeTo`](https://libtmux.org/en/ts/latest/reference/pane-pane-pipeto/)
-to stream pane output to a command and
+Use
+[`Pane.pipeTo`](https://libtmux.org/en/ts/latest/reference/pane-pane-pipeto/) to
+stream pane output to a command and
 [`Server.saveBuffer`](https://libtmux.org/en/ts/latest/reference/server-server-savebuffer/)
 to write a buffer directly to a file.
 
@@ -206,33 +280,39 @@ line-based listing cannot delimit a user option name containing a newline.
 ## Batching
 
 Creating things one at a time costs two tmux invocations per mutation: one runs
-its command and one captures the snapshot needed to find what it made. That
-second one is what turns the id into a handle — tmux prints the
-new id, but a handle is only meaningful inside a consistent graph, and acquiring
-one is the whole server. A batch shares a single final snapshot across all of
-its mutations, so twelve windows cost 14 invocations rather than 25 —
-twenty-four against thirteen for the creations themselves, plus in each case the
-one query that reads the result back. [The benchmarks](benchmarks.md)
-measure both. The invocation counts hold anywhere; the snapshot's wall-clock
-grows with the server, at about 1.6 ms per pane on the machine that page
-reports.
+its command and one captures the snapshot needed to find what it made.
+
+That second one is what turns the id into a handle — tmux prints the new id, but
+a handle is only meaningful inside a consistent graph, and acquiring one is the
+whole server.
+
+A batch shares a single final snapshot across all of its mutations, so twelve
+windows cost 14 invocations rather than 25 — twenty-four against thirteen for
+the creations themselves, plus in each case the one query that reads the result
+back.
+
+[The benchmarks](benchmarks.md) measure both. The invocation counts hold
+anywhere; the snapshot's wall-clock grows with the server, at about 1.6 ms per
+pane on the machine that page reports.
 
 Batch validation throws its own error before any of the planned commands run.
 An invalid deadline or a plan for a different server fails here.
 
 A failure after validation throws `TmuxBatchError`. Its `phase` is `"command"`,
 `"snapshot"` or `"resolve"`, and `cause` keeps the original failure. `applied`
-counts commands that replied successfully. A failed snapshot or resolver
-reports the full count.
+counts commands that replied successfully.
+
+A failed snapshot or resolver reports the full count.
 
 A command can take effect before its failure is reported. Check `delivery`
 on a `TmuxTransportError` cause and inspect what survived before retrying the
 batch.
 
 For a command this package does not model, or one whose output you want raw,
-[`pipeline`](https://libtmux.org/en/ts/latest/reference/server-server-pipeline/) takes arguments and returns a result per command, in order — so a
-creating command's `-P -F` lands where you asked for it and a silent command
-retains its [place in the results](mutations.md#serverpipeline-raw-arguments-one-result-each).
+[`pipeline`](https://libtmux.org/en/ts/latest/reference/server-server-pipeline/)
+takes arguments and returns a result per command, in order — so a creating
+command's `-P -F` lands where you asked for it and a silent command retains its
+[place in the results](mutations.md#serverpipeline-raw-arguments-one-result-each).
 
 `pipeline` stops at the first failure and leaves earlier changes applied.
 A tmux refusal can give a `TmuxCommandError` for the failed command. Take a
@@ -244,23 +324,29 @@ cannot promise positional results.
 
 ## Waiting and recipes
 
-Name the session to watch when reading pane output. Structural notifications —
-a window opening, a session renaming — reach a control client wherever it is
-attached, but tmux sends pane output only for the session that client attached
-to, and an untargeted `watch()` lands on whichever session tmux considers
-current. On a server with one session that is the one you meant; on a server
-with two it is silence and no error.
+Name the session to watch when reading pane output.
+
+Structural notifications — a window opening, a session renaming — reach a
+control client wherever it is attached, but tmux sends pane output only for the
+session that client attached to, and an untargeted `watch()` lands on whichever
+session tmux considers current.
+
+On a server with one session that is the one you meant; on a server with two it
+is silence and no error.
 
 A pane echoes what is typed into it, so waiting for text that also appears in
 the keys you just sent matches the echo rather than the output. Wait for
 something the command prints.
 
-[`capture()`](https://libtmux.org/en/ts/latest/reference/pane-pane-capture/) reads the visible pane; pass `start` to reach into the scrollback.
+[`capture()`](https://libtmux.org/en/ts/latest/reference/pane-pane-capture/)
+reads the visible pane; pass `start` to reach into the scrollback.
+
 `sendKeys` presses Enter unless you say otherwise, and takes keys literally with
-`{ literal: true }` when the text could be read as a tmux key name. The keys and
-the Enter travel as two commands in one tmux invocation, so nothing interleaves
-between them and tmux resolves each against the pane as it finds it — a key
-that leaves copy mode is followed by an Enter the pane itself receives.
+`{ literal: true }` when the text could be read as a tmux key name.
+
+The keys and the Enter travel as two commands in one tmux invocation, so nothing
+interleaves between them and tmux resolves each against the pane as it finds it
+— a key that leaves copy mode is followed by an Enter the pane itself receives.
 
 ## Program runs
 
@@ -287,7 +373,8 @@ nothing into it.
 | 3.7 to 3.7c   | `VersionTooLowError` | No `wait-for -E`; a remain-on-exit pane never closes its pipe      |
 | 3.3a to 3.6b  | `VersionTooLowError` | Also: `history-limit` does not reach an existing pane              |
 
-tmux 3.8 [added `wait-for -E`](https://github.com/tmux/tmux/blob/3.8/CHANGES#L82-L83),
+tmux 3.8
+[added `wait-for -E`](https://github.com/tmux/tmux/blob/3.8/CHANGES#L82-L83),
 and its `server_destroy_pane`
 [closes the pipe](https://github.com/tmux/tmux/blob/3.8/server-fn.c#L375-L380)
 whatever `remain-on-exit` says. tmux 3.7
@@ -338,17 +425,19 @@ What a run does not do:
 ### Starting the program
 
 `Server.run` reads the exit and screen directly from the pane it created.
-`Server.spawn` also takes a snapshot to return a `Program.pane` with its
-session and window. Both keep the creating daemon's identity for launch,
-lease renewal and cleanup.
+`Server.spawn` also takes a snapshot to return a `Program.pane` with its session
+and window.
+
+Both keep the creating daemon's identity for launch, lease renewal and cleanup.
 
 A program owns the session, window or split identified by tmux's creation
 reply. Cleanup uses its ID even if someone renames it. `Program.sessionName`
 records the name at launch.
 
-If a later command in the setup list fails, a complete reply still lets
-libtmux remove the resource it created. A missing or partial reply leaves
-ownership unknown. The caller sends no launch or cleanup command for it.
+If a later command in the setup list fails, a complete reply still lets libtmux
+remove the resource it created. A missing or partial reply leaves ownership
+unknown. The caller sends no launch or cleanup command for it.
+
 An armed lease can still expire. Check a fresh snapshot for a leftover
 placeholder, especially with `orphanAfterMs: null`.
 
@@ -356,10 +445,11 @@ A program can change a file before `run()` or `spawn()` throws. Check
 `delivery` on `TmuxTransportError`, `TmuxServerRestartedError` or
 `VersionTooLowError` before retrying. Only `"not_started"` rules out a launch.
 
-If tmux refuses the wait for the startup signal, the program may already
-have run. The error reports `"indeterminate"`. If tmux acknowledged the
-launch and then refused a read or cleanup command, the error reports
-`"replied"`. Check the program's effects in either case.
+If tmux refuses the wait for the startup signal, the program may already have
+run. The error reports `"indeterminate"`. If tmux acknowledged the launch and
+then refused a read or cleanup command, the error reports `"replied"`.
+
+Check the program's effects in either case.
 
 - The session's one pane starts with a placeholder that exits at once and stays
   as a dead pane, so its id exists before the program does.
@@ -390,7 +480,8 @@ launch and then refused a read or cleanup command, the error reports
   alone: a pane closed from outside hangs up the `sh`, and the kernel then
   hangs up the program, as it would a shell's. The `sh` exits with the status it
   saw, and the library reads 128 plus a signal's number as that signal. POSIX
-  `sh` cannot tell a program's `exit 130` from a SIGINT death, so the first reads
+  `sh` cannot tell a program's `exit 130` from a SIGINT death, so the first
+  reads
   as SIGINT too, which is what that status means by convention; a status above
   128 that names no signal stays an exit status.
 - A start directory is entered by that `sh`, not by tmux's `-c`, which falls
@@ -418,19 +509,24 @@ tmux removes a pane on its child's exit
 ([`server_child_exited`](https://github.com/tmux/tmux/blob/3.8/server.c#L491-L511))
 once `FIONREAD` reads 0
 ([`window_pane_destroy_ready`](https://github.com/tmux/tmux/blob/3.8/window.c#L495-L517)).
-On Linux, as read in the 6.18 kernel WSL2 ships, `FIONREAD` counts only what
-the line discipline holds
+
+On Linux, as read in the 6.18 kernel WSL2 ships, `FIONREAD` counts only what the
+line discipline holds
 ([`n_tty_ioctl`](https://github.com/microsoft/WSL2-Linux-Kernel/blob/d504d40ab83839cb61942a812a99d183c42227b9/drivers/tty/n_tty.c#L2500-L2507)),
 not bytes still queued for
 [`flush_to_ldisc`](https://github.com/microsoft/WSL2-Linux-Kernel/blob/d504d40ab83839cb61942a812a99d183c42227b9/drivers/tty/tty_buffer.c#L462),
-so a program that exits just after writing can leave part of its output in
-the queue.
+so a program that exits just after writing can leave part of its output in the
+queue.
 
-The [program benchmark](https://github.com/libtmux/libtmux-ts/tree/master/packages/libtmux/scripts/measure-program-end)
-runs `seq 1 3000` in three parallel probes. It checks every line and counts
-the end mark separately. A failed client, a missing exit status or a nonzero
-exit from `seq` stops the measurement. To compare the three cases on the
-tmux executable on `PATH`, start at the repository root.
+The
+[program benchmark](https://github.com/libtmux/libtmux-ts/tree/master/packages/libtmux/scripts/measure-program-end)
+runs `seq 1 3000` in three parallel probes.
+
+It checks every line and counts the end mark separately. A failed client, a
+missing exit status or a nonzero exit from `seq` stops the measurement.
+
+To compare the three cases on the tmux executable on `PATH`, start at the
+repository root.
 
 ```console
 $ bun packages/libtmux/scripts/measure-program-end/measure-program-end.ts \
@@ -438,10 +534,11 @@ $ bun packages/libtmux/scripts/measure-program-end/measure-program-end.ts \
 ```
 
 On 2026-12-13 UTC the benchmark ran with Bun 1.4.5 on Linux
-6.18.58.1-microsoft-standard-WSL2 (arm64). Each probe used an 80×24 pane
-with 5,000 lines of history. Three probes ran 300 commands each per case
-and round. Each cell counts incomplete captures in three rounds of 900,
-followed by the total out of 2,700.
+6.18.58.1-microsoft-standard-WSL2 (arm64). Each probe used an 80×24 pane with
+5,000 lines of history. Three probes ran 300 commands each per case and round.
+
+Each cell counts incomplete captures in three rounds of 900, followed by the
+total out of 2,700.
 
 | tmux                                                                                 | Bare command | End mark only | End mark and 50 ms wait |
 | ------------------------------------------------------------------------------------ | ------------ | ------------- | ----------------------- |
@@ -449,30 +546,40 @@ followed by the total out of 2,700.
 | [3.8a](https://github.com/tmux/tmux/commit/f07aba2f99e150d262f28844c2ccd6a8a34fb809) | 5, 4, 7 (16) | 4, 8, 12 (24) | 0, 0, 0 (0)             |
 
 The two builds ran in sequence at nice level 10 while other work ran on the
-host. The command took 26 min 5 s in total, including 16 min 54 s on 3.8 and
-9 min 11 s on 3.8a. The changing load makes comparisons between builds
-unreliable. All 37 incomplete captures from commands that wrote an end mark
-lacked that mark. Both builds lost output without the wait.
+host. The command took 26 min 5 s in total, including 16 min 54 s on 3.8 and 9
+min 11 s on 3.8a. The changing load makes comparisons between builds unreliable.
 
-After switching the wrapper to `command -p sleep`, the command shown above
-ran on both builds in 2 min 34 s on the same host. In 300 captures per case,
-3.8 lost 5 with the bare command, 1 with the mark alone and 0 with the wait.
-On 3.8a the counts were 7, 2 and 1. The incomplete capture with the wait
-also lacked the mark. Check `lostEnd` even on 3.8a.
+All 37 incomplete captures from commands that wrote an end mark lacked that
+mark. Both builds lost output without the wait.
 
-The same [exit check](https://github.com/tmux/tmux/blob/264e7494e6f23d155054c492d4eb662b1cee8988/server.c#L511)
-and [pane removal check](https://github.com/tmux/tmux/blob/264e7494e6f23d155054c492d4eb662b1cee8988/window.c#L498)
-were still present in the development source at `264e749`. The table covers
-only the two tagged releases.
+After switching the wrapper to `command -p sleep`, the command shown above ran
+on both builds in 2 min 34 s on the same host. In 300 captures per case, 3.8
+lost 5 with the bare command, 1 with the mark alone and 0 with the wait.
 
-The [earlier measurement](https://github.com/libtmux/libtmux-ts/issues/121#issuecomment-6490848043)
-checked only for a final line of `3000`. The script did not check client or
-program exit status. The counts below record missing final lines. They cannot
-distinguish a failed measurement from lost output.
+On 3.8a the counts were 7, 2 and 1. The incomplete capture with the wait also
+lacked the mark. Check `lostEnd` even on 3.8a.
+
+The same
+[exit check](https://github.com/tmux/tmux/blob/264e7494e6f23d155054c492d4eb662b1cee8988/server.c#L511)
+and
+[pane removal check](https://github.com/tmux/tmux/blob/264e7494e6f23d155054c492d4eb662b1cee8988/window.c#L498)
+were still present in the development source commit linked above.
+
+The table covers only the two tagged releases.
+
+The
+[earlier measurement](https://github.com/libtmux/libtmux-ts/issues/121#issuecomment-6490848043)
+checked only for a final line of `3000`.
+
+The script did not check client or program exit status. The counts below record
+missing final lines. They cannot distinguish a failed measurement from lost
+output.
 
 That run used Linux 6.18 under WSL2 with tmux 3.8, a
 [3.8a branch build](https://github.com/tmux/tmux/commit/089ad94e13c560db99fd4989b2774a5c6ad37a17)
-and a [development build](https://github.com/tmux/tmux/commit/523ac69601e1ea51a8ba718d32df6a00e4d0f6d4).
+and a
+[development build](https://github.com/tmux/tmux/commit/523ac69601e1ea51a8ba718d32df6a00e4d0f6d4).
+
 Each cell gives the range per round of 3,000 and the total over 15,000 runs.
 
 | Missing final line | No wrapper | Mark only | Linger and mark |
@@ -481,14 +588,16 @@ Each cell gives the range per round of 3,000 and the total over 15,000 runs.
 | 3.8a branch        | 1-5, 16    | 0-8, 10   | 0-0, 0          |
 | Development build  | 0-4, 9     | 0-0, 0    | 0-0, 0          |
 
-None of the 20 mark-only captures missing the final line showed the mark.
-A complete capture can still lose the mark and report `lostEnd`.
+None of the 20 mark-only captures missing the final line showed the mark. A
+complete capture can still lose the mark and report `lostEnd`.
+
 `window_pane_destroy_ready` checks `FIONREAD` in
 [3.8](https://github.com/tmux/tmux/blob/3.8/window.c#L501),
 [3.8a](https://github.com/tmux/tmux/blob/3.8a/window.c#L501) and the
 [development build](https://github.com/tmux/tmux/blob/523ac69601e1ea51a8ba718d32df6a00e4d0f6d4/window.c#L504).
-The results apply to the kernel measured. Other kernels can count pending
-bytes differently.
+
+The results apply to the kernel measured. Other kernels can count pending bytes
+differently.
 
 ### Waiting for the exit
 
@@ -502,7 +611,8 @@ bytes differently.
 - A death counts only once tmux has the exit status: `pane_dead` turns 1 when
   the pty closes, which can come first.
 - The wait still reads the pane every second, because tmux fires no event for a
-  pane killed from outside, so it raises `ObjectNotFoundError` within about a second
+  pane killed from outside, so it raises `ObjectNotFoundError` within about a
+  second
   of such a kill.
 - The list ends in that wait, so it holds no slot of `maxInFlight` for the
   program's life; each live program costs one tmux client, its exit watch. With
@@ -652,41 +762,51 @@ bytes differently.
 ## Shell commands
 
 `Pane.runCommand` sends input to an existing interactive POSIX shell or `fish`
-pane. POSIX frames run inside a subshell (`( ... )`) that inherits the shell's
+pane.
+
+POSIX frames run inside a subshell (`( ... )`) that inherits the shell's
 directory, variables, options, functions, and inherited `ERR`/`DEBUG` traps (up
-to 64 KiB). `fish` frames serialize non-read-only, non-exported globals and
+to 64 KiB).
+
+`fish` frames serialize non-read-only, non-exported globals and
 interactive/`config.fish` functions (up to 16,384 characters, bounded below
 Linux's 128 KiB `MAX_ARG_STRLEN`) into a child `fish --no-config` instance
-guarded by an outer non-interactive `fish` process handling `SIGINT`. In both
-dialects, changes the command makes to its shell do not persist in the pane's
-interactive shell.
+guarded by an outer non-interactive `fish` process handling `SIGINT`.
+
+In both dialects, changes the command makes to its shell do not persist in the
+pane's interactive shell.
 
 The command's matching start and completion markers delimit the output. A
-cooperating shell can also emit OSC 133 D. It can belong to a different
-command, so an OSC 133 event alone cannot supply this command's exit status.
+cooperating shell can also emit OSC 133 D. It can belong to a different command,
+so an OSC 133 event alone cannot supply this command's exit status.
+
 The text frame works without shell integration.
 
-A live observation holds up to 256 KiB from the pane. On older tmux releases
-or when control mode is unavailable, the helper reads a bounded piece of
-rendered history. Check `outputComplete`, even when `outcome` is `completed`.
-`foreignOutputSuspected` reports visible foreign framing. An outside writer's
-unmarked output can still appear between the command's markers, and the
-shell's configuration can affect input and output.
+A live observation holds up to 256 KiB from the pane. On older tmux releases or
+when control mode is unavailable, the helper reads a bounded piece of rendered
+history. Check `outputComplete`, even when `outcome` is `completed`.
 
-`timeoutMs` bounds setup, dispatch and observation. A timeout or abort ends
-this call's observation. An interrupted command reports partial output after
-its captured start marker and returns empty output when that marker is absent.
-Core types the frame inline, subject to the shell's terminal input
-limits. Accepted input can still execute. Read `delivery` before sending
-another command. Core and MCP both refuse unsupported shells (`csh`, `tcsh`,
-`pwsh`, `nu`, etc.).
+`foreignOutputSuspected` reports visible foreign framing. An outside writer's
+unmarked output can still appear between the command's markers, and the shell's
+configuration can affect input and output.
+
+`timeoutMs` bounds setup, dispatch and observation. A timeout or abort ends this
+call's observation. An interrupted command reports partial output after its
+captured start marker and returns empty output when that marker is absent.
+
+Core types the frame inline, subject to the shell's terminal input limits.
+Accepted input can still execute. Read `delivery` before sending another
+command.
+
+Core and MCP both refuse unsupported shells (`csh`, `tcsh`, `pwsh`, `nu`, etc.).
 
 ## Pane output and history fields
 
 These fields are available on tmux 3.8 and later. Use
 `server.formatSupport("pane_output_generation")` to check the connected daemon.
-On older releases the raw and decoded fields read `null`, and a criterion on
-one throws `VersionTooLowError`.
+
+On older releases the raw and decoded fields read `null`, and a criterion on one
+throws `VersionTooLowError`.
 
 | Handle accessor          | Native format            | Meaning                                                                                    |
 | ------------------------ | ------------------------ | ------------------------------------------------------------------------------------------ |
@@ -699,29 +819,34 @@ one throws `VersionTooLowError`.
 | `window.modalPane`       | `window_modal_pane`      | The modal pane's ID, or `null` while the window has none.                                  |
 
 The history counters are unsigned C integers returned as numbers. The pane
-output counter is an unsigned 64-bit `bigint`. A criterion accepts a `bigint`
-or canonical unsigned decimal text. Serialized criteria use that text so
-round trips retain every digit.
+output counter is an unsigned 64-bit `bigint`. A criterion accepts a `bigint` or
+canonical unsigned decimal text.
+
+Serialized criteria use that text so round trips retain every digit.
 
 Wait for pane output and then call `Pane.refreshed()` to read the new state.
-Each read is its own observation of tmux. An output generation change can
-tell you to capture again. The capture contains the text still in the pane.
-Use `historyCollected` to detect trimming and `historyGeneration` to detect
-that the grid was cleared or reflowed between reads.
+Each read is its own observation of tmux. An output generation change can tell
+you to capture again. The capture contains the text still in the pane.
 
-A supported field can be empty. Before any output, `pane.lastOutputTime`
-is `null`. Without a modal pane, `window.modalPane` is `null`. The native
-`format` entries in those cases hold `""`. The snapshot requests the new
-pane fields in pane rows and the modal ID in window rows.
+Use `historyCollected` to detect trimming and `historyGeneration` to detect that
+the grid was cleared or reflowed between reads.
+
+A supported field can be empty. Before any output, `pane.lastOutputTime` is
+`null`. Without a modal pane, `window.modalPane` is `null`. The native `format`
+entries in those cases hold `""`.
+
+The snapshot requests the new pane fields in pane rows and the modal ID in
+window rows.
 
 [Run the observation example](../../../examples/fields/README.md#observe-pane-output).
 
 ## Pane waits
 
 `Pane.waitForExit` and `Pane.waitForCommand` require tmux 3.8 and use its
-events. `Pane.waitForText` works from the tmux 3.3a floor. It reads the visible
-screen with `capture-pane -J` at once and then polls every 100 ms on releases
-before 3.8.
+events. `Pane.waitForText` works from the tmux 3.3a floor.
+
+It reads the visible screen with `capture-pane -J` at once and then polls every
+100 ms on releases before 3.8.
 
 - Each waiter is one tmux command list: `wait-for -S` on a channel of its own,
   then `wait-for -E -v -F '#{==:#{pane},%N}'` on the event. tmux handles no
@@ -747,7 +872,8 @@ before 3.8.
   too, before any command ran.
 - Events are not replayed to a waiter that arrives late, which is why the pane
   is read only after the waiter is registered.
-- From 3.8, text wakes on `pane-activity`, which tmux fires the first time a pane prints in a
+- From 3.8, text wakes on `pane-activity`, which tmux fires the first time a
+  pane prints in a
   pass of its event loop
   ([`input_parse_buffer`](https://github.com/tmux/tmux/blob/3.8/input.c#L1052-L1057))
   and re-arms at the end of each pass
@@ -758,39 +884,46 @@ before 3.8.
   a second, which also notices a pane that died.
 
 `Pane.waitForStable` samples the visible screen. Choose `visible-text` to
-compare the returned lines or `visible-text-and-geometry` to compare the
-width and height too. Every result retains an immutable final sample and an
-interval measured from the end of the first agreeing read to the start of
-the last. A blocked program can have a stable visible screen.
+compare the returned lines or `visible-text-and-geometry` to compare the width
+and height too.
 
-A changed pane process, observation loss, or a sample delayed by more
-than two polling intervals restarts the span. New reads keep the handle's
-daemon identity. The wait rejects on expiry, cancellation, or a failed read.
-It owns its local observer where control mode is available. Other engines
-and earlier tmux releases take the same samples by polling their command
-transport. Output can wake a read early, including a redraw whose text
-matches the preceding sample. Text erased between samples can still be missed.
+Every result retains an immutable final sample and an interval measured from the
+end of the first agreeing read to the start of the last. A blocked program can
+have a stable visible screen.
+
+A changed pane process, observation loss, or a sample delayed by more than two
+polling intervals restarts the span. New reads keep the handle's daemon
+identity. The wait rejects on expiry, cancellation, or a failed read.
+
+It owns its local observer where control mode is available. Other engines and
+earlier tmux releases take the same samples by polling their command transport.
+
+Output can wake a read early, including a redraw whose text matches the
+preceding sample. Text erased between samples can still be missed.
 
 ### Captured screen predicates
 
-`Pane.waitForCapture` samples the pane's current lines on tmux 3.3a and
-later. It resolves with the sample that satisfied the requested check,
-including the pane ID, capture options, and when the capture started and
-returned. Absence describes that sample. A change can come and go between
-reads. Terminal echo can satisfy presence.
+`Pane.waitForCapture` samples the pane's current lines on tmux 3.3a and later.
+It resolves with the sample that satisfied the requested check, including the
+pane ID, capture options, and when the capture started and returned.
+
+Absence describes that sample. A change can come and go between reads. Terminal
+echo can satisfy presence.
 
 On failure, `PaneCaptureWaitError.lastObservation` holds the last successful
-capture. Its `cause` distinguishes timeout, cancellation, pane disappearance
-and capture failure. The deadline covers each read as well as the delay
-between reads.
+capture. Its `cause` distinguishes timeout, cancellation, pane disappearance and
+capture failure.
+
+The deadline covers each read as well as the delay between reads.
 
 ### Pane exit reporting
 
-On tmux builds before 3.6 linked with `libutempter`, a retained pane can
-briefly report an empty `pane_dead_status` after its process exits. An
-unpatched daemon can keep that status pending until another child exits.
-tmux 3.6 includes the upstream SIGCHLD fix. A distribution can backport it,
-so the package revision and linkage matter alongside `tmux -V`.
+On tmux builds before 3.6 linked with `libutempter`, a retained pane can briefly
+report an empty `pane_dead_status` after its process exits.
+
+An unpatched daemon can keep that status pending until another child exits. tmux
+3.6 includes the upstream SIGCHLD fix. A distribution can backport it, so the
+package revision and linkage matter alongside `tmux -V`.
 
 On your socket, supply the path and pane ID to read both fields together.
 
@@ -804,16 +937,18 @@ its exit status. A result of `1|0` records a successful exit.
 
 ### Waiting across panes
 
-`waitForAnyPaneText` returns the first observed match and an outcome for
-every input slot. `waitForAllPaneText` waits until every pane matches or
-fails, or the group's deadline or signal ends the wait. Both preserve
-the input order and every occurrence of a duplicate pane.
+`waitForAnyPaneText` returns the first observed match and an outcome for every
+input slot. `waitForAllPaneText` waits until every pane matches or fails, or the
+group's deadline or signal ends the wait.
 
-The group reads pending screens in order, with at most `concurrency`
-reads in flight. A silent pane returns to the back of the sample queue.
-The group cancels and joins only the reads it started. An unsent read
-is `skipped`. A read that may have reached tmux without a reply is
-`unknown`, and failures retain their original error in `error`.
+Both preserve the input order and every occurrence of a duplicate pane.
+
+The group reads pending screens in order, with at most `concurrency` reads in
+flight. A silent pane returns to the back of the sample queue. The group cancels
+and joins only the reads it started. An unsent read is `skipped`.
+
+A read that may have reached tmux without a reply is `unknown`, and failures
+retain their original error in `error`.
 
 Each match describes one sample of rendered text. The panes may have
 been sampled at different times. A missing pane supplies a failure.
@@ -824,46 +959,62 @@ Use `Pane.waitForCommand` for a shell's command completion status.
 Each `watch()` or `connect()` owns a real attached tmux client until it closes.
 That client appears in snapshots, increments `session_attached`, and is visible
 to client hooks and attachment-sensitive policy such as `destroy-unattached`.
+
 Multiple watches or connections create multiple clients.
 
 Events are a discriminated union, so `event.kind` narrows the rest of the shape
-with no cast. Names are tmux's own, without the leading `%`, and a notification
-this version does not model arrives as `{ kind: "unknown", name, args }` rather
-than being dropped.
+with no cast.
+
+Names are tmux's own, without the leading `%`, and a notification this version
+does not model arrives as `{ kind: "unknown", name, args }` rather than being
+dropped.
 
 Each stream has one reader. Calling `return()` on that reader ends a pending
 `next()` even on a quiet server. It waits for cleanup, as does `await using`.
-Closing a watch detaches its client. Closing a subscription leaves the
-connection and other subscribers running.
+Closing a watch detaches its client.
+
+Closing a subscription leaves the connection and other subscribers running.
 
 When a consumer falls behind, the stream drops its oldest events.
 `events.dropped` counts them and `bufferSize` sets the bound.
 
 With `outputBytes: true`, output events also carry `bytes`: an owned
 `Uint8Array` of the unescaped payload tmux delivered in that notification.
-Invalid UTF-8 and NUL survive. `data` still carries decoded text; its UTF-8
-carry can move a character across notification boundaries. Each subscriber
-owns its buffer, so changing it does not change another subscriber's value.
+Invalid UTF-8 and NUL survive.
+
+`data` still carries decoded text; its UTF-8 carry can move a character across
+notification boundaries. Each subscriber owns its buffer, so changing it does
+not change another subscriber's value.
 
 `maxBufferedOutputBytes` requires `outputBytes` and defaults to 1 MiB per
-subscriber. It bounds retained raw payload buffers alongside `bufferSize`,
-not protocol metadata or total heap usage. Overflow drops whole notifications;
-`dropped` counts events and `droppedOutputBytes` counts their raw payload bytes.
-A notification larger than the byte bound is discarded whole.
+subscriber. It bounds retained raw payload buffers alongside `bufferSize`, not
+protocol metadata or total heap usage.
+
+Overflow drops whole notifications; `dropped` counts events and
+`droppedOutputBytes` counts their raw payload bytes. A notification larger than
+the byte bound is discarded whole.
 
 Await `ready()` before triggering output. A dropped count change, `pause`, or
-reconnect invalidates continuity. Each byte event carries `outputSequence`, a one-based ordinal across all panes
-on this connection. A gap between adjacent received ordinals locates an omitted
-output notification. Consecutive ordinals span reconnects, where the epoch
-still marks the interval for which the observer had no connection. Each byte event carries `outputEpoch`, which
-starts at one and advances on a new attachment even when the reconnect event
-was dropped. These bytes cover only what this observer received. Closing the
-stream leaves the borrowed server alive, and client exit loses its history.
+reconnect invalidates continuity. Each byte event carries `outputSequence`, a
+one-based ordinal across all panes on this connection.
+
+A gap between adjacent received ordinals locates an omitted output notification.
+Consecutive ordinals span reconnects, where the epoch still marks the interval
+for which the observer had no connection.
+
+Each byte event carries `outputEpoch`, which starts at one and advances on a new
+attachment even when the reconnect event was dropped. These bytes cover only
+what this observer received.
+
+Closing the stream leaves the borrowed server alive, and client exit loses its
+history.
 
 That bound is this side's. tmux keeps its own, and its remedy for a client that
 lets a pane's output back up is to kill it — five minutes behind and the whole
-connection goes with `too far behind`. `pauseAfterSeconds` asks tmux to pause
-that pane. See [pacing a busy pane](observations.md#pauseafterseconds-pace-a-busy-pane).
+connection goes with `too far behind`.
+
+`pauseAfterSeconds` asks tmux to pause that pane. See
+[pacing a busy pane](watch.md#pauseafterseconds-pace-a-busy-pane).
 
 tmux then reports `pause` for the pane it stopped, the connection asks it back
 at once, and `continue` follows. The pair records what was missed; there is
@@ -874,9 +1025,11 @@ adds the same event channel and daemon-lifetime tracking to a server; its
 commands still use ordinary tmux processes.
 
 tmux sends a control client no pane output until it attaches, so watching
-attaches to a session. A server with no sessions has nothing to watch, and a
-client hears about the session it attached to — name the one you care about
-with `target` rather than relying on whichever tmux considers most recent.
+attaches to a session.
+
+A server with no sessions has nothing to watch, and a client hears about the
+session it attached to — name the one you care about with `target` rather than
+relying on whichever tmux considers most recent.
 
 `await using` needs `Symbol.asyncDispose`, so a consumer's `lib` includes
 `ESNext.Disposable` alongside its ECMAScript target. `events.close()` is the
@@ -899,16 +1052,19 @@ Each `subscribe()` is an independent view with its own buffer, so a loop and a
 
 A connection can reopen itself after a drop with
 `watch({ reconnect: { attempts: 3 } })`, which reports a `reconnected` event so
-the gap is visible. The count bounds one outage rather than the connection's
-whole life, so a watcher that recovers today still recovers next week. It is off
-by default. A connected server refuses to start commands while its observer is
-reconnecting; after the attach, it binds each new command to the daemon carrying
-that observer. It never replays a mutation.
+the gap is visible.
+
+The count bounds one outage rather than the connection's whole life, so a
+watcher that recovers today still recovers next week. It is off by default.
+
+A connected server refuses to start commands while its observer is reconnecting;
+after the attach, it binds each new command to the daemon carrying that
+observer. It never replays a mutation.
 
 The API is the same `Server`. Connecting adds the observer and daemon binding;
 commands, including [`loadBuffer`](https://libtmux.org/en/ts/latest/reference/server-server-loadbuffer/), still use the server's engine.
 
-[`waitFor`](observations.md#waitfor-wait-for-something-to-happen) subscribes before
+[`waitFor`](watch.md#waitfor-wait-for-something-to-happen) subscribes before
 it reads, so it can observe a change that arrives during the read.
 
 To wait for a single event, use `find`. It returns the first match or
@@ -916,34 +1072,40 @@ To wait for a single event, use `find`. It returns the first match or
 
 ### Match future pane output
 
-Await `armTextMatch(paneId, text)` before triggering input. One deadline
-covers attachment and matching. The promise on the returned handle resolves
-with the notification that completed the match, which can contain only its
-final part. The matcher reads decoded text, including `U+FFFD` when tmux
-output contains invalid UTF-8. It sees text as it arrives, including terminal
-echo and output the application later erases.
+Await `armTextMatch(paneId, text)` before triggering input. One deadline covers
+attachment and matching. The promise on the returned handle resolves with the
+notification that completed the match, which can contain only its final part.
+
+The matcher reads decoded text, including `U+FFFD` when tmux output contains
+invalid UTF-8. It sees text as it arrives, including terminal echo and output
+the application later erases.
 
 Each stream accepts up to 32 pending matches and 4096 UTF-16 code units per
-pattern. A match consumes no events from the iterator. Pausing the target
-pane's output, changing the attached session or losing the connection ends
-the match. A caller can cancel a match through its signal while continuing
-to read the stream.
+pattern. A match consumes no events from the iterator. Pausing the target pane's
+output, changing the attached session or losing the connection ends the match.
+
+A caller can cancel a match through its signal while continuing to read the
+stream.
 
 ### Retain pane output with cursors
 
 `PaneTail.open` owns a fresh stream from `server.watch` or
-`connected.subscribe()` attached to the pane's session. It retains the last
-256 KiB by default. Each reader saves its own cursor. The cursor counts bytes
-of filtered UTF-8 text written since the tail opened, including output that
-later disappeared from the terminal. A carriage return used for a redraw
-starts a new text line.
+`connected.subscribe()` attached to the pane's session. It retains the last 256
+KiB by default. Each reader saves its own cursor.
+
+The cursor counts bytes of filtered UTF-8 text written since the tail opened,
+including output that later disappeared from the terminal. A carriage return
+used for a redraw starts a new text line.
 
 `read(cursor)` returns retained text and `missedBytes` if the buffer trimmed
-part of it. The tail's generation ends when the stream reports dropped
-events, target output pauses, the attached session changes or the observer
-ends or reconnects. `endReason` identifies the cause. `await using` closes the
-subscription and releases its readers. Each new tail gets its own generation
-and refuses previous cursors.
+part of it.
+
+The tail's generation ends when the stream reports dropped events, target output
+pauses, the attached session changes or the observer ends or reconnects.
+`endReason` identifies the cause.
+
+`await using` closes the subscription and releases its readers. Each new tail
+gets its own generation and refuses previous cursors.
 
 When control mode is unavailable or the tail ends, `Pane.capture()` gives a
 fresh screen sample. A screen sample has no stream cursor. It reflects the
@@ -953,41 +1115,53 @@ pane at capture time, while the retained tail reflects received output.
 
 ### Pane cells
 
-`Pane.captureCells` reads the pane application’s grid through the diagnostic export in
-tmux 3.8 and 3.8a. Other releases and custom engines are refused.
-`Pane.capture` remains available on those configurations. A full-screen
-program's active alternate grid reads back while the alternate screen is open. The capture follows the
-application's alternate screen when it is active. Scrolling tmux copy mode
-changes the client's viewport and leaves the application grid intact.
+`Pane.captureCells` reads the pane application’s grid through the diagnostic
+export in tmux 3.8 and 3.8a. Other releases and custom engines are refused.
+`Pane.capture` remains available on those configurations.
+
+A full-screen program's active alternate grid reads back while the alternate
+screen is open. The capture follows the application's alternate screen when it
+is active.
+
+Scrolling tmux copy mode changes the client's viewport and leaves the
+application grid intact.
 
 A row has one entry per sampled terminal column. A continuation has an empty
-glyph and width zero. The lead cell carries the glyph and its width,
-including wide and combining characters. `clipped` marks a glyph whose width
-runs past the right edge. Colour names and masks come from tmux.
-Hyperlink values decode the diagnostic escaping. tmux prints `NONE` both
-for a missing value and for that literal, so the parser preserves it. It
-refuses ambiguous hyperlink delimiters and unrecognized records.
+glyph and width zero. The lead cell carries the glyph and its width, including
+wide and combining characters.
+
+`clipped` marks a glyph whose width runs past the right edge. Colour names and
+masks come from tmux.
+
+Hyperlink values decode the diagnostic escaping. tmux prints `NONE` both for a
+missing value and for that literal, so the parser preserves it. It refuses
+ambiguous hyperlink delimiters and unrecognized records.
 
 The native export includes scrollback. Each history row counts against
-`maxCells` before tmux builds the export. Returned rows cover the visible
-grid. The parser separately refuses exports over 8 MiB. The built-in
-command transport caps fetched output at 64 MiB, including stderr. The
-parser limit applies after that fetch. The export samples cells at one
-point and omits the terminal parser state used to process subsequent output.
+`maxCells` before tmux builds the export. Returned rows cover the visible grid.
+The parser separately refuses exports over 8 MiB.
+
+The built-in command transport caps fetched output at 64 MiB, including stderr.
+The parser limit applies after that fetch. The export samples cells at one point
+and omits the terminal parser state used to process subsequent output.
 
 The command deadline covers the native fetch. Large reads yield during
 decoding, and an abort during decoding carries `delivery: "replied"`.
 
-[`TmuxInvocationReport`](https://libtmux.org/en/ts/latest/reference/common-tmuxinvocationreport/) is exported for a typed collector. Every command
-reports, including the identity read and four listings behind `snapshot()`,
-the version probe, and commands a custom engine executed. The report carries
-the commands tmux received, `durationMs` for the invocation itself, `queuedMs`
-for any wait under `maxInFlight`, `exitCode` when tmux answered, and `error`
-with `delivery` when it did not.
+[`TmuxInvocationReport`](https://libtmux.org/en/ts/latest/reference/common-tmuxinvocationreport/)
+is exported for a typed collector.
 
-An observer cannot change what a command does. Anything it throws is
-swallowed: a command must not fail on account of the code watching it. An
-`async` observer is allowed and is never awaited — the invocation is already
+Every command reports, including the identity read and four listings behind
+`snapshot()`, the version probe, and commands a custom engine executed.
+
+The report carries the commands tmux received, `durationMs` for the invocation
+itself, `queuedMs` for any wait under `maxInFlight`, `exitCode` when tmux
+answered, and `error` with `delivery` when it did not.
+
+An observer cannot change what a command does. Anything it throws is swallowed:
+a command must not fail on account of the code watching it.
+
+An `async` observer is allowed and is never awaited — the invocation is already
 decided, so waiting would only delay it — and a rejection is swallowed on the
 same grounds rather than left to the host's unhandled rejection policy.
 
@@ -999,57 +1173,73 @@ than restate them.
 
 A direct `Server.cmd` call that is cancelled or times out rejects with
 [`TmuxTransportError`](https://libtmux.org/en/ts/latest/reference/errors-tmuxtransporterror/).
-Its `delivery` says how far the command got. Calling `abort(reason)` preserves
-`reason` as the transport error's `cause`. A batch exposes the transport error
-as its cause when cancellation stops a command or the final snapshot.
-[Batch failure handling](#batching)
+Its `delivery` says how far the command got.
 
-Pass `timeoutMs` and `signal` through `CommandOptions`. The default applies to
-every command the server runs, including its version probe and the identity
-read plus four listings behind `snapshot()` — except a popup, a menu, a prompt, a confirmation,
-`display-panes` and `wait-for`. Those wait on a person or on another command,
-and a default would cut them off; a deadline passed on the call still binds
-them. `signal` is
-typed structurally, so a real `AbortSignal` satisfies it without the published
-types requiring a DOM or Node library.
+Calling `abort(reason)` preserves `reason` as the transport error's `cause`. A
+batch exposes the transport error as its cause when cancellation stops a command
+or the final snapshot. [Batch failure handling](#batching)
+
+Pass `timeoutMs` and `signal` through `CommandOptions`.
+
+The default applies to every command the server runs, including its version
+probe and the identity read plus four listings behind `snapshot()` — except a
+popup, a menu, a prompt, a confirmation, `display-panes` and `wait-for`.
+
+Those wait on a person or on another command, and a default would cut them off;
+a deadline passed on the call still binds them.
+
+`signal` is typed structurally, so a real `AbortSignal` satisfies it without the
+published types requiring a DOM or Node library.
 
 ## Concurrency and engines
 
 The ceiling costs no throughput, because there was none to lose: tmux runs
-commands on one thread. [The benchmarks](benchmarks.md) show `Promise.all`
-over twelve creations costing the same twenty-five processes as doing them in
-order, and arriving out of order in two or three of every three runs. Fanning
-out buys no work — `pipeline` does the same twelve in thirteen. Both totals
-count the query that reads the result back, which is why neither is a multiple
-of twelve.
+commands on one thread.
+
+[The benchmarks](benchmarks.md) show `Promise.all` over twelve creations costing
+the same twenty-five processes as doing them in order, and arriving out of order
+in two or three of every three runs.
+
+Fanning out buys no work — `pipeline` does the same twelve in thirteen. Both
+totals count the query that reads the result back, which is why neither is a
+multiple of twelve.
 
 An invocation whose last command blocks (`wait-for`, a popup, a prompt or a
 menu) takes no slot, whatever runs before that command: it holds a client for as
-long as the wait, and what releases it may need a slot. An invocation with a
-command after the wait counts. A program's run is one of the first kind, so it
-holds no slot for its life.
+long as the wait, and what releases it may need a slot.
+
+An invocation with a command after the wait counts. A program's run is one of
+the first kind, so it holds no slot for its life.
 
 Waiting for a slot spends the request's own deadline rather than extending it.
-A request that never gets one raises `TmuxTransportError` with
-`delivery` of `"not_started"` — the one status a mutation may retry blindly —
-and `signal` cancels the wait as it cancels the command.
+
+A request that never gets one raises `TmuxTransportError` with `delivery` of
+`"not_started"` — the one status a mutation may retry blindly — and `signal`
+cancels the wait as it cancels the command.
 
 An engine can put tmux behind SSH, a container, or a daemon. It receives the
 complete invocation, including environment, stdin, cancellation, and deadline.
-The [engine example](mutations.md#tmuxengine-put-tmux-behind-ssh-a-container-or-a-daemon)
+
+The
+[engine example](mutations.md#tmuxengine-put-tmux-behind-ssh-a-container-or-a-daemon)
 runs locally. A remote runner has the same obligations.
 
 The seam is one structured invocation in and bytes plus status out. One at the
 graph would make every implementer responsible for framing, capability gating
-and normalization; this one leaves them responsible only for execution. The
-request carries global flags and a nonempty command list separately, so an
-engine cannot accidentally split a snapshot into several clients. Honour its
-[`daemonGuard`](https://libtmux.org/en/ts/latest/reference/engine-daemonguard/) with `guardRequest`, or bind the engine to one daemon.
+and normalization; this one leaves them responsible only for execution.
 
-`watch()` and `connect()` are the two calls an engine does not carry. Both hold
-a local `tmux -C attach` process open, which is the thing an engine exists to
-avoid needing, so they refuse rather than attaching to whichever tmux this
-machine happens to be running.
+The request carries global flags and a nonempty command list separately, so an
+engine cannot accidentally split a snapshot into several clients.
+
+Honour its
+[`daemonGuard`](https://libtmux.org/en/ts/latest/reference/engine-daemonguard/)
+with `guardRequest`, or bind the engine to one daemon.
+
+`watch()` and `connect()` are the two calls an engine does not carry.
+
+Both hold a local `tmux -C attach` process open, which is the thing an engine
+exists to avoid needing, so they refuse rather than attaching to whichever tmux
+this machine happens to be running.
 
 `pipeline` and `batch` stay per-call-site choices because both stop at the first
 failure. `batch` adds one final snapshot that turns printed ids into handles;
@@ -1069,7 +1259,9 @@ constant is clearer than a string literal.
 
 [`removeEnvironment`](https://libtmux.org/en/ts/latest/reference/server-server-removeenvironment/)
 marks a variable for removal from new processes, so a stale `SSH_AUTH_SOCK`
-stays out of a new pane. [`unsetEnvironment`](https://libtmux.org/en/ts/latest/reference/server-server-unsetenvironment/)
+stays out of a new pane.
+
+[`unsetEnvironment`](https://libtmux.org/en/ts/latest/reference/server-server-unsetenvironment/)
 deletes the entry. See the [environment states](options.md#environments).
 
 tmux's `update-environment` can add removal marks to a session.
@@ -1080,83 +1272,114 @@ and `hidden`, and [`EnvironmentScope`](https://libtmux.org/en/ts/latest/referenc
 
 A `TmuxTransportError` from a direct `snapshot()` or `kill()` exposes
 `delivery`. For a mutation, `"not_started"` confirms that retrying can be done
-without duplicating the command. A timeout after dispatch may be
-`"indeterminate"` because tmux could have applied the change.
-For a batch, read the failure and the number of acknowledged replies.
-[Batch failure handling](#batching)
+without duplicating the command.
 
-The refusal comes from tmux: a command carrying a raw id goes as `if-shell -F` conditioned on the
-daemon's pid and start time, and tmux evaluates that inside the same command
-queue entry that would run it. The connected observer invalidates its runtime
-when that daemon disappears.
+A timeout after dispatch may be `"indeterminate"` because tmux could have
+applied the change. For a batch, read the failure and the number of acknowledged
+replies. [Batch failure handling](#batching)
+
+The refusal comes from tmux: a command carrying a raw id goes as `if-shell -F`
+conditioned on the daemon's pid and start time, and tmux evaluates that inside
+the same command queue entry that would run it.
+
+The connected observer invalidates its runtime when that daemon disappears.
 Reading a stale handle's captured fields still works; only commands are refused.
 
-A slow tmux server can stop expanding a version or identity check and
-refuse a command on the original server. The client checks the PID, start
-time and version again only after tmux confirms the command never ran.
-If all three still match, the client can send the command once more within
-the original deadline. tmux checks the server identity again before running
-it. A command carrying stdin or an ownership generation gets no second
-attempt. If the same server refuses twice, `delivery` is `not_started`.
-Conflicting output leaves delivery `indeterminate`.
+A slow tmux server can stop expanding a version or identity check and refuse a
+command on the original server. The client checks the PID, start time and
+version again only after tmux confirms the command never ran.
 
-A query that matches nothing raises [`NoMatchError`](https://libtmux.org/en/ts/latest/reference/errors-nomatcherror/), one that
-matches several where you asked for one raises [`MultipleMatchesError`](https://libtmux.org/en/ts/latest/reference/errors-multiplematcheserror/), and
-criteria the schema rejects raise `QueryValidationError`. A `waitFor` that
-reaches its deadline with the condition still unmet raises
-[`WaitTimeoutError`](https://libtmux.org/en/ts/latest/reference/errors-waittimeouterror/), which is worth catching by name: it says the state never
-arrived, where a `LibTmuxError` from the same call says only that the
-connection ended and nothing about the condition. A criterion naming a field
-newer than the tmux that answered raises [`VersionTooLowError`](https://libtmux.org/en/ts/latest/reference/errors-versiontoolowerror/) rather than
-matching nothing — the error names the field, the release that has it, and
-the release running, because "no pane has this" and "your tmux has never
+If all three still match, the client can send the command once more within the
+original deadline. tmux checks the server identity again before running it. A
+command carrying stdin or an ownership generation gets no second attempt.
+
+If the same server refuses twice, `delivery` is `not_started`. Conflicting
+output leaves delivery `indeterminate`.
+
+A query that matches nothing raises
+[`NoMatchError`](https://libtmux.org/en/ts/latest/reference/errors-nomatcherror/),
+one that matches several where you asked for one raises
+[`MultipleMatchesError`](https://libtmux.org/en/ts/latest/reference/errors-multiplematcheserror/),
+and criteria the schema rejects raise `QueryValidationError`.
+
+A `waitFor` that reaches its deadline with the condition still unmet raises
+[`WaitTimeoutError`](https://libtmux.org/en/ts/latest/reference/errors-waittimeouterror/),
+which is worth catching by name: it says the state never arrived, where a
+`LibTmuxError` from the same call says only that the connection ended and
+nothing about the condition.
+
+A criterion naming a field newer than the tmux that answered raises
+[`VersionTooLowError`](https://libtmux.org/en/ts/latest/reference/errors-versiontoolowerror/)
+rather than matching nothing — the error names the field, the release that has
+it, and the release running, because "no pane has this" and "your tmux has never
 heard of this" are different answers.
 
-Two bases sit above those. Catch [`ObjectNotFoundError`](https://libtmux.org/en/ts/latest/reference/errors-objectnotfounderror/) for "not there, however
-you asked": a query that matched nothing (`NoMatchError`) and tmux refusing a
-target that does not exist ([`TmuxObjectNotFoundError`](https://libtmux.org/en/ts/latest/reference/errors-tmuxobjectnotfounderror/)) both extend it.
-[`MultipleObjectsError`](https://libtmux.org/en/ts/latest/reference/errors-multipleobjectserror/) is its counterpart and has one subclass today,
-`MultipleMatchesError`. Import library errors from `libtmux` or `libtmux/errors`.
+Two bases sit above those.
+
+Catch
+[`ObjectNotFoundError`](https://libtmux.org/en/ts/latest/reference/errors-objectnotfounderror/)
+for "not there, however you asked": a query that matched nothing
+(`NoMatchError`) and tmux refusing a target that does not exist
+([`TmuxObjectNotFoundError`](https://libtmux.org/en/ts/latest/reference/errors-tmuxobjectnotfounderror/))
+both extend it.
+
+[`MultipleObjectsError`](https://libtmux.org/en/ts/latest/reference/errors-multipleobjectserror/)
+is its counterpart and has one subclass today, `MultipleMatchesError`. Import
+library errors from `libtmux` or `libtmux/errors`.
 
 The deprecated Python-compatibility aliases (`libtmux/exc`, `LibTmuxException`,
 `ObjectDoesNotExist`, `MultipleObjectsReturned`, `TmuxObjectDoesNotExist`,
 `VersionTooLow`, `WaitTimeout`, `TmuxServerRestarted`,
 `QueryValidationErrorCode`, `parseLegacyWhere`, and `Server.raiseIfDead`) and
-the `vertical` option on `SplitOptions` and `JoinOptions` were removed. Use
-canonical error names from `libtmux/errors`, `where(...)` criteria objects,
+the `vertical` option on `SplitOptions` and `JoinOptions` were removed.
+
+Use canonical error names from `libtmux/errors`, `where(...)` criteria objects,
 `server.checkAlive()`, and `direction: PaneDirection` instead.
 
 `QueryValidationError.code` is now `reason`, because every error now carries a
 `code` naming its own class.
 
-Completed command results, including custom [`TmuxEngine`](https://libtmux.org/en/ts/latest/reference/engine-tmuxengine/) results, use
-`exitCode` instead of `returncode`. Update result construction and property
-reads together. `TmuxCommandError.exitCode` is unchanged. Transport failures
-retain their `kind`, `delivery`, partial output and optional signal; they
-have no completed exit code. A `TmuxEngine` that resolves without a numeric
-`exitCode` raises `TmuxTransportError` with `kind: "contract"` rather than
-being read as a failed command.
+Completed command results, including custom
+[`TmuxEngine`](https://libtmux.org/en/ts/latest/reference/engine-tmuxengine/)
+results, use `exitCode` instead of `returncode`.
+
+Update result construction and property reads together.
+`TmuxCommandError.exitCode` is unchanged.
+
+Transport failures retain their `kind`, `delivery`, partial output and optional
+signal; they have no completed exit code.
+
+A `TmuxEngine` that resolves without a numeric `exitCode` raises
+`TmuxTransportError` with `kind: "contract"` rather than being read as a failed
+command.
 
 Use [`server.checkAlive()`](https://libtmux.org/en/ts/latest/reference/server-server-checkalive/) to reject when the server cannot be reached.
 
-For [`pane.split()`](https://libtmux.org/en/ts/latest/reference/pane-pane-split/), `window.split()`, `pane.joinTo()`, and planned splits, use
+For
+[`pane.split()`](https://libtmux.org/en/ts/latest/reference/pane-pane-split/),
+`window.split()`, `pane.joinTo()`, and planned splits, use
 `direction: PaneDirection.Below` (previously `vertical: true`) or
-`direction: PaneDirection.Right` (previously `vertical: false`). Omitting
-`direction` still splits below.
+`direction: PaneDirection.Right` (previously `vertical: false`).
+
+Omitting `direction` still splits below.
 
 ## Entry points and testing
 
 The root export carries the everyday handle, query, operation, error, and
-constant surface. Each model is also its own subpath: `libtmux/server`,
-`libtmux/session`, `libtmux/window`, `libtmux/pane`, `libtmux/client`, and
-`libtmux/selection`. Supporting subpaths are
-`libtmux/constants`, `libtmux/common`, and `libtmux/errors`.
+constant surface.
+
+Each model is also its own subpath: `libtmux/server`, `libtmux/session`,
+`libtmux/window`, `libtmux/pane`, `libtmux/client`, and `libtmux/selection`.
+
+Supporting subpaths are `libtmux/constants`, `libtmux/common`, and
+`libtmux/errors`.
 
 A recording is JSON and replays a run rather than answering a query: the same
 calls in the same order get the same answers, and one the recording never saw
-raises rather than reporting an empty server. Record guards are rewritten to
-the ones each replayed call asks for, so a fixture is not tied to the run that
-made it.
+raises rather than reporting an empty server.
+
+Record guards are rewritten to the ones each replayed call asks for, so a
+fixture is not tied to the run that made it.
 
 Specialist subpaths keep their complete contracts out of the root:
 `libtmux/engine` for custom execution engines, `libtmux/types` for the full
@@ -1165,47 +1388,57 @@ format-field, decoded-value, and handle-alias types.
 
 ## tmux versions
 
-tmux can stop expanding a format partway through the server's version,
-process ID and start time. If its reply ends at one of those field
-boundaries, libtmux tries the read once more within the original deadline.
-The requested command waits for a complete reply. A second incomplete
-reply raises `TmuxTransportError`.
+tmux can stop expanding a format partway through the server's version, process
+ID and start time. If its reply ends at one of those field boundaries, libtmux
+tries the read once more within the original deadline.
+
+The requested command waits for a complete reply. A second incomplete reply
+raises `TmuxTransportError`.
 
 `bun run test:compat` runs the real-tmux gates against every build in
 `LIBTMUX_TMUX_BUILDS` (a directory of prefixes) plus whatever is on PATH, and
-says so when it only found one. CI runs them against both ends of the range and
-a release in between, since a difference between two releases is only visible
-when both are present.
+says so when it only found one.
+
+CI runs them against both ends of the range and a release in between, since a
+difference between two releases is only visible when both are present.
 
 `raw` is tmux's own string, so a development form such as `next-3.8` survives
-the parsed fields. Versions rank `next-X.Y` below `X.Y-rc`, below `X.Y`, below
-`X.Ya`, so a development build or candidate has not yet reached the release it
-names, and a form tmux does not print is refused.
+the parsed fields.
+
+Versions rank `next-X.Y` below `X.Y-rc`, below `X.Y`, below `X.Ya`, so a
+development build or candidate has not yet reached the release it names, and a
+form tmux does not print is refused.
 
 tmux release candidates are not supported: a feature can require one only until
 its release ships, and a candidate such as `X.Y-rcN` ranks below `X.Y`. See
 [Release candidates](https://libtmux.org/en/tmux/guides/tmux-support/#release-candidates).
 
 libtmux checks the daemon first. If the socket is empty and the command can
-start a server, it checks the configured tmux executable with `-V`. An
-initial check finding a version below 3.3a or an unrecognized report such as
-bare `master` raises `VersionTooLowError` with `delivery` of `not_started`:
-the requested command stays unsent. A program may already have run when a
-later check fails, so read `delivery` before retrying. Start or restart the
-server with a supported tmux release, or pin the previous libtmux release.
+start a server, it checks the configured tmux executable with `-V`.
+
+An initial check finding a version below 3.3a or an unrecognized report such as
+bare `master` raises `VersionTooLowError` with `delivery` of `not_started`: the
+requested command stays unsent.
+
+A program may already have run when a later check fails, so read `delivery`
+before retrying. Start or restart the server with a supported tmux release, or
+pin the previous libtmux release.
 
 ### Refused commands
 
 On an older tmux the MCP server answers a wait or a capture by reading the pane
 and types `run_shell_command`'s script instead of staging it; `paste_text`
 refuses with the version it needs.
+
 A polling wait runs `capture-pane` on every poll, so an `after-capture-pane`
 hook fires each time, and it joins wrapped rows as the stream does.
 
 The guard reads each command's own argv. A command carried inside a string that
 tmux parses itself is sent as written: the body of `if-shell`, the argument of
-`run-shell -C`, a brace block, a hook, a key binding or a sourced file. These
-are the refused commands, the releases they affect, and what happens there:
+`run-shell -C`, a brace block, a hook, a key binding or a sourced file.
+
+These are the refused commands, the releases they affect, and what happens
+there:
 
 - `break-pane` without `-n`: exact tmux 3.7 only. The server exits. tmux 3.7a
   fixes it ([`CHANGES`](https://github.com/tmux/tmux/blob/3.7a/CHANGES#L3),
@@ -1252,11 +1485,15 @@ Linux arm64):
 | `3.5`, `3.6`                 | `5/5` refused, `5/5` alive each     | `5/5` died (`5/5` queries) each      | —                                   |
 | `3.6a`, `3.7`, `3.8`, `3.8a` | allowed                             | `0/5` died (`5/5` alive) each        | `5/5` matched (`0/5` died) each     |
 
-On exact tmux 3.7 the guard refuses a direct `break-pane` that has no `-n` and
-a direct `break-pane -n NAME` that has no `-P`. It accepts `break-pane -n NAME
--P`, which is the supported spelling. Only a nested or key-bound `break-pane`
-reaches tmux without that check, so give each of those a name, or upgrade to
-3.7a. The [default `prefix !` binding](https://github.com/tmux/tmux/blob/3.7/key-bindings.c#L358)
+On exact tmux 3.7 the guard refuses a direct `break-pane` that has no `-n` and a
+direct `break-pane -n NAME` that has no `-P`. It accepts
+`break-pane -n NAME -P`, which is the supported spelling.
+
+Only a nested or key-bound `break-pane` reaches tmux without that check, so give
+each of those a name, or upgrade to 3.7a.
+
+The
+[default `prefix !` binding](https://github.com/tmux/tmux/blob/3.7/key-bindings.c#L358)
 is itself a nameless `break-pane`, which no library check can reach.
 
 Behaviour on a release that no CI lane builds is unverified.
@@ -1275,9 +1512,11 @@ value that failed, which Zod reports only by type.
 
 From the repository root, run `bun run --cwd packages/libtmux typecheck:readme`
 to check TypeScript examples in the library README and guides, including this
-page. Run `bun run --cwd packages/libtmux test:readme` to exercise the examples
-against tmux. The report distinguishes blocks covered by a runnable example
-from blocks with a stated reason to skip execution.
+page.
+
+Run `bun run --cwd packages/libtmux test:readme` to exercise the examples
+against tmux. The report distinguishes blocks covered by a runnable example from
+blocks with a stated reason to skip execution.
 
 `bun run --cwd packages/libtmux typecheck:ambient-free` compiles a consumer
 against the emitted declarations without Node or DOM types.

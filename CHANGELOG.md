@@ -52,6 +52,27 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+### Documentation
+
+- `packages/libtmux/README.md`: split into a front door with task guides under
+  `packages/libtmux/docs/`, and deduplicated `docs/watch.md` and
+  `docs/observations.md`.
+- `scripts/check-doc-claims.ts`: verify `<!-- toc -->` blocks across
+  `packages/libtmux/docs/{contracts,mutations,observations,options,queries}.md`
+  and `packages/{mcp,workspace,workspace-cli}/README.md`.
+- `packages/libtmux/scripts/ratchet`: lowered ceilings to `0` for long source
+  comments, doc blocks, and summaries, tightened `readme-lines`, and extended
+  doc-block scanning to single-line `/** ... */` comments.
+
+### Core and workspace
+
+- `libtmux`: removed deprecated Python-compatibility aliases, tightened option
+  unions and type narrowing, fixed `sideEffects: false` purity, propagated
+  creation `timeoutMs` into follow-up snapshots, aborted lease renewal on
+  `TmuxServerRestartedError`, and bounded capture rows to tmux's
+  `INT_MIN..SHRT_MAX` range.
+- `@libtmux/workspace`: accepted refined `TmuxName` values from `isTmuxName`.
+
 ## 0.1.8 (2026-12-18)
 
 Versions: `libtmux` 0.1.8, `@libtmux/mcp` 0.1.8, `@libtmux/workspace` 0.1.8 and
