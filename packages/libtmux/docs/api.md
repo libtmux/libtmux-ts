@@ -702,134 +702,7 @@ Sessions, windows and panes are reached from here and carry the server with
 them. Handles taken from one daemon do not survive its restart: the
 replacement numbers panes from `%0` again — see `DaemonIdentity`.
 
-**What is on here.** A tmux server does a great many things, so this class
-has a great many members. They fall into a few groups:
-
-**Connecting.** `new Server()` passes tmux no socket unless
-`LIBTMUX_SOCKET_PATH` or `LIBTMUX_SOCKET` is set, and `ServerOptions`
-names another with `socketName` or `socketPath`, which the variables never
-override. One liveness check answers `false` when nothing is listening, where
-the other rejects with tmux's reason. A restart on the same socket puts a
-different daemon there, which the daemon identity tells apart. The
-control-mode methods need tmux 3.7, each shows up in tmux as an attached
-client while it is open, and each refuses a server built with an `engine`.
-
-- Alive: [`Server.isAlive`](#serverisalive), [`Server.checkAlive`](#servercheckalive)
-- Version: [`Server.version`](#serverversion), [`Server.probeVersion`](#serverprobeversion), [`Server.versionAtLeast`](#serverversionatleast), [`Server.formatSupport`](#serverformatsupport)
-- Daemon: [`Server.daemonIdentity`](#serverdaemonidentity)
-- Built from: [`Server.socketName`](#serversocketname), [`Server.socketPath`](#serversocketpath),
-  [`Server.configFile`](#serverconfigfile), [`Server.colors`](#servercolors), [`Server.tmuxBin`](#servertmuxbin)
-- Compare: `Server.equals`
-- Describe: `Server.toString`
-- Control mode: [`Server.watch`](#serverwatch), [`Server.connect`](#serverconnect),
-  [`Server.withConnection`](#serverwithconnection)
-
-**Finding one thing.** The existence check takes an exact name and answers
-`false` when no server is running. To get the object, read a
-[`Selection`](#selection) and ask it for one: `one` throws `NoMatchError` or
-`MultipleMatchesError` unless exactly one member matches, `oneOrUndefined`
-answers `undefined` when none does and still throws `MultipleMatchesError`
-for several, and `first` answers `undefined` for no match and takes the head
-of several.
-
-- Exists: [`Server.hasSession`](#serverhassession)
-- One: [`Selection.one`](#selectionone), [`Selection.oneOrUndefined`](#selectiononeorundefined),
-  [`Selection.first`](#selectionfirst)
-
-**Listing everything.** Each listing resolves to a [`Selection`](#selection), reads
-tmux afresh, and rejects when the server cannot be reached, so an outage does
-not read as an empty server. Calling several in a row describes several
-different instants; a snapshot reads all of them at one instant, which is
-cheaper and consistent.
-
-- Listings: [`Server.sessions`](#serversessions), [`Server.windows`](#serverwindows),
-  [`Server.panes`](#serverpanes), [`Server.clients`](#serverclients)
-- At one instant: [`Server.snapshot`](#serversnapshot)
-
-**Querying things and getting around.** A [`Selection`](#selection) answers
-synchronously and issues no tmux command; it describes the instant it was
-read. Its `where` throws `VersionTooLowError` when a criterion names a field
-the running tmux lacks. Moving between levels reads nothing either: each step
-resolves against the snapshot its handle came from, and the way up and across
-answers `undefined` when nothing is there.
-
-- Narrow: [`Selection.where`](#selectionwhere), [`Selection.filter`](#selectionfilter)
-- Ask: [`Selection.exists`](#selectionexists), [`Selection.count`](#selectioncount)
-- By index: [`Selection.at`](#selectionat)
-- Leave the selection: [`Selection.map`](#selectionmap), [`Selection.toArray`](#selectiontoarray)
-- Down: [`Session.windows`](#sessionwindows), [`Session.panes`](#sessionpanes), [`Window.panes`](#windowpanes)
-- Up: [`Pane.window`](#panewindow), [`Pane.session`](#panesession), [`Window.session`](#windowsession)
-- Across: [`Session.activeWindow`](#sessionactivewindow), [`Session.activePane`](#sessionactivepane),
-  [`Window.activePane`](#windowactivepane)
-
-**Changing things.** A new session is detached and resolves to its handle,
-and a kill terminates the server and every session on it. A batch runs
-mutations planned through a handle's `plan`, such as [`Session.plan`](#sessionplan), in
-order and resolves each to what it made, all from one final snapshot. It is
-not atomic: tmux stops at the first failure and leaves everything before it
-applied. A raw [`Server.cmd`](#servercmd) call can reject with
-`TmuxCommandError`, which carries tmux's stderr. Batch validation
-throws its own error. A later failure gives `TmuxBatchError` with the
-original failure and the count of successful command replies.
-
-[`Server.newSession`](#servernewsession), [`Server.kill`](#serverkill), and [`Server.batch`](#serverbatch)
-
-**Running a program.** A program gets a pane of its own with a real
-terminal, and no shell parses its `argv`. One method resolves with what the
-program printed once it ends; the other returns the running [`Program`](#program),
-which owns its pane and ends and removes it on `await using` or
-[`Program.kill`](#programkill). Both need tmux 3.8 and reject with
-`VersionTooLowError` below it.
-
-[`Server.run`](#serverrun) and [`Server.spawn`](#serverspawn)
-
-**Options and hooks.** Reads cover the server's own options, with the values
-it inherits added on request. The defaults that sessions and windows inherit
-take a `"session"` or `"window"` scope, and unsetting falls back to tmux's
-built-in value. Hooks read as a map from name to commands, and setting one
-replaces its commands unless `append` is set. `getEnvironment` answers
-`undefined` when tmux carries no entry, and where `unsetEnvironment` drops an
-entry, `removeEnvironment` keeps it and marks it for removal from the
-processes tmux starts.
-
-- Server options: [`Server.showOptions`](#servershowoptions),
-  [`Server.showResolvedOptions`](#servershowresolvedoptions), [`Server.setOption`](#serversetoption),
-  [`Server.unsetOption`](#serverunsetoption)
-- Inherited defaults: [`Server.showGlobalOptions`](#servershowglobaloptions),
-  [`Server.setGlobalOption`](#serversetglobaloption), [`Server.unsetGlobalOption`](#serverunsetglobaloption)
-- Hooks: [`Server.showHooks`](#servershowhooks), [`Server.setHook`](#serversethook),
-  [`Server.unsetHook`](#serverunsethook)
-- Environment: [`Server.showEnvironment`](#servershowenvironment), [`Server.getEnvironment`](#servergetenvironment),
-  [`Server.setEnvironment`](#serversetenvironment), [`Server.unsetEnvironment`](#serverunsetenvironment),
-  [`Server.removeEnvironment`](#serverremoveenvironment)
-
-**Everything else tmux keeps.** A paste buffer reads as lines or as untouched
-bytes, is stored from a string, is fed through stdin when the data is large
-or binary, or is written by tmux to a file. A shell command returns the lines
-it printed, and a condition runs a tmux command when a shell test succeeds.
-Planned window layouts are checked before anything is created.
-
-- Buffers: [`Server.listBuffers`](#serverlistbuffers), [`Server.showBuffer`](#servershowbuffer),
-  [`Server.showBufferBytes`](#servershowbufferbytes), [`Server.setBuffer`](#serversetbuffer),
-  [`Server.loadBuffer`](#serverloadbuffer), [`Server.saveBuffer`](#serversavebuffer),
-  [`Server.deleteBuffer`](#serverdeletebuffer)
-- Configuration: [`Server.sourceFile`](#serversourcefile), [`Server.listCommands`](#serverlistcommands),
-  [`Server.validateLayouts`](#servervalidatelayouts)
-- Shell: [`Server.runShell`](#serverrunshell), [`Server.ifShell`](#serverifshell)
-
-**Things that need a terminal.** Popups, menus, and choosers draw on an
-attached client, so they live on the pane they open over rather than on the
-server. With no client attached, the popup and the menu reject because tmux
-has no current client, while the chooser and search modes do nothing and
-report success.
-
-[`Pane.displayPopup`](#panedisplaypopup), [`Pane.displayMenu`](#panedisplaymenu), [`Pane.chooseTree`](#panechoosetree),
-[`Pane.chooseBuffer`](#panechoosebuffer), and [`Pane.findWindow`](#panefindwindow)
-
-Anything tmux can do that is not here is reachable through
-[`Server.cmd`](#servercmd), which runs one command and resolves to the lines it
-printed, or [`Server.pipeline`](#serverpipeline), which runs several in order and is not
-atomic.
+[The server guide](../docs/server.md) groups the members by task.
 
 Save as `server.ts` and run `bun server.ts` with tmux 3.3a or newer.
 
@@ -1336,17 +1209,10 @@ saveBuffer(
 
 Write a paste buffer to a file instead of reading it back.
 
-`showBuffer` returns the contents through this process; for a large buffer
-that means holding it in memory to put it somewhere else. tmux writes the
-file itself, on the machine tmux is running on.
-
-A file this call creates has mode 0600, whatever the umask, because the
-buffer may hold a pane's text or a secret. This process makes it just
-before tmux writes it, so a tmux server on another host, or run by another
-user, cannot save to a path made here. A file that exists keeps its mode and
-is replaced, or appended to with `append`. If tmux refuses the save, the
-file this call created is removed; after a timeout or cancellation it stays,
-because tmux may still write it. `#` in `path` is literal.
+tmux writes `path` (literal `#`) on the server host. Newly created files
+get mode 0600 on this host and are removed if tmux refuses, though left
+after timeout or cancellation; existing files keep their mode and are
+replaced (or appended with `append`).
 
 ```ts
 await server.saveBuffer("captured", "/tmp/build.log");
@@ -1755,8 +1621,9 @@ await server.unsetEnvironment("EDITOR");
 removeEnvironment(name: string): Promise<void>
 ```
 
-Mark a variable in the server's global environment for removal from the environment of processes
-tmux starts, leaving the entry in place.
+Mark a global environment variable for removal from new processes.
+
+Leaves the entry in place.
 
 ```ts
 await server.removeEnvironment("EDITOR");
@@ -2540,8 +2407,9 @@ await session.unsetEnvironment("EDITOR");
 removeEnvironment(name: string): Promise<void>
 ```
 
-Mark a variable in this session's environment for removal from the environment of processes
-tmux starts, leaving the entry in place.
+Mark a session environment variable for removal from new processes.
+
+Leaves the entry in place.
 
 ```ts
 await session.removeEnvironment("EDITOR");
@@ -2715,7 +2583,6 @@ first supported tmux version with the field.
 | `session.attachedList` | `#{session_attached_list}` | `string` or `null` | 3.3a |
 | `session.attached` | `#{session_attached}` | `SafeInteger` or `null` | 3.3a |
 | `session.bellFlag` | `#{session_bell_flag}` | `boolean` or `null` | 3.6 |
-| `session.configFiles` | `#{config_files}` | `string` or `null` | 3.3a |
 | `session.created` | `#{session_created}` | `Date` or `null` | 3.3a |
 | `session.groupAttachedList` | `#{session_group_attached_list}` | `string` or `null` | 3.3a |
 | `session.groupAttached` | `#{session_group_attached}` | `SafeInteger` or `null` | 3.3a |
@@ -2731,18 +2598,19 @@ first supported tmux version with the field.
 | `session.manyAttached` | `#{session_many_attached}` | `boolean` or `null` | 3.3a |
 | `session.marked` | `#{session_marked}` | `boolean` or `null` | 3.3a |
 | `session.name` | `#{session_name}` | `string` or `null` | 3.3a |
-| `session.nextSessionId` | `#{next_session_id}` | `SessionId` or `null` | 3.3a |
 | `session.path` | `#{session_path}` | `string` or `null` | 3.3a |
-| `session.pid` | `#{pid}` | `SafeInteger` or `null` | 3.3a |
+| `session.serverConfigFiles` | `#{config_files}` | `string` or `null` | 3.3a |
+| `session.serverNextSessionId` | `#{next_session_id}` | `SessionId` or `null` | 3.3a |
+| `session.serverPid` | `#{pid}` | `SafeInteger` or `null` | 3.3a |
+| `session.serverSocketPath` | `#{socket_path}` | `string` or `null` | 3.3a |
+| `session.serverStartTime` | `#{start_time}` | `Date` or `null` | 3.3a |
+| `session.serverUid` | `#{uid}` | `SafeInteger` or `null` | 3.3a |
+| `session.serverUser` | `#{user}` | `string` or `null` | 3.3a |
+| `session.serverVersion` | `#{version}` | `string` or `null` | 3.3a |
 | `session.sessionFormat` | `#{session_format}` | `boolean` or `null` | 3.3a |
 | `session.sessionWindows` | `#{session_windows}` | `SafeInteger` or `null` | 3.3a |
 | `session.silenceFlag` | `#{session_silence_flag}` | `boolean` or `null` | 3.6 |
-| `session.socketPath` | `#{socket_path}` | `string` or `null` | 3.3a |
 | `session.stack` | `#{session_stack}` | `string` or `null` | 3.3a |
-| `session.startTime` | `#{start_time}` | `Date` or `null` | 3.3a |
-| `session.uid` | `#{uid}` | `SafeInteger` or `null` | 3.3a |
-| `session.user` | `#{user}` | `string` or `null` | 3.3a |
-| `session.version` | `#{version}` | `string` or `null` | 3.3a |
 
 ## Window
 
@@ -3291,7 +3159,6 @@ first supported tmux version with the field.
 | `window.bigger` | `#{window_bigger}` | `boolean` or `null` | 3.3a |
 | `window.cellHeight` | `#{window_cell_height}` | `SafeInteger` or `null` | 3.3a |
 | `window.cellWidth` | `#{window_cell_width}` | `SafeInteger` or `null` | 3.3a |
-| `window.configFiles` | `#{config_files}` | `string` or `null` | 3.3a |
 | `window.endFlag` | `#{window_end_flag}` | `boolean` or `null` | 3.3a |
 | `window.flags` | `#{window_flags}` | `string` or `null` | 3.3a |
 | `window.height` | `#{window_height}` | `SafeInteger` or `null` | 3.3a |
@@ -3305,19 +3172,20 @@ first supported tmux version with the field.
 | `window.markedFlag` | `#{window_marked_flag}` | `boolean` or `null` | 3.3a |
 | `window.modalPane` | `#{window_modal_pane}` | `PaneId` or `null` | 3.8 |
 | `window.name` | `#{window_name}` | `string` or `null` | 3.3a |
-| `window.nextSessionId` | `#{next_session_id}` | `SessionId` or `null` | 3.3a |
 | `window.offsetX` | `#{window_offset_x}` | `SafeInteger` or `null` | 3.3a |
 | `window.offsetY` | `#{window_offset_y}` | `SafeInteger` or `null` | 3.3a |
-| `window.pid` | `#{pid}` | `SafeInteger` or `null` | 3.3a |
 | `window.rawFlags` | `#{window_raw_flags}` | `string` or `null` | 3.3a |
+| `window.serverConfigFiles` | `#{config_files}` | `string` or `null` | 3.3a |
+| `window.serverNextSessionId` | `#{next_session_id}` | `SessionId` or `null` | 3.3a |
+| `window.serverPid` | `#{pid}` | `SafeInteger` or `null` | 3.3a |
+| `window.serverSocketPath` | `#{socket_path}` | `string` or `null` | 3.3a |
+| `window.serverStartTime` | `#{start_time}` | `Date` or `null` | 3.3a |
+| `window.serverUid` | `#{uid}` | `SafeInteger` or `null` | 3.3a |
+| `window.serverUser` | `#{user}` | `string` or `null` | 3.3a |
+| `window.serverVersion` | `#{version}` | `string` or `null` | 3.3a |
 | `window.silenceFlag` | `#{window_silence_flag}` | `boolean` or `null` | 3.3a |
-| `window.socketPath` | `#{socket_path}` | `string` or `null` | 3.3a |
 | `window.stackIndex` | `#{window_stack_index}` | `SafeInteger` or `null` | 3.3a |
 | `window.startFlag` | `#{window_start_flag}` | `boolean` or `null` | 3.3a |
-| `window.startTime` | `#{start_time}` | `Date` or `null` | 3.3a |
-| `window.uid` | `#{uid}` | `SafeInteger` or `null` | 3.3a |
-| `window.user` | `#{user}` | `string` or `null` | 3.3a |
-| `window.version` | `#{version}` | `string` or `null` | 3.3a |
 | `window.visibleLayout` | `#{window_visible_layout}` | `string` or `null` | 3.3a |
 | `window.width` | `#{window_width}` | `SafeInteger` or `null` | 3.3a |
 | `window.windowFormat` | `#{window_format}` | `boolean` or `null` | 3.3a |
@@ -4306,7 +4174,6 @@ first supported tmux version with the field.
 | `pane.bg` | `#{pane_bg}` | `string` or `null` | 3.3a |
 | `pane.bottom` | `#{pane_bottom}` | `SafeInteger` or `null` | 3.3a |
 | `pane.bracketPasteFlag` | `#{bracket_paste_flag}` | `boolean` or `null` | 3.7 |
-| `pane.configFiles` | `#{config_files}` | `string` or `null` | 3.3a |
 | `pane.currentCommand` | `#{pane_current_command}` | `string` or `null` | 3.3a |
 | `pane.currentPath` | `#{pane_current_path}` | `string` or `null` | 3.3a |
 | `pane.cursorBlinking` | `#{cursor_blinking}` | `boolean` or `null` | 3.6 |
@@ -4353,7 +4220,6 @@ first supported tmux version with the field.
 | `pane.mouseButtonFlag` | `#{mouse_button_flag}` | `boolean` or `null` | 3.3a |
 | `pane.mouseSgrFlag` | `#{mouse_sgr_flag}` | `boolean` or `null` | 3.3a |
 | `pane.mouseStandardFlag` | `#{mouse_standard_flag}` | `boolean` or `null` | 3.3a |
-| `pane.nextSessionId` | `#{next_session_id}` | `SessionId` or `null` | 3.3a |
 | `pane.originFlag` | `#{origin_flag}` | `boolean` or `null` | 3.3a |
 | `pane.outputGeneration` | `#{pane_output_generation}` | `bigint` or `null` | 3.8 |
 | `pane.paneFormat` | `#{pane_format}` | `boolean` or `null` | 3.3a |
@@ -4361,27 +4227,29 @@ first supported tmux version with the field.
 | `pane.path` | `#{pane_path}` | `string` or `null` | 3.3a |
 | `pane.pbProgress` | `#{pane_pb_progress}` | `SafeInteger` or `null` | 3.7 |
 | `pane.pbState` | `#{pane_pb_state}` | `string` or `null` | 3.7 |
-| `pane.pid` | `#{pid}` | `SafeInteger` or `null` | 3.3a |
 | `pane.pipePid` | `#{pane_pipe_pid}` | `SafeInteger` or `null` | 3.7 |
 | `pane.pipe` | `#{pane_pipe}` | `boolean` or `null` | 3.3a |
 | `pane.right` | `#{pane_right}` | `SafeInteger` or `null` | 3.3a |
 | `pane.scrollRegionLower` | `#{scroll_region_lower}` | `SafeInteger` or `null` | 3.3a |
 | `pane.scrollRegionUpper` | `#{scroll_region_upper}` | `SafeInteger` or `null` | 3.3a |
 | `pane.searchString` | `#{pane_search_string}` | `string` or `null` | 3.3a |
-| `pane.socketPath` | `#{socket_path}` | `string` or `null` | 3.3a |
+| `pane.serverConfigFiles` | `#{config_files}` | `string` or `null` | 3.3a |
+| `pane.serverNextSessionId` | `#{next_session_id}` | `SessionId` or `null` | 3.3a |
+| `pane.serverPid` | `#{pid}` | `SafeInteger` or `null` | 3.3a |
+| `pane.serverSocketPath` | `#{socket_path}` | `string` or `null` | 3.3a |
+| `pane.serverStartTime` | `#{start_time}` | `Date` or `null` | 3.3a |
+| `pane.serverUid` | `#{uid}` | `SafeInteger` or `null` | 3.3a |
+| `pane.serverUser` | `#{user}` | `string` or `null` | 3.3a |
+| `pane.serverVersion` | `#{version}` | `string` or `null` | 3.3a |
 | `pane.startCommand` | `#{pane_start_command}` | `string` or `null` | 3.3a |
 | `pane.startPath` | `#{pane_start_path}` | `string` or `null` | 3.3a |
-| `pane.startTime` | `#{start_time}` | `Date` or `null` | 3.3a |
 | `pane.synchronizedOutputFlag` | `#{synchronized_output_flag}` | `boolean` or `null` | 3.7 |
 | `pane.synchronized` | `#{pane_synchronized}` | `boolean` or `null` | 3.3a |
 | `pane.tabs` | `#{pane_tabs}` | `string` or `null` | 3.3a |
 | `pane.title` | `#{pane_title}` | `string` or `null` | 3.3a |
 | `pane.top` | `#{pane_top}` | `SafeInteger` or `null` | 3.3a |
 | `pane.tty` | `#{pane_tty}` | `string` or `null` | 3.3a |
-| `pane.uid` | `#{uid}` | `SafeInteger` or `null` | 3.3a |
 | `pane.unseenChanges` | `#{pane_unseen_changes}` | `boolean` or `null` | 3.4 |
-| `pane.user` | `#{user}` | `string` or `null` | 3.3a |
-| `pane.version` | `#{version}` | `string` or `null` | 3.3a |
 | `pane.width` | `#{pane_width}` | `SafeInteger` or `null` | 3.3a |
 | `pane.wrapFlag` | `#{wrap_flag}` | `boolean` or `null` | 3.3a |
 | `pane.x` | `#{pane_x}` | `SafeInteger` or `null` | 3.7 |
@@ -5159,7 +5027,6 @@ first supported tmux version with the field.
 | `client.clientSession` | `#{client_session}` | `string` or `null` | 3.3a |
 | `client.clientUid` | `#{client_uid}` | `SafeInteger` or `null` | 3.3a |
 | `client.clientUser` | `#{client_user}` | `string` or `null` | 3.3a |
-| `client.configFiles` | `#{config_files}` | `string` or `null` | 3.3a |
 | `client.controlMode` | `#{client_control_mode}` | `boolean` or `null` | 3.3a |
 | `client.created` | `#{client_created}` | `Date` or `null` | 3.3a |
 | `client.discarded` | `#{client_discarded}` | `SafeInteger` or `null` | 3.3a |
@@ -5170,20 +5037,21 @@ first supported tmux version with the field.
 | `client.line` | `#{line}` | `SafeInteger` or `null` | 3.3a |
 | `client.modeFormat` | `#{client_mode_format}` | `string` or `null` | 3.3a |
 | `client.name` | `#{client_name}` | `string` | 3.3a |
-| `client.nextSessionId` | `#{next_session_id}` | `SessionId` or `null` | 3.3a |
-| `client.pid` | `#{pid}` | `SafeInteger` or `null` | 3.3a |
 | `client.prefix` | `#{client_prefix}` | `boolean` or `null` | 3.3a |
 | `client.readonly` | `#{client_readonly}` | `boolean` or `null` | 3.3a |
-| `client.socketPath` | `#{socket_path}` | `string` or `null` | 3.3a |
-| `client.startTime` | `#{start_time}` | `Date` or `null` | 3.3a |
+| `client.serverConfigFiles` | `#{config_files}` | `string` or `null` | 3.3a |
+| `client.serverNextSessionId` | `#{next_session_id}` | `SessionId` or `null` | 3.3a |
+| `client.serverPid` | `#{pid}` | `SafeInteger` or `null` | 3.3a |
+| `client.serverSocketPath` | `#{socket_path}` | `string` or `null` | 3.3a |
+| `client.serverStartTime` | `#{start_time}` | `Date` or `null` | 3.3a |
+| `client.serverUid` | `#{uid}` | `SafeInteger` or `null` | 3.3a |
+| `client.serverUser` | `#{user}` | `string` or `null` | 3.3a |
+| `client.serverVersion` | `#{version}` | `string` or `null` | 3.3a |
 | `client.termfeatures` | `#{client_termfeatures}` | `string` or `null` | 3.3a |
 | `client.termname` | `#{client_termname}` | `string` or `null` | 3.3a |
 | `client.termtype` | `#{client_termtype}` | `string` or `null` | 3.3a |
 | `client.tty` | `#{client_tty}` | `string` or `null` | 3.3a |
-| `client.uid` | `#{uid}` | `SafeInteger` or `null` | 3.3a |
-| `client.user` | `#{user}` | `string` or `null` | 3.3a |
 | `client.utf8` | `#{client_utf8}` | `boolean` or `null` | 3.3a |
-| `client.version` | `#{version}` | `string` or `null` | 3.3a |
 | `client.width` | `#{client_width}` | `SafeInteger` or `null` | 3.3a |
 | `client.written` | `#{client_written}` | `SafeInteger` or `null` | 3.3a |
 

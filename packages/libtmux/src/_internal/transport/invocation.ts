@@ -89,6 +89,16 @@ export function validateInvocation(request: TmuxInvocationRequest): void {
     request.daemonGuard === undefined
       ? []
       : [request.daemonGuard.pid, request.daemonGuard.startTime];
+  for (const command of request.commands) {
+    for (const [index, value] of command.entries()) {
+      if (typeof value !== "string") {
+        const kind = value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
+        throw new TypeError(
+          `${String(command[0])}: argument ${String(index)} must be a string, not ${kind}`,
+        );
+      }
+    }
+  }
   const strings = [
     request.executable,
     ...request.globalArgs,

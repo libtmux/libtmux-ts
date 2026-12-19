@@ -38,6 +38,21 @@ import {
   unlinkWindow,
 } from "./_internal/operations/topology.js";
 import {
+  checkOptions,
+  rejectedCommandArgs,
+  rejectedOptions,
+  rejectedStringArg,
+  CMD_OPTIONS,
+  COMMAND_OPTIONS,
+  MOVE_WINDOW_OPTIONS,
+  RESIZE_WINDOW_OPTIONS,
+  RESPAWN_OPTIONS,
+  SET_HOOK_OPTIONS,
+  SET_OPTION_OPTIONS,
+  SNAPSHOT_OPTIONS,
+  SPLIT_OPTIONS,
+} from "./_internal/option_shapes.js";
+import {
   installLiveHandlePrototype,
   liveHandlesEqual,
   liveHandlesShareTmuxId,
@@ -225,6 +240,8 @@ export class Window {
     command: string,
     options?: SetHookOptions,
   ): Promise<void> {
+    const refused = rejectedOptions("Window.setHook", options, SET_HOOK_OPTIONS);
+    if (refused !== undefined) return refused;
     return setHook(runtimeForHandle(this), "window", this.id, name, command, options);
   }
 
@@ -252,6 +269,8 @@ export class Window {
    * ```
    */
   showOptions(options?: CommandOptions): Promise<TmuxOptionMap<"window">> {
+    const refused = rejectedOptions("Window.showOptions", options, COMMAND_OPTIONS);
+    if (refused !== undefined) return refused;
     return showOptions(runtimeForHandle(this), "window", this.id, options);
   }
 
@@ -267,6 +286,8 @@ export class Window {
    * ```
    */
   showResolvedOptions(options?: CommandOptions): Promise<TmuxOptionMap<"window">> {
+    const refused = rejectedOptions("Window.showResolvedOptions", options, COMMAND_OPTIONS);
+    if (refused !== undefined) return refused;
     return showResolvedOptions(runtimeForHandle(this), "window", this.id, options);
   }
 
@@ -282,6 +303,11 @@ export class Window {
     value: string,
     options?: SetOptionOptions,
   ): Promise<void> {
+    const refused =
+      rejectedOptions("Window.setOption", options, SET_OPTION_OPTIONS) ??
+      rejectedStringArg("Window.setOption", "name", name) ??
+      rejectedStringArg("Window.setOption", "value", value);
+    if (refused !== undefined) return refused;
     return setOption(runtimeForHandle(this), "window", this.id, name, value, options);
   }
 
@@ -293,6 +319,8 @@ export class Window {
    * ```
    */
   unsetOption(name: TmuxOptionInput<"window">): Promise<void> {
+    const refused = rejectedStringArg("Window.unsetOption", "name", name);
+    if (refused !== undefined) return refused;
     return unsetOption(runtimeForHandle(this), "window", this.id, name);
   }
 
@@ -308,6 +336,8 @@ export class Window {
    * @throws TypeError when `options` combines `direction` with `vertical`.
    */
   split(options?: SplitOptions): Promise<Pane> {
+    const refused = rejectedOptions("Window.split", options, SPLIT_OPTIONS);
+    if (refused !== undefined) return refused;
     return splitWindow(this.server, runtimeForHandle(this), this, options);
   }
 
@@ -328,6 +358,7 @@ export class Window {
       removePlacement: () => bindPlan(this, planRemoveWindowPlacement(placementOf(this))),
       split: (options?: PlanOptions<SplitOptions>) => {
         refuseStdin(options, "window.plan.split");
+        checkOptions("window.plan.split", options, SPLIT_OPTIONS);
         return bindPlan(this, planSplitWindow(this, options));
       },
     };
@@ -383,6 +414,8 @@ export class Window {
    * ```
    */
   resize(options: ResizeWindowOptions): Promise<void> {
+    const refused = rejectedOptions("Window.resize", options, RESIZE_WINDOW_OPTIONS);
+    if (refused !== undefined) return refused;
     return resizeWindow(runtimeForHandle(this), this.id, options);
   }
 
@@ -397,6 +430,8 @@ export class Window {
    * ```
    */
   respawn(command?: string, options?: RespawnOptions): Promise<void> {
+    const refused = rejectedOptions("Window.respawn", options, RESPAWN_OPTIONS);
+    if (refused !== undefined) return refused;
     return respawnWindow(runtimeForHandle(this), this.id, command, options);
   }
 
@@ -412,6 +447,8 @@ export class Window {
    * ```
    */
   unzoom(options?: CommandOptions): Promise<void> {
+    const refused = rejectedOptions("Window.unzoom", options, COMMAND_OPTIONS);
+    if (refused !== undefined) return refused;
     return unzoomTarget(runtimeForHandle(this), this.id, options);
   }
 
@@ -437,6 +474,10 @@ export class Window {
    * An abort can stop the wait after tmux has renamed the window.
    */
   rename(name: string, options?: CommandOptions): Promise<void> {
+    const refused =
+      rejectedOptions("Window.rename", options, COMMAND_OPTIONS) ??
+      rejectedStringArg("Window.rename", "name", name);
+    if (refused !== undefined) return refused;
     return renameWindow(runtimeForHandle(this), this.id, name, options);
   }
 
@@ -452,6 +493,8 @@ export class Window {
    * ```
    */
   move(options: MoveWindowOptions = {}): Promise<void> {
+    const refused = rejectedOptions("Window.move", options, MOVE_WINDOW_OPTIONS);
+    if (refused !== undefined) return refused;
     options = destinationFor(this, options, "move");
     return moveWindow(runtimeForHandle(this), placementOf(this), inThisSession(this, options));
   }
@@ -464,6 +507,8 @@ export class Window {
    * ```
    */
   link(options: MoveWindowOptions): Promise<void> {
+    const refused = rejectedOptions("Window.link", options, MOVE_WINDOW_OPTIONS);
+    if (refused !== undefined) return refused;
     options = destinationFor(this, options, "link");
     return linkWindow(runtimeForHandle(this), this.id, inThisSession(this, options));
   }
@@ -551,6 +596,8 @@ export class Window {
    * layout the running tmux is too old to apply.
    */
   selectLayout(layout: string, options?: CommandOptions): Promise<void> {
+    const refused = rejectedOptions("Window.selectLayout", options, COMMAND_OPTIONS);
+    if (refused !== undefined) return refused;
     return selectLayout(runtimeForHandle(this), this.id, layout, options);
   }
 
@@ -564,6 +611,8 @@ export class Window {
    * ```
    */
   select(options?: CommandOptions): Promise<void> {
+    const refused = rejectedOptions("Window.select", options, COMMAND_OPTIONS);
+    if (refused !== undefined) return refused;
     return selectPlacement(runtimeForHandle(this), placementOf(this), options);
   }
 
@@ -581,6 +630,8 @@ export class Window {
    * ```
    */
   refreshed(options: SnapshotOptions = {}): Promise<Window> {
+    const refused = rejectedOptions("Window.refreshed", options, SNAPSHOT_OPTIONS);
+    if (refused !== undefined) return refused;
     return refreshedHandle(this, runtimeForHandle(this), options.signal);
   }
 
@@ -600,6 +651,11 @@ export class Window {
     args: readonly string[] = [],
     options?: CmdOptions,
   ): Promise<readonly string[]> {
+    const refused =
+      rejectedOptions("Window.cmd", options, CMD_OPTIONS) ??
+      rejectedStringArg("Window.cmd", "command", command) ??
+      rejectedCommandArgs("Window.cmd", args);
+    if (refused !== undefined) return refused;
     return runRawCommand(runtimeForHandle(this), this.id, command, args, options);
   }
 
@@ -639,24 +695,24 @@ export class Window {
    * ```
    */
   declare readonly format: RowWithIdentities<"session_id" | "window_id" | "window_index">;
-  /** `window.configFiles` reads `#{config_files}`. */
-  declare readonly configFiles: DecodedFormatValue<"config_files"> | null;
+  /** `window.serverConfigFiles` reads `#{config_files}`. */
+  declare readonly serverConfigFiles: DecodedFormatValue<"config_files"> | null;
   /** `window.line` reads `#{line}`. */
   declare readonly line: DecodedFormatValue<"line"> | null;
-  /** `window.nextSessionId` reads `#{next_session_id}`. */
-  declare readonly nextSessionId: DecodedFormatValue<"next_session_id"> | null;
-  /** `window.pid` reads `#{pid}`. */
-  declare readonly pid: DecodedFormatValue<"pid"> | null;
-  /** `window.socketPath` reads `#{socket_path}`. */
-  declare readonly socketPath: DecodedFormatValue<"socket_path"> | null;
-  /** `window.startTime` reads `#{start_time}`. */
-  declare readonly startTime: DecodedFormatValue<"start_time"> | null;
-  /** `window.uid` reads `#{uid}`. */
-  declare readonly uid: DecodedFormatValue<"uid"> | null;
-  /** `window.user` reads `#{user}`. */
-  declare readonly user: DecodedFormatValue<"user"> | null;
-  /** `window.version` reads `#{version}`. */
-  declare readonly version: DecodedFormatValue<"version"> | null;
+  /** `window.serverNextSessionId` reads `#{next_session_id}`. */
+  declare readonly serverNextSessionId: DecodedFormatValue<"next_session_id"> | null;
+  /** `window.serverPid` reads `#{pid}`. */
+  declare readonly serverPid: DecodedFormatValue<"pid"> | null;
+  /** `window.serverSocketPath` reads `#{socket_path}`. */
+  declare readonly serverSocketPath: DecodedFormatValue<"socket_path"> | null;
+  /** `window.serverStartTime` reads `#{start_time}`. */
+  declare readonly serverStartTime: DecodedFormatValue<"start_time"> | null;
+  /** `window.serverUid` reads `#{uid}`. */
+  declare readonly serverUid: DecodedFormatValue<"uid"> | null;
+  /** `window.serverUser` reads `#{user}`. */
+  declare readonly serverUser: DecodedFormatValue<"user"> | null;
+  /** `window.serverVersion` reads `#{version}`. */
+  declare readonly serverVersion: DecodedFormatValue<"version"> | null;
   /** `window.active` reads `#{window_active}`. */
   declare readonly active: DecodedFormatValue<"window_active"> | null;
   /** `window.activeClients` reads `#{window_active_clients}`. */

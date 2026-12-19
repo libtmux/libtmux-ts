@@ -51,6 +51,14 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+### Development
+
+`bun run ratchet`, from `packages/libtmux`, holds counts the library should
+have fewer of to recorded ceilings: root and subpath exports, methods on
+`Server` and `Pane`, `@deprecated` tags, README length and over-long comments.
+The `static` CI job runs it, and a count that falls fails until its ceiling is
+lowered.
+
 ## 0.1.7 (2026-12-14)
 
 Versions: `libtmux` 0.1.7, `@libtmux/mcp` 0.1.7, `@libtmux/workspace` 0.1.7 and

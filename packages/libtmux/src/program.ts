@@ -5,6 +5,12 @@ import {
   waitProgram,
 } from "./_internal/operations/program.js";
 import { streamProgram, streamProgramBytes } from "./_internal/operations/program_stream.js";
+import {
+  checkOptions,
+  rejectedOptions,
+  PROGRAM_STREAM_OPTIONS,
+  PROGRAM_WAIT_OPTIONS,
+} from "./_internal/option_shapes.js";
 import type { Pane } from "./pane.js";
 import type {
   ProgramExit,
@@ -78,6 +84,8 @@ export class Program implements AsyncDisposable {
    * ```
    */
   wait(options?: ProgramWaitOptions): Promise<ProgramExit> {
+    const refused = rejectedOptions("Program.wait", options, PROGRAM_WAIT_OPTIONS);
+    if (refused !== undefined) return refused;
     return waitProgram(stateOf(this), options);
   }
 
@@ -128,6 +136,7 @@ export class Program implements AsyncDisposable {
    * ```
    */
   stream(options?: ProgramStreamOptions): AsyncGenerator<string, void, undefined> {
+    checkOptions("Program.stream", options, PROGRAM_STREAM_OPTIONS);
     return streamProgram(this, options?.signal);
   }
 
@@ -157,6 +166,7 @@ export class Program implements AsyncDisposable {
    * ```
    */
   streamBytes(options?: ProgramStreamOptions): AsyncGenerator<Uint8Array, void, undefined> {
+    checkOptions("Program.streamBytes", options, PROGRAM_STREAM_OPTIONS);
     return streamProgramBytes(this, options?.signal);
   }
 

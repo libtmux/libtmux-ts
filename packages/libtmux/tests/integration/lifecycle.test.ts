@@ -86,9 +86,15 @@ describe("resource ownership", () => {
         },
       },
     });
-    const options = { name: "owned", noStart: true };
+    const options = { name: "owned" };
     await runWithCleanup(
       async () => {
+        // No public bag can ask for the cleanup's no-start flag.
+        const smuggled = { ...options, noStart: true };
+        await expect(libtmux.ownSession(server, smuggled)).rejects.toThrow(
+          new TypeError('ownSession: unknown option "noStart"'),
+        );
+        expect(requests).toEqual([]);
         const acquired = await libtmux.ownSession(server, options).then(
           (owner) => ({ owner }),
           (cause: unknown) => ({ cause }),

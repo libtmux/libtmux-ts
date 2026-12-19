@@ -523,8 +523,8 @@ export interface CaptureOptions extends CommandOptions {
    * screen" whenever there is nothing on it.
    */
   readonly alternateScreen?: boolean;
-  /** Last row to capture. Zero is the top visible row and negative offsets reach into history. */
-  readonly end?: number;
+  /** Last row to capture. Zero is the top visible row, negative offsets reach into history, and `"-"` means the end of the visible pane. */
+  readonly end?: number | "-";
   /**
    * Keep the escape sequences that colour and style the text, tmux's `-e`.
    *
@@ -535,8 +535,8 @@ export interface CaptureOptions extends CommandOptions {
   readonly escapeSequences?: boolean;
   /** Join wrapped lines, matching tmux's `-J`. */
   readonly joinWrapped?: boolean;
-  /** First line to capture; negative reaches into scrollback history. */
-  readonly start?: number;
+  /** First line to capture. Negative offsets reach into scrollback history, and `"-"` means the start of history. */
+  readonly start?: number | "-";
 }
 
 /** Limits for a plain-text read through {@link Pane.captureBounded}. */

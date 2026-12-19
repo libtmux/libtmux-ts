@@ -829,8 +829,15 @@ describe("lifecycle mutations", () => {
         const server = serverFor(fixture);
         const session = await server.newSession({ name: "deadline" });
         const first = session.plan.newWindow({ name: "early" });
-        // @ts-expect-error JavaScript callers can supply a string.
-        const invalid = session.plan.newWindow({ name: "bad", timeoutMs: "3" });
+        expect(() =>
+          // @ts-expect-error JavaScript callers can supply a string.
+          session.plan.newWindow({ name: "bad", timeoutMs: "3" }),
+        ).toThrow(
+          new TypeError(
+            'session.plan.newWindow: option "timeoutMs" must be null or number, not string',
+          ),
+        );
+        const invalid = session.plan.newWindow({ name: "bad", timeoutMs: 0.5 });
 
         await expect(server.batch([first, invalid])).rejects.toThrow(TypeError);
         // @ts-expect-error An untyped caller can also supply a bad batch deadline.

@@ -144,6 +144,9 @@ jobs:
       - name: Check for unused code (knip)
         working-directory: packages/libtmux
         run: bun run lint:unused
+      - name: Check the ratchet ceilings
+        working-directory: packages/libtmux
+        run: bun run ratchet
       - name: Type-check the library (tsc)
         working-directory: packages/libtmux
         run: bun run typecheck

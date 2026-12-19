@@ -296,6 +296,33 @@ describe("format registry", () => {
     expect(mismatches).toEqual([]);
   });
 
+  test("a handle names a server value as the server's, never as its own", () => {
+    const serverTokens = GENERATED_FORMAT_FIELDS.filter(
+      ({ scope, token }) => scope === "universal" && token !== "line",
+    ).map(({ token }) => token);
+    expect(serverTokens).toContain("pid");
+    for (const model of ALIAS_MODELS) {
+      const names = new Map(
+        [...aliasesForModel(GENERATED_FORMAT_FIELDS, model)].map(([alias, { token }]) => [
+          token,
+          alias,
+        ]),
+      );
+      const unprefixed = serverTokens.filter(
+        (token) => !/^server[A-Z]/u.test(names.get(token) ?? ""),
+      );
+      expect(unprefixed).toEqual([]);
+      expect(names.get("line")).toBe("line");
+    }
+    // tmux's bare spellings stay unassigned, so `pane_pid` is never read as `pid`.
+    const pane = aliasesForModel(GENERATED_FORMAT_FIELDS, "pane");
+    expect(pane.get("panePid")?.token).toBe("pane_pid");
+    expect(pane.get("serverPid")?.token).toBe("pid");
+    expect(pane.has("pid")).toBe(false);
+    const client = aliasesForModel(GENERATED_FORMAT_FIELDS, "client");
+    expect(["pid", "uid", "user"].filter((name) => client.has(name))).toEqual([]);
+  });
+
   test("generates only canonical scalar Where fields for eligible models", () => {
     expect(Object.isFrozen(WHERE_FIELDS_V1)).toBe(true);
     expect(Object.isFrozen(WHERE_ALIASES_V1)).toBe(true);

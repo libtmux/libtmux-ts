@@ -13,6 +13,7 @@
     "codec.test.ts",
     "snapshots.test.ts",
     "handles.test.ts",
+    "option_shapes.test.ts",
     "fixture_launch_internal.test.ts",
     "selection.test.ts",
     "where.test.ts",

@@ -723,8 +723,12 @@ describe("pane input and capture", () => {
         return;
       }
 
-      const captureOptions = { start: -100, joinWrapped: true };
-      const rows = await pane.captureRows(captureOptions);
+      // Rows are physical: the bag has no way to ask for joined ones.
+      const joining = { start: -100, joinWrapped: true };
+      await expect(pane.captureRows(joining)).rejects.toThrow(
+        new TypeError('Pane.captureRows: unknown option "joinWrapped"'),
+      );
+      const rows = await pane.captureRows({ start: -100 });
       expect(rows.map(({ text }) => text)).toEqual([
         "4",
         "5",
@@ -871,6 +875,21 @@ describe("sampled pane screens", () => {
       expect((await stream.next()).done).toBe(false);
       await pane.kill();
       await expect(stream.next()).rejects.toThrow(/cannot find pane|can't find pane/u);
+    });
+  }, 40_000);
+
+  test('captures from "-" (start of history) and rejects other strings', async () => {
+    await withServer(async (fixture) => {
+      const server = serverFor(fixture);
+      const pane = (await server.newSession({ name: "dash-cap" })).activePane;
+      if (pane === undefined) throw new Error("a new session has one pane");
+      await pane.sendKeys("seq 1 40 && echo DASH_END");
+      await captureUntil(pane, (lines) => lines.some((line) => line.includes("DASH_END")));
+      const all = await pane.capture({ start: "-" });
+      const both = await pane.capture({ start: "-", end: "-" });
+      expect(all.some((line) => line.includes("DASH_END"))).toBe(true);
+      expect(both.length).toBeGreaterThan(0);
+      await expect(pane.capture({ start: "bogus" as never })).rejects.toThrow(TypeError);
     });
   }, 40_000);
 });

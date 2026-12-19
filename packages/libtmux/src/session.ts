@@ -23,6 +23,19 @@ import { panesOfSession, windowsOfSession } from "./_internal/operations/relatio
 import { renameSession, selectWindowIn } from "./_internal/operations/session_nav.js";
 import { detachClient } from "./_internal/operations/shell.js";
 import {
+  checkOptions,
+  rejectedCommandArgs,
+  rejectedOptions,
+  rejectedStringArg,
+  CMD_OPTIONS,
+  COMMAND_OPTIONS,
+  NEW_WINDOW_OPTIONS,
+  SET_ENVIRONMENT_OPTIONS,
+  SET_HOOK_OPTIONS,
+  SET_OPTION_OPTIONS,
+  SNAPSHOT_OPTIONS,
+} from "./_internal/option_shapes.js";
+import {
   installLiveHandlePrototype,
   liveHandlesEqual,
   liveHandlesShareTmuxId,
@@ -128,6 +141,8 @@ export class Session {
    * ```
    */
   showOptions(options?: CommandOptions): Promise<TmuxOptionMap<"session">> {
+    const refused = rejectedOptions("Session.showOptions", options, COMMAND_OPTIONS);
+    if (refused !== undefined) return refused;
     return showOptions(runtimeForHandle(this), "session", this.id, options);
   }
 
@@ -143,6 +158,8 @@ export class Session {
    * ```
    */
   showResolvedOptions(options?: CommandOptions): Promise<TmuxOptionMap<"session">> {
+    const refused = rejectedOptions("Session.showResolvedOptions", options, COMMAND_OPTIONS);
+    if (refused !== undefined) return refused;
     return showResolvedOptions(runtimeForHandle(this), "session", this.id, options);
   }
 
@@ -158,6 +175,11 @@ export class Session {
     value: string,
     options?: SetOptionOptions,
   ): Promise<void> {
+    const refused =
+      rejectedOptions("Session.setOption", options, SET_OPTION_OPTIONS) ??
+      rejectedStringArg("Session.setOption", "name", name) ??
+      rejectedStringArg("Session.setOption", "value", value);
+    if (refused !== undefined) return refused;
     return setOption(runtimeForHandle(this), "session", this.id, name, value, options);
   }
 
@@ -169,6 +191,8 @@ export class Session {
    * ```
    */
   unsetOption(name: TmuxOptionInput<"session">): Promise<void> {
+    const refused = rejectedStringArg("Session.unsetOption", "name", name);
+    if (refused !== undefined) return refused;
     return unsetOption(runtimeForHandle(this), "session", this.id, name);
   }
 
@@ -206,6 +230,8 @@ export class Session {
     command: string,
     options?: SetHookOptions,
   ): Promise<void> {
+    const refused = rejectedOptions("Session.setHook", options, SET_HOOK_OPTIONS);
+    if (refused !== undefined) return refused;
     return setHook(runtimeForHandle(this), "session", this.id, name, command, options);
   }
 
@@ -254,6 +280,11 @@ export class Session {
    * ```
    */
   setEnvironment(name: string, value: string, options?: SetEnvironmentOptions): Promise<void> {
+    const refused =
+      rejectedOptions("Session.setEnvironment", options, SET_ENVIRONMENT_OPTIONS) ??
+      rejectedStringArg("Session.setEnvironment", "name", name) ??
+      rejectedStringArg("Session.setEnvironment", "value", value);
+    if (refused !== undefined) return refused;
     return setEnvironment(runtimeForHandle(this), "session", this.id, name, value, options);
   }
 
@@ -265,18 +296,23 @@ export class Session {
    * ```
    */
   unsetEnvironment(name: string): Promise<void> {
+    const refused = rejectedStringArg("Session.unsetEnvironment", "name", name);
+    if (refused !== undefined) return refused;
     return unsetEnvironment(runtimeForHandle(this), "session", this.id, name);
   }
 
   /**
-   * Mark a variable in this session's environment for removal from the environment of processes
-   * tmux starts, leaving the entry in place.
+   * Mark a session environment variable for removal from new processes.
+   *
+   * Leaves the entry in place.
    *
    * ```ts
    * await session.removeEnvironment("EDITOR");
    * ```
    */
   removeEnvironment(name: string): Promise<void> {
+    const refused = rejectedStringArg("Session.removeEnvironment", "name", name);
+    if (refused !== undefined) return refused;
     return removeEnvironment(runtimeForHandle(this), "session", this.id, name);
   }
 
@@ -327,6 +363,8 @@ export class Session {
    * ```
    */
   newWindow(options?: NewWindowOptions): Promise<Window> {
+    const refused = rejectedOptions("Session.newWindow", options, NEW_WINDOW_OPTIONS);
+    if (refused !== undefined) return refused;
     return newWindow(this.server, runtimeForHandle(this), this.id, options);
   }
 
@@ -349,6 +387,7 @@ export class Session {
       kill: () => bindPlan(this, planKill("kill-session", this.id)),
       newWindow: (options?: PlanOptions<NewWindowOptions>) => {
         refuseStdin(options, "session.plan.newWindow");
+        checkOptions("session.plan.newWindow", options, NEW_WINDOW_OPTIONS);
         return bindPlan(this, planNewWindow(this.id, options));
       },
     };
@@ -377,6 +416,8 @@ export class Session {
    * ```
    */
   refreshed(options: SnapshotOptions = {}): Promise<Session> {
+    const refused = rejectedOptions("Session.refreshed", options, SNAPSHOT_OPTIONS);
+    if (refused !== undefined) return refused;
     return refreshedHandle(this, runtimeForHandle(this), options.signal);
   }
 
@@ -390,6 +431,8 @@ export class Session {
    * Refuses a name the supported servers would not store identically.
    */
   rename(name: string): Promise<void> {
+    const refused = rejectedStringArg("Session.rename", "name", name);
+    if (refused !== undefined) return refused;
     return renameSession(runtimeForHandle(this), this.id, name);
   }
 
@@ -475,6 +518,11 @@ export class Session {
     args: readonly string[] = [],
     options?: CmdOptions,
   ): Promise<readonly string[]> {
+    const refused =
+      rejectedOptions("Session.cmd", options, CMD_OPTIONS) ??
+      rejectedStringArg("Session.cmd", "command", command) ??
+      rejectedCommandArgs("Session.cmd", args);
+    if (refused !== undefined) return refused;
     return runRawCommand(runtimeForHandle(this), this.id, command, args, options);
   }
 
@@ -519,16 +567,16 @@ export class Session {
   declare readonly format: RowWithIdentities<"session_id">;
   /** `session.activeWindowIndex` reads `#{active_window_index}`. */
   declare readonly activeWindowIndex: DecodedFormatValue<"active_window_index"> | null;
-  /** `session.configFiles` reads `#{config_files}`. */
-  declare readonly configFiles: DecodedFormatValue<"config_files"> | null;
+  /** `session.serverConfigFiles` reads `#{config_files}`. */
+  declare readonly serverConfigFiles: DecodedFormatValue<"config_files"> | null;
   /** `session.lastWindowIndex` reads `#{last_window_index}`. */
   declare readonly lastWindowIndex: DecodedFormatValue<"last_window_index"> | null;
   /** `session.line` reads `#{line}`. */
   declare readonly line: DecodedFormatValue<"line"> | null;
-  /** `session.nextSessionId` reads `#{next_session_id}`. */
-  declare readonly nextSessionId: DecodedFormatValue<"next_session_id"> | null;
-  /** `session.pid` reads `#{pid}`. */
-  declare readonly pid: DecodedFormatValue<"pid"> | null;
+  /** `session.serverNextSessionId` reads `#{next_session_id}`. */
+  declare readonly serverNextSessionId: DecodedFormatValue<"next_session_id"> | null;
+  /** `session.serverPid` reads `#{pid}`. */
+  declare readonly serverPid: DecodedFormatValue<"pid"> | null;
   /** `session.active` reads `#{session_active}`. */
   declare readonly active: DecodedFormatValue<"session_active"> | null;
   /** `session.activity` reads `#{session_activity}`. */
@@ -581,16 +629,16 @@ export class Session {
   declare readonly stack: DecodedFormatValue<"session_stack"> | null;
   /** `session.sessionWindows` reads `#{session_windows}`. */
   declare readonly sessionWindows: DecodedFormatValue<"session_windows"> | null;
-  /** `session.socketPath` reads `#{socket_path}`. */
-  declare readonly socketPath: DecodedFormatValue<"socket_path"> | null;
-  /** `session.startTime` reads `#{start_time}`. */
-  declare readonly startTime: DecodedFormatValue<"start_time"> | null;
-  /** `session.uid` reads `#{uid}`. */
-  declare readonly uid: DecodedFormatValue<"uid"> | null;
-  /** `session.user` reads `#{user}`. */
-  declare readonly user: DecodedFormatValue<"user"> | null;
-  /** `session.version` reads `#{version}`. */
-  declare readonly version: DecodedFormatValue<"version"> | null;
+  /** `session.serverSocketPath` reads `#{socket_path}`. */
+  declare readonly serverSocketPath: DecodedFormatValue<"socket_path"> | null;
+  /** `session.serverStartTime` reads `#{start_time}`. */
+  declare readonly serverStartTime: DecodedFormatValue<"start_time"> | null;
+  /** `session.serverUid` reads `#{uid}`. */
+  declare readonly serverUid: DecodedFormatValue<"uid"> | null;
+  /** `session.serverUser` reads `#{user}`. */
+  declare readonly serverUser: DecodedFormatValue<"user"> | null;
+  /** `session.serverVersion` reads `#{version}`. */
+  declare readonly serverVersion: DecodedFormatValue<"version"> | null;
   // </libtmux-generated-fields>
 }
 

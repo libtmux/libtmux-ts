@@ -250,10 +250,19 @@ $ bun run ci:config
 ```
 
 Then, from `packages/libtmux`, the library's own gates — `lint:unused`,
-`typecheck`, `typecheck:tests`, `typecheck:readme`, `typecheck:symbols`,
+`ratchet`, `typecheck`, `typecheck:tests`, `typecheck:readme`, `typecheck:symbols`,
 `docs:api:check`, `docs:criteria:check`, `generate:check`, and `build`. Everything after the build needs the emitted declarations it produced:
 `typecheck:ambient-free`, `typecheck:tooling`, `test:package`, and
 `test:install`. Then `test:types`, `test:node`, and `test:coverage`.
+
+`ratchet` holds counts the library should have fewer of, such as root exports
+and README lines, to the ceilings in
+[`scripts/ratchet/baseline.json`](../packages/libtmux/scripts/ratchet/baseline.json).
+A change that lowers a count lowers its ceiling in the same diff:
+
+```console
+$ bun run ratchet --write
+```
 
 `typecheck` compiles `src` alone, because the build needs `declaration` and
 `isolatedDeclarations` and the suite cannot satisfy either. `typecheck:tests`

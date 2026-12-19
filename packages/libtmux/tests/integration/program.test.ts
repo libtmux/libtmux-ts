@@ -662,7 +662,7 @@ describe("program runs", () => {
         await rejects(loose.run("echo hi"), new TypeError("argv must be an array of strings"));
         await rejects(
           loose.run(["true"], { startDirectory: 5 }),
-          new TypeError("startDirectory must be a string, not number"),
+          new TypeError('Server.run: option "startDirectory" must be string, not number'),
         );
         expect(await programSessions(server)).toBe(0);
       });
@@ -2130,8 +2130,8 @@ setInterval(() => undefined, 1000);`,
               throw new Error("the restart missed a pane");
             }
             expect(replacement.id).toBe(original.id);
-            expect(replacement.pid).toBeDefined();
-            expect((await replacement.refreshed()).pid).toBe(replacement.pid);
+            expect(replacement.panePid).toBeDefined();
+            expect((await replacement.refreshed()).panePid).toBe(replacement.panePid);
           });
         },
         40_000,
