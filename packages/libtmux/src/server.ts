@@ -190,17 +190,10 @@ interface ServerOptionsBase {
   /**
    * How many tmux invocations this server runs at once. Defaults to 16.
    *
-   * Every invocation is a tmux client process with its own pipes, so a caller
-   * that fans out over a whole server turns its own concurrency into process
-   * and descriptor pressure. tmux runs commands on one thread: `bench-modes.ts`
-   * measures twelve concurrent creations costing the same twenty-five
-   * invocations as twelve sequential ones — twenty-four either way, plus the
-   * query that reads the result back — and arriving out of order, so the
-   * ceiling bounds the cost without bounding the work. Waiting for a slot spends the request's own deadline,
-   * and a request that never gets one fails `not_started`. An invocation that
-   * ends in a wait (`wait-for`, a popup or a prompt) takes no slot: it holds a
-   * client for as long as the wait, and its release may need one. A program's
-   * run is one.
+   * Bounds client-process and descriptor pressure (tmux itself runs commands
+   * on one thread). Waiting for a slot spends the request's deadline and fails
+   * `not_started` if none opens. Waiting calls (`wait-for`, popups, prompts,
+   * and program runs) hold no slot.
    */
   readonly maxInFlight?: number;
   /**
@@ -321,21 +314,10 @@ async function checkServerVersion(runtime: RuntimeContext): Promise<DaemonGuard>
 /**
  * One tmux server, addressed by the socket it listens on.
  *
- * Constructing this starts no process. tmux spawns the daemon on the first
- * command that needs one, and a daemon already listening on that socket is
- * used rather than replaced, so two `Server` values built from the same
- * options address the same tmux.
- *
- * Every command runs only on a daemon of tmux 3.3a or newer, judged by the
- * daemon's own version rather than the client's. A daemon of an earlier
- * release, or an executable that would start one, is refused with
- * {@link VersionTooLowError} before the command has any effect, and a daemon
- * that is replaced after the version check is refused with
- * {@link TmuxServerRestartedError}.
- *
- * Sessions, windows and panes are reached from here and carry the server with
- * them. Handles taken from one daemon do not survive its restart: the
- * replacement numbers panes from `%0` again — see {@link DaemonIdentity}.
+ * Constructing this starts no process; tmux starts on the first command.
+ * Every command checks the daemon is tmux 3.3a or newer
+ * ({@link VersionTooLowError}) and refuses a replaced daemon
+ * ({@link TmuxServerRestartedError}; see {@link DaemonIdentity}).
  *
  * [The server guide](../docs/server.md) groups the members by task.
  *
@@ -553,11 +535,13 @@ export class Server {
   /**
    * Stream tmux's control-mode notifications until the stream is disposed.
    *
-   * A snapshot answers what is true now; this answers what changed. The stream
-   * holds one `tmux -C attach-session` process for its lifetime, so it reports
-   * events without polling and without a command per read.
-   * That process is a tmux-visible attached client until the stream closes; it
-   * affects client listings, attachment state, hooks, and related policy.
+   * Holds one `tmux -C attach-session` client (visible in client listings and
+   * hooks). Name `target` when reading pane output, because output arrives
+   * only for the attached session.
+   *
+   * Requires tmux 3.7 or newer ({@link VersionTooLowError} before attaching;
+   * `< 3.7` crashes or hangs on control attach, and attach itself carries no
+   * version fence). Poll {@link snapshot} on earlier daemons. See `docs/watch.md`.
    *
    * ```ts
    * import { ownWindow } from "libtmux";
@@ -572,24 +556,6 @@ export class Server {
    * if (!opened) throw new Error("No window-add for build");
    * console.log(opened.kind);
    * ```
-   *
-   * Requires a daemon of tmux 3.7 or newer: earlier servers can crash or hang
-   * while a control client attaches. On an earlier daemon iterating the stream
-   * raises {@link VersionTooLowError} and no client attaches; poll
-   * {@link snapshot} there.
-   *
-   * The daemon's version is checked just before the client attaches, and an
-   * attach cannot carry the version fence, so a daemon replaced in that window
-   * is attached to; `-N` keeps the client from starting one.
-   *
-   * tmux sends a control client no pane output until it attaches, so this
-   * attaches to a session; a server with no sessions has nothing to watch.
-   *
-   * Name that session with `target` when reading pane output. Structural
-   * notifications reach the client wherever it attached, but output arrives
-   * only for the attached session, and an untargeted watch lands on whichever
-   * session tmux considers current. With two sessions on the server that is
-   * silence rather than an error.
    */
   watch(options?: WatchOptions): TmuxEventStream {
     checkOptions("Server.watch", options, WATCH_OPTIONS);
@@ -603,12 +569,10 @@ export class Server {
   /**
    * Bind this server to one control-mode connection and return it.
    *
-   * The returned server has the same API and shares one control connection for
-   * events and daemon-lifetime tracking. Commands use ordinary tmux processes:
-   * control mode cannot frame arbitrary command output truthfully when aliases
-   * and waiting commands are allowed.
-   * The connection has the attached-client lifecycle described by
-   * {@link watch} until it closes.
+   * Shares one control connection (with {@link watch}'s client lifecycle) for
+   * events and daemon tracking; commands still use ordinary tmux processes.
+   * Attaching uses `-N` (no server start) and has no version fence; the first
+   * {@link snapshot} follows observer auth and version probes. Requires tmux 3.7+.
    *
    * ```ts
    * import { ownWindow } from "libtmux";
@@ -623,15 +587,6 @@ export class Server {
    * if (!opened) throw new Error("No window-add for build");
    * console.log((await live.snapshot()).windows.count());
    * ```
-   *
-   * Requires a daemon of tmux 3.7 or newer, and rejects with
-   * {@link VersionTooLowError} on an earlier one before any client attaches.
-   *
-   * The version check and the attach are two steps, as for {@link watch}.
-   *
-   * Each {@link snapshot} attempt reads the daemon identity and all four
-   * listings in one tmux invocation. The first connected snapshot also
-   * follows the observer authentication and version probes.
    */
   async connect(options?: ConnectOptions): Promise<ConnectedServer> {
     if (typeof options === "object" && options !== null && !Array.isArray(options)) {
@@ -1665,26 +1620,11 @@ export class Server {
   /**
    * Start a program in a pane of its own and return it running.
    *
-   * No shell parses `argv`: `["echo", "$HOME"]` prints `$HOME`, and `cd` or
-   * a pipe needs `["sh", "-c", …]`. The program gets a real terminal, so a
-   * full-screen program can be driven by keys; {@link SpawnOptions} says what
-   * that means for pagers and prompts.
-   *
-   * The {@link Program} owns its pane, in a detached session of its own
-   * unless `from` places it beside another pane: `await using` or
-   * {@link Program.kill} ends the program and removes it, and tmux does once
-   * this process stops renewing its lease, unless `orphanAfterMs` is `null`.
-   * Like a child process, a running program keeps this process alive until it
-   * ends.
-   *
-   * Keys go to the terminal at once. A program that reads lines, like `cat`,
-   * reads them when it gets there; a full-screen one, like vim, can drop keys
-   * that arrive before it has set up its terminal, so wait for its first
-   * screen with {@link Pane.waitForText} before typing.
-   *
-   * Requires tmux 3.8 or newer, and raises {@link VersionTooLowError}
-   * below it. Earlier releases have no exit event to wait on, and through
-   * 3.7c a dead pane never closes the pipe `stream` reads.
+   * Runs `argv` directly (no shell) in a real terminal; wait with
+   * {@link Pane.waitForText} before typing into full-screen apps. Keeps this
+   * process alive until exit, {@link Program.kill}, `await using`, or lease
+   * expiry (unless `orphanAfterMs: null`). Requires tmux 3.8+ (`wait-for -E`;
+   * dead panes never close `stream` pipes through 3.7c).
    *
    * @throws TypeError, before tmux sees anything, for an `argv` that is not a
    * non-empty array of strings, a `startDirectory` that is not a string, or a
@@ -1717,22 +1657,11 @@ export class Server {
   /**
    * Run a program to completion in a pane of its own and return what it printed.
    *
-   * The output is the terminal's, scrollback included, with nothing typed
-   * before it. The pane is removed before this returns, whatever happened,
-   * unless `keep` leaves it for a person to read. Without `from` its session
-   * goes too, and a server with no other session then exits, unless its
-   * `exit-empty` option is off; the next run starts it again.
-   * `input` gives the program a stdin; otherwise it has only the terminal.
-   * A program that never ran, because `argv[0]` was not found or is not
-   * executable, or `startDirectory` could not be entered, rejects with
-   * {@link ProgramStartError}, whose `exitCode` is a shell's 127 or 126.
-   * A program still running at `timeoutMs` is ended, SIGTERM and then
-   * SIGKILL, and the result has `timedOut` set, since the run owns the
-   * program; one aborted through `signal` is ended and the call rejects.
-   * Should this process die first, tmux itself ends the program and removes
-   * its pane within `orphanAfterMs`, a minute by default.
-   *
-   * Requires tmux 3.8 or newer, like {@link Server.spawn}.
+   * Returns terminal output (scrollback included) and removes the pane (and
+   * its session when `from` is omitted, obeying `exit-empty`) unless `keep` is
+   * set. Lease defaults to 1 minute (`orphanAfterMs`). Startup failures reject
+   * with {@link ProgramStartError} (`127`/`126`); `timeoutMs` sets `timedOut`
+   * after SIGTERM/SIGKILL; `signal` stops and rejects. Requires tmux 3.8+.
    *
    * @throws TypeError, before tmux sees anything, for an `argv` that is not a
    * non-empty array of strings, a `startDirectory` that is not a string, or a
@@ -1858,9 +1787,10 @@ export class Server {
   /**
    * Run planned mutations in order, resolving each to what it made.
    *
-   * The batched form of calling them one at a time: the same options go in and
-   * the same handles come out as a {@link BatchResults} tuple. A batch runs
-   * the mutations in order and resolves them from one final snapshot.
+   * Returns a {@link BatchResults} tuple from one final snapshot (skipped for
+   * snapshot-free batches such as kills). Not atomic: stops at first failure,
+   * and timed-out/cancelled commands may still run. Plans keep their origin;
+   * `timeoutMs: null` does not lift the batch deadline. See `docs/contracts.md`.
    *
    * ```ts
    * const [editor, logs] = await server.batch([
@@ -1868,39 +1798,6 @@ export class Server {
    *   session.plan.newWindow({ name: "logs" }),
    * ]);
    * ```
-   *
-   * Not atomic, for the same reason {@link Server.pipeline} is not: tmux runs
-   * them in order and stops at the first failure, leaving everything before it
-   * applied.
-   *
-   * A plan belongs to the tmux server its handle came from and to the daemon
-   * that handle was read from. A `Server` for another tmux server refuses it
-   * with `TypeError`. Validation refuses a known restart with
-   * {@link TmuxServerRestartedError}. Another `Server` over the same socket and
-   * daemon runs the plan. Each command is guarded inside tmux, so a restart
-   * mid-batch stops the commands meant for the previous daemon.
-   * A copy of a plan, by spread or `.map`, is checked like the original. A plan
-   * written by hand has no origin and runs here.
-   *
-   * A plan's own `signal` and `timeoutMs` bound its own command and combine
-   * with `options`: either signal abandons the command, and the shorter
-   * deadline applies. A plan's `timeoutMs: null` means no deadline of its own,
-   * not "lift the batch's": it does not relax a deadline `options` names, and
-   * relaxes only the server's default when `options` names none. Every
-   * deadline is validated before the first command runs. A signal that has
-   * already fired stops the batch before its command is sent.
-   *
-   * Validation throws its own error before any planned command runs. A later
-   * failure gives {@link TmuxBatchError} with `phase` of `"command"`, `"snapshot"`
-   * or `"resolve"` and the original failure in `cause`. `applied` counts
-   * successful command replies. A timeout or cancellation can leave the
-   * failing command's effects in tmux.
-   *
-   * A snapshot or resolver failure carries the full count. A snapshot from a
-   * replacement daemon gives a {@link TmuxServerRestartedError} cause with
-   * `delivery: "replied"`. A signal already aborted at the first command gives
-   * `phase: "command"` and `applied: 0`. Only plans that read the snapshot need
-   * it, so a batch of kills resolves even when it removed the last session.
    *
    * @throws TypeError for invalid arguments, plan origins, or deadlines.
    * @throws TmuxServerRestartedError for a known restart before dispatch.
@@ -1944,16 +1841,10 @@ export class Server {
   /**
    * Whether `other` is a handle addressing the same tmux server.
    *
-   * Compared by the socket the connection resolves to rather than by object
-   * identity, so a server constructed twice against one socket is equal to
-   * itself. A socket *name* is not that socket: tmux resolves `-L work` under
-   * `TMUX_TMPDIR`, so the same name with two different tmpdirs addresses two
-   * different daemons, and this reports them as different. Absolute paths are
-   * compared with `.`, `..` and doubled or trailing slashes removed; a symbolic
-   * link, a relative path, and a name against the path it resolves to are
-   * different addresses here. Accepts `unknown`
-   * because the interesting comparisons are against values a caller has not
-   * narrowed yet.
+   * Compares resolved socket addresses rather than object identity (socket
+   * names include `TMUX_TMPDIR`). Absolute paths normalize `.`, `..`, and
+   * duplicate or trailing slashes; symlinks, relative paths, and name-vs-path
+   * compare unequal. Accepts `unknown`.
    *
    * ```ts
    * server.equals(new Server({ socketPath: server.socketPath ?? "" }));

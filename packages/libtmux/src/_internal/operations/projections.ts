@@ -87,9 +87,7 @@ async function buildSelection<Model extends ProjectedModel>(
 ): Promise<Selection<ModelForKind<Model>>> {
   const projection = projectionForModel(graph, model);
   const members = await materializeProjectionMembers(server, projection, graph);
-  // The projection's members are exactly this model's records, so every
-  // materialized handle is that model; the union materialize returns cannot
-  // express that narrowing on its own.
+  // Safe cast: this projection holds only records matching `model`.
   return createProjectedSelection(model, members as readonly ModelForKind<Model>[], projection);
 }
 

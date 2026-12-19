@@ -253,9 +253,7 @@ async function withMaterializedStdin(
 export function observerBoundTransport(options: ObserverTransportOptions): CommandTransport {
   const staging = options.staging ?? nodeInputStaging;
 
-  // The daemon was read, hook-free, just before this client attached, and every
-  // spawned command is fenced to it, so a command that reaches another daemon
-  // is refused there rather than authenticated here.
+  // Daemon identity was read hook-free before attach; spawned commands are fenced to it.
   const binding = (budget: RequestBudget): AuthenticatedObserver => {
     budget.throwIfStopped();
     const observer = options.observer.observerBinding();

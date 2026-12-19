@@ -27,7 +27,7 @@ arrives as arithmetic rather than as text to parse, and a flag arrives as
 `false` rather than as the string `"0"` — which is truthy, and is the bug this
 decoding exists to prevent.
 
-[The library README](../../packages/libtmux/README.md#find-sessions-windows-and-panes)
+[The library README](../../packages/libtmux/docs/queries.md#find-sessions-windows-and-panes)
 quotes this file's criteria recipe.
 
 ## Observe pane output

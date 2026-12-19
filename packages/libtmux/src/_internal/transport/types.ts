@@ -10,9 +10,7 @@ import type { TmuxTransportError as TmuxTransportErrorType } from "../../errors.
 import { timerDuration } from "../timing.js";
 import { validateInvocation } from "./invocation.js";
 
-// One transport error type, and it is the public one: a caller deciding
-// whether a timed-out mutation is safe to retry needs `delivery`, and an
-// internal-only class would mean re-deriving it at the package boundary.
+// Reuse the public transport error so callers keep `delivery` for retry decisions.
 export { TmuxTransportError } from "../../errors.js";
 
 export type CommandRequest = TmuxInvocationRequest;

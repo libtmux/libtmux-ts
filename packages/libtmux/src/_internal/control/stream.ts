@@ -293,9 +293,7 @@ class BufferedEventStream implements PublicEventStream {
       for await (const event of this) {
         if (matches(event)) return event;
       }
-      // Undefined is an answer about the wait: the deadline passed, or somebody
-      // stopped waiting. The connection going away is not an answer about the
-      // wait at all, and reported as one it sends a reader to their workload.
+      // Return undefined only for timeout/close, never for connection failure.
       if (this.#ended === "finished") {
         throw new LibTmuxError("the tmux event stream ended before a match");
       }

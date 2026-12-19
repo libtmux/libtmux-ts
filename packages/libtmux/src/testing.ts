@@ -1,35 +1,13 @@
 /**
  * Running a consumer's tests without a tmux server.
  *
- * Everything this package does above the engine — snapshots, queries,
- * handles, batches — is decided by what tmux answered, so a consumer testing
- * their own code either starts a real server or writes an engine by hand.
- * Starting one is slow, needs the binary, and makes a unit test depend on a
- * daemon; writing one by hand means reproducing the guarded format protocol,
- * which is the part most likely to be got wrong.
+ * `record` runs against a real server and saves JSON invocations and failures
+ * in order; `replay` needs no tmux binary and still honours pre-cancelled
+ * signals. Recordings include the initial version probe (not the per-list
+ * version fence), so recordings made before version probing must be re-recorded.
  *
- * So: record once against a real server, replay for free. A recording is
- * plain JSON, so it belongs in a fixture file and a reviewer can read it.
- *
- * `record` is the only thing here that needs tmux. `replay` needs nothing,
- * which is the point. It still refuses an already-cancelled command, because
- * a caller testing their own cancellation deserves an answer rather than a
- * recording that never looked.
- *
- * The first command a `Server` sends is a read of the daemon's version, so a
- * recording holds that read ahead of the commands it checked, and one made
- * before that read existed has to be recorded again. The version fence that
- * heads each command list is not recorded.
- *
- * A recording holds what a run did, which includes what it failed to do: an
- * invocation that raised is written down and raises again at its own
- * position. That is what keeps the queue aligned — an omitted failure would
- * hand the next call someone else's answer.
- *
- * What a recording cannot cover: `Server.watch` and `Server.connect` refuse on
- * any server built with an engine, because both hold a local `tmux -C attach`
- * process open. A recording covers the command path — snapshots, mutations,
- * `cmd` — and never the event stream.
+ * Recordings cover snapshots, mutations, and `cmd` only — `Server.watch` and
+ * `Server.connect` refuse on engines.
  */
 
 import { isVersionFence } from "./_internal/transport/invocation.js";
@@ -245,10 +223,7 @@ export function recordInvocations(inner: TmuxEngine = new NodeSpawnTransport()):
         try {
           result = await inner.execute(request);
         } catch (failure) {
-          // Every call leaves exactly one entry, whatever it threw and
-          // whatever threw it — the engine underneath is the caller's and
-          // raises what it likes. The original is rethrown rather than a
-          // reconstruction, so the live run sees the wrapper as transparent.
+          // Record exactly one entry per call and rethrow the original error unchanged.
           invocations.push({ ...call, error: recordedErrorOf(failure) });
           throw failure;
         }
@@ -287,21 +262,10 @@ export function replayInvocations(recording: TmuxRecording): TmuxEngine {
   }
 
   return {
-    // Deliberately no `endpoint`. `Server.equals` compares two servers by the
-    // address their engines reach, and a fixed string here would make every
-    // replay of every recording report the same daemon — two servers playing
-    // back different fixtures would compare equal. An engine that declares
-    // none is never reported equal to another, which is the answer that cannot
-    // be wrong when the reach is a file rather than a socket.
-    // `async` is the contract, not a convenience: `TmuxEngine.execute`
-    // promises a promise, and a caller who wrote only `.catch()` must not take
-    // a synchronous exception past it. Every refusal below is a rejection.
+    // Omit `endpoint` so distinct replay engines never compare equal via `Server.equals`.
+    // Keep `async` so every refusal rejects instead of throwing past `.catch()`.
     async execute(request) {
-      // A replayed command answers from a file, which makes it easy to forget
-      // it is still a command: a caller's own cancellation test would pass
-      // against a recording that never checked, which is the same shape of
-      // false pass as ignoring stdin. Refuse exactly as the spawning engine
-      // refuses before it starts a process.
+      // Refuse pre-cancelled signals like the spawning engine so cancellation tests stay honest.
       if (request.signal?.aborted === true) {
         throw new TmuxTransportError("command cancelled before spawn", {
           delivery: "not_started",
@@ -321,9 +285,7 @@ export function replayInvocations(recording: TmuxRecording): TmuxEngine {
       }
       const from = guardsIn(next.commands);
       const to = guardsIn(unfenced(request.commands));
-      // A run that failed here fails here again. The caller's own signal does
-      // not decide it: a recording is a run rather than a database, so a
-      // cancellation recorded at this position replays at this position.
+      // Replay recorded failures at their original position regardless of caller signal.
       if ("error" in next) throw failureOf(next.error, from, to);
       const result: TmuxCommandResult = {
         cmd: [request.executable, ...flattenInvocation(request)],

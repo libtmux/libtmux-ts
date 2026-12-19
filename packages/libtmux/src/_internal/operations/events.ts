@@ -152,9 +152,7 @@ export async function armNativeEvent(
     "external-wait",
   )
     .then(({ stdout, stderr }) => {
-      // The daemon can stop before the unlock sends its error. Require
-      // the parser's receipt after a successful unlock. Like the version
-      // probe, it prints on stderr without firing a command-error hook.
+      // Require the parser receipt after unlock so a stopped daemon is noticed without error hooks.
       if (receipt !== undefined && !received(stderr)) throw endedBeforeMatch(name);
       return stdout;
     })

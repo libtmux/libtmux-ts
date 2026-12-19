@@ -90,7 +90,7 @@ promise persistence, serialization, automatic refresh or application readiness.
 ## Querying
 
 Use `one({ id })` to find a handle again and `{ session: { is: { id } } }` to
-scope a query to a session. Use [operators and relations](../README.md#operators-strings-andornot-regular-expressions-and-relations)
+scope a query to a session. Use [operators and relations](queries.md#operators-strings-andornot-regular-expressions-and-relations)
 to search by the fields you know.
 
 To save a query or accept one from a caller, use `encodeWhereDocument` and
@@ -138,7 +138,7 @@ between the read and the write. Any ordinary `resize` unzooms first, so a size
 and a zoom cannot both hold.
 
 A window's placement is measured from the session's selected window, since the
-command addresses the session. [`shellCommand`](../README.md#shellcommand-run-something-other-than-the-shell)
+command addresses the session. [`shellCommand`](mutations.md#shellcommand-run-something-other-than-the-shell)
 replaces the default shell. When the command exits, the pane closes unless
 `remain-on-exit` keeps it open.
 
@@ -150,7 +150,7 @@ once. Moving a window leaves the handle pointing at a placement
 that no longer exists, so read the moved window back from a fresh snapshot
 instead of reusing the handle that moved it.
 
-[Popups, menus and choosers](../README.md#panedisplaypopup-and-the-choosers-need-a-client)
+[Popups, menus and choosers](mutations.md#panedisplaypopup-and-the-choosers-need-a-client)
 need an attached client. A popup or menu resolves when the user dismisses it.
 A chooser resolves when it opens. Bind a tmux command to act on the selection.
 
@@ -232,7 +232,7 @@ batch.
 For a command this package does not model, or one whose output you want raw,
 [`pipeline`](https://libtmux.org/en/ts/latest/reference/server-server-pipeline/) takes arguments and returns a result per command, in order — so a
 creating command's `-P -F` lands where you asked for it and a silent command
-retains its [place in the results](../README.md#serverpipeline-raw-arguments-one-result-each).
+retains its [place in the results](mutations.md#serverpipeline-raw-arguments-one-result-each).
 
 `pipeline` stops at the first failure and leaves earlier changes applied.
 A tmux refusal can give a `TmuxCommandError` for the failed command. Take a
@@ -292,6 +292,10 @@ and its `server_destroy_pane`
 [closes the pipe](https://github.com/tmux/tmux/blob/3.8/server-fn.c#L375-L380)
 whatever `remain-on-exit` says. tmux 3.7
 [applies a changed `history-limit` to existing panes](https://github.com/tmux/tmux/blob/3.8/CHANGES#L491-L492).
+
+A measured `remain-on-exit` fallback on tmux 3.4 (polling `pane_dead`, then
+capturing from `"-"`) lost trailing output in 98 of 120 concurrent
+`seq 1 1500; exit 5` runs (4 at a time), so the 3.8 refusal stays.
 
 What each outcome looks like to a caller:
 
@@ -859,7 +863,7 @@ stream leaves the borrowed server alive, and client exit loses its history.
 That bound is this side's. tmux keeps its own, and its remedy for a client that
 lets a pane's output back up is to kill it — five minutes behind and the whole
 connection goes with `too far behind`. `pauseAfterSeconds` asks tmux to pause
-that pane. See [pacing a busy pane](../README.md#pauseafterseconds-pace-a-busy-pane).
+that pane. See [pacing a busy pane](observations.md#pauseafterseconds-pace-a-busy-pane).
 
 tmux then reports `pause` for the pane it stopped, the connection asks it back
 at once, and `continue` follows. The pair records what was missed; there is
@@ -904,7 +908,7 @@ that observer. It never replays a mutation.
 The API is the same `Server`. Connecting adds the observer and daemon binding;
 commands, including [`loadBuffer`](https://libtmux.org/en/ts/latest/reference/server-server-loadbuffer/), still use the server's engine.
 
-[`waitFor`](../README.md#waitfor-wait-for-something-to-happen) subscribes before
+[`waitFor`](observations.md#waitfor-wait-for-something-to-happen) subscribes before
 it reads, so it can observe a change that arrives during the read.
 
 To wait for a single event, use `find`. It returns the first match or
@@ -1032,7 +1036,7 @@ and `signal` cancels the wait as it cancels the command.
 
 An engine can put tmux behind SSH, a container, or a daemon. It receives the
 complete invocation, including environment, stdin, cancellation, and deadline.
-The [engine example](../README.md#tmuxengine-put-tmux-behind-ssh-a-container-or-a-daemon)
+The [engine example](mutations.md#tmuxengine-put-tmux-behind-ssh-a-container-or-a-daemon)
 runs locally. A remote runner has the same obligations.
 
 The seam is one structured invocation in and bytes plus status out. One at the
@@ -1066,7 +1070,7 @@ constant is clearer than a string literal.
 [`removeEnvironment`](https://libtmux.org/en/ts/latest/reference/server-server-removeenvironment/)
 marks a variable for removal from new processes, so a stale `SSH_AUTH_SOCK`
 stays out of a new pane. [`unsetEnvironment`](https://libtmux.org/en/ts/latest/reference/server-server-unsetenvironment/)
-deletes the entry. See the [environment states](../README.md#environments).
+deletes the entry. See the [environment states](options.md#environments).
 
 tmux's `update-environment` can add removal marks to a session.
 [`SetEnvironmentOptions`](https://libtmux.org/en/ts/latest/reference/types-setenvironmentoptions/) covers tmux's `-F` and `-h` as `expandFormat`

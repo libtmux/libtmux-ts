@@ -45,10 +45,8 @@ function fishFrame(command: string, id: string, suppressHistory: boolean): strin
   if (normalized.includes("\0")) throw new TypeError("command must not contain NUL bytes");
   const encoded = octalBytes(normalized);
   const encodedMarker = octalBytes(id);
-  // Interactive fish aborts any trailing line statements when SIGINT arrives, so
-  // a non-interactive outer fish with `--on-signal INT` keeps the wrapper alive
-  // without switching `pane_current_command` away from `fish`.
-  // Inner `${scope}_*` locals clear `$argv` before `eval` runs user commands.
+  // Non-interactive fish with `--on-signal INT` survives SIGINT while keeping `fish` as current command;
+  // inner `${scope}_*` locals clear `$argv` before `eval`.
   const innerRunner = fishQuote(
     `set -l ${scope}_s $argv[1]; set -l ${scope}_c $argv[2]; set argv; eval $${scope}_s; set -e ${scope}_s; eval $${scope}_c`,
   );
@@ -239,9 +237,7 @@ export function withoutForeignFraming(
   const lines = body.split("\n");
   const foreign = (value: string): boolean => value !== id;
 
-  // A foreign run whose start and end are both here brackets that run's own
-  // output, which belongs to its caller. An unterminated one is left alone:
-  // dropping to the end of the body would take this caller's output with it.
+  // Strip complete foreign start/end frames only; keep unterminated output.
   const drop = new Set<number>();
   for (const [index, line] of lines.entries()) {
     const start = MARKER.exec(line);

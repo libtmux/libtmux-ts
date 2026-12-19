@@ -71,9 +71,7 @@ async function renew(target: LeaseTarget, lease: Lease): Promise<void> {
       { daemon },
     );
   } catch (error) {
-    // A pane removed from outside, or gone with a server that restarted, has nothing left to
-    // lease. Anything else is retried, and should every retry fail, the lease runs out and tmux
-    // ends the program, as for a dead caller.
+    // Stop renewing once the pane or daemon is gone; retry transient failures until expiry.
     const gone =
       error instanceof TmuxServerRestartedError ||
       (error instanceof TmuxCommandError &&

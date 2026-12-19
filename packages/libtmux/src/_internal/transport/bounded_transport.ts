@@ -209,20 +209,14 @@ export class BoundedTransport implements CommandTransport {
     try {
       const watching: unknown = observe({
         commands: request.commands,
-        // A `TmuxTransportError` knows how far it got. Anything else threw
-        // without saying, and a command that did not finish must not read as
-        // one that did — `replied` is for an answer, either way.
+        // Only `TmuxTransportError` carries exact `delivery`; unknown throws never read as `replied`.
         delivery: outcome.error === undefined ? "replied" : deliveryOf(outcome.error),
         durationMs: performance.now() - startedAt,
         ...(outcome.error === undefined ? {} : { error: outcome.error }),
         ...(outcome.exitCode === undefined ? {} : { exitCode: outcome.exitCode }),
         queuedMs,
       });
-      // A `void` return is bivariant, so an `async` observer type-checks here
-      // and reports its failure as a rejected promise rather than a throw.
-      // Left alone that is an unhandled rejection, which on the default Node
-      // policy takes the host process down — the command failing on account of
-      // the code watching it, by a longer route than the `catch` below covers.
+      // Swallow rejections from async observers (`void` is bivariant) so they cannot crash Node.
       if (typeof (watching as PromiseLike<void> | undefined)?.then === "function") {
         (watching as PromiseLike<void>).then(undefined, () => undefined);
       }
@@ -233,10 +227,7 @@ export class BoundedTransport implements CommandTransport {
 
   execute(request: CommandRequest, scheduling?: CommandScheduling): Promise<RawCommandResult> {
     if (scheduling === "external-wait" || waitsOnSomethingElse(request)) return this.#run(request);
-    // Dispatched without suspending when a slot is free, so an uncontended
-    // command reaches tmux exactly as it did before there was a ceiling: an
-    // await here would put the caller's own synchronous work between the
-    // request and the engine, and spend a deadline on it.
+    // Dispatch synchronously when a slot is free so uncontended calls incur no extra await tick.
     if (this.#active < this.#limit) {
       this.#active += 1;
       return this.#dispatchWaited(request, 0);
@@ -257,19 +248,13 @@ export class BoundedTransport implements CommandTransport {
   }
 
   async #waitThenDispatch(request: CommandRequest): Promise<RawCommandResult> {
-    // A request refused while queued, or refused by `afterWaiting` for a
-    // deadline that passed during the wait, never reaches `#run` — and so
-    // never reached the observer, though `TmuxInvocationReport` models exactly
-    // that case with `delivery: "not_started"` and the wait in `queuedMs`.
+    // Notify the observer for queued refusals too (`delivery: "not_started"` with `queuedMs`).
     const waitedFrom = performance.now();
     let queuedAt = 0;
     try {
       queuedAt = await this.#acquire(request);
     } catch (error) {
-      // `durationMs` is time spent on the invocation, and this one never
-      // became an invocation — the whole elapsed time was the wait, which
-      // `queuedMs` already carries. Reporting it as both would make a
-      // consumer summing the two count the wait twice.
+      // Leave `durationMs` zero here because queued wait time belongs solely in `queuedMs`.
       const refusedAt = performance.now();
       this.#report(request, refusedAt, refusedAt - waitedFrom, { error });
       throw error;
@@ -312,19 +297,14 @@ export class BoundedTransport implements CommandTransport {
    * of the deadline is left by then.
    */
   #acquire(request: CommandRequest): Promise<number> {
-    // Monotonic: a system clock that moves while a request is queued would
-    // otherwise turn a twenty millisecond wait into a second of credit or a
-    // premature expiry. `observer_transport` measures its budgets the same way.
+    // Use monotonic `performance.now()` (matching `observer_transport`) so clock jumps do not skew waits.
     const queuedAt = performance.now();
     return new Promise<number>((resolve, reject) => {
       let settled = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
 
-      // Hoisted so `leave` can name the listener it removes and `abort` can
-      // call `leave`; neither can be a const declared before the other.
-      // `dequeued` says the caller already removed this waiter. Searching for
-      // it anyway scans the whole queue and finds nothing, which turns
-      // draining a large burst into quadratic work.
+      // Hoist `leave` so `abort` and listener cleanup reference each other;
+      // `dequeued` skips linear scans when draining large bursts.
       function leave(
         queue: Waiter[],
         waiter: Waiter,
@@ -345,11 +325,7 @@ export class BoundedTransport implements CommandTransport {
       function refuse(kind: "cancelled" | "timeout", message: string): void {
         reject(
           new TmuxTransportError(message, {
-            // A command abandoned while queued was abandoned for the caller's
-            // own reason as much as one abandoned mid-flight; the spawning
-            // engine carries it and so does this. Queueing is the documented
-            // behaviour under `maxInFlight`, not an edge — losing the reason
-            // here would make the contract hold only when nothing contends.
+            // Preserve the caller's abort reason while queued under `maxInFlight`, matching mid-flight aborts.
             ...(kind === "cancelled" && request.signal?.reason !== undefined
               ? { cause: request.signal.reason }
               : {}),
@@ -367,16 +343,8 @@ export class BoundedTransport implements CommandTransport {
         grant: () => {
           // Reached only from `#handOn`, which has already shifted this off.
           if (!leave(queue, waiter, request.signal, true)) return false;
-          // The timer that would have refused this is an ordinary task, so a
-          // busy loop can leave it pending past its own deadline. Deciding
-          // here as well means one answer either way, and a mutation whose
-          // caller has already given up never reaches tmux.
-          //
-          // Both sides read `performance.now()`. Built from `Date.now()` this
-          // compared an epoch against a process-relative monotonic clock, so
-          // it was false for every realistic process lifetime and the check
-          // never fired; `afterWaiting` caught the same case one async hop
-          // later, which is why nothing looked wrong.
+          // Re-check deadline with monotonic `performance.now()` in case a busy loop delayed the timer;
+          // `Date.now()` would compare epoch time against a process-relative clock.
           if (deadline !== undefined && performance.now() >= deadline) {
             refuse("timeout", "timed out waiting for a tmux invocation slot");
             return false;

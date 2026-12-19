@@ -823,9 +823,10 @@ export interface RunShellOptions extends CommandOptions {
 }
 
 /**
- * Where a program runs: a detached session of its own, a background window of
- * the `from` pane's session, or a split beside the `from` pane, where a person
- * sees it run.
+ * Where a program runs.
+ *
+ * Uses a detached session, a background window in `from`'s session, or a split
+ * beside `from`.
  */
 export type ProgramPlacement = "session" | "split" | "window";
 
@@ -841,9 +842,10 @@ export type ProgramPlacement = "session" | "split" | "window";
  */
 export interface SpawnOptions {
   /**
-   * The pane to run beside: the program starts in its current directory, in
-   * its session, with that session's tmux environment. Variables the pane's
-   * shell exported are not inherited; only typing into that shell reaches them.
+   * The pane to run beside.
+   *
+   * Starts in its current directory, session, and tmux environment; variables
+   * exported only inside its shell are not inherited.
    */
   readonly from?: Pane;
   /**
@@ -868,13 +870,11 @@ export interface SpawnOptions {
    */
   readonly input?: string | Uint8Array;
   /**
-   * Have tmux end the program, and remove its pane unless `keep` is set, this
-   * many milliseconds after this process stops renewing a lease on it: after
-   * it exits or dies without {@link Program.kill}. A live process renews the
-   * lease every third of this period. At least 1000; 60000 by default. `null`
-   * takes no lease, for a program meant to outlive this process. Renewals run
-   * on the event loop, so a stall longer than this, such as a debugger paused
-   * at a breakpoint, ends the program too; raise it, or pass `null`, there.
+   * Lease timeout in milliseconds before tmux ends the program.
+   *
+   * Renewed every third of this period; minimum 1000, default 60000, or `null`
+   * to outlive this process. Removes the pane unless `keep` is set. An event
+   * loop stall longer than this ends the program too.
    */
   readonly orphanAfterMs?: number | null;
   /**
@@ -908,11 +908,11 @@ export interface SpawnOptions {
    */
   readonly stream?: boolean;
   /**
-   * Stops setup: an abort before the program has started removes its pane and
-   * rejects with {@link TmuxTransportError} of kind `cancelled`, whose
-   * `delivery` is `not_started` if nothing was made and `indeterminate` if the
-   * program may have begun. Once {@link Server.spawn} has returned, the
-   * program is the caller's to end.
+   * Stops program setup before it starts.
+   *
+   * Removes the pane and rejects with {@link TmuxTransportError} (`cancelled`,
+   * `delivery: "not_started"` or `"indeterminate"`). Once {@link Server.spawn}
+   * returns, the caller owns stopping the program.
    */
   readonly signal?: AbortLike;
   /**
@@ -928,10 +928,9 @@ export interface SpawnOptions {
 /** How long {@link Server.run} lets a program run, and how to stop it early. */
 export interface RunOptions extends Omit<SpawnOptions, "maxStreamBytes" | "stream"> {
   /**
-   * Send the program's stderr to a private file rather than the terminal, and
-   * return it as `stderr`, so `output` holds stdout alone. stderr is then no
-   * terminal, which some programs notice. Like `input`, it needs the tmux
-   * server on this machine.
+   * Capture stderr into a separate private file and return it as `stderr`.
+   *
+   * Keeps `output` stdout-only; requires the tmux server on this machine.
    */
   readonly separateStderr?: boolean;
   /**
@@ -940,10 +939,12 @@ export interface RunOptions extends Omit<SpawnOptions, "maxStreamBytes" | "strea
    */
   readonly timeoutMs?: number;
   /**
-   * Stop the program when this fires; the call rejects with
-   * {@link TmuxTransportError} of kind `cancelled`, the signal's reason as its
-   * `cause`. Its `delivery` is `written` once the program had started, which
-   * may have done part of its work, and as for {@link SpawnOptions.signal} before.
+   * Stop the program when this fires.
+   *
+   * Rejects with {@link TmuxTransportError} (`cancelled`), carrying the
+   * signal's reason as `cause` (`delivery: "written"` once started;
+   * `"not_started"` or `"indeterminate"` before start; see
+   * {@link SpawnOptions.signal}).
    */
   readonly signal?: AbortLike;
 }
@@ -965,9 +966,9 @@ export interface ProgramWaitOptions {
 /** Options for {@link Pane.waitForCommand}. */
 export interface CommandWaitOptions extends ProgramWaitOptions {
   /**
-   * A command line to type into the shell, with Enter, once the wait is
-   * listening, so even a command that ends at once is seen. Without it, the
-   * wait is for the next command to finish, whoever typed it.
+   * Command line to type into the shell with Enter once armed.
+   *
+   * Without it, waits for the next command to finish, whoever typed it.
    */
   readonly send?: string;
 }
@@ -1004,9 +1005,10 @@ export interface ProgramOutput {
 /** What {@link Server.run} reports once the program has ended or been stopped. */
 export interface ProgramResult extends ProgramExit {
   /**
-   * What the program printed, as its terminal shows it, scrollback included:
-   * NUL and other control bytes are dropped and wrapped lines joined. For the
-   * copied terminal bytes, use {@link Program.streamBytes}.
+   * Terminal output including scrollback, with wrapped lines joined.
+   *
+   * Control bytes such as NUL are dropped; use {@link Program.streamBytes} for
+   * raw copied bytes.
    */
   readonly output: string;
   /** The program's stderr as UTF-8 text, including a leading U+FEFF, when `separateStderr` was set. */
@@ -1018,9 +1020,10 @@ export interface ProgramResult extends ProgramExit {
   /** Whether `output` lacks its start, which scrolled past `historyLimit`. */
   readonly lostStart: boolean;
   /**
-   * Whether `output` may lack its end: tmux removed the pane before reading it,
-   * or a SIGKILL to the process group left the end unproven. A run that timed
-   * out is read before it ends, so this is false and `timedOut` says why.
+   * Whether `output` may be missing trailing bytes.
+   *
+   * True when the pane disappeared before readback or SIGKILL left completion
+   * unproven; false on timeout (where `timedOut` is true).
    */
   readonly lostEnd: boolean;
 }
@@ -1643,19 +1646,10 @@ export interface TmuxPasteBufferEvent {
 /**
  * tmux paused or resumed output for a pane that fell behind.
  *
- * This connection answers every `pause` it observes with its own
- * `refresh-client -A <pane>:continue` (see {@link WatchOptions.pauseAfterSeconds}),
- * whether tmux paused the pane on its own or a caller paused it directly with
- * `server.cmd("refresh-client", ["-A", "<pane>:pause"])` on this same
- * connection's client. A pause held that way is resumed within one round
- * trip; it does not stay paused for the caller to inspect.
- *
- * `pause`/`continue` and `off`/`on` (`refresh-client -A <pane>:off` / `:on`)
- * are independent pairs tmux tracks separately. Resuming with the wrong verb
- * - `off` then `continue`, or `pause` then `on` - returns success but leaves
- * the pane's output undelivered; `off` stops tmux from reading that pane's
- * pty at all, which also freezes it for every other client, not only this
- * connection's.
+ * This connection auto-resumes every `pause` with `refresh-client -A
+ * <pane>:continue` (see {@link WatchOptions.pauseAfterSeconds}).
+ * `pause`/`continue` and `off`/`on` are independent tmux pairs: mixing verbs
+ * leaves output undelivered, and `off` freezes pty reads for every client.
  */
 export interface TmuxPaneFlowEvent {
   readonly kind: "continue" | "pause";

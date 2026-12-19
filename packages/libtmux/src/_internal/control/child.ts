@@ -97,9 +97,7 @@ export class ControlChildLifecycle {
     child.off("error", listeners.error);
     child.off("close", listeners.close);
 
-    // A retired child may still report its terminal pipe error. Node throws an
-    // `error` event with no listener, but this error must not revive the old
-    // generation either.
+    // Consume late pipe errors on retired children without reviving the old generation.
     const ignoreError = (): void => undefined;
     child.on("error", ignoreError);
     child.stdin.on("error", ignoreError);

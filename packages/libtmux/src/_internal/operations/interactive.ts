@@ -52,9 +52,7 @@ export async function displayMenu(
     "-T",
     title,
     ...target(paneId),
-    // `--` guards every flattened item: each carries a name, a key, and a
-    // command, any of which could otherwise be read as one of display-menu's
-    // own flags.
+    // `--` keeps item names, keys, and commands from parsing as display-menu flags.
     "--",
     ...items.flatMap((item) => (item === "separator" ? [""] : [item.name, item.key, item.command])),
   ]);

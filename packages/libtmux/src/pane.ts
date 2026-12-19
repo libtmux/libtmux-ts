@@ -633,19 +633,12 @@ export class Pane {
   /**
    * Resolve with how this pane's program ended, whoever started it.
    *
-   * At once for a pane already dead under `remain-on-exit`; otherwise when
-   * tmux reports the exit, with the status a closing pane takes with it.
-   * A signal that ended the pane's process shows as `signalCode` with `exitCode`
-   * null.
-   * Giving up leaves the program running: a timeout throws
-   * {@link WaitTimeoutError} and an abort throws {@link TmuxTransportError} of
-   * kind `cancelled`; with neither it waits as long as the program runs. A
-   * pane killed from outside, which fires no event, raises
-   * {@link ObjectNotFoundError} within about two seconds of the kill. A read every
-   * second notices the pane gone, and the wait gives the event a closing pane
-   * fires up to a second to arrive.
-   *
-   * Requires tmux 3.8 or newer.
+   * Returns immediately for a dead pane under `remain-on-exit`; otherwise
+   * waits for exit (`signalCode` with `exitCode: null` on signal death).
+   * Timeout throws {@link WaitTimeoutError}, abort throws
+   * {@link TmuxTransportError} (`cancelled`), and an external kill throws
+   * {@link ObjectNotFoundError} within about two seconds. Leaving the wait
+   * leaves the program running. Requires tmux 3.8 or newer.
    *
    * ```ts
    * const build = await window.split({ shellCommand: "sleep 1; exit 3" });
@@ -663,17 +656,10 @@ export class Pane {
    * Run one framed command in this pane's existing interactive shell.
    *
    * Supports POSIX shells (`sh`, `bash`, `dash`, `zsh`, `ksh`, `mksh`, `ash`)
-   * and `fish`. The command inherits the shell's directory, variables and
-   * functions. It runs isolated from the interactive shell, so changes leave the
-   * pane's shell where it was. An exit status requires the command's own frame.
-   * A shell's OSC 133 completion is additional evidence while the observation
-   * is open.
-   *
-   * Read `outcome` and `outputComplete` before using the bounded output.
-   * Another writer can change shell state or print between the markers.
-   * `foreignOutputSuspected` reports foreign framing when visible. A timeout
-   * or cancellation stops waiting. The shell can still execute input that
-   * tmux already accepted. Check `delivery` before sending another command.
+   * and `fish`. Inherits cwd, variables, and functions without mutating shell
+   * state. Exit status requires the command's own frame (OSC 133 is extra
+   * evidence); another writer can mutate state or interleave output. Check
+   * `outcome`, `outputComplete`, `foreignOutputSuspected`, and `delivery`.
    *
    * @throws TypeError for an invalid command or deadline.
    * @throws LibTmuxError for an unsupported shell or synchronized pane.
@@ -696,17 +682,10 @@ export class Pane {
    * Resolve with the exit status of the next command this pane's shell
    * finishes.
    *
-   * Needs a shell that marks each command's end with OSC 133 (`ESC ] 133 ; D ;
-   * status`) from its prompt; tmux turns the mark into a
-   * `pane-command-finished` event. `send` types a command line once the wait
-   * is listening, so a command that ends at once is not missed. A shell's
-   * first prompt marks an end too, before any command ran, so a wait armed
-   * while the shell starts can resolve with 0. A shell without the marks never
-   * resolves this: give it a `timeoutMs`, whose {@link WaitTimeoutError} names
-   * the marks as the likely cause. A pane whose program has exited
-   * rejects with {@link LibTmuxError}. The mark carries a status alone; what
-   * the command printed is on the pane, for {@link Pane.capture}.
-   *
+   * Needs OSC 133 (`ESC ] 133 ; D ; status`) prompt marks; `send` types a
+   * command once armed. An initial prompt can report `0` before any command
+   * runs. Without marks, set `timeoutMs` or it waits indefinitely. A dead pane
+   * rejects with {@link LibTmuxError}; read output with {@link Pane.capture}.
    * Requires tmux 3.8 or newer.
    *
    * ```ts
@@ -724,20 +703,13 @@ export class Pane {
   }
 
   /**
-   * Resolve with the first line of this pane's screen that `pattern` matches:
-   * a substring, or a regular expression tested against each line. A line the
-   * pane's width wrapped is one line here, matched and returned whole, so the
-   * result can be wider than the pane.
+   * Resolve with the first line of this pane's screen matching `pattern`.
    *
-   * The screen is read at once. From tmux 3.8, output wakes another read at
-   * most every 50 ms, with a read once a second on a quiet pane. Earlier
-   * supported releases poll every 100 ms. Use it to wait for a prompt or a
-   * full-screen program's first screen before typing into it. The deadline
-   * covers setup and each read. A timeout throws
-   * {@link WaitTimeoutError} and an abort throws {@link TmuxTransportError}
-   * of kind `cancelled`. A pane whose program has exited without the text
-   * rejects with {@link LibTmuxError}, and a pane that is gone, or goes during
-   * the wait, with {@link ObjectNotFoundError}.
+   * Accepts a substring or `RegExp`; wrapped rows match as one line. Reads
+   * immediately, then wakes on output (at most every 50 ms on tmux 3.8+, or
+   * polls every 100 ms earlier). Rejects with {@link WaitTimeoutError} on
+   * timeout, {@link TmuxTransportError} (`cancelled`) on abort,
+   * {@link LibTmuxError} on exit, or {@link ObjectNotFoundError} if gone.
    *
    * ```ts
    * const worker = await server.newSession({

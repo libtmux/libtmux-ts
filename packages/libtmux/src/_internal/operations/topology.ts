@@ -370,18 +370,13 @@ export async function resizePane(
     [
       "resize-pane",
       ...target(paneId),
-      // The relative form is a direction and a cell count; the absolute one is
-      // a size. tmux accepts both in one call, and applies each to its own
-      // axis.
+      // tmux accepts relative direction+count and absolute `-x`/`-y` in one call.
       ...(options.direction === undefined
         ? []
         : [RESIZE_ADJUSTMENT_DIRECTION_FLAG_MAP[options.direction]]),
       ...(options.width === undefined ? [] : ["-x", String(options.width)]),
       ...(options.height === undefined ? [] : ["-y", String(options.height)]),
-      // The cell count is a positional argument, so it follows every flag.
-      // tmux stops reading flags at the first word that is not one and then
-      // counts what is left, so a count written next to its direction turns
-      // `-x` and its value into two more arguments than the command accepts.
+      // Put the positional cell count after all flags so tmux does not stop flag parsing early.
       ...(options.direction === undefined ? [] : [String(options.amount ?? 1)]),
     ],
     options,

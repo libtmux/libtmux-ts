@@ -118,9 +118,7 @@ function canonicalizeWhereDocumentForWire(
     return at(state, "version", () => invalidQuery(state, "expected 1"));
   }
   const model = at(state, "model", () => parseModel(envelope.get("model"), state));
-  // A stored document is written in wire names; criteria are written in the
-  // idiomatic ones. Translate before compiling so a document round-trips
-  // without the criteria surface having to accept tmux spellings.
+  // Translate stored wire names to criteria names before compiling so documents round-trip cleanly.
   const where = at(state, "where", () =>
     canonicalizeWhere(model, criteriaFromWire(model, envelope.get("where"), state), state),
   );

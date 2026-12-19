@@ -147,12 +147,7 @@ export async function breakPane(
   windowName: string | undefined,
   sessionId: string | null,
 ): Promise<void> {
-  // tmux 3.7 accepts `-n` and ignores it: the window arrives under an
-  // automatic name while the command still reports success, so a caller's name
-  // is lost with nothing to notice. 3.7a honours it again, which is why this
-  // asks for that release exactly rather than for a floor. Asking tmux to
-  // print the window it made is what gives the rename something to target,
-  // whether or not the break named a source pane.
+  // tmux 3.7 ignores `-n` on break-pane (fixed in 3.7a); print the id so rename targets it reliably.
   const renames =
     windowName === undefined
       ? false
@@ -160,10 +155,7 @@ export async function breakPane(
           "break-pane-misnames-windows",
           (await runtime.capabilities.bind()).tmuxVersion,
         );
-  // tmux takes the destination session from `-t`, and resolves an absent one to
-  // whichever session is current — so a break with no target lands in the
-  // attached session rather than the pane's own. An empty index after the colon
-  // is the next free one there.
+  // Always pass destination session with empty index (`<session>:`) so break lands in the pane's session.
   const printed = await runCommand(runtime, [
     "break-pane",
     "-d",
@@ -228,9 +220,7 @@ export async function setCopyMode(
   try {
     await runCommand(runtime, ["send-keys", ...target, "-X", "cancel"]);
   } catch (error) {
-    // tmux rejects `cancel` on a pane that is not in a mode, but "make sure
-    // this pane is not in a mode" is the caller's intent, and failing an
-    // already-satisfied condition would push a pre-check into every call site.
+    // Treat `cancel` on a pane not in a mode as already satisfied.
     if (!(error instanceof TmuxCommandError) || !error.stderrIncludes("not in a mode")) throw error;
   }
 }
