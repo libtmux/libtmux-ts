@@ -67,6 +67,40 @@ import {
   swapPanes,
 } from "./_internal/operations/topology.js";
 import {
+  checkOptions,
+  rejectedArgKinds,
+  rejectedCaptureBounds,
+  rejectedCommandArgs,
+  rejectedOptions,
+  rejectedOptionalStringArg,
+  rejectedStringArg,
+  BOUNDED_CAPTURE_OPTIONS,
+  CAPTURE_CELLS_OPTIONS,
+  CAPTURE_OPTIONS,
+  CAPTURE_ROWS_OPTIONS,
+  CHOOSE_TREE_OPTIONS,
+  CMD_OPTIONS,
+  COMMAND_OPTIONS,
+  COMMAND_WAIT_OPTIONS,
+  JOIN_OPTIONS,
+  LOCATE_TEXT_OPTIONS,
+  PANE_CAPTURE_WAIT_OPTIONS,
+  PANE_STABILITY_OPTIONS,
+  PANE_TEXT_GROUP_OPTIONS,
+  PASTE_BUFFER_OPTIONS,
+  PIPE_OPTIONS,
+  POPUP_OPTIONS,
+  PROGRAM_WAIT_OPTIONS,
+  RESIZE_OPTIONS,
+  RESPAWN_OPTIONS,
+  SEND_KEYS_OPTIONS,
+  SET_HOOK_OPTIONS,
+  SET_OPTION_OPTIONS,
+  SHELL_COMMAND_OPTIONS,
+  SPLIT_OPTIONS,
+  WATCH_PANE_SCREEN_OPTIONS,
+} from "./_internal/option_shapes.js";
+import {
   installLiveHandlePrototype,
   liveHandlesEqual,
   liveHandlesShareTmuxId,
@@ -208,6 +242,8 @@ export class Pane {
    * ```
    */
   setHook(name: HookBindingName<"pane">, command: string, options?: SetHookOptions): Promise<void> {
+    const refused = rejectedOptions("Pane.setHook", options, SET_HOOK_OPTIONS);
+    if (refused !== undefined) return refused;
     return setHook(runtimeForHandle(this), "pane", this.id, name, command, options);
   }
 
@@ -235,6 +271,8 @@ export class Pane {
    * ```
    */
   showOptions(options?: CommandOptions): Promise<TmuxOptionMap<"pane">> {
+    const refused = rejectedOptions("Pane.showOptions", options, COMMAND_OPTIONS);
+    if (refused !== undefined) return refused;
     return showOptions(runtimeForHandle(this), "pane", this.id, options);
   }
 
@@ -250,6 +288,8 @@ export class Pane {
    * ```
    */
   showResolvedOptions(options?: CommandOptions): Promise<TmuxOptionMap<"pane">> {
+    const refused = rejectedOptions("Pane.showResolvedOptions", options, COMMAND_OPTIONS);
+    if (refused !== undefined) return refused;
     return showResolvedOptions(runtimeForHandle(this), "pane", this.id, options);
   }
 
@@ -265,6 +305,11 @@ export class Pane {
     value: string,
     options?: SetOptionOptions,
   ): Promise<void> {
+    const refused =
+      rejectedOptions("Pane.setOption", options, SET_OPTION_OPTIONS) ??
+      rejectedStringArg("Pane.setOption", "name", name) ??
+      rejectedStringArg("Pane.setOption", "value", value);
+    if (refused !== undefined) return refused;
     return setOption(runtimeForHandle(this), "pane", this.id, name, value, options);
   }
 
@@ -276,6 +321,8 @@ export class Pane {
    * ```
    */
   unsetOption(name: TmuxOptionInput<"pane">): Promise<void> {
+    const refused = rejectedStringArg("Pane.unsetOption", "name", name);
+    if (refused !== undefined) return refused;
     return unsetOption(runtimeForHandle(this), "pane", this.id, name);
   }
 
@@ -291,6 +338,8 @@ export class Pane {
    * @throws TypeError when `options` combines `direction` with `vertical`.
    */
   split(options?: SplitOptions): Promise<Pane> {
+    const refused = rejectedOptions("Pane.split", options, SPLIT_OPTIONS);
+    if (refused !== undefined) return refused;
     return splitWindow(this.server, runtimeForHandle(this), this, options);
   }
 
@@ -333,6 +382,7 @@ export class Pane {
       killIfWindowUnshared: () => bindPlan(this, planKillPaneIfUnshared(this.id)),
       split: (options?: PlanOptions<SplitOptions>) => {
         refuseStdin(options, "pane.plan.split");
+        checkOptions("pane.plan.split", options, SPLIT_OPTIONS);
         return bindPlan(this, planSplitWindow(this, options));
       },
     };
@@ -347,6 +397,10 @@ export class Pane {
    * ```
    */
   sendKeys(keys: string, options?: SendKeysOptions): Promise<void> {
+    const refused =
+      rejectedOptions("Pane.sendKeys", options, SEND_KEYS_OPTIONS) ??
+      rejectedStringArg("Pane.sendKeys", "keys", keys);
+    if (refused !== undefined) return refused;
     return sendKeys(runtimeForHandle(this), this.id, keys, options);
   }
 
@@ -372,6 +426,10 @@ export class Pane {
    * ```
    */
   capture(options?: CaptureOptions): Promise<readonly string[]> {
+    const refused =
+      rejectedOptions("Pane.capture", options, CAPTURE_OPTIONS) ??
+      rejectedCaptureBounds("Pane.capture", options);
+    if (refused !== undefined) return refused;
     return capturePane(runtimeForHandle(this), this.id, options);
   }
 
@@ -391,6 +449,8 @@ export class Pane {
    * @throws RangeError for invalid row or byte limits or native row offsets.
    */
   captureBounded(options: BoundedCaptureOptions): Promise<BoundedGridCapture> {
+    const refused = rejectedOptions("Pane.captureBounded", options, BOUNDED_CAPTURE_OPTIONS);
+    if (refused !== undefined) return refused;
     return captureGridBounded(
       runtimeForHandle(this),
       this,
@@ -421,6 +481,8 @@ export class Pane {
    * ```
    */
   waitForStable(options: PaneStabilityOptions): Promise<PaneStability> {
+    const refused = rejectedOptions("Pane.waitForStable", options, PANE_STABILITY_OPTIONS);
+    if (refused !== undefined) return refused;
     return waitForPaneStability(this, options);
   }
 
@@ -440,6 +502,11 @@ export class Pane {
    * @throws RangeError when the literal or captured text exceeds maxTextCodeUnits.
    */
   locateText(literal: string, options?: LocateTextOptions): Promise<TextLocatorResult> {
+    const refused =
+      rejectedOptions("Pane.locateText", options, LOCATE_TEXT_OPTIONS) ??
+      rejectedCaptureBounds("Pane.locateText", options) ??
+      rejectedStringArg("Pane.locateText", "literal", literal);
+    if (refused !== undefined) return refused;
     return locatePaneText(this, literal, options);
   }
 
@@ -468,6 +535,13 @@ export class Pane {
     predicate: PaneCapturePredicate,
     options?: PaneCaptureWaitOptions,
   ): Promise<PaneCaptureObservation> {
+    const refused =
+      rejectedOptions("Pane.waitForCapture", options, PANE_CAPTURE_WAIT_OPTIONS) ??
+      (options?.capture === undefined
+        ? undefined
+        : (rejectedOptions("Pane.waitForCapture.capture", options.capture, CAPTURE_OPTIONS) ??
+          rejectedCaptureBounds("Pane.waitForCapture.capture", options.capture)));
+    if (refused !== undefined) return refused;
     return waitForPaneCapture(runtimeForHandle(this), this.id, predicate, {
       ...options,
       daemon: originGraphForHandle(this).capture.daemon,
@@ -497,6 +571,7 @@ export class Pane {
    * ```
    */
   watchScreen(options?: WatchPaneScreenOptions): PaneScreenStream {
+    checkOptions("Pane.watchScreen", options, WATCH_PANE_SCREEN_OPTIONS);
     const runtime = runtimeForHandle(this);
     const daemon = originGraphForHandle(this).capture.daemon;
     if (daemon === undefined)
@@ -527,6 +602,10 @@ export class Pane {
    * ```
    */
   captureRows(options?: CaptureRowsOptions): Promise<readonly CapturedRow[]> {
+    const refused =
+      rejectedOptions("Pane.captureRows", options, CAPTURE_ROWS_OPTIONS) ??
+      rejectedCaptureBounds("Pane.captureRows", options);
+    if (refused !== undefined) return refused;
     return capturePaneRows(runtimeForHandle(this), this.id, options);
   }
 
@@ -551,6 +630,8 @@ export class Pane {
    * ```
    */
   captureCells(options?: CaptureCellsOptions): Promise<PaneCellCapture> {
+    const refused = rejectedOptions("Pane.captureCells", options, CAPTURE_CELLS_OPTIONS);
+    if (refused !== undefined) return refused;
     return capturePaneCells(this, options);
   }
 
@@ -578,6 +659,8 @@ export class Pane {
    * ```
    */
   waitForExit(options?: ProgramWaitOptions): Promise<ProgramExit> {
+    const refused = rejectedOptions("Pane.waitForExit", options, PROGRAM_WAIT_OPTIONS);
+    if (refused !== undefined) return refused;
     return waitForPaneExit(runtimeForHandle(this), this.id, options);
   }
 
@@ -609,6 +692,8 @@ export class Pane {
    * ```
    */
   runCommand(command: string, options?: ShellCommandOptions): Promise<ShellCommandResult> {
+    const refused = rejectedOptions("Pane.runCommand", options, SHELL_COMMAND_OPTIONS);
+    if (refused !== undefined) return refused;
     return runPaneShell(this, command, options);
   }
 
@@ -638,6 +723,8 @@ export class Pane {
    * ```
    */
   waitForCommand(options?: CommandWaitOptions): Promise<number> {
+    const refused = rejectedOptions("Pane.waitForCommand", options, COMMAND_WAIT_OPTIONS);
+    if (refused !== undefined) return refused;
     return waitForPaneCommand(runtimeForHandle(this), this.id, options);
   }
 
@@ -672,6 +759,8 @@ export class Pane {
    * ```
    */
   waitForText(pattern: string | RegExp, options?: ProgramWaitOptions): Promise<string> {
+    const refused = rejectedOptions("Pane.waitForText", options, PROGRAM_WAIT_OPTIONS);
+    if (refused !== undefined) return refused;
     return waitForPaneText(runtimeForHandle(this), this.id, pattern, {
       ...options,
       daemon: originGraphForHandle(this).capture.daemon,
@@ -700,6 +789,8 @@ export class Pane {
    * ```
    */
   resize(options: ResizeOptions): Promise<void> {
+    const refused = rejectedOptions("Pane.resize", options, RESIZE_OPTIONS);
+    if (refused !== undefined) return refused;
     return resizePane(runtimeForHandle(this), this.id, options);
   }
 
@@ -716,6 +807,8 @@ export class Pane {
    * ```
    */
   zoom(options?: CommandOptions): Promise<void> {
+    const refused = rejectedOptions("Pane.zoom", options, COMMAND_OPTIONS);
+    if (refused !== undefined) return refused;
     return zoomPane(runtimeForHandle(this), this.id, options);
   }
 
@@ -730,6 +823,8 @@ export class Pane {
    * ```
    */
   unzoom(options?: CommandOptions): Promise<void> {
+    const refused = rejectedOptions("Pane.unzoom", options, COMMAND_OPTIONS);
+    if (refused !== undefined) return refused;
     return unzoomTarget(runtimeForHandle(this), this.id, options);
   }
 
@@ -755,6 +850,8 @@ export class Pane {
    * ```
    */
   select(options?: CommandOptions): Promise<void> {
+    const refused = rejectedOptions("Pane.select", options, COMMAND_OPTIONS);
+    if (refused !== undefined) return refused;
     return selectTarget(runtimeForHandle(this), "select-pane", this.id, options);
   }
 
@@ -770,6 +867,8 @@ export class Pane {
    * ```
    */
   setTitle(title: string): Promise<void> {
+    const refused = rejectedStringArg("Pane.setTitle", "title", title);
+    if (refused !== undefined) return refused;
     return setPaneTitle(runtimeForHandle(this), this.id, title);
   }
 
@@ -793,6 +892,10 @@ export class Pane {
    * ```
    */
   pasteBuffer(name: string, options: PasteBufferOptions = {}): Promise<void> {
+    const refused =
+      rejectedOptions("Pane.pasteBuffer", options, PASTE_BUFFER_OPTIONS) ??
+      rejectedStringArg("Pane.pasteBuffer", "name", name);
+    if (refused !== undefined) return refused;
     return pasteBuffer(runtimeForHandle(this), this.id, name, options);
   }
 
@@ -828,6 +931,10 @@ export class Pane {
    * ```
    */
   respawn(command?: string, options?: RespawnOptions): Promise<void> {
+    const refused =
+      rejectedOptions("Pane.respawn", options, RESPAWN_OPTIONS) ??
+      rejectedOptionalStringArg("Pane.respawn", "command", command);
+    if (refused !== undefined) return refused;
     return respawnPane(runtimeForHandle(this), this.id, command, options);
   }
 
@@ -844,6 +951,10 @@ export class Pane {
    * ```
    */
   pipeTo(command?: string, options?: { readonly toggle?: boolean }): Promise<void> {
+    const refused =
+      rejectedOptions("Pane.pipeTo", options, PIPE_OPTIONS) ??
+      rejectedOptionalStringArg("Pane.pipeTo", "command", command);
+    if (refused !== undefined) return refused;
     return pipePane(runtimeForHandle(this), this.id, command, options);
   }
 
@@ -876,6 +987,10 @@ export class Pane {
    * ```
    */
   joinTo(target: Pane | Window | string, options?: JoinOptions): Promise<void> {
+    const refused =
+      rejectedOptions("Pane.joinTo", options, JOIN_OPTIONS) ??
+      rejectedArgKinds("Pane.joinTo", "target", target, ["string", "object"]);
+    if (refused !== undefined) return refused;
     return joinPane(runtimeForHandle(this), this.id, targetOf(this, target, "joinTo"), options);
   }
 
@@ -909,6 +1024,8 @@ export class Pane {
    * ```
    */
   displayPopup(command?: string, options?: PopupOptions): Promise<void> {
+    const refused = rejectedOptions("Pane.displayPopup", options, POPUP_OPTIONS);
+    if (refused !== undefined) return refused;
     return displayPopup(runtimeForHandle(this), this.id, command, options);
   }
 
@@ -940,6 +1057,8 @@ export class Pane {
    * ```
    */
   chooseTree(options?: ChooseTreeOptions): Promise<void> {
+    const refused = rejectedOptions("Pane.chooseTree", options, CHOOSE_TREE_OPTIONS);
+    if (refused !== undefined) return refused;
     return chooseTree(runtimeForHandle(this), this.id, options);
   }
 
@@ -1026,6 +1145,11 @@ export class Pane {
     args: readonly string[] = [],
     options?: CmdOptions,
   ): Promise<readonly string[]> {
+    const refused =
+      rejectedOptions("Pane.cmd", options, CMD_OPTIONS) ??
+      rejectedStringArg("Pane.cmd", "command", command) ??
+      rejectedCommandArgs("Pane.cmd", args);
+    if (refused !== undefined) return refused;
     return runRawCommand(runtimeForHandle(this), this.id, command, args, options);
   }
 
@@ -1075,8 +1199,8 @@ export class Pane {
   declare readonly alternateSavedY: DecodedFormatValue<"alternate_saved_y"> | null;
   /** `pane.bracketPasteFlag` reads `#{bracket_paste_flag}`. */
   declare readonly bracketPasteFlag: DecodedFormatValue<"bracket_paste_flag"> | null;
-  /** `pane.configFiles` reads `#{config_files}`. */
-  declare readonly configFiles: DecodedFormatValue<"config_files"> | null;
+  /** `pane.serverConfigFiles` reads `#{config_files}`. */
+  declare readonly serverConfigFiles: DecodedFormatValue<"config_files"> | null;
   /** `pane.cursorBlinking` reads `#{cursor_blinking}`. */
   declare readonly cursorBlinking: DecodedFormatValue<"cursor_blinking"> | null;
   /** `pane.cursorCharacter` reads `#{cursor_character}`. */
@@ -1125,8 +1249,8 @@ export class Pane {
   declare readonly mouseSgrFlag: DecodedFormatValue<"mouse_sgr_flag"> | null;
   /** `pane.mouseStandardFlag` reads `#{mouse_standard_flag}`. */
   declare readonly mouseStandardFlag: DecodedFormatValue<"mouse_standard_flag"> | null;
-  /** `pane.nextSessionId` reads `#{next_session_id}`. */
-  declare readonly nextSessionId: DecodedFormatValue<"next_session_id"> | null;
+  /** `pane.serverNextSessionId` reads `#{next_session_id}`. */
+  declare readonly serverNextSessionId: DecodedFormatValue<"next_session_id"> | null;
   /** `pane.originFlag` reads `#{origin_flag}`. */
   declare readonly originFlag: DecodedFormatValue<"origin_flag"> | null;
   /** `pane.active` reads `#{pane_active}`. */
@@ -1233,24 +1357,24 @@ export class Pane {
   declare readonly z: DecodedFormatValue<"pane_z"> | null;
   /** `pane.zoomedFlag` reads `#{pane_zoomed_flag}`. */
   declare readonly zoomedFlag: DecodedFormatValue<"pane_zoomed_flag"> | null;
-  /** `pane.pid` reads `#{pid}`. */
-  declare readonly pid: DecodedFormatValue<"pid"> | null;
+  /** `pane.serverPid` reads `#{pid}`. */
+  declare readonly serverPid: DecodedFormatValue<"pid"> | null;
   /** `pane.scrollRegionLower` reads `#{scroll_region_lower}`. */
   declare readonly scrollRegionLower: DecodedFormatValue<"scroll_region_lower"> | null;
   /** `pane.scrollRegionUpper` reads `#{scroll_region_upper}`. */
   declare readonly scrollRegionUpper: DecodedFormatValue<"scroll_region_upper"> | null;
-  /** `pane.socketPath` reads `#{socket_path}`. */
-  declare readonly socketPath: DecodedFormatValue<"socket_path"> | null;
-  /** `pane.startTime` reads `#{start_time}`. */
-  declare readonly startTime: DecodedFormatValue<"start_time"> | null;
+  /** `pane.serverSocketPath` reads `#{socket_path}`. */
+  declare readonly serverSocketPath: DecodedFormatValue<"socket_path"> | null;
+  /** `pane.serverStartTime` reads `#{start_time}`. */
+  declare readonly serverStartTime: DecodedFormatValue<"start_time"> | null;
   /** `pane.synchronizedOutputFlag` reads `#{synchronized_output_flag}`. */
   declare readonly synchronizedOutputFlag: DecodedFormatValue<"synchronized_output_flag"> | null;
-  /** `pane.uid` reads `#{uid}`. */
-  declare readonly uid: DecodedFormatValue<"uid"> | null;
-  /** `pane.user` reads `#{user}`. */
-  declare readonly user: DecodedFormatValue<"user"> | null;
-  /** `pane.version` reads `#{version}`. */
-  declare readonly version: DecodedFormatValue<"version"> | null;
+  /** `pane.serverUid` reads `#{uid}`. */
+  declare readonly serverUid: DecodedFormatValue<"uid"> | null;
+  /** `pane.serverUser` reads `#{user}`. */
+  declare readonly serverUser: DecodedFormatValue<"user"> | null;
+  /** `pane.serverVersion` reads `#{version}`. */
+  declare readonly serverVersion: DecodedFormatValue<"version"> | null;
   /** `pane.wrapFlag` reads `#{wrap_flag}`. */
   declare readonly wrapFlag: DecodedFormatValue<"wrap_flag"> | null;
   // </libtmux-generated-fields>
@@ -1279,6 +1403,8 @@ export function waitForAnyPaneText(
   pattern: string | RegExp,
   options: PaneTextGroupOptions = {},
 ): Promise<AnyPaneTextResult> {
+  const refused = rejectedOptions("waitForAnyPaneText", options, PANE_TEXT_GROUP_OPTIONS);
+  if (refused !== undefined) return refused;
   return waitForPaneTextGroup(panes, pattern, options, true).then(({ match, outcome, outcomes }) =>
     match === undefined ? { outcome, outcomes } : { match, outcome: "matched", outcomes },
   );
@@ -1306,5 +1432,7 @@ export function waitForAllPaneText(
   pattern: string | RegExp,
   options: PaneTextGroupOptions = {},
 ): Promise<AllPaneTextResult> {
+  const refused = rejectedOptions("waitForAllPaneText", options, PANE_TEXT_GROUP_OPTIONS);
+  if (refused !== undefined) return refused;
   return waitForPaneTextGroup(panes, pattern, options, false);
 }

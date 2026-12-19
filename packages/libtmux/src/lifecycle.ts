@@ -3,6 +3,17 @@ import { isColdEndpoint, runCommands, stdoutAfterFailure } from "./_internal/ope
 import { showPaneUserOption } from "./_internal/operations/options.js";
 import { planNewSession, planNewWindow, planSplitWindow } from "./_internal/operations/plans.js";
 import { refreshedHandle } from "./_internal/operations/refreshed.js";
+import {
+  checkOptions,
+  checkStringArg,
+  rejectedOptions,
+  COMMAND_OPTIONS,
+  NEW_SESSION_OPTIONS,
+  NEW_WINDOW_OPTIONS,
+  SPLIT_OPTIONS,
+  UNNAMED_SESSION_OPTIONS,
+  UNNAMED_WINDOW_OPTIONS,
+} from "./_internal/option_shapes.js";
 import { runtimePrototype } from "./_internal/runtime/constructors.js";
 import {
   createRuntimeContext,
@@ -427,6 +438,7 @@ export async function ownSession(
   server: Server,
   options: NewSessionOptions = {},
 ): Promise<Owned<Session>> {
+  checkOptions("ownSession", options, NEW_SESSION_OPTIONS);
   return createOwned(server, runtimeForServer(server), "session", planNewSession(options), options);
 }
 
@@ -444,6 +456,7 @@ export async function ownWindow(
   session: Session,
   options: NewWindowOptions = {},
 ): Promise<Owned<Window>> {
+  checkOptions("ownWindow", options, NEW_WINDOW_OPTIONS);
   return createOwned(
     session.server,
     runtimeForHandle(session),
@@ -467,6 +480,7 @@ export async function ownPane(
   parent: Pane | Window,
   options: SplitOptions = {},
 ): Promise<Owned<Pane>> {
+  checkOptions("ownPane", options, SPLIT_OPTIONS);
   return createOwned(
     parent.server,
     runtimeForHandle(parent),
@@ -528,6 +542,8 @@ export function adoptSession(
   id: string,
   options: CommandOptions = {},
 ): Promise<Owned<Session>> {
+  const refused = rejectedOptions("adoptSession", options, COMMAND_OPTIONS);
+  if (refused !== undefined) return refused;
   return adopt(
     server,
     "session",
@@ -553,6 +569,8 @@ export function adoptWindow(
   id: string,
   options: CommandOptions = {},
 ): Promise<Owned<Window>> {
+  const refused = rejectedOptions("adoptWindow", options, COMMAND_OPTIONS);
+  if (refused !== undefined) return refused;
   return adopt(
     server,
     "window",
@@ -581,6 +599,8 @@ export function adoptPane(
   id: string,
   options: CommandOptions = {},
 ): Promise<Owned<Pane>> {
+  const refused = rejectedOptions("adoptPane", options, COMMAND_OPTIONS);
+  if (refused !== undefined) return refused;
   return adopt(
     server,
     "pane",
@@ -690,6 +710,8 @@ export async function findOrCreateSession(
   name: string,
   options: Omit<NewSessionOptions, "name"> = {},
 ): Promise<FindOrCreateResult<Session>> {
+  checkOptions("findOrCreateSession", options, UNNAMED_SESSION_OPTIONS);
+  checkStringArg("findOrCreateSession", "name", name);
   const plan = planNewSession({ ...options, name });
   return serialized(server, options.signal, async () => {
     let snapshot: ServerSnapshot | undefined;
@@ -729,6 +751,8 @@ export async function findOrCreateWindow(
   name: string,
   options: Omit<NewWindowOptions, "name"> = {},
 ): Promise<FindOrCreateResult<Window>> {
+  checkOptions("findOrCreateWindow", options, UNNAMED_WINDOW_OPTIONS);
+  checkStringArg("findOrCreateWindow", "name", name);
   const plan = planNewWindow(session.id, { ...options, name });
   return serialized(session, options.signal, async () => {
     const runtime = runtimeForHandle(session);
@@ -776,6 +800,7 @@ export async function findOrCreatePane(
   identity: PaneIdentity,
   options: SplitOptions = {},
 ): Promise<FindOrCreateResult<Pane>> {
+  checkOptions("findOrCreatePane", options, SPLIT_OPTIONS);
   const { option, value } = identity;
   if (
     !/^@[A-Za-z0-9_]+$/u.test(option) ||

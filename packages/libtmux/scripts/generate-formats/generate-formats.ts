@@ -276,13 +276,28 @@ const RESERVED_MEMBERS: ReadonlySet<string> = new Set([
   "windows",
 ]);
 
+/** `line` is the row's place in its listing: universal in scope, yet the row's own value. */
+const ROW_TOKENS: ReadonlySet<string> = new Set(["line"]);
+
+/**
+ * A token's property name before any shortening.
+ *
+ * A value tmux reports for the server on every row carries `server`, so
+ * `pane.serverPid` cannot be read as the pane's.
+ */
+function fullAlias({ scope, token }: GeneratedFormatField): string {
+  const name = camelCase(token);
+  if (scope !== "universal" || ROW_TOKENS.has(token)) return name;
+  return `server${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+}
+
 /**
  * Assign each token a property name, dropping the model's prefix where it is
  * unambiguous.
  *
- * Dropping is refused when the shortened name is already some other token's own
- * name: tmux exposes both `pid` and `pane_pid`, so a pane keeps `panePid` and
- * leaves `pid` meaning what tmux means by it.
+ * Dropping is refused when the shortened name is some other token's spelling
+ * in tmux: tmux exposes both `pid` and `pane_pid`, so a pane has `panePid` and
+ * `serverPid` and no `pid`, which would read as either.
  */
 export function aliasesForModel(
   fields: readonly GeneratedFormatField[],
@@ -294,7 +309,7 @@ export function aliasesForModel(
   const aliases = new Map<string, GeneratedFormatField>();
   for (const field of visible) {
     const { token } = field;
-    const full = camelCase(token);
+    const full = fullAlias(field);
     const stripped = aliasFor(token, model);
     const shortened =
       stripped !== full &&

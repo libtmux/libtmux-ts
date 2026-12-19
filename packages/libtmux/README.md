@@ -681,12 +681,10 @@ if (!matcher.test("ready-12")) throw new Error("expected a match");
 
 - A criterion is spelled like the accessor it filters: a pane reads
   `pane.currentCommand` and filters on `currentCommand`.
-- Keep the prefix when a shorter name already has a meaning. For example,
-  `panePid` selects the process running in a pane, `clientPid` selects a
-  client process and `pid` identifies the daemon. The `sessionWindows`
-  field counts windows and the `windows` relation selects them.
-- Fields that hold one value for the whole server — `version`, `pid`,
-  `socketPath` — are readable on a handle but are not criteria.
+- Keep the prefix when a shorter name already has a meaning: `panePid` is the
+  process in a pane, `clientPid` a client process and `serverPid` the daemon.
+  `sessionWindows` counts windows and the `windows` relation selects them.
+- A whole-server value carries `server` on a handle and is not a criterion.
 
 ## Change sessions, windows, and panes
 
@@ -1082,6 +1080,8 @@ await Server.withPrivate(async (server) => {
   await server.deleteBuffer("scratch");
 });
 ```
+
+More: [every `Server` member, grouped by task](docs/server.md).
 
 ### [`Client.switchTo`][ref-client-switchto]: clients, and re-reading a handle
 

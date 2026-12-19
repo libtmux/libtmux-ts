@@ -172,24 +172,24 @@ export class Client {
   declare readonly width: DecodedFormatValue<"client_width"> | null;
   /** `client.written` reads `#{client_written}`. */
   declare readonly written: DecodedFormatValue<"client_written"> | null;
-  /** `client.configFiles` reads `#{config_files}`. */
-  declare readonly configFiles: DecodedFormatValue<"config_files"> | null;
+  /** `client.serverConfigFiles` reads `#{config_files}`. */
+  declare readonly serverConfigFiles: DecodedFormatValue<"config_files"> | null;
   /** `client.line` reads `#{line}`. */
   declare readonly line: DecodedFormatValue<"line"> | null;
-  /** `client.nextSessionId` reads `#{next_session_id}`. */
-  declare readonly nextSessionId: DecodedFormatValue<"next_session_id"> | null;
-  /** `client.pid` reads `#{pid}`. */
-  declare readonly pid: DecodedFormatValue<"pid"> | null;
-  /** `client.socketPath` reads `#{socket_path}`. */
-  declare readonly socketPath: DecodedFormatValue<"socket_path"> | null;
-  /** `client.startTime` reads `#{start_time}`. */
-  declare readonly startTime: DecodedFormatValue<"start_time"> | null;
-  /** `client.uid` reads `#{uid}`. */
-  declare readonly uid: DecodedFormatValue<"uid"> | null;
-  /** `client.user` reads `#{user}`. */
-  declare readonly user: DecodedFormatValue<"user"> | null;
-  /** `client.version` reads `#{version}`. */
-  declare readonly version: DecodedFormatValue<"version"> | null;
+  /** `client.serverNextSessionId` reads `#{next_session_id}`. */
+  declare readonly serverNextSessionId: DecodedFormatValue<"next_session_id"> | null;
+  /** `client.serverPid` reads `#{pid}`. */
+  declare readonly serverPid: DecodedFormatValue<"pid"> | null;
+  /** `client.serverSocketPath` reads `#{socket_path}`. */
+  declare readonly serverSocketPath: DecodedFormatValue<"socket_path"> | null;
+  /** `client.serverStartTime` reads `#{start_time}`. */
+  declare readonly serverStartTime: DecodedFormatValue<"start_time"> | null;
+  /** `client.serverUid` reads `#{uid}`. */
+  declare readonly serverUid: DecodedFormatValue<"uid"> | null;
+  /** `client.serverUser` reads `#{user}`. */
+  declare readonly serverUser: DecodedFormatValue<"user"> | null;
+  /** `client.serverVersion` reads `#{version}`. */
+  declare readonly serverVersion: DecodedFormatValue<"version"> | null;
   // </libtmux-generated-fields>
 }
 

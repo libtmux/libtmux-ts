@@ -24,6 +24,12 @@ advanced in place would leave `where({ name: "old" })` matching an object whose
 `name` had become `"new"`. A window keeps its placement, so one linked into two
 sessions stays on the one you resolved.
 
+Absence has two spellings, and each means one thing. A field tmux gave no
+value reads `null`, because the row holds the field and the field is empty. A
+relation or lookup with nothing to answer, such as `pane.window`,
+`session.activePane` or `Selection.first()`, answers `undefined`, because
+there is no object.
+
 ## Pane groups
 
 `PaneSet` copies and freezes its ordered pane list. Repeated handles remain
@@ -153,6 +159,14 @@ A chooser resolves when it opens. Bind a tmux command to act on the selection.
 Use the new handle returned by `refreshed()`. The old handle still describes
 its original snapshot. `equals()` compares the connection, daemon generation
 and tmux id. Use `sameTmuxIdAs()` to compare just the ids.
+
+A call refuses an options bag it cannot honour. A key the call does not
+declare, or a value of the wrong kind, is a `TypeError` naming the call and
+the option, and tmux is never reached. A call that answers with a promise
+rejects with it; a constructor, a `plan` builder and a stream throw it. An
+option set to `undefined` counts as absent. For `CaptureOptions`,
+`CaptureRowsOptions`, and `LocateTextOptions`, `start` and `end` accept safe
+integers or `"-"`.
 
 `showOptions()` returns the settings on the object itself. Use
 `showResolvedOptions()` to include inherited settings. A session inherits the

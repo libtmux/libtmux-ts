@@ -258,8 +258,40 @@ type _ClientSessionScalar = Expect<Equal<Client["clientSession"], string | null>
 // tmux exposes both `pid` and `pane_pid`, so the pane keeps the longer name.
 // Both decode to authenticated integers; the text stays on `format`.
 type _PanePid = Expect<Equal<Pane["panePid"], SafeInteger | null>>;
-type _ServerPid = Expect<Equal<Pane["pid"], SafeInteger | null>>;
+type _ServerPid = Expect<Equal<Pane["serverPid"], SafeInteger | null>>;
+// tmux's bare `pid` is the server's, so no handle offers it as its own.
+type _NoBareServerName = Expect<
+  Equal<Extract<keyof Pane | keyof Client, "pid" | "uid" | "user">, never>
+>;
 type _PaneRawPid = Expect<Equal<Pane["format"]["pane_pid"], string | null>>;
+// An empty field is `null`; a relation with nothing there is `undefined`.
+type UndefinedFields<Handle> = Handle extends unknown
+  ? {
+      [Name in keyof Handle]: undefined extends Handle[Name]
+        ? Exclude<Handle[Name], undefined> extends Child
+          ? never
+          : Name
+        : never;
+    }[keyof Handle]
+  : never;
+type NullRelations<Handle> = Handle extends unknown
+  ? {
+      [Name in keyof Handle]: null extends Handle[Name]
+        ? [Extract<Handle[Name], Child>] extends [never]
+          ? never
+          : Name
+        : never;
+    }[keyof Handle]
+  : never;
+type _AbsentFieldIsNull = Expect<Equal<UndefinedFields<Child>, never>>;
+type _AbsentRelationIsUndefined = Expect<Equal<NullRelations<Child>, never>>;
+interface MixedAbsence {
+  readonly field: string | undefined;
+  readonly relation: Pane | null;
+  readonly sound: Pane | undefined;
+}
+type _FindsUndefinedField = Expect<Equal<UndefinedFields<MixedAbsence | Pane>, "field">>;
+type _FindsNullRelation = Expect<Equal<NullRelations<MixedAbsence | Pane>, "relation">>;
 type _PaneActive = Expect<Equal<Pane["active"], boolean | null>>;
 type _SessionCreated = Expect<Equal<Session["created"], Date | null>>;
 

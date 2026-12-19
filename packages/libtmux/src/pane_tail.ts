@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { TerminalTextFilter } from "./_internal/codec/text_filter.js";
+import { checkOptions, PANE_TAIL_OPTIONS } from "./_internal/option_shapes.js";
 import { parsePaneId } from "./_internal/runtime/ids.js";
 import { timerDelay } from "./_internal/timing.js";
 import type { PaneIdInput, SessionId } from "./common.js";
@@ -135,6 +136,7 @@ export class PaneTail implements AsyncDisposable {
     paneId: PaneIdInput,
     options: PaneTailOptions = {},
   ): Promise<PaneTail> {
+    checkOptions("PaneTail.open", options, PANE_TAIL_OPTIONS);
     let tail: PaneTail;
     try {
       const canonicalId = parsePaneId(paneId).replace(/^%0+(?=\d)/u, "%");

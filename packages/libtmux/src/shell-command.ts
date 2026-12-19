@@ -11,6 +11,7 @@ import {
   sourcingDispatch,
   withoutForeignFraming,
 } from "./_internal/operations/shell_command_frame.js";
+import { checkOptions, SHELL_COMMAND_OPTIONS } from "./_internal/option_shapes.js";
 import { timerDuration } from "./_internal/timing.js";
 import { MAX_PACKED_ARGV_BYTES } from "./_internal/transport/invocation.js";
 import type { CommandOptions, DeliveryStatus } from "./common.js";
@@ -276,6 +277,7 @@ export async function runFramedShellCommand(
   options: ShellCommandOptions,
   driver: FramedCommandDriver,
 ): Promise<FramedResult> {
+  checkOptions("runFramedShellCommand", options, SHELL_COMMAND_OPTIONS);
   const budget = timerDuration("timeoutMs", options.timeoutMs ?? 30_000);
   const { signal } = options;
   if (signal?.aborted === true) return stoppedBeforeStart(budget, "cancelled");

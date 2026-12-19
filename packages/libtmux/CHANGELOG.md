@@ -52,6 +52,43 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+### Breaking changes
+
+**Breaking.** A handle names the server's values as the server's. `Session`,
+`Window`, `Pane` and `Client` read tmux's `#{pid}`, `#{uid}`, `#{user}`,
+`#{version}`, `#{socket_path}`, `#{start_time}`, `#{config_files}` and
+`#{next_session_id}` as `serverPid`, `serverUid`, `serverUser`,
+`serverVersion`, `serverSocketPath`, `serverStartTime`, `serverConfigFiles`
+and `serverNextSessionId`. The raw row on `format` keeps tmux's names, and
+selection criteria are unchanged.
+
+**Before:** `pane.pid` read the daemon's pid, beside `pane.panePid` for the
+process in the pane.
+**After:** Use `pane.serverPid` for the daemon and `pane.panePid` for the
+process in the pane. No handle has a bare `pid`, `uid` or `user`.
+
+**Breaking.** Every public call that takes an options bag refuses a key it
+does not declare and a value of the wrong kind, with a `TypeError` naming the
+call and the option, and public methods validate core positional arguments
+(commands, keys, names, values, scopes, and capture bounds) before invoking
+tmux. A call that answers with a promise rejects with it. An
+unknown key was ignored before, so a misspelt option did nothing and said
+nothing. This covers the methods of `Server`, `Session`, `Window`, `Pane`,
+`PaneSet`, `PaneTail`, `Program` and `ActivityJournal`, the `plan` builders,
+the ownership helpers and `runFramedShellCommand`. Code that type-checks
+without a cast is unaffected.
+
+**Before:** `session.newWindow({ nmae: "logs" })` made an unnamed window, and
+`pane.capture({ start: "bogus" })` passed the string to tmux.
+**After:** The first rejects with
+`Session.newWindow: unknown option "nmae"; did you mean "name"?` and the
+second with
+`Pane.capture: option "start" must be an integer or "-", not string`. An
+option set to `undefined` still counts as absent. `CaptureOptions.start` and
+`CaptureOptions.end` (and `CaptureRowsOptions` / `LocateTextOptions`) accept
+`number | "-"`. [The contract](docs/contracts.md#handles-and-options) has the
+rule.
+
 ### Fixes
 
 - `Server.newSession`, `Session.newWindow`, `Window.split`, and `Pane.split`
@@ -63,6 +100,14 @@ Entries of that kind from before it existed are listed below.
   `ownPane`, and `findOrCreatePane` preserve the caller's session and window
   placement for linked windows and name the created pane when that placement is
   gone and several remain (`ownPane` wraps it in `TmuxAcquisitionError`).
+
+### Documentation
+
+- [The server guide](docs/server.md) groups the members of `Server` by task.
+  The text moved there from the class's doc comment, which now holds the
+  overview and the example.
+- [The contracts guide](docs/contracts.md#snapshots-and-handles) states when a
+  missing value is `null` and when it is `undefined`.
 
 ## 0.1.7 (2026-12-14)
 

@@ -442,11 +442,11 @@ export type RowWithIdentities<Identities extends FormatFieldName> = {
  */
 export type SessionAliasMap = {
   readonly activeWindowIndex: "active_window_index";
-  readonly configFiles: "config_files";
+  readonly serverConfigFiles: "config_files";
   readonly lastWindowIndex: "last_window_index";
   readonly line: "line";
-  readonly nextSessionId: "next_session_id";
-  readonly pid: "pid";
+  readonly serverNextSessionId: "next_session_id";
+  readonly serverPid: "pid";
   readonly active: "session_active";
   readonly activity: "session_activity";
   readonly activityFlag: "session_activity_flag";
@@ -473,11 +473,11 @@ export type SessionAliasMap = {
   readonly silenceFlag: "session_silence_flag";
   readonly stack: "session_stack";
   readonly sessionWindows: "session_windows";
-  readonly socketPath: "socket_path";
-  readonly startTime: "start_time";
-  readonly uid: "uid";
-  readonly user: "user";
-  readonly version: "version";
+  readonly serverSocketPath: "socket_path";
+  readonly serverStartTime: "start_time";
+  readonly serverUid: "uid";
+  readonly serverUser: "user";
+  readonly serverVersion: "version";
 };
 
 /**
@@ -488,15 +488,15 @@ export type SessionAliasMap = {
  * reachable only by its tmux name.
  */
 export type WindowAliasMap = {
-  readonly configFiles: "config_files";
+  readonly serverConfigFiles: "config_files";
   readonly line: "line";
-  readonly nextSessionId: "next_session_id";
-  readonly pid: "pid";
-  readonly socketPath: "socket_path";
-  readonly startTime: "start_time";
-  readonly uid: "uid";
-  readonly user: "user";
-  readonly version: "version";
+  readonly serverNextSessionId: "next_session_id";
+  readonly serverPid: "pid";
+  readonly serverSocketPath: "socket_path";
+  readonly serverStartTime: "start_time";
+  readonly serverUid: "uid";
+  readonly serverUser: "user";
+  readonly serverVersion: "version";
   readonly active: "window_active";
   readonly activeClients: "window_active_clients";
   readonly activeClientsList: "window_active_clients_list";
@@ -546,7 +546,7 @@ export type PaneAliasMap = {
   readonly alternateSavedX: "alternate_saved_x";
   readonly alternateSavedY: "alternate_saved_y";
   readonly bracketPasteFlag: "bracket_paste_flag";
-  readonly configFiles: "config_files";
+  readonly serverConfigFiles: "config_files";
   readonly cursorBlinking: "cursor_blinking";
   readonly cursorCharacter: "cursor_character";
   readonly cursorColour: "cursor_colour";
@@ -571,7 +571,7 @@ export type PaneAliasMap = {
   readonly mouseButtonFlag: "mouse_button_flag";
   readonly mouseSgrFlag: "mouse_sgr_flag";
   readonly mouseStandardFlag: "mouse_standard_flag";
-  readonly nextSessionId: "next_session_id";
+  readonly serverNextSessionId: "next_session_id";
   readonly originFlag: "origin_flag";
   readonly active: "pane_active";
   readonly atBottom: "pane_at_bottom";
@@ -625,15 +625,15 @@ export type PaneAliasMap = {
   readonly y: "pane_y";
   readonly z: "pane_z";
   readonly zoomedFlag: "pane_zoomed_flag";
-  readonly pid: "pid";
+  readonly serverPid: "pid";
   readonly scrollRegionLower: "scroll_region_lower";
   readonly scrollRegionUpper: "scroll_region_upper";
-  readonly socketPath: "socket_path";
-  readonly startTime: "start_time";
+  readonly serverSocketPath: "socket_path";
+  readonly serverStartTime: "start_time";
   readonly synchronizedOutputFlag: "synchronized_output_flag";
-  readonly uid: "uid";
-  readonly user: "user";
-  readonly version: "version";
+  readonly serverUid: "uid";
+  readonly serverUser: "user";
+  readonly serverVersion: "version";
   readonly wrapFlag: "wrap_flag";
 };
 
@@ -670,13 +670,13 @@ export type ClientAliasMap = {
   readonly utf8: "client_utf8";
   readonly width: "client_width";
   readonly written: "client_written";
-  readonly configFiles: "config_files";
+  readonly serverConfigFiles: "config_files";
   readonly line: "line";
-  readonly nextSessionId: "next_session_id";
-  readonly pid: "pid";
-  readonly socketPath: "socket_path";
-  readonly startTime: "start_time";
-  readonly uid: "uid";
-  readonly user: "user";
-  readonly version: "version";
+  readonly serverNextSessionId: "next_session_id";
+  readonly serverPid: "pid";
+  readonly serverSocketPath: "socket_path";
+  readonly serverStartTime: "start_time";
+  readonly serverUid: "uid";
+  readonly serverUser: "user";
+  readonly serverVersion: "version";
 };

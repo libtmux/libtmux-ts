@@ -81,7 +81,7 @@ const _rawSessionOutput: SessionId = sessionHandle.format.session_id;
 const _rawWindowOutput: WindowId = windowHandle.format.window_id;
 const _rawPaneOutput: PaneId = paneHandle.format.pane_id;
 const _optionalRawPaneOutput: PaneId | "" | null = sessionHandle.format.pane_id;
-const _nextSessionOutput: SessionId | null = sessionHandle.nextSessionId;
+const _nextSessionOutput: SessionId | null = sessionHandle.serverNextSessionId;
 const _rawNextSessionOutput: SessionId | "" | null = sessionHandle.format.next_session_id;
 
 const _dynamicSessionInput: SessionIdInput = raw;

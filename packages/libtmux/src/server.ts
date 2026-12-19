@@ -52,6 +52,31 @@ import {
 import { ifShell, runShell } from "./_internal/operations/shell.js";
 import { buildServerSnapshot } from "./_internal/operations/snapshot.js";
 import {
+  checkOptions,
+  rejectedCommandArgs,
+  rejectedOptions,
+  rejectedStringArg,
+  CMD_OPTIONS,
+  COMMAND_OPTIONS,
+  CONNECTION_OPTIONS,
+  CREATE_FORMAT_MONITOR_OPTIONS,
+  EVENT_FIRE_OPTIONS,
+  EVENT_WAIT_OPTIONS,
+  IF_SHELL_OPTIONS,
+  NEW_SESSION_OPTIONS,
+  PRIVATE_SERVER_OPTIONS,
+  RUN_OPTIONS,
+  RUN_SHELL_OPTIONS,
+  SAVE_BUFFER_OPTIONS,
+  SERVER_OPTIONS,
+  SET_ENVIRONMENT_OPTIONS,
+  SET_HOOK_OPTIONS,
+  SET_OPTION_OPTIONS,
+  SNAPSHOT_OPTIONS,
+  SPAWN_OPTIONS,
+  WATCH_OPTIONS,
+} from "./_internal/option_shapes.js";
+import {
   socketFromEnvironment,
   TmuxConnection,
   type EnvironmentSocket,
@@ -302,134 +327,7 @@ async function checkServerVersion(runtime: RuntimeContext): Promise<DaemonGuard>
  * them. Handles taken from one daemon do not survive its restart: the
  * replacement numbers panes from `%0` again — see {@link DaemonIdentity}.
  *
- * **What is on here.** A tmux server does a great many things, so this class
- * has a great many members. They fall into a few groups:
- *
- * **Connecting.** `new Server()` passes tmux no socket unless
- * `LIBTMUX_SOCKET_PATH` or `LIBTMUX_SOCKET` is set, and {@link ServerOptions}
- * names another with `socketName` or `socketPath`, which the variables never
- * override. One liveness check answers `false` when nothing is listening, where
- * the other rejects with tmux's reason. A restart on the same socket puts a
- * different daemon there, which the daemon identity tells apart. The
- * control-mode methods need tmux 3.7, each shows up in tmux as an attached
- * client while it is open, and each refuses a server built with an `engine`.
- *
- * - Alive: {@link Server.isAlive}, {@link Server.checkAlive}
- * - Version: {@link Server.version}, {@link Server.probeVersion}, {@link Server.versionAtLeast}, {@link Server.formatSupport}
- * - Daemon: {@link Server.daemonIdentity}
- * - Built from: {@link Server.socketName}, {@link Server.socketPath},
- *   {@link Server.configFile}, {@link Server.colors}, {@link Server.tmuxBin}
- * - Compare: {@link Server.equals}
- * - Describe: {@link Server.toString}
- * - Control mode: {@link Server.watch}, {@link Server.connect},
- *   {@link Server.withConnection}
- *
- * **Finding one thing.** The existence check takes an exact name and answers
- * `false` when no server is running. To get the object, read a
- * {@link Selection} and ask it for one: `one` throws `NoMatchError` or
- * `MultipleMatchesError` unless exactly one member matches, `oneOrUndefined`
- * answers `undefined` when none does and still throws `MultipleMatchesError`
- * for several, and `first` answers `undefined` for no match and takes the head
- * of several.
- *
- * - Exists: {@link Server.hasSession}
- * - One: {@link Selection.one}, {@link Selection.oneOrUndefined},
- *   {@link Selection.first}
- *
- * **Listing everything.** Each listing resolves to a {@link Selection}, reads
- * tmux afresh, and rejects when the server cannot be reached, so an outage does
- * not read as an empty server. Calling several in a row describes several
- * different instants; a snapshot reads all of them at one instant, which is
- * cheaper and consistent.
- *
- * - Listings: {@link Server.sessions}, {@link Server.windows},
- *   {@link Server.panes}, {@link Server.clients}
- * - At one instant: {@link Server.snapshot}
- *
- * **Querying things and getting around.** A {@link Selection} answers
- * synchronously and issues no tmux command; it describes the instant it was
- * read. Its `where` throws `VersionTooLowError` when a criterion names a field
- * the running tmux lacks. Moving between levels reads nothing either: each step
- * resolves against the snapshot its handle came from, and the way up and across
- * answers `undefined` when nothing is there.
- *
- * - Narrow: {@link Selection.where}, {@link Selection.filter}
- * - Ask: {@link Selection.exists}, {@link Selection.count}
- * - By index: {@link Selection.at}
- * - Leave the selection: {@link Selection.map}, {@link Selection.toArray}
- * - Down: {@link Session.windows}, {@link Session.panes}, {@link Window.panes}
- * - Up: {@link Pane.window}, {@link Pane.session}, {@link Window.session}
- * - Across: {@link Session.activeWindow}, {@link Session.activePane},
- *   {@link Window.activePane}
- *
- * **Changing things.** A new session is detached and resolves to its handle,
- * and a kill terminates the server and every session on it. A batch runs
- * mutations planned through a handle's `plan`, such as {@link Session.plan}, in
- * order and resolves each to what it made, all from one final snapshot. It is
- * not atomic: tmux stops at the first failure and leaves everything before it
- * applied. A raw {@link Server.cmd} call can reject with
- * {@link TmuxCommandError}, which carries tmux's stderr. Batch validation
- * throws its own error. A later failure gives {@link TmuxBatchError} with the
- * original failure and the count of successful command replies.
- *
- * {@link Server.newSession}, {@link Server.kill}, and {@link Server.batch}
- *
- * **Running a program.** A program gets a pane of its own with a real
- * terminal, and no shell parses its `argv`. One method resolves with what the
- * program printed once it ends; the other returns the running {@link Program},
- * which owns its pane and ends and removes it on `await using` or
- * {@link Program.kill}. Both need tmux 3.8 and reject with
- * {@link VersionTooLowError} below it.
- *
- * {@link Server.run} and {@link Server.spawn}
- *
- * **Options and hooks.** Reads cover the server's own options, with the values
- * it inherits added on request. The defaults that sessions and windows inherit
- * take a `"session"` or `"window"` scope, and unsetting falls back to tmux's
- * built-in value. Hooks read as a map from name to commands, and setting one
- * replaces its commands unless `append` is set. `getEnvironment` answers
- * `undefined` when tmux carries no entry, and where `unsetEnvironment` drops an
- * entry, `removeEnvironment` keeps it and marks it for removal from the
- * processes tmux starts.
- *
- * - Server options: {@link Server.showOptions},
- *   {@link Server.showResolvedOptions}, {@link Server.setOption},
- *   {@link Server.unsetOption}
- * - Inherited defaults: {@link Server.showGlobalOptions},
- *   {@link Server.setGlobalOption}, {@link Server.unsetGlobalOption}
- * - Hooks: {@link Server.showHooks}, {@link Server.setHook},
- *   {@link Server.unsetHook}
- * - Environment: {@link Server.showEnvironment}, {@link Server.getEnvironment},
- *   {@link Server.setEnvironment}, {@link Server.unsetEnvironment},
- *   {@link Server.removeEnvironment}
- *
- * **Everything else tmux keeps.** A paste buffer reads as lines or as untouched
- * bytes, is stored from a string, is fed through stdin when the data is large
- * or binary, or is written by tmux to a file. A shell command returns the lines
- * it printed, and a condition runs a tmux command when a shell test succeeds.
- * Planned window layouts are checked before anything is created.
- *
- * - Buffers: {@link Server.listBuffers}, {@link Server.showBuffer},
- *   {@link Server.showBufferBytes}, {@link Server.setBuffer},
- *   {@link Server.loadBuffer}, {@link Server.saveBuffer},
- *   {@link Server.deleteBuffer}
- * - Configuration: {@link Server.sourceFile}, {@link Server.listCommands},
- *   {@link Server.validateLayouts}
- * - Shell: {@link Server.runShell}, {@link Server.ifShell}
- *
- * **Things that need a terminal.** Popups, menus, and choosers draw on an
- * attached client, so they live on the pane they open over rather than on the
- * server. With no client attached, the popup and the menu reject because tmux
- * has no current client, while the chooser and search modes do nothing and
- * report success.
- *
- * {@link Pane.displayPopup}, {@link Pane.displayMenu}, {@link Pane.chooseTree},
- * {@link Pane.chooseBuffer}, and {@link Pane.findWindow}
- *
- * Anything tmux can do that is not here is reachable through
- * {@link Server.cmd}, which runs one command and resolves to the lines it
- * printed, or {@link Server.pipeline}, which runs several in order and is not
- * atomic.
+ * [The server guide](../docs/server.md) groups the members by task.
  *
  * Save as `server.ts` and run `bun server.ts` with tmux 3.3a or newer.
  *
@@ -480,6 +378,7 @@ export class Server {
     body: (server: Server) => Promise<Result>,
     options: Pick<ServerOptions, "environment" | "tmuxBin" | "maxInFlight"> = {},
   ): Promise<Result> {
+    checkOptions("Server.withPrivate", options, PRIVATE_SERVER_OPTIONS);
     const directory = await mkdtemp(join(tmpdir(), "ltx-"));
     const socketPath = join(directory, "s");
     await using scope: AsyncDisposable & { server?: Server } = {
@@ -508,6 +407,7 @@ export class Server {
     if (!(this instanceof Server)) {
       throw new TypeError("Server constructor requires a Server instance");
     }
+    checkOptions("new Server", options, SERVER_OPTIONS);
     if (options?.socketName !== undefined && options.socketPath !== undefined) {
       throw new TypeError("socketName and socketPath are mutually exclusive");
     }
@@ -565,6 +465,7 @@ export class Server {
     body: (live: ConnectedServer) => Promise<T>,
     options?: ConnectOptions,
   ): Promise<T> {
+    checkOptions("Server.withConnection", options, CONNECTION_OPTIONS);
     const live = await this.connect(options);
     try {
       return await body(live);
@@ -697,6 +598,7 @@ export class Server {
    * silence rather than an error.
    */
   watch(options?: WatchOptions): TmuxEventStream {
+    checkOptions("Server.watch", options, WATCH_OPTIONS);
     const runtime = runtimeForServer(this);
     refuseWithoutLocalTmux(runtime, "watch");
     return watchServer(runtime.connection, options, runtime.transport, () =>
@@ -738,16 +640,20 @@ export class Server {
    * follows the observer authentication and version probes.
    */
   async connect(options?: ConnectOptions): Promise<ConnectedServer> {
-    if (options !== undefined && "pauseAfterSeconds" in options) {
-      throw new TypeError("pauseAfterSeconds belongs to Server.watch(), not Server.connect()");
-    }
-    for (const removed of ["maxCommandBytes", "maxPendingCommands"] as const) {
-      if (options !== undefined && removed in options) {
-        throw new TypeError(
-          `${removed} was removed; Server.connect() observes events and commands use the server engine`,
-        );
+    if (typeof options === "object" && options !== null && !Array.isArray(options)) {
+      if ("pauseAfterSeconds" in options) {
+        throw new TypeError("pauseAfterSeconds belongs to Server.watch(), not Server.connect()");
+      }
+      for (const removed of ["maxCommandBytes", "maxPendingCommands"] as const) {
+        if (removed in options) {
+          throw new TypeError(
+            `${removed} was removed; Server.connect() observes events and commands use the server engine`,
+          );
+        }
       }
     }
+    // After the two above, which say where a misplaced option went.
+    checkOptions("Server.connect", options, CONNECTION_OPTIONS);
     const runtime = runtimeForServer(this);
     refuseWithoutLocalTmux(runtime, "connect");
     const commands = runtime.transport;
@@ -804,6 +710,8 @@ export class Server {
    * ```
    */
   snapshot(options: SnapshotOptions = {}): Promise<ServerSnapshot> {
+    const refused = rejectedOptions("Server.snapshot", options, SNAPSHOT_OPTIONS);
+    if (refused !== undefined) return refused;
     return buildServerSnapshot(this, runtimeForServer(this), options.signal);
   }
 
@@ -960,6 +868,8 @@ export class Server {
    * ```
    */
   daemonIdentity(options: SnapshotOptions = {}): Promise<DaemonIdentity> {
+    const refused = rejectedOptions("Server.daemonIdentity", options, SNAPSHOT_OPTIONS);
+    if (refused !== undefined) return refused;
     return acquireServerDaemon(runtimeForServer(this), options.signal);
   }
 
@@ -984,6 +894,8 @@ export class Server {
    * ```
    */
   showOptions(options?: CommandOptions): Promise<TmuxOptionMap<"server">> {
+    const refused = rejectedOptions("Server.showOptions", options, COMMAND_OPTIONS);
+    if (refused !== undefined) return refused;
     return showOptions(runtimeForServer(this), "server", null, options);
   }
 
@@ -999,6 +911,8 @@ export class Server {
    * ```
    */
   showResolvedOptions(options?: CommandOptions): Promise<TmuxOptionMap<"server">> {
+    const refused = rejectedOptions("Server.showResolvedOptions", options, COMMAND_OPTIONS);
+    if (refused !== undefined) return refused;
     return showResolvedOptions(runtimeForServer(this), "server", null, options);
   }
 
@@ -1014,6 +928,11 @@ export class Server {
     value: string,
     options?: SetOptionOptions,
   ): Promise<void> {
+    const refused =
+      rejectedOptions("Server.setOption", options, SET_OPTION_OPTIONS) ??
+      rejectedStringArg("Server.setOption", "name", name) ??
+      rejectedStringArg("Server.setOption", "value", value);
+    if (refused !== undefined) return refused;
     return setOption(runtimeForServer(this), "server", null, name, value, options);
   }
 
@@ -1025,29 +944,29 @@ export class Server {
    * ```
    */
   unsetOption(name: TmuxOptionInput<"server">): Promise<void> {
+    const refused = rejectedStringArg("Server.unsetOption", "name", name);
+    if (refused !== undefined) return refused;
     return unsetOption(runtimeForServer(this), "server", null, name);
   }
 
   /**
    * Write a paste buffer to a file instead of reading it back.
    *
-   * `showBuffer` returns the contents through this process; for a large buffer
-   * that means holding it in memory to put it somewhere else. tmux writes the
-   * file itself, on the machine tmux is running on.
-   *
-   * A file this call creates has mode 0600, whatever the umask, because the
-   * buffer may hold a pane's text or a secret. This process makes it just
-   * before tmux writes it, so a tmux server on another host, or run by another
-   * user, cannot save to a path made here. A file that exists keeps its mode and
-   * is replaced, or appended to with `append`. If tmux refuses the save, the
-   * file this call created is removed; after a timeout or cancellation it stays,
-   * because tmux may still write it. `#` in `path` is literal.
+   * tmux writes `path` (literal `#`) on the server host. Newly created files
+   * get mode 0600 on this host and are removed if tmux refuses, though left
+   * after timeout or cancellation; existing files keep their mode and are
+   * replaced (or appended with `append`).
    *
    * ```ts
    * await server.saveBuffer("captured", "/tmp/build.log");
    * ```
    */
   saveBuffer(name: string, path: string, options?: SaveBufferOptions): Promise<void> {
+    const refused =
+      rejectedOptions("Server.saveBuffer", options, SAVE_BUFFER_OPTIONS) ??
+      rejectedStringArg("Server.saveBuffer", "name", name) ??
+      rejectedStringArg("Server.saveBuffer", "path", path);
+    if (refused !== undefined) return refused;
     return saveBuffer(runtimeForServer(this), name, path, options);
   }
 
@@ -1069,6 +988,16 @@ export class Server {
     scope: Scope,
     options?: CommandOptions,
   ): Promise<TmuxOptionMap<Scope>> {
+    const refused = rejectedOptions("Server.showGlobalOptions", options, COMMAND_OPTIONS);
+    if (refused !== undefined) return refused;
+    if (scope !== "session" && scope !== "window") {
+      const actual = scope === null ? "null" : Array.isArray(scope) ? "array" : typeof scope;
+      return Promise.reject(
+        new TypeError(
+          `Server.showGlobalOptions: scope must be "session" or "window", not ${actual}`,
+        ),
+      );
+    }
     return showOptions(runtimeForServer(this), scope, null, { ...options, global: true });
   }
 
@@ -1085,6 +1014,17 @@ export class Server {
     value: string,
     options?: SetOptionOptions,
   ): Promise<void> {
+    const refused =
+      rejectedOptions("Server.setGlobalOption", options, SET_OPTION_OPTIONS) ??
+      rejectedStringArg("Server.setGlobalOption", "name", name) ??
+      rejectedStringArg("Server.setGlobalOption", "value", value);
+    if (refused !== undefined) return refused;
+    if (scope !== "session" && scope !== "window") {
+      const actual = scope === null ? "null" : Array.isArray(scope) ? "array" : typeof scope;
+      return Promise.reject(
+        new TypeError(`Server.setGlobalOption: scope must be "session" or "window", not ${actual}`),
+      );
+    }
     return setOption(runtimeForServer(this), scope, null, name, value, {
       ...options,
       global: true,
@@ -1102,6 +1042,16 @@ export class Server {
     scope: Scope,
     name: TmuxOptionInput<Scope>,
   ): Promise<void> {
+    if (scope !== "session" && scope !== "window") {
+      const actual = scope === null ? "null" : Array.isArray(scope) ? "array" : typeof scope;
+      return Promise.reject(
+        new TypeError(
+          `Server.unsetGlobalOption: scope must be "session" or "window", not ${actual}`,
+        ),
+      );
+    }
+    const refused = rejectedStringArg("Server.unsetGlobalOption", "name", name);
+    if (refused !== undefined) return refused;
     return unsetOption(runtimeForServer(this), scope, null, name, { global: true });
   }
 
@@ -1131,6 +1081,8 @@ export class Server {
    * ```
    */
   armEvent(name: string, options?: EventWaitOptions): Promise<ArmedEventWait> {
+    const refused = rejectedOptions("Server.armEvent", options, EVENT_WAIT_OPTIONS);
+    if (refused !== undefined) return refused;
     return armEvent(runtimeForServer(this), name, options);
   }
 
@@ -1150,6 +1102,8 @@ export class Server {
    * ```
    */
   fireEvent(name: UserEventName, options?: EventFireOptions): Promise<void> {
+    const refused = rejectedOptions("Server.fireEvent", options, EVENT_FIRE_OPTIONS);
+    if (refused !== undefined) return refused;
     return fireEvent(runtimeForServer(this), name, options);
   }
 
@@ -1175,6 +1129,12 @@ export class Server {
    * ```
    */
   createFormatMonitor(options: CreateFormatMonitorOptions): Promise<FormatMonitor> {
+    const refused = rejectedOptions(
+      "Server.createFormatMonitor",
+      options,
+      CREATE_FORMAT_MONITOR_OPTIONS,
+    );
+    if (refused !== undefined) return refused;
     return createFormatMonitor(runtimeForServer(this), options);
   }
 
@@ -1231,6 +1191,8 @@ export class Server {
     command: string,
     options?: SetHookOptions,
   ): Promise<void> {
+    const refused = rejectedOptions("Server.setHook", options, SET_HOOK_OPTIONS);
+    if (refused !== undefined) return refused;
     return setHook(runtimeForServer(this), "server", null, name, command, options);
   }
 
@@ -1269,6 +1231,8 @@ export class Server {
     layouts: readonly { readonly layout: string; readonly panes: number }[],
     options?: CommandOptions,
   ): Promise<void> {
+    const refused = rejectedOptions("Server.validateLayouts", options, COMMAND_OPTIONS);
+    if (refused !== undefined) return refused;
     return validateLayouts(runtimeForServer(this), layouts, options);
   }
 
@@ -1292,6 +1256,8 @@ export class Server {
    * ```
    */
   capabilities(options: SnapshotOptions = {}): Promise<ServerCapabilities> {
+    const refused = rejectedOptions("Server.capabilities", options, SNAPSHOT_OPTIONS);
+    if (refused !== undefined) return refused;
     return acquireServerCapabilities(runtimeForServer(this), options.signal);
   }
 
@@ -1308,6 +1274,7 @@ export class Server {
    * ```
    */
   async version(options: SnapshotOptions = {}): Promise<TmuxVersion> {
+    checkOptions("Server.version", options, SNAPSHOT_OPTIONS);
     return (await runtimeForServer(this).capabilities.bind(options.signal)).tmuxVersion;
   }
 
@@ -1324,6 +1291,8 @@ export class Server {
    * ```
    */
   probeVersion(options: SnapshotOptions = {}): Promise<TmuxVersionProbe> {
+    const refused = rejectedOptions("Server.probeVersion", options, SNAPSHOT_OPTIONS);
+    if (refused !== undefined) return refused;
     return probeVersion(runtimeForServer(this), options);
   }
 
@@ -1345,6 +1314,7 @@ export class Server {
    * ```
    */
   async versionAtLeast(minimum: string, options?: SnapshotOptions): Promise<boolean> {
+    checkOptions("Server.versionAtLeast", options, SNAPSHOT_OPTIONS);
     return tmuxVersionAtLeast(await this.version(options), parseTmuxVersion(minimum));
   }
 
@@ -1371,6 +1341,7 @@ export class Server {
     token: FormatFieldName,
     options: SnapshotOptions = {},
   ): Promise<TmuxFormatSupport> {
+    checkOptions("Server.formatSupport", options, SNAPSHOT_OPTIONS);
     const field = lookupFormatField(token);
     if (field === undefined) throw new TypeError(`unknown tmux format field ${token}`);
     const version = await acquireServerVersion(runtimeForServer(this), options.signal);
@@ -1416,6 +1387,11 @@ export class Server {
    * ```
    */
   setEnvironment(name: string, value: string, options?: SetEnvironmentOptions): Promise<void> {
+    const refused =
+      rejectedOptions("Server.setEnvironment", options, SET_ENVIRONMENT_OPTIONS) ??
+      rejectedStringArg("Server.setEnvironment", "name", name) ??
+      rejectedStringArg("Server.setEnvironment", "value", value);
+    if (refused !== undefined) return refused;
     return setEnvironment(runtimeForServer(this), "server", null, name, value, options);
   }
 
@@ -1427,18 +1403,23 @@ export class Server {
    * ```
    */
   unsetEnvironment(name: string): Promise<void> {
+    const refused = rejectedStringArg("Server.unsetEnvironment", "name", name);
+    if (refused !== undefined) return refused;
     return unsetEnvironment(runtimeForServer(this), "server", null, name);
   }
 
   /**
-   * Mark a variable in the server's global environment for removal from the environment of processes
-   * tmux starts, leaving the entry in place.
+   * Mark a global environment variable for removal from new processes.
+   *
+   * Leaves the entry in place.
    *
    * ```ts
    * await server.removeEnvironment("EDITOR");
    * ```
    */
   removeEnvironment(name: string): Promise<void> {
+    const refused = rejectedStringArg("Server.removeEnvironment", "name", name);
+    if (refused !== undefined) return refused;
     return removeEnvironment(runtimeForServer(this), "server", null, name);
   }
 
@@ -1482,6 +1463,8 @@ export class Server {
    * ```
    */
   newSession(options?: NewSessionOptions): Promise<Session> {
+    const refused = rejectedOptions("Server.newSession", options, NEW_SESSION_OPTIONS);
+    if (refused !== undefined) return refused;
     return newSession(this, runtimeForServer(this), options);
   }
 
@@ -1523,6 +1506,8 @@ export class Server {
    * ```
    */
   hasSession(name: string): Promise<boolean> {
+    const refused = rejectedStringArg("Server.hasSession", "name", name);
+    if (refused !== undefined) return refused;
     return hasSession(runtimeForServer(this), name);
   }
 
@@ -1566,6 +1551,17 @@ export class Server {
    * ```
    */
   loadBuffer(name: string, data: string | Uint8Array, options?: CommandOptions): Promise<void> {
+    const refused =
+      rejectedOptions("Server.loadBuffer", options, COMMAND_OPTIONS) ??
+      rejectedStringArg("Server.loadBuffer", "name", name);
+    if (refused !== undefined) return refused;
+    if (typeof data !== "string" && !(data instanceof Uint8Array)) {
+      return Promise.reject(
+        new TypeError(
+          `Server.loadBuffer: data must be string or Uint8Array, not ${data === null ? "null" : Array.isArray(data) ? "array" : typeof data}`,
+        ),
+      );
+    }
     return loadBuffer(runtimeForServer(this), name, data, options);
   }
 
@@ -1582,6 +1578,10 @@ export class Server {
    * ```
    */
   setBuffer(name: string, data: string): Promise<void> {
+    const refused =
+      rejectedStringArg("Server.setBuffer", "name", name) ??
+      rejectedStringArg("Server.setBuffer", "data", data);
+    if (refused !== undefined) return refused;
     return setBuffer(runtimeForServer(this), name, data);
   }
 
@@ -1636,6 +1636,10 @@ export class Server {
    * ```
    */
   deleteBuffer(name: string, options?: CommandOptions): Promise<void> {
+    const refused =
+      rejectedOptions("Server.deleteBuffer", options, COMMAND_OPTIONS) ??
+      rejectedStringArg("Server.deleteBuffer", "name", name);
+    if (refused !== undefined) return refused;
     return deleteBuffer(runtimeForServer(this), name, options);
   }
 
@@ -1657,6 +1661,10 @@ export class Server {
    * ```
    */
   runShell(command: string, options?: RunShellOptions): Promise<readonly string[]> {
+    const refused =
+      rejectedOptions("Server.runShell", options, RUN_SHELL_OPTIONS) ??
+      rejectedStringArg("Server.runShell", "command", command);
+    if (refused !== undefined) return refused;
     return runShell(runtimeForServer(this), command, options);
   }
 
@@ -1700,12 +1708,15 @@ export class Server {
   async spawn(argv: readonly string[], options?: SpawnOptions): Promise<Program> {
     // Typed for run alone: nothing would read a spawn's stderr file.
     if (
-      options !== undefined &&
+      typeof options === "object" &&
+      options !== null &&
+      !Array.isArray(options) &&
       "separateStderr" in options &&
       options.separateStderr !== undefined
     ) {
       throw new TypeError("separateStderr is a run option; a spawn's stderr stays on its terminal");
     }
+    checkOptions("Server.spawn", options, SPAWN_OPTIONS);
     return spawnProgram(this, runtimeForServer(this), argv, options);
   }
 
@@ -1742,6 +1753,8 @@ export class Server {
    * ```
    */
   run(argv: readonly string[], options?: RunOptions): Promise<ProgramResult> {
+    const refused = rejectedOptions("Server.run", options, RUN_OPTIONS);
+    if (refused !== undefined) return refused;
     return runProgram(this, runtimeForServer(this), argv, options);
   }
 
@@ -1753,6 +1766,11 @@ export class Server {
    * ```
    */
   ifShell(condition: string, command: string, options?: IfShellOptions): Promise<void> {
+    const refused =
+      rejectedOptions("Server.ifShell", options, IF_SHELL_OPTIONS) ??
+      rejectedStringArg("Server.ifShell", "condition", condition) ??
+      rejectedStringArg("Server.ifShell", "command", command);
+    if (refused !== undefined) return refused;
     return ifShell(runtimeForServer(this), condition, command, options);
   }
 
@@ -1819,6 +1837,11 @@ export class Server {
     args: readonly string[] = [],
     options?: CmdOptions,
   ): Promise<readonly string[]> {
+    const refused =
+      rejectedOptions("Server.cmd", options, CMD_OPTIONS) ??
+      rejectedStringArg("Server.cmd", "command", command) ??
+      rejectedCommandArgs("Server.cmd", args);
+    if (refused !== undefined) return refused;
     return runRawCommand(runtimeForServer(this), null, command, args, options);
   }
   /**
@@ -1846,6 +1869,8 @@ export class Server {
     commands: readonly (readonly string[])[],
     options?: CommandOptions,
   ): Promise<readonly (readonly string[])[]> {
+    const refused = rejectedOptions("Server.pipeline", options, COMMAND_OPTIONS);
+    if (refused !== undefined) return refused;
     return runPipeline(runtimeForServer(this), commands, options);
   }
 
@@ -1904,6 +1929,7 @@ export class Server {
     operations: T,
     options?: CommandOptions,
   ): Promise<BatchResults<T>> {
+    checkOptions("Server.batch", options, COMMAND_OPTIONS);
     const plans = [...operations];
     const replies = await runPlans(runtimeForServer(this), plans, options);
     let phase: "snapshot" | "resolve" = "snapshot";

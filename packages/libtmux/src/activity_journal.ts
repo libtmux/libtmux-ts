@@ -1,4 +1,9 @@
 import { invocationStatus } from "./_internal/operations/request.js";
+import {
+  ACTIVITY_JOURNAL_OPTIONS,
+  checkOptions,
+  JOURNAL_READ_OPTIONS,
+} from "./_internal/option_shapes.js";
 import type {
   DeliveryStatus,
   OperationStatus,
@@ -124,6 +129,7 @@ export class ActivityJournal implements AsyncDisposable {
 
   /** @throws RangeError when a bound is not a positive safe integer. */
   constructor(options: ActivityJournalOptions) {
+    checkOptions("new ActivityJournal", options, ACTIVITY_JOURNAL_OPTIONS);
     if (!options.source) throw new TypeError("source must name the observation");
     this.#source = options.source;
     this.#startingDaemon = options.daemon && Object.freeze({ ...options.daemon });
@@ -340,6 +346,7 @@ export class ActivityJournal implements AsyncDisposable {
   read(
     options: { readonly after?: number; readonly limit?: number } = {},
   ): ActivityJournalSnapshot {
+    checkOptions("ActivityJournal.read", options, JOURNAL_READ_OPTIONS);
     const after = integer(options.after ?? 0, "after", 0);
     const limit = integer(options.limit ?? this.#maxEntries, "limit", 0);
     const entries: JournalEntry[] = [];

@@ -741,7 +741,7 @@ describe("authenticated handle materialization", () => {
     assertScalarSnapshot(pane as Pane, rows.pane);
     assertScalarSnapshot(client, rows.client);
     expect(rows.client.config_files).toBe("");
-    expect(client.configFiles).toBe("");
+    expect(client.serverConfigFiles).toBe("");
     expect(client.format.pane_z).toBeNull();
   });
 

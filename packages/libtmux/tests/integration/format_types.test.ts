@@ -24,7 +24,7 @@ const FORMAT_SEPARATOR = "␞";
  * Hold the declared shape of every format field to what tmux actually sends.
  *
  * The typed accessors are generated from `tmux-format-value-types.json`, so a
- * wrong entry there makes `pane.pid` answer `NaN` or `pane.active` answer
+ * wrong entry there makes `pane.panePid` answer `NaN` or `pane.active` answer
  * `true` for a pane that is not. The file is derived from tmux's format.c,
  * which cannot see what a given tmux does; this can.
  */
@@ -197,7 +197,7 @@ test("panePid selects the pane that owns the process", async () => {
     expect(panes.count()).toBe(2);
     for (const pane of panes) {
       expect(pane.panePid).not.toBeNull();
-      expect(pane.panePid).not.toBe(pane.pid);
+      expect(pane.panePid).not.toBe(pane.serverPid);
       expect(panes.one({ panePid: pane.panePid })).toBe(pane);
     }
   });

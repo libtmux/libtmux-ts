@@ -1,4 +1,13 @@
 import { capturePaneWithResult, sendKeysWithResult } from "./_internal/operations/pane_io.js";
+import {
+  checkOptions,
+  rejectedCaptureBounds,
+  rejectedOptions,
+  rejectedStringArg,
+  CAPTURE_OPTIONS,
+  PANE_SET_OPTIONS,
+  SEND_KEYS_OPTIONS,
+} from "./_internal/option_shapes.js";
 import { logicalRefForHandle, runtimeForHandle } from "./_internal/runtime/live_handle.js";
 import type { CommandOptions, CommandResult, PaneRef } from "./common.js";
 import { TmuxCommandError, TmuxServerRestartedError, TmuxTransportError } from "./errors.js";
@@ -100,6 +109,7 @@ export class PaneSet {
   readonly panes: readonly Pane[];
 
   constructor(panes: readonly Pane[], options: PaneSetOptions = {}) {
+    checkOptions("new PaneSet", options, PANE_SET_OPTIONS);
     this.#concurrency = positiveInteger(options.concurrency ?? 4, "concurrency");
     const maxTargets = positiveInteger(options.maxTargets ?? 1024, "maxTargets");
     if (panes.length > maxTargets) throw new RangeError("pane group exceeds maxTargets");
@@ -125,6 +135,10 @@ export class PaneSet {
    * ```
    */
   capture(options: CaptureOptions = {}): Promise<readonly PaneSetOutcome<readonly string[]>[]> {
+    const refused =
+      rejectedOptions("PaneSet.capture", options, CAPTURE_OPTIONS) ??
+      rejectedCaptureBounds("PaneSet.capture", options);
+    if (refused !== undefined) return refused;
     const request = Object.freeze({ ...options });
     return this.#collect(request, (pane) =>
       capturePaneWithResult(runtimeForHandle(pane), pane.id, request),
@@ -149,6 +163,10 @@ export class PaneSet {
     keys: string,
     options: SendKeysOptions = {},
   ): Promise<readonly PaneSetOutcome<undefined>[]> {
+    const refused =
+      rejectedOptions("PaneSet.sendKeys", options, SEND_KEYS_OPTIONS) ??
+      rejectedStringArg("PaneSet.sendKeys", "keys", keys);
+    if (refused !== undefined) return refused;
     const request = Object.freeze({ ...options });
     return this.#collect(request, async (pane) => ({
       result: await sendKeysWithResult(runtimeForHandle(pane), pane.id, keys, request),
