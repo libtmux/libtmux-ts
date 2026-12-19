@@ -29,6 +29,7 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 <!-- toc -->
 
 - [Unreleased](#unreleased)
+- [0.1.9 (2026-12-18)](#019-2026-12-18)
 - [0.1.8 (2026-12-18)](#018-2026-12-18)
 - [0.1.7 (2026-12-14)](#017-2026-12-14)
 - [0.1.6 (2026-12-14)](#016-2026-12-14)
@@ -51,6 +52,16 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 <!-- /toc -->
 
 ## Unreleased
+
+## 0.1.9 (2026-12-18)
+
+Release `0.1.9` ships `libtmux` 0.1.9, `@libtmux/mcp` 0.1.9,
+`@libtmux/workspace` 0.1.9, and `@libtmux/workspace-cli` 0.1.9. It removes the
+deprecated Python-compatibility aliases, tightens option unions and type
+narrowing, fixes `sideEffects: false` purity, propagates creation `timeoutMs`
+through follow-up snapshots and cold probes, stops lease renewal on restart,
+bounds capture rows, splits `packages/libtmux/README.md` into focused guides,
+and enforces verified TOCs across long guides and package READMEs.
 
 ### Documentation
 

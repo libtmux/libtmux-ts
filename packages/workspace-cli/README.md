@@ -97,27 +97,27 @@ close only the panes you created. Leave a reused session running.
 Run the command without installing it. With Node:
 
 ```console
-$ npx -y @libtmux/workspace-cli@0.1.8 --help
+$ npx -y @libtmux/workspace-cli@0.1.9 --help
 ```
 
 With Bun. The command names `node` in its shebang, so `bunx` runs it on Node
 when Node is installed; `--bun` runs it on Bun:
 
 ```console
-$ bunx --bun @libtmux/workspace-cli@0.1.8 --help
+$ bunx --bun @libtmux/workspace-cli@0.1.9 --help
 ```
 
 With pnpm:
 
 ```console
-$ pnpm dlx @libtmux/workspace-cli@0.1.8 --help
+$ pnpm dlx @libtmux/workspace-cli@0.1.9 --help
 ```
 
 With Yarn. Yarn refuses a release younger than its `npmMinimalAgeGate`, one
 day by default:
 
 ```console
-$ yarn dlx @libtmux/workspace-cli@0.1.8 --help
+$ yarn dlx @libtmux/workspace-cli@0.1.9 --help
 ```
 
 Or install it globally, which puts [`tmux-workspace`][cli-index] on `PATH`.
@@ -449,7 +449,7 @@ socket and the `inspect` [toolset][mcpref-policy-toolsets]:
   "mcpServers": {
     "tmux": {
       "command": "npx",
-      "args": ["-y", "@libtmux/mcp@0.1.8"],
+      "args": ["-y", "@libtmux/mcp@0.1.9"],
       "env": {
         "LIBTMUX_SOCKET": "workspace-cli-demo",
         "LIBTMUX_TOOLSETS": "inspect"

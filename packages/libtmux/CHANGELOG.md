@@ -21,6 +21,7 @@ Entries of that kind from before it existed are listed below.
 <!-- toc -->
 
 - [Unreleased](#unreleased)
+- [0.1.9 (2026-12-18)](#019-2026-12-18)
 - [0.1.8 (2026-12-18)](#018-2026-12-18)
 - [0.1.7 (2026-12-14)](#017-2026-12-14)
 - [0.1.6 (2026-12-14)](#016-2026-12-14)
@@ -52,6 +53,16 @@ Entries of that kind from before it existed are listed below.
 <!-- /toc -->
 
 ## Unreleased
+
+## 0.1.9 (2026-12-18)
+
+`libtmux` 0.1.9 removes the deprecated Python-compatibility surface and
+`vertical` options, tightens mutually exclusive option unions, narrows
+`isTmuxName` and event `find()`, fixes `sideEffects: false` purity, propagates
+creation `timeoutMs` through follow-up snapshots and cold probes, stops lease
+renewal on daemon restart, enforces tmux's capture-row bounds, and splits the
+README into concise task guides, alongside coordinated `@libtmux/mcp` 0.1.9,
+`@libtmux/workspace` 0.1.9, and `@libtmux/workspace-cli` 0.1.9 releases.
 
 ### Breaking changes
 

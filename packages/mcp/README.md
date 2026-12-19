@@ -65,7 +65,7 @@ needs installing ahead of time or keeping running.
 ### `npx`: start the server
 
 ```console
-$ npx -y @libtmux/mcp@0.1.8
+$ npx -y @libtmux/mcp@0.1.9
 ```
 
 With no socket variable set, the server passes tmux no socket, so tmux picks the
@@ -75,25 +75,25 @@ tmux's default socket. To pin the package in a project instead:
 With npm:
 
 ```console
-$ npm install --save-exact @libtmux/mcp@0.1.8
+$ npm install --save-exact @libtmux/mcp@0.1.9
 ```
 
 With pnpm:
 
 ```console
-$ pnpm add --save-exact @libtmux/mcp@0.1.8
+$ pnpm add --save-exact @libtmux/mcp@0.1.9
 ```
 
 With Yarn:
 
 ```console
-$ yarn add --exact @libtmux/mcp@0.1.8
+$ yarn add --exact @libtmux/mcp@0.1.9
 ```
 
 With Bun:
 
 ```console
-$ bun add --exact @libtmux/mcp@0.1.8
+$ bun add --exact @libtmux/mcp@0.1.9
 ```
 
 When stdin closes, or on SIGTERM, SIGINT or SIGHUP:
@@ -107,7 +107,7 @@ When stdin closes, or on SIGTERM, SIGINT or SIGHUP:
 
 ```console
 $ claude mcp add tmux --env LIBTMUX_SOCKET=agent -- \
-    npx -y @libtmux/mcp@0.1.8
+    npx -y @libtmux/mcp@0.1.9
 ```
 
 ### `mcpServers`: tell any other client about it
@@ -117,7 +117,7 @@ $ claude mcp add tmux --env LIBTMUX_SOCKET=agent -- \
   "mcpServers": {
     "tmux": {
       "command": "npx",
-      "args": ["-y", "@libtmux/mcp@0.1.8"],
+      "args": ["-y", "@libtmux/mcp@0.1.9"],
       "env": { "LIBTMUX_SOCKET": "agent" }
     }
   }
@@ -243,8 +243,8 @@ there, the executable starts one with that session, and the startup line says
 so:
 
 ```console
-$ LIBTMUX_SOCKET=agent LIBTMUX_START_SESSION=work npx -y @libtmux/mcp@0.1.8
-libtmux-mcp 0.1.8 serving agent, toolsets execute,inspect,manage, 0 named inclusions, 0 exclusions, started session work
+$ LIBTMUX_SOCKET=agent LIBTMUX_START_SESSION=work npx -y @libtmux/mcp@0.1.9
+libtmux-mcp 0.1.9 serving agent, toolsets execute,inspect,manage, 0 named inclusions, 0 exclusions, started session work
 ```
 
 - A server that already answers is left alone and gets no new session.
@@ -257,7 +257,7 @@ Naming the socket points the server at that tmux. The startup line on stderr
 says `serving existing`, and the toolsets default to `inspect,manage,execute`:
 
 ```console
-$ LIBTMUX_SOCKET=agent npx -y @libtmux/mcp@0.1.8
+$ LIBTMUX_SOCKET=agent npx -y @libtmux/mcp@0.1.9
 ```
 
 ### Let tmux pick the server
@@ -321,7 +321,7 @@ For an agent that can inspect, create sessions, windows and panes, and run pane
 commands, while excluding the `manage` and `teardown` tools:
 
 ```console
-$ LIBTMUX_TOOLSETS=inspect,execute npx -y @libtmux/mcp@0.1.8
+$ LIBTMUX_TOOLSETS=inspect,execute npx -y @libtmux/mcp@0.1.9
 ```
 
 - Unknown names, empty list entries, and the retired `LIBTMUX_SAFETY` variable
@@ -338,7 +338,7 @@ inclusions makes a smaller purpose-built surface:
 ```console
 $ LIBTMUX_TOOLSETS= \
     LIBTMUX_TOOLS=list_sessions,capture_pane \
-    npx -y @libtmux/mcp@0.1.8
+    npx -y @libtmux/mcp@0.1.9
 ```
 
 - Exclusions always win, including inside
@@ -386,7 +386,7 @@ With no server running on tmux's default socket, that diagnostic is:
 
 ```console
 $ libtmux-mcp
-libtmux-mcp 0.1.8 serving default, toolsets execute,inspect,manage, 0 named inclusions, 0 exclusions
+libtmux-mcp 0.1.9 serving default, toolsets execute,inspect,manage, 0 named inclusions, 0 exclusions
 ```
 
 ## The tools
@@ -902,7 +902,7 @@ Name it to opt in:
 ```console
 $ LIBTMUX_SOCKET=agent \
     LIBTMUX_TOOLSETS=inspect,teardown \
-    npx -y @libtmux/mcp@0.1.8
+    npx -y @libtmux/mcp@0.1.9
 ```
 
 - These tools refuse to end the pane hosting the MCP process unless `force`
