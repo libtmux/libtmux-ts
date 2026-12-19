@@ -128,9 +128,7 @@ function snapshotGuards(guards: FormatGuards): FormatGuards {
     recordStart: guards.recordStart,
   });
   const values = [snapshot.field, snapshot.recordEnd, snapshot.recordStart];
-  // One byte, and one tmux escapes: the split reads bytes and decides a
-  // boundary by the backslashes before it, which only works for a separator
-  // `#{q:…}` is guaranteed to escape inside a value.
+  // One byte escaped by `#{q:…}` so backslash-parity splitting stays exact.
   if (snapshot.field.length !== 1 || !QUOTED_BY_TMUX.includes(snapshot.field)) {
     throw new FormatProtocolError("field separator must be one character tmux escapes");
   }
@@ -213,9 +211,7 @@ function splitEscapedBytes(source: Uint8Array, separator: number): readonly Uint
     }
     field.push(byte);
   }
-  // A trailing backslash cannot come from tmux — it escapes its own — so it is
-  // kept rather than dropped, and the row that carries it fails its field count
-  // or its schema rather than decoding to something plausible.
+  // Keep trailing backslashes (tmux escapes its own) so malformed rows fail decoding.
   if (escaped) field.push(BACKSLASH);
   fields.push(Uint8Array.from(field));
   return fields;

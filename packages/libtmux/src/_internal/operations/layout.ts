@@ -290,9 +290,7 @@ function cell(body: string, from: number): number | "dimension" | null {
   if (afterOffset === null || afterOffset === "dimension") return afterOffset;
   cursor = afterOffset;
   if (body[cursor] !== ",") return cursor;
-  // tmux steps past the comma, takes the digits it finds — possibly none —
-  // and only steps back when an `x` says those digits opened a sibling cell.
-  // So a trailing comma with nothing after it is consumed, not rejected.
+  // tmux consumes a trailing comma when no `x` opens a sibling cell.
   const afterComma = cursor + 1;
   const afterDigits = digits(body, afterComma) ?? afterComma;
   if (body[afterDigits] === "x") return cursor;

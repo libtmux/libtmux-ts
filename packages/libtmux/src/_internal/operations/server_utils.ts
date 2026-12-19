@@ -53,9 +53,7 @@ export async function setBuffer(
   name: string,
   data: string,
 ): Promise<void> {
-  // `--` keeps data starting with `-` from being read as one of set-buffer's
-  // own flags; the buffer name reaches tmux through `-b`, which is safe
-  // regardless of what it starts with.
+  // `--` prevents leading-dash data from parsing as set-buffer flags (`-b` is already safe).
   await runCommand(runtime, ["set-buffer", "-b", name, "--", data]);
 }
 
@@ -158,9 +156,7 @@ export async function saveBuffer(
       options,
     );
   } catch (error) {
-    // tmux refusing the save means it wrote nothing. After a timeout or a
-    // cancellation it may still write, and an empty file only its owner can
-    // read is the safe thing to leave.
+    // Keep the empty 0600 file after timeout/cancel because tmux may still write it.
     if (created !== undefined && error instanceof TmuxCommandError) {
       await rm(created, { force: true }).catch(() => undefined);
     }

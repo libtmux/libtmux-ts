@@ -1,0 +1,275 @@
+# Running programs
+
+Run a program to completion or drive an interactive program in its own pane.
+
+Back to the [libtmux README](../README.md).
+
+## Run a program and read its output
+
+[`Server.run`][ref-server-run] and [`Server.spawn`][ref-server-spawn] require
+[tmux 3.8 or newer](contracts.md#program-runs). Use `run` for the final
+result. Use `spawn` to send keys, stream output or stop the program yourself.
+The later recipes are excerpts of
+[`examples/program/program.ts`](https://github.com/libtmux/libtmux-ts/blob/master/examples/program/program.ts).
+
+### [`Server.run`][ref-server-run]: one call, only the output
+
+```ts
+import { Server } from "libtmux";
+
+await Server.withPrivate(async (server) => {
+  await server.newSession({ name: "work" });
+  const result = await server.run(["git", "--version"], { timeoutMs: 10_000 });
+
+  result.success; // true
+  result.output.startsWith("git version"); // true
+});
+```
+
+- By default the program runs in a detached session of its own, removed before
+  the call returns. Nothing is typed, so `output` holds no command line or echo,
+  and `argv` reaches the program unexpanded: `["echo", "$HOME"]` prints `$HOME`.
+- A server left with no session exits, unless its `exit-empty` option is off,
+  and the next run starts it again. A session of your own keeps it up.
+- `output` is the terminal's rendering, scrollback included. Check both loss
+  flags even after a successful exit. `lostStart` means the first lines
+  scrolled past `historyLimit`. `lostEnd` means tmux missed the end mark,
+  so the last lines may be missing.
+- `historyLimit` bounds `output` to that many rows of scrollback plus the
+  screen, newest kept. Pass a lower one to bound a run's output.
+- A program that never ran rejects with
+  [`ProgramStartError`][ref-programstarterror]. Its `reason` says why, and its
+  `exitCode` is the 127 or 126 a shell would report.
+- `timeoutMs` ends the program and reports `timedOut` with what it printed so
+  far; `signal` ends it and rejects.
+- `{ from: pane }` runs it in a background window of that pane's session, in the
+  pane's directory, with the session's tmux environment.
+  [`Pane.sendKeys`][ref-pane-sendkeys] is the way into the pane's own shell.
+- The program runs on the tmux server's machine, which need not be this one;
+  `input`, `separateStderr` and `stream: true` need it here.
+
+### [`Server.spawn`][ref-server-spawn]: drive it, then wait
+
+<!-- runs: examples/program/program.ts -->
+
+```ts
+await using vim = await server.spawn([
+  "vim",
+  "-Nu",
+  "NONE",
+  "-i",
+  "NONE",
+  "-n",
+  file,
+]);
+await vim.pane.waitForText(/\S/u, { timeoutMs: 10_000 });
+await vim.pane.sendKeys(`ggO${line}`, { enter: false });
+await vim.pane.sendKeys("Escape", { enter: false });
+await vim.pane.sendKeys(":wq");
+const { exitCode } = await vim.wait({ timeoutMs: 10_000 });
+```
+
+- `spawn` returns a [`Program`][ref-program] once the program has started. A
+  full-screen program may still be setting up its terminal then and discard
+  early keys, so wait for its first screen with
+  [`Pane.waitForText`][ref-pane-waitfortext] before typing.
+- Each running program holds one tmux client, its exit watch, until it ends.
+- `await using` ends the program and removes its pane however the scope leaves.
+  Without it, call [`kill()`][ref-program-kill] in a `finally`.
+- A `wait` that gives up throws `WaitTimeoutError` and leaves the program
+  running, where `run` ends it and reports `timedOut`.
+- With `{ stream: true }`, [`program.stream()`][ref-program-stream] yields what
+  the program writes until it exits. `maxStreamBytes` caps the copy, and the
+  stream then throws [`StreamLimitError`][ref-streamlimiterror]. If tmux closes
+  the pane before the end is read, it ends with `OutputLostError`.
+
+### [`Program.stream`][ref-program-stream]: follow it as it writes
+
+<!-- runs: examples/program/program.ts -->
+
+```ts
+await using program = await server.spawn(argv, {
+  maxStreamBytes: 1_048_576,
+  stream: true,
+});
+for await (const chunk of program.stream()) onChunk(chunk);
+```
+
+- The text is the terminal's as written: `\r\n` line ends and escape sequences
+  left in. The stream ends once the program has exited and its last write has
+  arrived.
+- To stop a pending read, call `await reader.return()` on the iterator from
+  `program.stream()` or `program.streamBytes()`. Aborting a supplied `signal`
+  rejects the read with `TmuxTransportError` of kind `cancelled`. Both leave
+  the program and any other readers running.
+- [`Program.streamBytes`][ref-program-streambytes] reads the same terminal copy
+  as bytes. Its chunks own their buffers and preserve NUL and invalid UTF-8.
+
+### [`Program.output`][ref-program-output]: read it once it ends
+
+<!-- runs: examples/program/program.ts -->
+
+```ts
+await using program = await server.spawn(argv);
+await program.wait({ timeoutMs: 10_000 });
+const screen = await program.output();
+if (screen.lostStart || screen.lostEnd) {
+  throw new Error("The program's screen may be incomplete");
+}
+```
+
+- `screen.text` includes scrollback and joins wrapped lines. `lostStart`
+  means tmux dropped older lines. `lostEnd` means the end mark is missing.
+- Before `wait()`, check `screen.ended`. A live pane can produce more
+  output even when both loss flags are false.
+- After `kill()` or `await using` removes the pane, `output()` raises
+  `ObjectNotFoundError`.
+
+### [`Program.kill`][ref-program-kill]: end it yourself
+
+<!-- runs: examples/program/program.ts -->
+
+```ts
+const service = await server.spawn(argv, {
+  maxStreamBytes: 1_048_576,
+  orphanAfterMs: 10_000,
+  stream: true,
+});
+await service.kill();
+```
+
+- `kill()` sends SIGTERM, then SIGKILL two seconds later, to the program's
+  process group, and resolves once tmux has reaped it. It then removes the
+  pane, unless `keep` is set, and the program's files.
+- Every call waits for the same end, so a second `kill()`, or `await using`
+  after one, is safe.
+
+### [`Pane.runCommand`](api.md#paneruncommand): use the pane's shell
+
+Run inside an existing POSIX or `fish` shell when the command needs that shell's directory,
+variables, or functions. Use [`Server.run`][ref-server-run] for an owned pane.
+`Pane.runCommand` requires tmux 3.3a or newer.
+
+```ts
+import { Server } from "libtmux";
+
+await Server.withPrivate(async (server) => {
+  const session = await server.newSession({ shellCommand: "sh -i" });
+  const pane = session.panes.one();
+  await pane.sendKeys("project=docs", { literal: true });
+  const result = await pane.runCommand("printf '%s\\n' \"$project\"");
+
+  result.outcome; // "completed"
+  result.output; // "docs"
+});
+```
+
+See the [shell command contract](contracts.md#shell-commands) before
+using output from a shared pane.
+
+### [`input`][ref-spawnoptions]: give it a stdin
+
+<!-- runs: examples/program/program.ts -->
+
+```ts
+const result = await server.run(["sort"], { input });
+```
+
+- `input` is a string or bytes, written to a private file the program reads,
+  so it passes through no shell quoting and no tmux command.
+- The terminal stays the program's output, so `output` reads as before.
+- It needs the tmux server on this machine; one elsewhere is refused with
+  `ServerNotLocalError` before the program starts.
+
+### [`separateStderr`][ref-runoptions]: keep stderr apart
+
+<!-- runs: examples/program/program.ts -->
+
+```ts
+const result = await server.run(argv, { separateStderr: true });
+```
+
+- stderr goes to a private file rather than the terminal and comes back as
+  `stderr`, as written, so `output` holds stdout alone.
+- stderr is then no terminal, which a program that colors its errors notices.
+- Like `input`, it needs the tmux server on this machine.
+
+### [`signal`][ref-runoptions]: cancel a run
+
+<!-- runs: examples/program/program.ts -->
+
+```ts
+const outcome = await server.run(argv, { signal }).catch((error: unknown) => {
+  if (!(error instanceof TmuxTransportError) || error.kind !== "cancelled")
+    throw error;
+  return { cancelled: error.delivery };
+});
+```
+
+- An abort ends the program and removes its pane, and the call rejects with
+  [`TmuxTransportError`][ref-tmuxtransporterror] of kind `cancelled`.
+- `delivery` says how far it got: `not_started` when nothing ran,
+  `indeterminate` when setup was cut short and the program may have begun, and
+  `written` once it had started.
+- `spawn` takes `signal` too, for setup alone; once it returns, the program is
+  yours to end. A cancelled `wait()` or `stream()` leaves the program running,
+  with `delivery` `replied`.
+
+### [`placement` and `keep`][ref-spawnoptions]: run it where a person sees it
+
+<!-- runs: examples/program/program.ts -->
+
+```ts
+const result = await server.run(argv, {
+  from: pane,
+  keep: true,
+  placement: "split",
+});
+```
+
+- `placement: "split"` splits `pane` without moving focus, so a person sees
+  the program run. `"window"`, the default with `from`, is a background window
+  of that pane's session.
+- `keep: true` leaves the pane, dead and showing the output, once the program
+  ends. A kept split closes at the next key pressed in it.
+- Either way the program runs in the pane's directory with the session's tmux
+  environment; the pane's own shell is not involved.
+
+### [`orphanAfterMs`][ref-spawnoptions]: end it with this process
+
+<!-- runs: examples/program/program.ts -->
+
+```ts
+const service = await server.spawn(argv, {
+  maxStreamBytes: 1_048_576,
+  orphanAfterMs: 10_000,
+  stream: true,
+});
+```
+
+- This process renews a lease on the program every third of `orphanAfterMs`.
+  Should it exit or die without `kill()`, tmux ends the program and removes
+  its pane within that time.
+- Every `run` and `spawn` holds one, a minute long unless set.
+  `orphanAfterMs: null` takes none, for a program meant to outlive this
+  process.
+- A shorter lease ends an orphan sooner, but an event-loop stall longer than
+  the lease ends a live program too, as though this process had died.
+- A debugger paused at a breakpoint is such a stall: its renewals stop with
+  everything else. Debugging past a minute, pass a longer `orphanAfterMs`, or
+  `null`, so the program is there when you resume.
+
+[ref-pane-sendkeys]: https://libtmux.org/en/ts/latest/reference/pane-pane-sendkeys/
+[ref-pane-waitfortext]: https://libtmux.org/en/ts/latest/reference/pane-pane-waitfortext/
+[ref-program]: https://libtmux.org/en/ts/latest/reference/program-program/
+[ref-program-kill]: https://libtmux.org/en/ts/latest/reference/program-program-kill/
+[ref-program-output]: https://libtmux.org/en/ts/latest/reference/program-program-output/
+[ref-program-stream]: https://libtmux.org/en/ts/latest/reference/program-program-stream/
+[ref-program-streambytes]: https://libtmux.org/en/ts/latest/reference/program-program-streambytes/
+[ref-programstarterror]: https://libtmux.org/en/ts/latest/reference/errors-programstarterror/
+[ref-runoptions]: https://libtmux.org/en/ts/latest/reference/types-runoptions/
+[ref-server-run]: https://libtmux.org/en/ts/latest/reference/server-server-run/
+[ref-server-spawn]: https://libtmux.org/en/ts/latest/reference/server-server-spawn/
+[ref-spawnoptions]: https://libtmux.org/en/ts/latest/reference/types-spawnoptions/
+[ref-streamlimiterror]: https://libtmux.org/en/ts/latest/reference/errors-streamlimiterror/
+[ref-tmuxtransporterror]: https://libtmux.org/en/ts/latest/reference/errors-tmuxtransporterror/

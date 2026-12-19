@@ -514,8 +514,7 @@ export async function waitForPaneStability(
       if (stop.signal.aborted) break;
       const { process, sessionId, ...geometryAndLines } = screen;
       if (canWatch && watchedSession !== sessionId) {
-        // A pane can outlive the session it was captured in. Its current placement
-        // is part of the same guarded read as its screen.
+        // A pane can outlive its session; read its current placement in the same guarded read.
         // eslint-disable-next-line no-await-in-loop -- Retire the previous session attachment.
         await stopWatching();
         stability.reset();

@@ -216,9 +216,7 @@ export function liveHandlesEqual(left: Child, other: unknown): boolean {
       leftState.entity.id === rightState.entity.id
     );
   }
-  // tmux gives a client no id of its own, so the row is the identity. Two
-  // readings of one client at different instants are different clients here,
-  // which is why Client has no `sameTmuxIdAs`.
+  // tmux clients have no id, so the full row is the identity (hence no `Client.sameTmuxIdAs`).
   for (const token of FORMAT_FIELD_TOKENS) {
     if (leftState.snapshot[token] !== rightState.snapshot[token]) return false;
   }
@@ -347,11 +345,7 @@ function restartedServer(operation: string): TmuxServerRestartedError {
  */
 export function requireSameServer(left: Child, right: Child, operation: string): void {
   if (left.server.equals(right.server)) {
-    // Same address is not the same daemon, and a local epoch cannot settle it:
-    // two `Server` values over one socket keep their own, so the one holding
-    // the stale handle may never have read the restart. Comparing what each
-    // capture recorded about the daemon that answered asks the handles instead
-    // of the servers.
+    // Compare the daemon recorded in each capture; two `Server` instances keep separate local epochs.
     if (sameCapturedDaemon(requireState(left).graph, requireState(right).graph)) return;
     throw restartedServer(operation);
   }

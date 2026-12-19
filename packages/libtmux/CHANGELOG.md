@@ -87,6 +87,18 @@ time.
   the `./shell-command` subpath) and converted pure deferred promises to
   `Promise.withResolvers()`.
 
+### Documentation
+
+- Split `packages/libtmux/README.md` into a concise front door with task guides
+  under `docs/` (`queries.md`, `mutations.md`, `observations.md`, `options.md`,
+  `programs.md`, and `testing.md`), keeping every example compiled and checked.
+- Shortened long TSDoc blocks, summaries, and source comment runs to match
+  `.github/WRITING.md`, and recorded the tmux `3.4` `remain-on-exit`
+  measurement in [the contracts guide](docs/contracts.md).
+- Lowered `ratchet` ceilings to `0` for `comment-runs-over-2-lines`,
+  `doc-blocks-over-10-lines`, and `doc-summaries-over-120-characters`, and to
+  `230` for `readme-lines`.
+
 ## 0.1.8 (2026-12-18)
 
 `libtmux` 0.1.8 verifies daemon identity on direct creation replies, preserves
@@ -239,7 +251,7 @@ Neither error reported how many commands succeeded.
 **After:** Catch `TmuxBatchError`. Read `applied` for the number of successful
 replies, `phase` for the step that failed and `cause` for the original error.
 Validation errors keep their original class. The
-[batch example](README.md#serverbatch-plan-then-run) shows how to check which
+[batch example](docs/mutations.md#serverbatch-plan-then-run) shows how to check which
 window survived before retrying. (#593)
 
 **Breaking.** `Program.output()` reports whether the pane has ended and

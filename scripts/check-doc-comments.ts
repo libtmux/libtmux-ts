@@ -33,20 +33,33 @@ const failures: string[] = [];
 let scanned = 0;
 
 for (const path of sources(repositoryRoot)) {
-  const lines = readFileSync(path, "utf8").split("\n");
+  const text = readFileSync(path, "utf8");
+  const lines = text.split("\n");
   scanned += 1;
   for (const [index, line] of lines.entries()) {
     if (line.trimEnd().endsWith("*/") && lines[index + 1]?.trimStart().startsWith("/**")) {
-      failures.push(`${path.slice(repositoryRoot.length)}:${String(index + 2)}`);
+      failures.push(
+        `${path.slice(repositoryRoot.length)}:${String(index + 2)}: detached doc comment`,
+      );
+    }
+  }
+  for (const block of text.matchAll(/\/\*\*[\s\S]*?\*\//gu)) {
+    const fences = [...block[0].matchAll(/```ts\n([\s\S]*?)\n[ \t]*\*[ \t]*```/gu)].map((match) =>
+      match[1]!.trim(),
+    );
+    for (let index = 1; index < fences.length; index += 1) {
+      if (fences[index] === fences[index - 1]) {
+        failures.push(
+          `${path.slice(repositoryRoot.length)}: duplicate consecutive \`ts\` example block`,
+        );
+      }
     }
   }
 }
 
 if (failures.length > 0) {
   process.stderr.write(
-    `A doc comment opens directly below another, so the first documents nothing:\n${failures
-      .map((failure) => `  ${failure}\n`)
-      .join("")}`,
+    `Doc-comment or README check failed:\n${failures.map((failure) => `  ${failure}\n`).join("")}`,
   );
   process.exit(1);
 }

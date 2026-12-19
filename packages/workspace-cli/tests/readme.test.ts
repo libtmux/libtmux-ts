@@ -28,7 +28,6 @@ const repositoryRoot = fileURLToPath(new URL("../../..", import.meta.url));
 const entry = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 const documents = [
   "README.md",
-  "packages/libtmux/README.md",
   "packages/workspace/README.md",
   "packages/workspace-cli/README.md",
 ] as const;

@@ -201,8 +201,7 @@ async function* readStream<Chunk>(
     let offset = 0;
     let drainUntil = Infinity;
     while (!stop.signal.aborted) {
-      // The copy is complete once the pane is dead and the `cat` writing it has
-      // exited; a copy that never finishes is given up on after COPY_DRAIN_MS.
+      // Wait until the pane dies and `cat` exits, bounded by COPY_DRAIN_MS.
       // eslint-disable-next-line no-await-in-loop -- decided before the read that may be the last.
       const complete = ended && ((await exists(files.done)) || performance.now() >= drainUntil);
       let read: number;

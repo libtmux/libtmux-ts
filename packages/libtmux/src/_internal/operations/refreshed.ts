@@ -102,9 +102,7 @@ export async function refreshedHandle<Handle extends Child>(
       isSameSubject(candidate, handle) && sameWinlink(winlinkRefForHandle(candidate), winlink),
   );
   if (found === undefined) {
-    // A window that moved is still on the server, at a placement this handle
-    // does not name. Reporting that as gone sends the reader looking for a
-    // window they can see in front of them.
+    // Distinguish a moved window from a deleted one instead of reporting it gone.
     const elsewhere = candidates.find((candidate) => isSameSubject(candidate, handle));
     if (elsewhere !== undefined) {
       throw new LibTmuxError(

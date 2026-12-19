@@ -81,9 +81,7 @@ const decoder = new TextDecoder();
  * caller hold the remainder back until its continuation arrives.
  */
 function leadLength(byte: number): number {
-  // Each range needs its own ceiling: 0xc0, 0xc1, and everything from 0xf5 up
-  // begin no character in UTF-8, so they are one opaque byte and not the start
-  // of something still to come.
+  // 0xc0, 0xc1, and >=0xf5 never lead valid UTF-8 sequences; emit them as opaque bytes.
   if (byte >= 0xf0 && byte <= 0xf4) return 4;
   if (byte >= 0xe0 && byte <= 0xef) return 3;
   if (byte >= 0xc2 && byte <= 0xdf) return 2;
@@ -96,9 +94,7 @@ export function completeUtf8Length(bytes: Uint8Array): number {
   for (let back = 1; back <= 3 && back <= bytes.length; back += 1) {
     const byte = bytes[bytes.length - back]!;
     if ((byte & 0b1100_0000) === 0b1000_0000) continue; // a continuation byte
-    // Only a real lead byte can be waiting for more. A pane writing binary or
-    // latin-1 emits bytes that begin nothing, and holding one back would stall
-    // that pane until it happened to write something else.
+    // Hold only valid UTF-8 lead bytes so binary/latin-1 output does not stall.
     const needed = leadLength(byte);
     return needed > back ? bytes.length - back : bytes.length;
   }

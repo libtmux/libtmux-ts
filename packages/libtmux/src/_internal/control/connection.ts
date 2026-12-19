@@ -119,9 +119,7 @@ export interface ControlObserverBinding {
  * Commands use process boundaries because control mode cannot frame arbitrary
  * alias-expanded or waiting command output truthfully.
  */
-// A session id addresses exactly one session. A name is anchored, because tmux
-// matches a bare -t name as a prefix and would attach to another session that
-// merely starts with it.
+// Anchor session names because bare `-t` matches prefixes in tmux.
 function attachTarget(target: string): string {
   return isSessionId(target) ? target : `=${target}`;
 }
@@ -272,25 +270,12 @@ export class ControlConnection {
     // it no %output at all. Attaching is what makes the pane stream arrive.
     const argv = [
       ...globals,
-      // Watching observes a server; it must never bring one into being. Without
-      // this, attaching to a socket whose server has gone away creates a socket
-      // at that path and starts a server behind it, only to report "no
-      // sessions" — leaving a stray server and a path that no longer belongs to
-      // whoever owned it.
+      // Never start a server when attaching to watch an absent socket.
       "-N",
       "-C",
       "attach-session",
-      // Without this, tmux 3.8 and later hand a control client the classic
-      // `window_layout` string in both `%layout-change` and every format this
-      // connection reads, while a plain (non-control) client on the same
-      // socket already gets JSON — so a snapshot and an event describing the
-      // identical arrangement would carry two different strings. Setting the
-      // flag on attach, rather than after, closes the window in which an
-      // early notification could still arrive classic. `server_client_set_flags`
-      // skips a token it does not recognise rather than failing the command,
-      // so this is a silent no-op on every tmux below 3.8 (verified on
-      // 3.3a: the attach still succeeds and `#{client_flags}` omits
-      // `new-layouts`).
+      // Request JSON layouts on attach so tmux 3.8+ events match non-control snapshots;
+      // older tmux ignores unknown client flags (verified on 3.3a).
       "-f",
       "new-layouts",
       ...(options.target === undefined ? [] : ["-t", attachTarget(options.target)]),
@@ -382,10 +367,7 @@ export class ControlConnection {
   subscribe(): TmuxEventStream {
     const sink: EventSink = createEventStream(
       async () => {
-        // Forget the subscriber before anything else: every notification is
-        // pushed to every sink and buffered there, so one left behind keeps
-        // filling. `waitFor` subscribes internally, so a long-lived connection
-        // accumulates one per wait.
+        // Remove the subscriber first so buffered notifications stop accumulating.
         this.#sinks.delete(sink);
         if (this.#streamEndsConnection) await this.close();
       },
@@ -400,10 +382,7 @@ export class ControlConnection {
 
   #spawn(): ControlChild {
     return spawn(this.#executable, [...this.#argv], {
-      // Exactly the environment the connection was given, as the spawning
-      // transport does. Overlaying it on `process.env` would make
-      // `ServerOptions.environment` mean one thing per transport, and hand the
-      // whole ambient environment to the tmux server.
+      // Match the spawning transport: pass `ServerOptions.environment` verbatim, not overlaid.
       env: this.#environment,
       stdio: ["pipe", "pipe", "pipe"],
     });
@@ -538,11 +517,7 @@ export class ControlConnection {
 
   #closeBlock(fromClient: boolean, failed: boolean): void {
     if (!fromClient && !failed) {
-      // The attach emits one such block, and it is not the only thing that
-      // can: tmux frames a hook's own commands and anything it runs for
-      // itself the same way, with `fromClient` false. Without this the whole
-      // sequence — `refresh-client -f`, then every format subscription — went
-      // out again on each one, against a client already carrying them.
+      // Skip non-client command blocks (e.g., hooks) so setup runs only once per attach.
       const child = this.#children.active();
       if (child !== undefined && child !== this.#configured) {
         this.#configured = child;
@@ -559,9 +534,7 @@ export class ControlConnection {
   async #finishAttach(child: ControlChild): Promise<void> {
     try {
       await this.#requestPauseAfter(child);
-      // Subscriptions belong to the control client, and a reconnect replaced
-      // it. Re-issued here, where the attach that would otherwise have lost
-      // them has just been accepted.
+      // Re-issue client-scoped subscriptions after reconnect accepts the new attach.
       for (const [name, subscription] of this.#subscriptions) {
         if (this.#children.active() !== child || this.#closed) return;
         // eslint-disable-next-line no-await-in-loop -- one refusal names one subscription.
@@ -846,11 +819,7 @@ export class ControlConnection {
     if (fallback === undefined || child.pid === undefined) {
       throw new Error("watch observer has no spawning transport");
     }
-    // Signalled and raced against close, as every observer command must be.
-    // These share the server's transport, so they can sit queued behind
-    // unrelated work for their whole deadline — and an unsignalled one then
-    // runs after the caller disposed the watch, against a client already
-    // retired, reporting a failure for a connection nobody is holding.
+    // Signal and race against close so queued commands do not fail after watch disposal.
     const result = await this.#untilClosed(
       fallback.execute({
         commands: [
@@ -996,9 +965,7 @@ export class ControlConnection {
     const retired = child === undefined ? Promise.resolve() : this.#waitForRetirement(child);
     this.#closed = true;
     for (const sink of this.#sinks) sink.cancel();
-    // Said before #fail, which cannot tell this from the connection dropping:
-    // a subscriber ending because its caller closed is an answer to a wait, not
-    // a failure of one.
+    // Mark caller-initiated close before #fail so waits see closure, not connection loss.
     this.#fail(undefined);
     await retired;
   }

@@ -63,7 +63,7 @@ panes. `buildWorkspace` passes it to `applyWorkspace`, which adopts tmux's
 initial window and pane and reconciles an existing owned session. See
 [`workspace.ts`](workspace.ts) for the full function.
 
-The [library README](../../packages/libtmux/README.md#servernewsession-build-a-workspace)
+The [library README](../../packages/libtmux/docs/mutations.md#servernewsession-build-a-workspace)
 shows how to use both window handles.
 
 ## Where to go next

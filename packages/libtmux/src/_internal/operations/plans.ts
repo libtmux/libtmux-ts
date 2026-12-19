@@ -96,9 +96,7 @@ function newSessionArgs(options: NewSessionOptions): readonly string[] {
       "-e",
       `${name}=${value}`,
     ]),
-    // A detached session has no client to size it, so tmux picks 80x24 and
-    // every program in it formats to that. This is the only place the size can
-    // be chosen at creation.
+    // Set detached session size here; tmux otherwise defaults to 80x24.
     ...(options.width === undefined ? [] : ["-x", String(options.width)]),
     ...(options.height === undefined ? [] : ["-y", String(options.height)]),
     // tmux reads its trailing arguments as the command; `--` keeps one that

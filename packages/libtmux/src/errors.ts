@@ -199,9 +199,10 @@ export class LibTmuxError extends Error {
   static readonly code: LibTmuxErrorCode = "LibTmuxError";
 
   /**
-   * Which error this is, as a string that outlives minification, bundling and
-   * a serialization round trip — the check to write when `instanceof` cannot
-   * reach, across a worker boundary or two copies of the package.
+   * Stable error identifier string.
+   *
+   * Survives minification, bundling, and serialization — check this when
+   * `instanceof` cannot cross a worker boundary or duplicate package copy.
    */
   readonly code: LibTmuxErrorCode;
   readonly subcommand: string | undefined;
@@ -524,9 +525,10 @@ export class OutputLostError extends LibTmuxError {
 export type ProgramStartFailure = "not-found" | "not-executable" | "start-directory";
 
 /**
- * A program never ran: `argv[0]` was not found on its `PATH` or is not an
- * executable file, or its `startDirectory` could not be entered. `exitCode`
- * is the status a shell reports for the same failure, 127 or 126.
+ * A program never ran.
+ *
+ * `argv[0]` was missing or not executable on `PATH`, or `startDirectory` could
+ * not be entered. `exitCode` is 127 or 126.
  */
 export class ProgramStartError extends LibTmuxError {
   static override readonly code: LibTmuxErrorCode = "ProgramStartError";
@@ -541,10 +543,11 @@ export class ProgramStartError extends LibTmuxError {
 }
 
 /**
- * An option needs a tmux server that shares this process's temporary
- * directory, and a file its shell wrote there never arrived: the server is on
- * another machine, in a container, or under another user. The program was not
- * started, and its pane was removed.
+ * An option needs a tmux server sharing this process's temp directory.
+ *
+ * A file the shell wrote there never arrived — the server may run remotely, in
+ * a container, or as another user. The program did not start and its pane was
+ * removed.
  */
 export class ServerNotLocalError extends LibTmuxError {
   static override readonly code: LibTmuxErrorCode = "ServerNotLocalError";
@@ -607,23 +610,14 @@ export class QueryValidationError extends LibTmuxError {
 /**
  * A handle outlived the daemon that issued its id.
  *
- * tmux numbers a restarted daemon's objects from the start, so `%1` from before
- * the restart names a pane that exists and belongs to somebody else. Raised
- * from two places for one reason: the local check, when an acquisition has
- * already seen the new daemon, and tmux itself, when it has not — the command
- * carries a condition on the daemon's pid and start time and takes a branch
- * that refuses instead of running.
+ * tmux reissues ids from `%0` after a restart. This is raised locally once
+ * the new daemon is seen, or by tmux itself via the `pid`/`start_time` guard.
  *
- * A refusal before a command runs has `delivery: "not_started"`. When a
- * direct creation (`Server.newSession`, `Session.newWindow`, `Window.split`,
- * `Pane.split`) or a batch replies and its resolving snapshot comes from a
- * replacement daemon, this error has `delivery: "replied"` (wrapped in
- * {@link TmuxBatchError} for batches).
- *
- * A program launch can reach tmux just before a restart. If the new daemon
- * refuses the start acknowledgment, `delivery` is `"indeterminate"`. The
- * program may already have run. A restart detected after acknowledgment
- * gives `"replied"`.
+ * `delivery` is `"not_started"` before dispatch, `"indeterminate"` when a
+ * program launch races a restart before start acknowledgment, and `"replied"`
+ * when a direct creation (`Server.newSession`, `Session.newWindow`,
+ * `Window.split`, `Pane.split`) or batch snapshot sees a replacement daemon
+ * (wrapped in {@link TmuxBatchError} for batches).
  *
  * ```ts
  * try {

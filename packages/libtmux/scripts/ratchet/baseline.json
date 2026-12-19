@@ -1,10 +1,10 @@
 {
-  "comment-runs-over-2-lines": 59,
+  "comment-runs-over-2-lines": 0,
   "deprecated-tags": 0,
-  "doc-blocks-over-10-lines": 21,
-  "doc-summaries-over-120-characters": 14,
+  "doc-blocks-over-10-lines": 0,
+  "doc-summaries-over-120-characters": 0,
   "pane-methods": 48,
-  "readme-lines": 3112,
+  "readme-lines": 230,
   "root-exports": 244,
   "server-methods": 56,
   "subpath-exports": 22

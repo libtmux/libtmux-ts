@@ -111,18 +111,11 @@ export interface CommandOptions {
   /**
    * Give up on the command after this many milliseconds.
    *
-   * Must be a positive timer-safe integer.
-   *
-   * Overrides the server's default, which is 30 seconds unless the server was
-   * built with another. `null` removes the deadline for this call alone.
-   *
-   * Bounds only this call's own wait. On `["wait-for", "-L", name]` in
-   * particular, tmux queues a lock request and hands it to the first queued
-   * locker regardless of whether that locker is still around to claim it
-   * (`cmd-wait-for.c`) — so a caller whose bounded wait timed out or was
-   * cancelled can still be the one tmux is holding the lock for, wedging that
-   * channel for every future locker until the process that requested it
-   * unlocks it, which a caller that gave up on the wait will never do.
+   * Must be a positive timer-safe integer, overriding the server's 30-second
+   * default; `null` removes the deadline for this call. Bounds only this
+   * call's wait: on `["wait-for", "-L", name]`, tmux keeps a timed-out or
+   * cancelled lock request queued and can still hand it to the absent caller
+   * (`cmd-wait-for.c`), wedging the channel until unlocked.
    */
   readonly timeoutMs?: number | null;
 }

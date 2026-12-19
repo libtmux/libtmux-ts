@@ -200,10 +200,7 @@ function hydrateBuilder(
         break;
       }
       case "client": {
-        // A client record carries no winlink of its own — tmux lists what the
-        // client is *looking at*, which is a session, a window placement, and a
-        // pane it does not own. Each is resolved from the row rather than from
-        // a placement this record is part of.
+        // Client records carry no winlink; resolve the viewed session, placement, and pane from the row.
         const scalars = record.scalars;
         const sessionId = scalars.session_id;
         const windowId = scalars.window_id;

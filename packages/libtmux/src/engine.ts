@@ -1,25 +1,13 @@
 /**
  * Running tmux somewhere other than this machine's `tmux`.
  *
- * Everything above this — capabilities, acquisition, the graph, the handles,
- * the query layer — is built on one operation: execute one structured tmux
- * invocation and return its bytes and status. Replacing that operation moves
- * the whole library to a tmux over SSH, inside a container, or behind a daemon.
+ * Every layer above builds on one operation: run a structured invocation and
+ * return its bytes and status. Global flags stay distinct from commands,
+ * `guardRequest` prevents stale-daemon execution, and `endpoint` distinguishes
+ * servers sharing a socket path.
  *
- * Deliberately small, and deliberately not the graph. A seam at the graph would
- * make every implementer responsible for framing, capability gating and
- * normalization; a seam here leaves them responsible for execution, which is
- * the part that differs.
- *
- * Global flags and commands stay distinct in the request, so an engine never
- * has to infer their boundary. `guardRequest` keeps an invocation addressed by
- * id from running on a daemon that reissued it. `endpoint` says where the
- * engine reaches, which tells two servers apart when the socket path cannot.
- *
- * `Server.watch` and `Server.connect` are not available through an engine:
- * both hold a local `tmux -C attach` process, and an engine exists because
- * tmux is not somewhere this process can spawn one. They refuse rather than
- * attaching to whichever local daemon answers.
+ * `Server.watch` and `Server.connect` refuse on an engine because both hold a
+ * local `tmux -C attach` process open.
  */
 
 import { guardRequest as guardRequestInternal } from "./_internal/transport/daemon_guard.js";
@@ -34,23 +22,11 @@ import type { AbortLike } from "./types.js";
  * Making a command refuse to run on a daemon that is not the one it was read
  * from.
  *
- * A tmux id is unique within one daemon and reissued by the next: `kill-server`
- * and a restart give a new daemon the same socket, and it numbers its panes from
- * `%0` again. A handle captured before the restart therefore names something
- * that exists, belongs to somebody else, and answers to the same command.
- *
- * Checking first and sending second does not close that: the daemon can change
- * between the two. `if-shell -F` does, because it is not a shell — tmux expands
- * the format inside its command queue and `cmdq_insert_after`s the guarded
- * command into the same queue, so nothing runs in between. The condition is
- * `pid` and `start_time` together, since pids are reused.
- *
- * The refusal has to be visible. tmux answers a false condition with no output
- * and status 0, which is indistinguishable from a command that printed nothing,
- * so the else branch is a freshly named unknown command. A 128-bit suffix makes
- * matching a pre-existing command alias a guess, and the exact diagnostic
- * distinguishes the refusal from the guarded command failing. The guarded
- * command keeps its own stdout and stderr either way.
+ * A restarted daemon reissues ids from `%0`, so checking first leaves a race.
+ * `if-shell -F` expands `pid` and `start_time` inside tmux's command queue and
+ * inserts the guarded command immediately after with no gap. On mismatch, the
+ * else branch runs a freshly named unknown command (128-bit suffix) so refusal
+ * stays distinguishable from a command that printed nothing.
  */
 export type DaemonGuard = {
   readonly pid: string;
@@ -137,26 +113,13 @@ export type TmuxCommandResult = {
 /**
  * What runs a tmux command for a server.
  *
- * Two obligations beyond returning bytes, and both are what the layers above
- * assume rather than check:
+ * Keep each request as one invocation with its ordered command list; apply
+ * environment, stdin, signal, and timeout once to the whole invocation.
+ * Run version probes (`run-shell -C`) and `if-shell -F` version fences like
+ * ordinary commands, keeping stdin for the command after the fence.
  *
- * Every request is one tmux invocation and carries its ordered command list.
- * Keeping that structure at the seam prevents an engine from splitting a
- * snapshot into several clients or guessing where global flags end.
- * Environment, stdin, signal, and timeout apply once to the whole invocation.
- *
- * The library reads the daemon's version through the engine before the first
- * command, with a `run-shell -C` request whose stderr names the answer, and
- * starts each list with an `if-shell -F` fence that stops the list on a daemon
- * of another release. An engine runs both as it runs any command; a request's
- * stdin belongs to the command after the fence.
- *
- * `daemonGuard`, when a request carries one, must reach tmux — or the engine
- * must be bound to one daemon for its lifetime, the way a control connection
- * is. Ignoring it on a reconnecting engine means a handle read before a restart
- * addressing whatever now holds its id. `guardRequest` is what the built-in
- * engine calls to honour it, published so an implementer does not reproduce
- * the wrapper, its else branch, and the stderr that tells refusal from failure.
+ * Honour `daemonGuard` via `guardRequest` (or bind the engine to one daemon)
+ * so stale handles cannot act on a restarted daemon.
  */
 export type TmuxEngine = {
   /**

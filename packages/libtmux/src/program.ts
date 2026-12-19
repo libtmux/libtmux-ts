@@ -22,19 +22,12 @@ import type {
 /**
  * A program started by {@link Server.spawn}, running in a pane of its own.
  *
- * Drive a full-screen program with {@link Pane.sendKeys} and read its screen
- * with {@link Pane.capture}.
- *
- * It owns its pane. {@link Program.kill}, or leaving an `await using` scope,
- * ends the program and removes the pane, unless spawned with `keep`. Should
- * this process exit or die first, tmux ends the program through its lease,
- * unless spawned with `orphanAfterMs: null`. A kill ends a stream in progress
- * with {@link LibTmuxError}, and a pane removed from outside with
- * {@link ObjectNotFoundError}. After `kill`, `output` raises
- * {@link ObjectNotFoundError}, `stream` raises {@link LibTmuxError}, and
- * `wait` returns the exit it already saw or raises {@link ObjectNotFoundError}.
- *
- * Requires tmux 3.8 or newer.
+ * Drive it with {@link Pane.sendKeys} and read it with {@link Pane.capture}.
+ * {@link Program.kill}, `await using`, or lease expiry ends the program and
+ * removes the pane unless spawned with `keep` or `orphanAfterMs: null`.
+ * After `kill`, `output` rejects with {@link ObjectNotFoundError}, `stream`
+ * rejects with {@link LibTmuxError}, and `wait` returns the observed exit or
+ * rejects with {@link ObjectNotFoundError}. Requires tmux 3.8 or newer.
  */
 export class Program implements AsyncDisposable {
   declare private readonly programBrand: undefined;

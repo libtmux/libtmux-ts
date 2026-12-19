@@ -181,11 +181,8 @@ export function guardFeatures(running: TmuxVersion, commands: readonly TmuxComma
     if (name === "set-buffer" && lacks("buffer-rename") && parse(args, "bnt").flags.has("n")) {
       throw requires("renaming a buffer", "buffer-rename", running);
     }
-    // tmux 3.3a stops when it asks an attached xterm-256color or tmux-256color
-    // terminal for its clipboard, and 3.4 through 3.6 stop when that client
-    // leaves before its terminal answers. tmux 3.6a's CHANGES lists "Newer
-    // libevents do not allow event_del on a zero'd event (issue 4706)":
-    // https://github.com/tmux/tmux/blob/3.6a/CHANGES#L21
+    // tmux 3.3a–3.6 crash on attached xterm/tmux-256color clipboard queries or early leave;
+    // fixed in 3.6a (https://github.com/tmux/tmux/blob/3.6a/CHANGES#L21, issue 4706).
     if (
       name === "refresh-client" &&
       lacks("clipboard-query") &&

@@ -35,7 +35,7 @@ import { structured } from "./support/server_harness.js";
 
 const repositoryRoot = fileURLToPath(new URL("../../..", import.meta.url));
 const entry = fileURLToPath(new URL("../src/server.ts", import.meta.url));
-const documents = ["README.md", "packages/libtmux/README.md", "packages/mcp/README.md"] as const;
+const documents = ["README.md", "packages/mcp/README.md"] as const;
 const PACKAGE = "@libtmux/mcp";
 const ROLES = {
   execute: "run_shell_command",

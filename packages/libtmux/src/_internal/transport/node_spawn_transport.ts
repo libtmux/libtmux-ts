@@ -151,9 +151,7 @@ export class NodeSpawnTransport {
         stdio: ["pipe", "pipe", "pipe"],
       });
     } catch (error) {
-      // Name the executable and the reason. "spawn failed" sends a reader
-      // looking through their own code for a bug that is a missing binary or
-      // a wrong path.
+      // Name the executable and cause so missing binaries are obvious.
       const code = (error as NodeJS.ErrnoException).code;
       throw new TmuxTransportError(
         `could not run ${submitted.executable}${code === undefined ? "" : ` (${code})`}`,

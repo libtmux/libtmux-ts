@@ -76,15 +76,15 @@ $ bun quickstart.mjs
 
 ## Query and change a session
 
-- [Read the server](packages/libtmux/README.md#read-what-tmux-holds)
+- [Read the server](packages/libtmux/docs/queries.md#read-what-tmux-holds)
   with [`Server.snapshot()`][ref-server-snapshot].
-- [Find a window by its panes](packages/libtmux/README.md#find-sessions-windows-and-panes)
+- [Find a window by its panes](packages/libtmux/docs/queries.md#find-sessions-windows-and-panes)
   with [`Selection.where()`][ref-selection-where].
 - [Read a window again](examples/quickstart/rename-window.ts)
   with [`Window.refreshed()`][ref-window-refreshed].
-- [Type and wait for a reply](packages/libtmux/README.md#type-into-a-pane-and-wait)
+- [Type and wait for a reply](packages/libtmux/docs/observations.md#type-into-a-pane-and-wait)
   with [`Pane.sendKeys()`][ref-pane-sendkeys] and [`Pane.waitForText()`][ref-pane-waitfortext].
-- [Run several changes together](packages/libtmux/README.md#run-several-commands-at-once)
+- [Run several changes together](packages/libtmux/docs/mutations.md#run-several-commands-at-once)
   with [`Server.batch()`][ref-server-batch].
 - [Collect output and exit status](examples/program/README.md)
   with [`Server.run()`][ref-server-run].
@@ -113,7 +113,7 @@ The four packages share one release version.
 
 The [quickstart](#quickstart) uses a private server. For a running server,
 choose [what to read](packages/libtmux/README.md#choose-a-pane-observation)
-and [how to handle errors](packages/libtmux/README.md#errors).
+and [how to handle errors](packages/libtmux/docs/testing.md#errors).
 
 [API reference](packages/libtmux/docs/api.md) ·
 [Runnable examples](examples) · [Changelog](packages/libtmux/CHANGELOG.md)

@@ -293,7 +293,6 @@ failures.push(...rootChangelogFailures(rootChangelog, changelogs));
  * deleted without this noticing.
  */
 const tablesOfContents = [
-  { depth: 3, file: "packages/libtmux/README.md" },
   ...(rootChangelog === undefined ? [] : [{ depth: 2, file: "CHANGELOG.md" }]),
   ...changelogs
     .filter(({ changelog }) => changelog !== undefined)

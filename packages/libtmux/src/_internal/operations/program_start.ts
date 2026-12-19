@@ -510,9 +510,7 @@ function startList(
     stream?.limit === undefined
       ? undefined
       : stream.limit + Math.max(...markSequences(mark).map((sequence) => sequence.length)) + 1;
-  // GNU head holds its writes to a file until it exits; stdbuf, where there is one, lets
-  // them through as they come. uutils' stdbuf leaves a directory under TMPDIR on every
-  // run, so it is pointed at the run's own, which goes with the run.
+  // Use stdbuf to flush head writes live; isolate uutils stdbuf temp dirs inside the run dir.
   const copy =
     room === undefined || files === undefined
       ? "cat"
@@ -592,9 +590,7 @@ async function confirmStarted(
       await clearWaitChannel(runtime, started, daemon);
     }
   } catch (error) {
-    // Both clients can reach the replacement. The launch client's refusal
-    // proves the program never ran. The setup deadline still bounds this wait.
-    // For other failures stop the launch client before clearing its signal.
+    // Launch refusal proves the program never ran; for other failures, stop the client before clearing its signal.
     if (!(error instanceof TmuxServerRestartedError)) watcher.abort();
     await exited;
     await clearWaitChannel(runtime, started, daemon);

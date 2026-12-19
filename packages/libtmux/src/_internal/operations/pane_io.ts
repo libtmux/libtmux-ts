@@ -62,9 +62,7 @@ export async function sendKeysWithResult(
   options: SendKeysOptions = {},
 ): Promise<CommandResult> {
   const at = paneId == null ? [] : ["-t", paneId];
-  // tmux stops reading flags at the first positional, so a lone `--` before
-  // the caller's text is what keeps a value starting with `-` (`-R` resets
-  // the terminal) from being read as one of send-keys's own flags.
+  // `--` prevents leading-dash text (e.g., `-R`) from parsing as send-keys flags.
   const text = ["send-keys", ...at, ...(options.literal === true ? ["-l"] : []), "--", keys];
   if (options.enter === false) {
     return runCommandResult(runtime, text, options);

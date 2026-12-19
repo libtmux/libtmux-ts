@@ -53,9 +53,7 @@ export class TerminalTextFilter {
         else if (character === "]" || character === "_" || character === "^" || character === "P") {
           this.#state = "string";
         }
-        // An intermediate byte means the final one is still to come. Treating
-        // it as the end emitted the final byte as text, and `ESC ( B` is how
-        // xterm's `sgr0` starts — so a `tput sgr0` left a `B` in the output.
+        // An intermediate byte means the final byte is still pending (e.g., `ESC ( B` for `sgr0`).
         else if (isIntermediate(code)) this.#state = "escape-intermediate";
         else this.#state = "text";
         return out;
