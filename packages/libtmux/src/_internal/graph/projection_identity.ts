@@ -38,6 +38,7 @@ export interface ProjectionRecord {
 }
 
 declare class SelectionProjectionNominal {
+  // oxlint-disable-next-line no-unused-private-class-members -- type-level nominal brand.
   private readonly selectionProjectionBrand: undefined;
 }
 
@@ -50,6 +51,7 @@ export interface SelectionProjection extends SelectionProjectionNominal {
 }
 
 declare class SelectionProjectionCorpusNominal {
+  // oxlint-disable-next-line no-unused-private-class-members -- type-level nominal brand.
   private readonly selectionProjectionCorpusBrand: undefined;
 }
 

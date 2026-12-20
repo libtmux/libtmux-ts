@@ -21,6 +21,7 @@ import type { Window } from "./window.js";
  * is still attached, read {@link Server.clients} again.
  */
 export class Client {
+  // oxlint-disable-next-line no-unused-private-class-members -- type-level nominal brand.
   declare private readonly clientBrand: undefined;
   /**
    * The server this handle addresses.

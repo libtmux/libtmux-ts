@@ -346,6 +346,7 @@ async function checkServerVersion(runtime: RuntimeContext): Promise<DaemonGuard>
  * @throws TypeError if both `socketName` and `socketPath` are given.
  */
 export class Server {
+  // oxlint-disable-next-line no-unused-private-class-members -- type-level nominal brand.
   declare private readonly serverBrand: undefined;
 
   /**
