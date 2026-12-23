@@ -51,7 +51,7 @@
     "libtmux": "0.1.9"
   },
   "devDependencies": {
-    "cli-truncate": "6.2.0",
+    "cli-truncate": "6.2.1",
     "commander": "15.1.0",
     "oxfmt": "0.83.0",
     "string-width": "9.0.0",
