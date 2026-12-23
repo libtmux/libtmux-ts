@@ -101,7 +101,7 @@ function fakeCompilerSource(root: string, diagnostics: string, compileExitCode =
     `const expectedCompile = ${JSON.stringify(exactCompilerArguments)};`,
     `fs.appendFileSync(${JSON.stringify(compilerInvocationPath(root))}, JSON.stringify({ argv, cwd: process.cwd() }) + "\\n");`,
     'if (process.cwd() !== expectedCwd) { console.error("unexpected tsc cwd"); process.exit(86); }',
-    'if (JSON.stringify(argv) === JSON.stringify(["--version"])) { console.log("Version 7.0.2"); process.exit(0); }',
+    'if (JSON.stringify(argv) === JSON.stringify(["--version"])) { console.log("Version 7.1.2"); process.exit(0); }',
     `if (JSON.stringify(argv) === JSON.stringify(expectedCompile)) { console.log(${JSON.stringify(diagnostics)}); process.exit(${String(compileExitCode)}); }`,
     'console.error("unexpected tsc argv: " + JSON.stringify(argv));',
     "process.exit(86);",
@@ -248,7 +248,7 @@ async function createCheckerFixture(root: string): Promise<void> {
   );
   await writeFixture(
     join(root, "package.json"),
-    `${JSON.stringify({ devDependencies: { typescript: "7.0.2" } }, null, 2)}\n`,
+    `${JSON.stringify({ devDependencies: { typescript: "7.1.2" } }, null, 2)}\n`,
   );
   await writeFixture(
     join(root, "tsconfig.json"),
@@ -309,7 +309,7 @@ function decodeReport(stdout: string): CheckerReport {
   const report = JSON.parse(lines[0]!) as CheckerReport;
   expect(report.protocol).toBe("libtmux-type-performance-v1");
   expect(report.status).toBe("passed");
-  expect(report.compilerVersion).toBe("7.0.2");
+  expect(report.compilerVersion).toBe("7.1.2");
   expect(report.instantiations).toBeGreaterThan(0);
   expect(report.maxInstantiations).toBeGreaterThanOrEqual(report.instantiations);
   return report;
@@ -392,7 +392,7 @@ describe("TypeScript instantiation performance gate", () => {
       expect(baseline.compiler).toEqual({
         package: "typescript",
         packageJsonSha256: sha256(compilerPackage),
-        version: "7.0.2",
+        version: "7.1.2",
       });
       expect(baseline.inputs).toEqual(
         await Promise.all(
@@ -698,7 +698,7 @@ describe("TypeScript instantiation performance gate", () => {
     }
   }, 90_000);
 
-  test.each(["^7.0.2", "~7.0.2", ">=7.0.2", "7.0.x", "latest"])(
+  test.each(["^7.1.2", "~7.1.2", ">=7.1.2", "7.1.x", "latest"])(
     "rejects non-exact dependency range %s during update",
     async (range) => {
       const temporary = await makeResolvedTestDirectory("ltx-type-update-range-");
