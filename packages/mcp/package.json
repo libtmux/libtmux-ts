@@ -51,7 +51,7 @@
     "test:install": "bun run build && bun ../../scripts/check-consumer-install.ts packages/mcp"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "libtmux": "0.1.9",
     "zod": "4.6.7"
   },

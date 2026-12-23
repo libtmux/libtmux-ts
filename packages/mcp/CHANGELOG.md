@@ -50,6 +50,9 @@ are in the [root changelog](../../CHANGELOG.md).
 
 ## Unreleased
 
+- A malformed request can get a shorter error: the MCP SDK 1.32.3 stops a list or
+  record after ten validation issues.
+
 ## 0.1.9 (2026-12-18)
 
 No entries for `@libtmux/mcp`.
