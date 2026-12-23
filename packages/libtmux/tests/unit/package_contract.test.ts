@@ -91,7 +91,7 @@ const expectedDevDependencies = {
   knip: "6.56.2",
   oxfmt: "0.83.0",
   oxlint: "1.98.0",
-  "oxlint-tsgolint": "7.0.2009",
+  "oxlint-tsgolint": "7.1.2000",
   typescript: "7.1.2",
   // The oldest TypeScript a consumer may hold. Aliased rather than a second
   // `typescript` entry because `test:install` compiles its fixture with both:
