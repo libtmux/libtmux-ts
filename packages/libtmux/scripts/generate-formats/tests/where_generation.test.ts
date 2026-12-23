@@ -238,13 +238,13 @@ interface GeneratedRegionSummary {
 }
 
 const generatedRegionAstScript = String.raw`
-import { API } from "typescript/unstable/sync";
-import { SyntaxKind } from "typescript/unstable/ast";
+import { API } from "typescript/sync";
+import { SyntaxKind } from "typescript/ast";
 
 const file = process.argv.at(-1);
 const api = new API({ cwd: process.cwd() });
 try {
-  const snapshot = api.updateSnapshot({ openFiles: [file] });
+  const snapshot = api.createSnapshot({ openFiles: [file] });
   const project = snapshot.getDefaultProjectForFile(file);
   const sourceFile = project?.program.getSourceFile(file);
   if (sourceFile === undefined) throw new Error("generated selection source was not parsed");
