@@ -159,7 +159,7 @@ export const programArgv = z
   .refine(
     (values) =>
       values[0] !== "" && values[0]?.startsWith("-") !== true && fitsInlineRequest(values),
-    { message: "argv must name a program, not starting with -, and fit one tmux command line." },
+    { error: "argv must name a program, not starting with -, and fit one tmux command line." },
   )
   .describe(
     'The program and its arguments, as given: ["git", "status", "--short"]. Put ' +
@@ -747,7 +747,7 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
         input: z
           .string()
           .refine((value) => Buffer.byteLength(value) <= MAX_INPUT_BYTES, {
-            message: `input must be at most ${String(MAX_INPUT_BYTES)} bytes.`,
+            error: `input must be at most ${String(MAX_INPUT_BYTES)} bytes.`,
           })
           .optional()
           .describe(

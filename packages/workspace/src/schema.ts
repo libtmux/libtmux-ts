@@ -15,9 +15,7 @@ import { OWNERSHIP_OPTION } from "./ownership.js";
 const NAME_MESSAGE = 'must not be empty or hold ":", ".", a control character, or DEL';
 
 // Workspace files contain plain strings. Keep the validator's brand out of the schema output.
-const nameSchema = z
-  .string()
-  .refine((name): boolean => isTmuxName(name), { message: NAME_MESSAGE });
+const nameSchema = z.string().refine((name): boolean => isTmuxName(name), { error: NAME_MESSAGE });
 
 /**
  * Every object here is strict, and that is the point.
@@ -41,7 +39,7 @@ export const optionValueSchema = z.union([z.string(), z.number(), z.boolean()]);
 export const workspaceOptionsSchema = z
   .record(z.string(), optionValueSchema)
   .refine((options) => !Object.hasOwn(options, OWNERSHIP_OPTION), {
-    message: `${OWNERSHIP_OPTION} is reserved for workspace ownership`,
+    error: `${OWNERSHIP_OPTION} is reserved for workspace ownership`,
   });
 
 export const windowSchema = z.strictObject({
