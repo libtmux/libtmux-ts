@@ -37,7 +37,7 @@ export function fitsInlineRequest(
 /** Validate text quoted into a tmux invocation without copying it into the diagnostic. */
 export function inlineRequestText(label: string, options: InlineRequestOptions = {}) {
   return z.string().refine((value) => fitsInlineRequest([value], options), {
-    message: `${label} is too large after tmux quoting; the limit is ${String(MAX_INLINE_REQUEST_BYTES)} bytes.`,
+    error: `${label} is too large after tmux quoting; the limit is ${String(MAX_INLINE_REQUEST_BYTES)} bytes.`,
   });
 }
 
@@ -57,14 +57,14 @@ export function framedCommandText(label: string) {
   return z
     .string()
     .refine((value) => Buffer.byteLength(value, "utf8") <= MAX_FRAMED_COMMAND_BYTES, {
-      message: `${label} must not exceed ${String(MAX_FRAMED_COMMAND_BYTES)} UTF-8 bytes.`,
+      error: `${label} must not exceed ${String(MAX_FRAMED_COMMAND_BYTES)} UTF-8 bytes.`,
     });
 }
 
 /** Validate request text kept out of argv. */
 export function requestText(label: string) {
   return z.string().refine((value) => Buffer.byteLength(value, "utf8") <= MAX_REQUEST_BYTES, {
-    message: `${label} must not exceed ${String(MAX_REQUEST_BYTES)} UTF-8 bytes.`,
+    error: `${label} must not exceed ${String(MAX_REQUEST_BYTES)} UTF-8 bytes.`,
   });
 }
 
@@ -78,7 +78,7 @@ export function requestTextArray(itemLabel: string, listLabel: string) {
         values.reduce((bytes, value) => bytes + Buffer.byteLength(value, "utf8"), 0) <=
         MAX_REQUEST_BYTES,
       {
-        message: `${listLabel} must not exceed ${String(MAX_REQUEST_BYTES)} UTF-8 bytes in total.`,
+        error: `${listLabel} must not exceed ${String(MAX_REQUEST_BYTES)} UTF-8 bytes in total.`,
       },
     );
 }

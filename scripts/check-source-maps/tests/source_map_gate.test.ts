@@ -6,11 +6,11 @@ import { makeTestDirectory } from "../../../packages/libtmux/src/_internal/test/
 
 const gate = fileURLToPath(new URL("../check-source-maps.ts", import.meta.url));
 const source = "export const answer = 42;\n";
+// TypeScript 7.1 leaves `sourceRoot` out; the JavaScript map below keeps the empty one.
 const declarationMap = `${JSON.stringify({
   file: "index.d.ts",
   mappings: "",
   names: [],
-  sourceRoot: "",
   sources: ["../src/declaration.ts"],
   version: 3,
 })}\n`;
@@ -139,7 +139,7 @@ test("rejects unsafe map paths", async () => {
   for (const [corruption, message] of [
     ["absolute-source", "absolute source path"],
     ["outside-source", "source outside the package"],
-    ["nonempty-source-root", "must set an empty sourceRoot"],
+    ["nonempty-source-root", "must not set a sourceRoot"],
   ] as const) {
     // eslint-disable-next-line no-await-in-loop -- each fixture proves one independent refusal.
     const result = await runGate({

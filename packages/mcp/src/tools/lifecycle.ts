@@ -121,7 +121,7 @@ export function registerLifecycle(mcp: ToolRegistrar, context: ToolContext): voi
           ({ name, startDirectory, windowName }) =>
             fitsInlineRequest([name, startDirectory, windowName], { literalFormat: true }),
           {
-            message: `create_session text is too large after tmux quoting; the combined limit is ${String(MAX_INLINE_REQUEST_BYTES)} bytes.`,
+            error: `create_session text is too large after tmux quoting; the combined limit is ${String(MAX_INLINE_REQUEST_BYTES)} bytes.`,
           },
         ),
       outputSchema: {
@@ -176,7 +176,7 @@ export function registerLifecycle(mcp: ToolRegistrar, context: ToolContext): voi
           ({ name, startDirectory }) =>
             fitsInlineRequest([name, startDirectory], { literalFormat: true }),
           {
-            message: `create_window text is too large after tmux quoting; the combined limit is ${String(MAX_INLINE_REQUEST_BYTES)} bytes.`,
+            error: `create_window text is too large after tmux quoting; the combined limit is ${String(MAX_INLINE_REQUEST_BYTES)} bytes.`,
           },
         ),
       outputSchema: { paneId: paneIdSchema, window: windowViewSchema },
@@ -227,7 +227,7 @@ export function registerLifecycle(mcp: ToolRegistrar, context: ToolContext): voi
         .refine(
           ({ startDirectory }) => fitsInlineRequest([startDirectory], { literalFormat: true }),
           {
-            message: `split_window text is too large after tmux quoting; the combined limit is ${String(MAX_INLINE_REQUEST_BYTES)} bytes.`,
+            error: `split_window text is too large after tmux quoting; the combined limit is ${String(MAX_INLINE_REQUEST_BYTES)} bytes.`,
           },
         ),
       outputSchema: { pane: paneViewSchema },

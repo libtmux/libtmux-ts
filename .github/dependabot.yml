@@ -29,6 +29,10 @@ updates:
     ignore:
       - dependency-name: "@types/node"
         versions: [">=23"]
+      # Its fetch types read `BodyMixin.bytes`, which the undici-types that
+      # `@types/node` 22 installs does not declare, so tsc rejects them.
+      - dependency-name: "@types/bun"
+        versions: ["1.5.0"]
     open-pull-requests-limit: 3
     # The trailing space stops Dependabot appending a colon.
     commit-message:

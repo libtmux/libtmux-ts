@@ -2,9 +2,9 @@
 
 Checks the source maps of a built package against the tarball that would be
 published. Each emitted `.js` and `.d.ts` file in `dist` must end with a reference
-to its map. Each map must name its artifact, have an empty `sourceRoot`, keep its
-sources inside the package, carry no `sourcesContent`, and map only to sources
-the tarball holds. A packed file whose map is not packed fails.
+to its map. Each map must name its artifact, leave `sourceRoot` out or empty, keep
+its sources inside the package, carry no `sourcesContent`, and map only to
+sources the tarball holds. A packed file whose map is not packed fails.
 
 Run it from a package directory after `bun run build`. The `test:package` script
 of `libtmux`, `@libtmux/mcp` and `@libtmux/workspace` runs it:
