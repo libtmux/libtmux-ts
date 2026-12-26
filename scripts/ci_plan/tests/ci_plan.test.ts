@@ -87,7 +87,7 @@ describe("the events", () => {
     const fromFile = parseCiMatrix(
       readFileSync(join(repositoryRoot, ".github/ci-matrix.txt"), "utf8"),
     );
-    const full = planCi(fromFile, dispatch({ scope: "full", bun: "1.3.14,1.4.5" }));
+    const full = planCi(fromFile, dispatch({ scope: "full", bun: "1.3.14,1.5.0" }));
     expect(full.lanes.filter((lane) => lane["refused-tmux"])).toMatchObject([
       { "tmux-version": fromFile.supported[0], "refused-tmux": "3.2a", advisory: false },
     ]);
@@ -357,7 +357,7 @@ describe("the command", () => {
     expect(outputs.scope).toBe("edges");
     expect(outputs.skip).toBe("");
     expect(outputs.jobs).toBe("1");
-    expect(outputs["primary-bun"]).toBe("1.4.5");
+    expect(outputs["primary-bun"]).toBe("1.5.0");
     expect(JSON.parse(outputs["compat-bun"] ?? "[]")).toEqual(["1.3.14"]);
     expect(outputs["latest-tmux"]).toBe("3.8a");
     expect((JSON.parse(outputs.tmux ?? "[]") as unknown[]).length).toBe(1);
