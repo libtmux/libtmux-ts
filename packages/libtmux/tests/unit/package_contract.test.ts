@@ -89,7 +89,7 @@ const expectedDevDependencies = {
   // else would name a version that does not install.
   "@types/node": "22.20.8",
   knip: "6.57.0",
-  oxfmt: "0.83.0",
+  oxfmt: "0.84.0",
   oxlint: "1.98.0",
   "oxlint-tsgolint": "7.1.2000",
   typescript: "7.1.2",
