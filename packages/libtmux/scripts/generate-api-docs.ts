@@ -37,9 +37,12 @@ type SignatureScope = "member" | "root";
 
 async function wrapSignature(signature: string, scope: SignatureScope): Promise<string> {
   const inClass = scope === "member";
-  const source = inClass ? `declare class Signature {\n${signature};\n}\n` : signature;
+  // A parameter default is valid only on a method that has a body.
+  const end = inClass && signature.includes(" = ") ? " {}" : ";";
+  const container = end === ";" ? "declare class" : "class";
+  const source = inClass ? `${container} Signature {\n${signature}${end}\n}\n` : signature;
   const { code, errors } = await format("api-signature.ts", source, {
-    printWidth: SIGNATURE_WIDTH + (inClass ? CLASS_INDENT : 0),
+    printWidth: SIGNATURE_WIDTH + (inClass ? CLASS_INDENT + end.length - 1 : 0),
     tabWidth: CLASS_INDENT,
   });
   if (errors.length > 0) {
@@ -52,7 +55,7 @@ async function wrapSignature(signature: string, scope: SignatureScope): Promise<
     .slice(1, -1)
     .map((line) => line.slice(CLASS_INDENT))
     .join("\n")
-    .replace(/;$/u, "");
+    .slice(0, -end.length);
 }
 
 async function wrapSignatures(
