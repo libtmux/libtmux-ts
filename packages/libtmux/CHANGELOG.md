@@ -54,6 +54,13 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+### Selections
+
+- `Selection.where`: with `mode: "insensitive"`, `equals` and the other string
+  operators again match what a `regex` in the same criterion matches on Bun
+  1.5.0. That release lowercases 20 pairs of Unicode 18 letters that its regular
+  expressions do not fold. (#631)
+
 ## 0.1.9 (2026-12-18)
 
 `libtmux` 0.1.9 removes the deprecated Python-compatibility surface and

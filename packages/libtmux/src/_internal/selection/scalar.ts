@@ -57,9 +57,19 @@ const CASE_FOLD_EXCEPTIONS: ReadonlyMap<string, string> = new Map([
 // because a literal class holding a combining mark is a lint error.
 const caseFoldExceptions = new RegExp(`[${[...CASE_FOLD_EXCEPTIONS.keys()].join("")}]`, "u");
 
+// `toLowerCase` can follow a newer Unicode version than regex does (Bun 1.5.0),
+// so a character regex does not know keeps its case.
+const unassigned = /\p{Cn}/u;
+
 /** Fold one string into that relation. */
 export function foldCase(value: string): string {
-  const lowered = value.toLowerCase();
+  let lowered = value.toLowerCase();
+  if (unassigned.test(value)) {
+    lowered = "";
+    for (const character of value) {
+      lowered += unassigned.test(character) ? character : character.toLowerCase();
+    }
+  }
   if (!caseFoldExceptions.test(lowered)) return lowered;
   let folded = "";
   for (const character of lowered) folded += CASE_FOLD_EXCEPTIONS.get(character) ?? character;
