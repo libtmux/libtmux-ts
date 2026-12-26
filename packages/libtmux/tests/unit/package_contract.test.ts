@@ -90,7 +90,7 @@ const expectedDevDependencies = {
   "@types/node": "22.20.8",
   knip: "6.57.0",
   oxfmt: "0.84.0",
-  oxlint: "1.98.0",
+  oxlint: "1.99.0",
   "oxlint-tsgolint": "7.1.2000",
   typescript: "7.1.2",
   // The oldest TypeScript a consumer may hold. Aliased rather than a second
