@@ -259,17 +259,17 @@ const service = await server.spawn(argv, {
   everything else. Debugging past a minute, pass a longer `orphanAfterMs`, or
   `null`, so the program is there when you resume.
 
-[ref-pane-sendkeys]: https://libtmux.org/en/ts/latest/reference/pane-pane-sendkeys/
-[ref-pane-waitfortext]: https://libtmux.org/en/ts/latest/reference/pane-pane-waitfortext/
-[ref-program]: https://libtmux.org/en/ts/latest/reference/program-program/
-[ref-program-kill]: https://libtmux.org/en/ts/latest/reference/program-program-kill/
-[ref-program-output]: https://libtmux.org/en/ts/latest/reference/program-program-output/
-[ref-program-stream]: https://libtmux.org/en/ts/latest/reference/program-program-stream/
-[ref-program-streambytes]: https://libtmux.org/en/ts/latest/reference/program-program-streambytes/
-[ref-programstarterror]: https://libtmux.org/en/ts/latest/reference/errors-programstarterror/
-[ref-runoptions]: https://libtmux.org/en/ts/latest/reference/types-runoptions/
-[ref-server-run]: https://libtmux.org/en/ts/latest/reference/server-server-run/
-[ref-server-spawn]: https://libtmux.org/en/ts/latest/reference/server-server-spawn/
-[ref-spawnoptions]: https://libtmux.org/en/ts/latest/reference/types-spawnoptions/
-[ref-streamlimiterror]: https://libtmux.org/en/ts/latest/reference/errors-streamlimiterror/
-[ref-tmuxtransporterror]: https://libtmux.org/en/ts/latest/reference/errors-tmuxtransporterror/
+[ref-pane-sendkeys]: https://libtmux.org/ts/reference/pane-pane-sendkeys/
+[ref-pane-waitfortext]: https://libtmux.org/ts/reference/pane-pane-waitfortext/
+[ref-program]: https://libtmux.org/ts/reference/program-program/
+[ref-program-kill]: https://libtmux.org/ts/reference/program-program-kill/
+[ref-program-output]: https://libtmux.org/ts/reference/program-program-output/
+[ref-program-stream]: https://libtmux.org/ts/reference/program-program-stream/
+[ref-program-streambytes]: https://libtmux.org/ts/reference/program-program-streambytes/
+[ref-programstarterror]: https://libtmux.org/ts/reference/errors-programstarterror/
+[ref-runoptions]: https://libtmux.org/ts/reference/types-runoptions/
+[ref-server-run]: https://libtmux.org/ts/reference/server-server-run/
+[ref-server-spawn]: https://libtmux.org/ts/reference/server-server-spawn/
+[ref-spawnoptions]: https://libtmux.org/ts/reference/types-spawnoptions/
+[ref-streamlimiterror]: https://libtmux.org/ts/reference/errors-streamlimiterror/
+[ref-tmuxtransporterror]: https://libtmux.org/ts/reference/errors-tmuxtransporterror/

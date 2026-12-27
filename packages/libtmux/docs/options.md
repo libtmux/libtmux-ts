@@ -152,7 +152,7 @@ pane moves, so the session is resolved through `$TMUX_PANE`.
   3.6 linked with `libutempter`, a retained pane can report an empty exit
   status until tmux processes another child exit.
 - Release candidates are not supported:
-  [why](https://libtmux.org/en/tmux/guides/tmux-support/#release-candidates).
+  [why](https://libtmux.org/tmux/guides/tmux-support/#release-candidates).
 
 ### Named features with [`Server.capabilities`](api.md#servercapabilities)
 
@@ -313,29 +313,29 @@ The guard reads each command's own argv. A command carried inside a string tmux
 parses itself, such as an `if-shell` body, a hook or a key binding, is sent as
 written. More: [which commands are refused, and where](contracts.md#refused-commands).
 
-[ref-assertsupportedtmux]: https://libtmux.org/en/ts/latest/reference/common-assertsupportedtmux/
-[ref-environmentscope]: https://libtmux.org/en/ts/latest/reference/types-environmentscope/
-[ref-environmentvalue]: https://libtmux.org/en/ts/latest/reference/types-environmentvalue/
-[ref-optionscope]: https://libtmux.org/en/ts/latest/reference/constants-optionscope/
-[ref-server]: https://libtmux.org/en/ts/latest/reference/server-server/
-[ref-server-cmd]: https://libtmux.org/en/ts/latest/reference/server-server-cmd/
-[ref-server-probeversion]: https://libtmux.org/en/ts/latest/reference/server-server-probeversion/
-[ref-server-run]: https://libtmux.org/en/ts/latest/reference/server-server-run/
-[ref-server-runshell]: https://libtmux.org/en/ts/latest/reference/server-server-runshell/
-[ref-server-sethook]: https://libtmux.org/en/ts/latest/reference/server-server-sethook/
-[ref-server-spawn]: https://libtmux.org/en/ts/latest/reference/server-server-spawn/
-[ref-server-version]: https://libtmux.org/en/ts/latest/reference/server-server-version/
-[ref-server-versionatleast]: https://libtmux.org/en/ts/latest/reference/server-server-versionatleast/
-[ref-session]: https://libtmux.org/en/ts/latest/reference/session-session/
-[ref-session-fromenv]: https://libtmux.org/en/ts/latest/reference/session-session-fromenv/
-[ref-session-getenvironment]: https://libtmux.org/en/ts/latest/reference/session-session-getenvironment/
-[ref-session-removeenvironment]: https://libtmux.org/en/ts/latest/reference/session-session-removeenvironment/
-[ref-session-setenvironment]: https://libtmux.org/en/ts/latest/reference/session-session-setenvironment/
-[ref-session-setoption]: https://libtmux.org/en/ts/latest/reference/session-session-setoption/
-[ref-session-showenvironment]: https://libtmux.org/en/ts/latest/reference/session-session-showenvironment/
-[ref-session-unsetenvironment]: https://libtmux.org/en/ts/latest/reference/session-session-unsetenvironment/
-[ref-setenvironmentoptions]: https://libtmux.org/en/ts/latest/reference/types-setenvironmentoptions/
-[ref-versiontoolowerror]: https://libtmux.org/en/ts/latest/reference/errors-versiontoolowerror/
+[ref-assertsupportedtmux]: https://libtmux.org/ts/reference/common-assertsupportedtmux/
+[ref-environmentscope]: https://libtmux.org/ts/reference/types-environmentscope/
+[ref-environmentvalue]: https://libtmux.org/ts/reference/types-environmentvalue/
+[ref-optionscope]: https://libtmux.org/ts/reference/constants-optionscope/
+[ref-server]: https://libtmux.org/ts/reference/server-server/
+[ref-server-cmd]: https://libtmux.org/ts/reference/server-server-cmd/
+[ref-server-probeversion]: https://libtmux.org/ts/reference/server-server-probeversion/
+[ref-server-run]: https://libtmux.org/ts/reference/server-server-run/
+[ref-server-runshell]: https://libtmux.org/ts/reference/server-server-runshell/
+[ref-server-sethook]: https://libtmux.org/ts/reference/server-server-sethook/
+[ref-server-spawn]: https://libtmux.org/ts/reference/server-server-spawn/
+[ref-server-version]: https://libtmux.org/ts/reference/server-server-version/
+[ref-server-versionatleast]: https://libtmux.org/ts/reference/server-server-versionatleast/
+[ref-session]: https://libtmux.org/ts/reference/session-session/
+[ref-session-fromenv]: https://libtmux.org/ts/reference/session-session-fromenv/
+[ref-session-getenvironment]: https://libtmux.org/ts/reference/session-session-getenvironment/
+[ref-session-removeenvironment]: https://libtmux.org/ts/reference/session-session-removeenvironment/
+[ref-session-setenvironment]: https://libtmux.org/ts/reference/session-session-setenvironment/
+[ref-session-setoption]: https://libtmux.org/ts/reference/session-session-setoption/
+[ref-session-showenvironment]: https://libtmux.org/ts/reference/session-session-showenvironment/
+[ref-session-unsetenvironment]: https://libtmux.org/ts/reference/session-session-unsetenvironment/
+[ref-setenvironmentoptions]: https://libtmux.org/ts/reference/types-setenvironmentoptions/
+[ref-versiontoolowerror]: https://libtmux.org/ts/reference/errors-versiontoolowerror/
 [tmux-3-6a-changes]: https://github.com/tmux/tmux/blob/3.6a/CHANGES#L21
-[topic-environment]: https://libtmux.org/en/ts/latest/topics/environment/
-[topic-options-and-hooks]: https://libtmux.org/en/ts/latest/topics/options-and-hooks/
+[topic-environment]: https://libtmux.org/ts/topics/environment/
+[topic-options-and-hooks]: https://libtmux.org/ts/topics/options-and-hooks/

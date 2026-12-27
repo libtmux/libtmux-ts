@@ -15,7 +15,7 @@
 
 [![typescript](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml/badge.svg)](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml)
 [![libtmux](https://img.shields.io/npm/v/libtmux?label=libtmux)](https://www.npmjs.com/package/libtmux)
-[![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/en/ts/)
+[![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/ts/)
 [![license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/libtmux/libtmux-ts/blob/master/LICENSE)
 
 </div>
@@ -227,7 +227,7 @@ See [the examples](examples) for runnable programs and the
 
 Use these packages with AI tools as you like. When contributing, check what you
 submit and wait for a maintainer's invitation before preparing a pull request.
-See the [AI policy](https://libtmux.org/en/meta/ai-policy/), also kept as
+See the [AI policy](https://libtmux.org/meta/ai-policy/), also kept as
 [AI_POLICY.md](https://github.com/libtmux/.github/blob/HEAD/AI_POLICY.md).
 
 ## License
@@ -236,16 +236,16 @@ See the [AI policy](https://libtmux.org/en/meta/ai-policy/), also kept as
 [tmux-python/libtmux](https://github.com/tmux-python/libtmux). See
 [libtmux.org](https://libtmux.org/) for all sibling ports.
 
-[ref-pane]: https://libtmux.org/en/ts/latest/reference/pane-pane/
-[ref-pane-capture]: https://libtmux.org/en/ts/latest/reference/pane-pane-capture/
-[ref-pane-waitfortext]: https://libtmux.org/en/ts/latest/reference/pane-pane-waitfortext/
-[ref-pane-sendkeys]: https://libtmux.org/en/ts/latest/reference/pane-pane-sendkeys/
-[ref-selection-where]: https://libtmux.org/en/ts/latest/reference/selection-selection-where/
-[ref-server-batch]: https://libtmux.org/en/ts/latest/reference/server-server-batch/
-[ref-server-run]: https://libtmux.org/en/ts/latest/reference/server-server-run/
-[ref-server-snapshot]: https://libtmux.org/en/ts/latest/reference/server-server-snapshot/
-[ref-server-watch]: https://libtmux.org/en/ts/latest/reference/server-server-watch/
-[ref-session]: https://libtmux.org/en/ts/latest/reference/session-session/
-[ref-versiontoolowerror]: https://libtmux.org/en/ts/latest/reference/errors-versiontoolowerror/
-[ref-window]: https://libtmux.org/en/ts/latest/reference/window-window/
-[ref-window-refreshed]: https://libtmux.org/en/ts/latest/reference/window-window-refreshed/
+[ref-pane]: https://libtmux.org/ts/reference/pane-pane/
+[ref-pane-capture]: https://libtmux.org/ts/reference/pane-pane-capture/
+[ref-pane-waitfortext]: https://libtmux.org/ts/reference/pane-pane-waitfortext/
+[ref-pane-sendkeys]: https://libtmux.org/ts/reference/pane-pane-sendkeys/
+[ref-selection-where]: https://libtmux.org/ts/reference/selection-selection-where/
+[ref-server-batch]: https://libtmux.org/ts/reference/server-server-batch/
+[ref-server-run]: https://libtmux.org/ts/reference/server-server-run/
+[ref-server-snapshot]: https://libtmux.org/ts/reference/server-server-snapshot/
+[ref-server-watch]: https://libtmux.org/ts/reference/server-server-watch/
+[ref-session]: https://libtmux.org/ts/reference/session-session/
+[ref-versiontoolowerror]: https://libtmux.org/ts/reference/errors-versiontoolowerror/
+[ref-window]: https://libtmux.org/ts/reference/window-window/
+[ref-window-refreshed]: https://libtmux.org/ts/reference/window-window-refreshed/

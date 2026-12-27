@@ -266,10 +266,10 @@ describe("package contract", () => {
     expect(packageManifest.license).toBe("MIT");
     expect(packageManifest.description).toContain("tmux");
     expect(packageManifest.description).toContain("Node.js");
-    expect(packageManifest.homepage).toBe("https://libtmux.org/en/ts/latest/core/");
-    expect(mcpManifest.homepage).toBe("https://libtmux.org/en/ts/latest/mcp/");
-    expect(workspaceManifest.homepage).toBe("https://libtmux.org/en/ts/latest/workspace/");
-    expect(cliManifest.homepage).toBe("https://libtmux.org/en/ts/latest/workspace/");
+    expect(packageManifest.homepage).toBe("https://libtmux.org/ts/core/");
+    expect(mcpManifest.homepage).toBe("https://libtmux.org/ts/mcp/");
+    expect(workspaceManifest.homepage).toBe("https://libtmux.org/ts/workspace/");
+    expect(cliManifest.homepage).toBe("https://libtmux.org/ts/workspace/");
     expect(packageManifest.repository).toEqual({
       type: "git",
       url: "git+https://github.com/libtmux/libtmux-ts.git",

@@ -5,7 +5,7 @@ what callers can rely on, from snapshot consistency to recovery after a failed
 command.
 
 Look up individual methods in the
-[API reference](https://libtmux.org/en/ts/latest/reference/).
+[API reference](https://libtmux.org/ts/reference/).
 
 <!-- toc -->
 
@@ -36,7 +36,7 @@ Look up individual methods in the
 
 ## Snapshots and handles
 
-[`server.sessions()`](https://libtmux.org/en/ts/latest/reference/server-server-sessions/), [`windows()`](https://libtmux.org/en/ts/latest/reference/server-server-windows/), [`panes()`](https://libtmux.org/en/ts/latest/reference/server-server-panes/), and [`clients()`](https://libtmux.org/en/ts/latest/reference/server-server-clients/) each take a
+[`server.sessions()`](https://libtmux.org/ts/reference/server-server-sessions/), [`windows()`](https://libtmux.org/ts/reference/server-server-windows/), [`panes()`](https://libtmux.org/ts/reference/server-server-panes/), and [`clients()`](https://libtmux.org/ts/reference/server-server-clients/) each take a
 fresh snapshot. To read several collections at the same instant, take one
 `snapshot()` and use its collections.
 
@@ -147,7 +147,7 @@ scope a query to a session. Use [operators and relations](queries.md#operators-s
 to search by the fields you know.
 
 To save a query or accept one from a caller, use `encodeWhereDocument` and
-[`decodeWhereDocument`](https://libtmux.org/en/ts/latest/reference/selection-decodewheredocument/).
+[`decodeWhereDocument`](https://libtmux.org/ts/reference/selection-decodewheredocument/).
 
 The [criteria reference](criteria.md) lists the fields for each kind of
 handle. The field names come from tmux's `format.c`.
@@ -164,7 +164,7 @@ covers what you write and what comes back.
 
 A numeric criterion takes any `number`, and a value that is not an exact integer
 — `NaN`, an infinity, a fraction, an unsafe integer — raises
-[`QueryValidationError`](https://libtmux.org/en/ts/latest/reference/errors-queryvalidationerror/)
+[`QueryValidationError`](https://libtmux.org/ts/reference/errors-queryvalidationerror/)
 naming the field it was written under.
 
 That check is at the boundary rather than in the type because the type cannot
@@ -192,8 +192,8 @@ criteria, since filtering rows by one would match all of them or none.
 
 ## Operations
 
-[`zoom`](https://libtmux.org/en/ts/latest/reference/pane-pane-zoom/) and
-[`unzoom`](https://libtmux.org/en/ts/latest/reference/pane-pane-unzoom/) set a
+[`zoom`](https://libtmux.org/ts/reference/pane-pane-zoom/) and
+[`unzoom`](https://libtmux.org/ts/reference/pane-pane-unzoom/) set a
 state rather than flipping one. tmux offers only `resize-pane -Z`, which
 toggles, so each call asks tmux to evaluate `#{window_zoomed_flag}` and toggle
 in the same command — idempotent, one invocation, and no window in which someone
@@ -260,18 +260,18 @@ await Server.withPrivate(async (server) => {
 ```
 
 To read or change the defaults, use
-[`Server.showGlobalOptions`](https://libtmux.org/en/ts/latest/reference/server-server-showglobaloptions/),
-[`setGlobalOption`](https://libtmux.org/en/ts/latest/reference/server-server-setglobaloption/)
+[`Server.showGlobalOptions`](https://libtmux.org/ts/reference/server-server-showglobaloptions/),
+[`setGlobalOption`](https://libtmux.org/ts/reference/server-server-setglobaloption/)
 or
-[`unsetGlobalOption`](https://libtmux.org/en/ts/latest/reference/server-server-unsetglobaloption/).
+[`unsetGlobalOption`](https://libtmux.org/ts/reference/server-server-unsetglobaloption/).
 
 Pass `"session"` for `history-limit` and `default-shell`, or `"window"` for
 `remain-on-exit`.
 
 Use
-[`Pane.pipeTo`](https://libtmux.org/en/ts/latest/reference/pane-pane-pipeto/) to
+[`Pane.pipeTo`](https://libtmux.org/ts/reference/pane-pane-pipeto/) to
 stream pane output to a command and
-[`Server.saveBuffer`](https://libtmux.org/en/ts/latest/reference/server-server-savebuffer/)
+[`Server.saveBuffer`](https://libtmux.org/ts/reference/server-server-savebuffer/)
 to write a buffer directly to a file.
 
 The option maps preserve spaces and asterisks in user option names. tmux's
@@ -309,7 +309,7 @@ on a `TmuxTransportError` cause and inspect what survived before retrying the
 batch.
 
 For a command this package does not model, or one whose output you want raw,
-[`pipeline`](https://libtmux.org/en/ts/latest/reference/server-server-pipeline/)
+[`pipeline`](https://libtmux.org/ts/reference/server-server-pipeline/)
 takes arguments and returns a result per command, in order — so a creating
 command's `-P -F` lands where you asked for it and a silent command retains its
 [place in the results](mutations.md#serverpipeline-raw-arguments-one-result-each).
@@ -338,7 +338,7 @@ A pane echoes what is typed into it, so waiting for text that also appears in
 the keys you just sent matches the echo rather than the output. Wait for
 something the command prints.
 
-[`capture()`](https://libtmux.org/en/ts/latest/reference/pane-pane-capture/)
+[`capture()`](https://libtmux.org/ts/reference/pane-pane-capture/)
 reads the visible pane; pass `start` to reach into the scrollback.
 
 `sendKeys` presses Enter unless you say otherwise, and takes keys literally with
@@ -1043,8 +1043,8 @@ change. The first evaluation always reports.
 the format expands once per session. A report names the object it expanded
 against, so a pane-scope one carries `paneId`, `windowId` and `windowIndex`.
 
-A connected server adds and drops them while it runs with [`subscribeFormat`](https://libtmux.org/en/ts/latest/reference/types-connectedserver-subscribeformat/) and
-[`unsubscribeFormat`](https://libtmux.org/en/ts/latest/reference/types-connectedserver-unsubscribeformat/). A subscription belongs to the control client, so the
+A connected server adds and drops them while it runs with [`subscribeFormat`](https://libtmux.org/ts/reference/types-connectedserver-subscribeformat/) and
+[`unsubscribeFormat`](https://libtmux.org/ts/reference/types-connectedserver-unsubscribeformat/). A subscription belongs to the control client, so the
 connection re-issues its own after a reconnect.
 
 Each `subscribe()` is an independent view with its own buffer, so a loop and a
@@ -1062,7 +1062,7 @@ after the attach, it binds each new command to the daemon carrying that
 observer. It never replays a mutation.
 
 The API is the same `Server`. Connecting adds the observer and daemon binding;
-commands, including [`loadBuffer`](https://libtmux.org/en/ts/latest/reference/server-server-loadbuffer/), still use the server's engine.
+commands, including [`loadBuffer`](https://libtmux.org/ts/reference/server-server-loadbuffer/), still use the server's engine.
 
 [`waitFor`](watch.md#waitfor-wait-for-something-to-happen) subscribes before
 it reads, so it can observe a change that arrives during the read.
@@ -1148,7 +1148,7 @@ and omits the terminal parser state used to process subsequent output.
 The command deadline covers the native fetch. Large reads yield during
 decoding, and an abort during decoding carries `delivery: "replied"`.
 
-[`TmuxInvocationReport`](https://libtmux.org/en/ts/latest/reference/common-tmuxinvocationreport/)
+[`TmuxInvocationReport`](https://libtmux.org/ts/reference/common-tmuxinvocationreport/)
 is exported for a typed collector.
 
 Every command reports, including the identity read and four listings behind
@@ -1172,7 +1172,7 @@ than restate them.
 ## Deadlines and cancellation
 
 A direct `Server.cmd` call that is cancelled or times out rejects with
-[`TmuxTransportError`](https://libtmux.org/en/ts/latest/reference/errors-tmuxtransporterror/).
+[`TmuxTransportError`](https://libtmux.org/ts/reference/errors-tmuxtransporterror/).
 Its `delivery` says how far the command got.
 
 Calling `abort(reason)` preserves `reason` as the transport error's `cause`. A
@@ -1232,7 +1232,7 @@ The request carries global flags and a nonempty command list separately, so an
 engine cannot accidentally split a snapshot into several clients.
 
 Honour its
-[`daemonGuard`](https://libtmux.org/en/ts/latest/reference/engine-daemonguard/)
+[`daemonGuard`](https://libtmux.org/ts/reference/engine-daemonguard/)
 with `guardRequest`, or bind the engine to one daemon.
 
 `watch()` and `connect()` are the two calls an engine does not carry.
@@ -1254,19 +1254,19 @@ Typed option and hook methods treat names as literal data, including `#`. Use
 `cmd` when deliberately asking tmux to expand a computed name.
 
 See [Handles and options](#handles-and-options) for inherited values.
-[`OptionScope`](https://libtmux.org/en/ts/latest/reference/constants-optionscope/) supplies the same lowercase scope values when a named
+[`OptionScope`](https://libtmux.org/ts/reference/constants-optionscope/) supplies the same lowercase scope values when a named
 constant is clearer than a string literal.
 
-[`removeEnvironment`](https://libtmux.org/en/ts/latest/reference/server-server-removeenvironment/)
+[`removeEnvironment`](https://libtmux.org/ts/reference/server-server-removeenvironment/)
 marks a variable for removal from new processes, so a stale `SSH_AUTH_SOCK`
 stays out of a new pane.
 
-[`unsetEnvironment`](https://libtmux.org/en/ts/latest/reference/server-server-unsetenvironment/)
+[`unsetEnvironment`](https://libtmux.org/ts/reference/server-server-unsetenvironment/)
 deletes the entry. See the [environment states](options.md#environments).
 
 tmux's `update-environment` can add removal marks to a session.
-[`SetEnvironmentOptions`](https://libtmux.org/en/ts/latest/reference/types-setenvironmentoptions/) covers tmux's `-F` and `-h` as `expandFormat`
-and `hidden`, and [`EnvironmentScope`](https://libtmux.org/en/ts/latest/reference/types-environmentscope/) names the two scopes.
+[`SetEnvironmentOptions`](https://libtmux.org/ts/reference/types-setenvironmentoptions/) covers tmux's `-F` and `-h` as `expandFormat`
+and `hidden`, and [`EnvironmentScope`](https://libtmux.org/ts/reference/types-environmentscope/) names the two scopes.
 
 ## Errors
 
@@ -1297,19 +1297,19 @@ If the same server refuses twice, `delivery` is `not_started`. Conflicting
 output leaves delivery `indeterminate`.
 
 A query that matches nothing raises
-[`NoMatchError`](https://libtmux.org/en/ts/latest/reference/errors-nomatcherror/),
+[`NoMatchError`](https://libtmux.org/ts/reference/errors-nomatcherror/),
 one that matches several where you asked for one raises
-[`MultipleMatchesError`](https://libtmux.org/en/ts/latest/reference/errors-multiplematcheserror/),
+[`MultipleMatchesError`](https://libtmux.org/ts/reference/errors-multiplematcheserror/),
 and criteria the schema rejects raise `QueryValidationError`.
 
 A `waitFor` that reaches its deadline with the condition still unmet raises
-[`WaitTimeoutError`](https://libtmux.org/en/ts/latest/reference/errors-waittimeouterror/),
+[`WaitTimeoutError`](https://libtmux.org/ts/reference/errors-waittimeouterror/),
 which is worth catching by name: it says the state never arrived, where a
 `LibTmuxError` from the same call says only that the connection ended and
 nothing about the condition.
 
 A criterion naming a field newer than the tmux that answered raises
-[`VersionTooLowError`](https://libtmux.org/en/ts/latest/reference/errors-versiontoolowerror/)
+[`VersionTooLowError`](https://libtmux.org/ts/reference/errors-versiontoolowerror/)
 rather than matching nothing — the error names the field, the release that has
 it, and the release running, because "no pane has this" and "your tmux has never
 heard of this" are different answers.
@@ -1317,13 +1317,13 @@ heard of this" are different answers.
 Two bases sit above those.
 
 Catch
-[`ObjectNotFoundError`](https://libtmux.org/en/ts/latest/reference/errors-objectnotfounderror/)
+[`ObjectNotFoundError`](https://libtmux.org/ts/reference/errors-objectnotfounderror/)
 for "not there, however you asked": a query that matched nothing
 (`NoMatchError`) and tmux refusing a target that does not exist
-([`TmuxObjectNotFoundError`](https://libtmux.org/en/ts/latest/reference/errors-tmuxobjectnotfounderror/))
+([`TmuxObjectNotFoundError`](https://libtmux.org/ts/reference/errors-tmuxobjectnotfounderror/))
 both extend it.
 
-[`MultipleObjectsError`](https://libtmux.org/en/ts/latest/reference/errors-multipleobjectserror/)
+[`MultipleObjectsError`](https://libtmux.org/ts/reference/errors-multipleobjectserror/)
 is its counterpart and has one subclass today, `MultipleMatchesError`. Import
 library errors from `libtmux` or `libtmux/errors`.
 
@@ -1340,7 +1340,7 @@ Use canonical error names from `libtmux/errors`, `where(...)` criteria objects,
 `code` naming its own class.
 
 Completed command results, including custom
-[`TmuxEngine`](https://libtmux.org/en/ts/latest/reference/engine-tmuxengine/)
+[`TmuxEngine`](https://libtmux.org/ts/reference/engine-tmuxengine/)
 results, use `exitCode` instead of `returncode`.
 
 Update result construction and property reads together.
@@ -1353,10 +1353,10 @@ A `TmuxEngine` that resolves without a numeric `exitCode` raises
 `TmuxTransportError` with `kind: "contract"` rather than being read as a failed
 command.
 
-Use [`server.checkAlive()`](https://libtmux.org/en/ts/latest/reference/server-server-checkalive/) to reject when the server cannot be reached.
+Use [`server.checkAlive()`](https://libtmux.org/ts/reference/server-server-checkalive/) to reject when the server cannot be reached.
 
 For
-[`pane.split()`](https://libtmux.org/en/ts/latest/reference/pane-pane-split/),
+[`pane.split()`](https://libtmux.org/ts/reference/pane-pane-split/),
 `window.split()`, `pane.joinTo()`, and planned splits, use
 `direction: PaneDirection.Below` (previously `vertical: true`) or
 `direction: PaneDirection.Right` (previously `vertical: false`).
@@ -1411,7 +1411,7 @@ form tmux does not print is refused.
 
 tmux release candidates are not supported: a feature can require one only until
 its release ships, and a candidate such as `X.Y-rcN` ranks below `X.Y`. See
-[Release candidates](https://libtmux.org/en/tmux/guides/tmux-support/#release-candidates).
+[Release candidates](https://libtmux.org/tmux/guides/tmux-support/#release-candidates).
 
 libtmux checks the daemon first. If the socket is empty and the command can
 start a server, it checks the configured tmux executable with `-V`.

@@ -19,7 +19,7 @@ TypeScript.
 [![tmux](https://img.shields.io/badge/tmux-3.3a%E2%80%933.8a-1bb91f)](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml)
 [![dependencies](https://img.shields.io/badge/dependencies-0-1bb91f)](https://github.com/libtmux/libtmux-ts/blob/master/packages/libtmux/tests/unit/package_contract.test.ts)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/en/ts/latest/core/)
+[![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/ts/core/)
 
 </div>
 
@@ -108,7 +108,7 @@ More: [`examples/`](https://github.com/libtmux/libtmux-ts/tree/master/examples) 
 
 ## Handles, placements, and retries
 
-Every [`Session`][ref-session], [`Window`](https://libtmux.org/en/ts/latest/reference/window-window/), and [`Pane`][ref-pane] is frozen at
+Every [`Session`][ref-session], [`Window`](https://libtmux.org/ts/reference/window-window/), and [`Pane`][ref-pane] is frozen at
 the read that created it. Choose how to read updated state by what you need:
 
 | Need                                                | Recommended call                                                 | Extra tmux reads after the mutation |
@@ -213,14 +213,14 @@ constant surface. Each model is also its own subpath:
 
 MIT
 
-[ref-pane]: https://libtmux.org/en/ts/latest/reference/pane-pane/
-[ref-selection-where]: https://libtmux.org/en/ts/latest/reference/selection-selection-where/
-[ref-server-batch]: https://libtmux.org/en/ts/latest/reference/server-server-batch/
-[ref-server-cmd]: https://libtmux.org/en/ts/latest/reference/server-server-cmd/
-[ref-server-pipeline]: https://libtmux.org/en/ts/latest/reference/server-server-pipeline/
-[ref-server-snapshot]: https://libtmux.org/en/ts/latest/reference/server-server-snapshot/
-[ref-server-watch]: https://libtmux.org/en/ts/latest/reference/server-server-watch/
-[ref-serveroptions]: https://libtmux.org/en/ts/latest/reference/server-serveroptions/
-[ref-session]: https://libtmux.org/en/ts/latest/reference/session-session/
-[ref-session-newwindow]: https://libtmux.org/en/ts/latest/reference/session-session-newwindow/
-[ref-window-refreshed]: https://libtmux.org/en/ts/latest/reference/window-window-refreshed/
+[ref-pane]: https://libtmux.org/ts/reference/pane-pane/
+[ref-selection-where]: https://libtmux.org/ts/reference/selection-selection-where/
+[ref-server-batch]: https://libtmux.org/ts/reference/server-server-batch/
+[ref-server-cmd]: https://libtmux.org/ts/reference/server-server-cmd/
+[ref-server-pipeline]: https://libtmux.org/ts/reference/server-server-pipeline/
+[ref-server-snapshot]: https://libtmux.org/ts/reference/server-server-snapshot/
+[ref-server-watch]: https://libtmux.org/ts/reference/server-server-watch/
+[ref-serveroptions]: https://libtmux.org/ts/reference/server-serveroptions/
+[ref-session]: https://libtmux.org/ts/reference/session-session/
+[ref-session-newwindow]: https://libtmux.org/ts/reference/session-session-newwindow/
+[ref-window-refreshed]: https://libtmux.org/ts/reference/window-window-refreshed/

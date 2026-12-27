@@ -13,16 +13,16 @@
 
 **A Model Context Protocol server that gives an AI agent a real tmux server.**
 
-[API reference](https://libtmux.org/en/ts/latest/mcp/reference/) •
-[Tools](https://libtmux.org/en/ts/latest/mcp/tools/) •
-[Guides](https://libtmux.org/en/ts/latest/mcp/guides/) •
+[API reference](https://libtmux.org/ts/mcp/reference/) •
+[Tools](https://libtmux.org/ts/mcp/tools/) •
+[Guides](https://libtmux.org/ts/mcp/guides/) •
 [npm](https://www.npmjs.com/package/@libtmux/mcp)
 
 [![@libtmux/mcp](https://img.shields.io/npm/v/@libtmux/mcp?label=%40libtmux%2Fmcp)](https://www.npmjs.com/package/@libtmux/mcp)
 [![typescript](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml/badge.svg)](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml)
 [![tmux](https://img.shields.io/badge/tmux-3.3a%E2%80%933.8a-1bb91f)](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/en/ts/latest/mcp/)
+[![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/ts/mcp/)
 
 </div>
 
@@ -1099,77 +1099,77 @@ const mcp = createTmuxMcpServer(serverFromEnvironment());
 
 [MIT](LICENSE)
 
-[guide-choose-another-endpoint]: https://libtmux.org/en/ts/latest/mcp/guides/#choose-another-endpoint
-[guide-connect-a-client]: https://libtmux.org/en/ts/latest/mcp/guides/
-[guide-start-the-stdio-server]: https://libtmux.org/en/ts/latest/mcp/guides/#start-the-stdio-server
-[guide-verify-and-expand-the-surface]: https://libtmux.org/en/ts/latest/mcp/guides/#verify-and-expand-the-surface
-[mcp-api-reference]: https://libtmux.org/en/ts/latest/mcp/reference/
-[mcp-examples]: https://libtmux.org/en/ts/latest/mcp/examples/
-[mcp-topics]: https://libtmux.org/en/ts/latest/mcp/topics/
-[mcpref-mcp-policy-policy]: https://libtmux.org/en/ts/latest/mcp/reference/mcp-policy-policy/
-[mcpref-mcp-policy-policy-blockingwaitmaxms]: https://libtmux.org/en/ts/latest/mcp/reference/mcp-policy-policy-blockingwaitmaxms/
-[mcpref-mcp-policy-policy-commandtimeoutms]: https://libtmux.org/en/ts/latest/mcp/reference/mcp-policy-policy-commandtimeoutms/
-[mcpref-mcp-policy-policy-excludetools]: https://libtmux.org/en/ts/latest/mcp/reference/mcp-policy-policy-excludetools/
-[mcpref-mcp-policy-policy-liveenabled]: https://libtmux.org/en/ts/latest/mcp/reference/mcp-policy-policy-liveenabled/
-[mcpref-mcp-policy-policy-maxresultlines]: https://libtmux.org/en/ts/latest/mcp/reference/mcp-policy-policy-maxresultlines/
-[mcpref-mcp-policy-policy-tools]: https://libtmux.org/en/ts/latest/mcp/reference/mcp-policy-policy-tools/
-[mcpref-mcp-policy-policy-toolsets]: https://libtmux.org/en/ts/latest/mcp/reference/mcp-policy-policy-toolsets/
-[mcpref-mcp-server-createtmuxmcpserver]: https://libtmux.org/en/ts/latest/mcp/reference/mcp-server-createtmuxmcpserver/
-[mcpref-mcp-server-main]: https://libtmux.org/en/ts/latest/mcp/reference/mcp-server-main/
-[mcpref-mcp-server-serverfromenvironment]: https://libtmux.org/en/ts/latest/mcp/reference/mcp-server-serverfromenvironment/
-[ref-server-server]: https://libtmux.org/en/ts/latest/reference/server-server/
-[res-capabilities]: https://libtmux.org/en/ts/latest/mcp/resources/capabilities/
-[tool-call_read_tools_batch]: https://libtmux.org/en/ts/latest/mcp/tools/call_read_tools_batch/
-[tool-capture_pane]: https://libtmux.org/en/ts/latest/mcp/tools/capture_pane/
-[tool-capture_since]: https://libtmux.org/en/ts/latest/mcp/tools/capture_since/
-[tool-clear_pane_scrollback]: https://libtmux.org/en/ts/latest/mcp/tools/clear_pane_scrollback/
-[tool-create_session]: https://libtmux.org/en/ts/latest/mcp/tools/create_session/
-[tool-create_window]: https://libtmux.org/en/ts/latest/mcp/tools/create_window/
-[tool-find_pane_by_position]: https://libtmux.org/en/ts/latest/mcp/tools/find_pane_by_position/
-[tool-get_pane_info]: https://libtmux.org/en/ts/latest/mcp/tools/get_pane_info/
-[tool-get_server_info]: https://libtmux.org/en/ts/latest/mcp/tools/get_server_info/
-[tool-get_session_info]: https://libtmux.org/en/ts/latest/mcp/tools/get_session_info/
-[tool-get_tmux_variables]: https://libtmux.org/en/ts/latest/mcp/tools/get_tmux_variables/
-[tool-get_window_info]: https://libtmux.org/en/ts/latest/mcp/tools/get_window_info/
-[tool-kill_pane]: https://libtmux.org/en/ts/latest/mcp/tools/kill_pane/
-[tool-kill_session]: https://libtmux.org/en/ts/latest/mcp/tools/kill_session/
-[tool-kill_window]: https://libtmux.org/en/ts/latest/mcp/tools/kill_window/
-[tool-list_panes]: https://libtmux.org/en/ts/latest/mcp/tools/list_panes/
-[tool-list_sessions]: https://libtmux.org/en/ts/latest/mcp/tools/list_sessions/
-[tool-list_windows]: https://libtmux.org/en/ts/latest/mcp/tools/list_windows/
-[tool-move_window]: https://libtmux.org/en/ts/latest/mcp/tools/move_window/
-[tool-paste_text]: https://libtmux.org/en/ts/latest/mcp/tools/paste_text/
-[tool-rename_session]: https://libtmux.org/en/ts/latest/mcp/tools/rename_session/
-[tool-rename_window]: https://libtmux.org/en/ts/latest/mcp/tools/rename_window/
-[tool-resize_pane]: https://libtmux.org/en/ts/latest/mcp/tools/resize_pane/
-[tool-resize_window]: https://libtmux.org/en/ts/latest/mcp/tools/resize_window/
-[tool-respawn_pane]: https://libtmux.org/en/ts/latest/mcp/tools/respawn_pane/
-[tool-run_program]: https://libtmux.org/en/ts/latest/mcp/tools/run_program/
-[tool-run_shell_command]: https://libtmux.org/en/ts/latest/mcp/tools/run_shell_command/
-[tool-search_panes]: https://libtmux.org/en/ts/latest/mcp/tools/search_panes/
-[tool-select_layout]: https://libtmux.org/en/ts/latest/mcp/tools/select_layout/
-[tool-select_pane]: https://libtmux.org/en/ts/latest/mcp/tools/select_pane/
-[tool-select_window]: https://libtmux.org/en/ts/latest/mcp/tools/select_window/
-[tool-send_keys]: https://libtmux.org/en/ts/latest/mcp/tools/send_keys/
-[tool-send_keys_batch]: https://libtmux.org/en/ts/latest/mcp/tools/send_keys_batch/
-[tool-set_history_limit]: https://libtmux.org/en/ts/latest/mcp/tools/set_history_limit/
-[tool-set_mouse_enabled]: https://libtmux.org/en/ts/latest/mcp/tools/set_mouse_enabled/
-[tool-set_pane_title]: https://libtmux.org/en/ts/latest/mcp/tools/set_pane_title/
-[tool-set_synchronize_panes]: https://libtmux.org/en/ts/latest/mcp/tools/set_synchronize_panes/
-[tool-show_environment]: https://libtmux.org/en/ts/latest/mcp/tools/show_environment/
-[tool-show_hooks]: https://libtmux.org/en/ts/latest/mcp/tools/show_hooks/
-[tool-show_option]: https://libtmux.org/en/ts/latest/mcp/tools/show_option/
-[tool-signal_channel]: https://libtmux.org/en/ts/latest/mcp/tools/signal_channel/
-[tool-snapshot_pane]: https://libtmux.org/en/ts/latest/mcp/tools/snapshot_pane/
-[tool-split_window]: https://libtmux.org/en/ts/latest/mcp/tools/split_window/
-[tool-swap_pane]: https://libtmux.org/en/ts/latest/mcp/tools/swap_pane/
-[tool-wait_for_channel]: https://libtmux.org/en/ts/latest/mcp/tools/wait_for_channel/
-[tool-read_program]: https://libtmux.org/en/ts/latest/mcp/tools/read_program/
-[tool-start_program]: https://libtmux.org/en/ts/latest/mcp/tools/start_program/
-[tool-stop_program]: https://libtmux.org/en/ts/latest/mcp/tools/stop_program/
-[tool-wait_for_exit]: https://libtmux.org/en/ts/latest/mcp/tools/wait_for_exit/
-[tool-wait_for_text]: https://libtmux.org/en/ts/latest/mcp/tools/wait_for_text/
-[tools-index]: https://libtmux.org/en/ts/latest/mcp/tools/
-[topic-commands-waits-and-cursors]: https://libtmux.org/en/ts/latest/mcp/topics/#commands-waits-and-cursors
-[topic-pane-input-and-human-activity]: https://libtmux.org/en/ts/latest/mcp/topics/#pane-input-and-human-activity
-[topic-toolsets-and-startup-provenance]: https://libtmux.org/en/ts/latest/mcp/topics/#toolsets-and-startup-provenance
+[guide-choose-another-endpoint]: https://libtmux.org/ts/mcp/guides/#choose-another-endpoint
+[guide-connect-a-client]: https://libtmux.org/ts/mcp/guides/
+[guide-start-the-stdio-server]: https://libtmux.org/ts/mcp/guides/#start-the-stdio-server
+[guide-verify-and-expand-the-surface]: https://libtmux.org/ts/mcp/guides/#verify-and-expand-the-surface
+[mcp-api-reference]: https://libtmux.org/ts/mcp/reference/
+[mcp-examples]: https://libtmux.org/ts/mcp/examples/
+[mcp-topics]: https://libtmux.org/ts/mcp/topics/
+[mcpref-mcp-policy-policy]: https://libtmux.org/ts/mcp/reference/mcp-policy-policy/
+[mcpref-mcp-policy-policy-blockingwaitmaxms]: https://libtmux.org/ts/mcp/reference/mcp-policy-policy-blockingwaitmaxms/
+[mcpref-mcp-policy-policy-commandtimeoutms]: https://libtmux.org/ts/mcp/reference/mcp-policy-policy-commandtimeoutms/
+[mcpref-mcp-policy-policy-excludetools]: https://libtmux.org/ts/mcp/reference/mcp-policy-policy-excludetools/
+[mcpref-mcp-policy-policy-liveenabled]: https://libtmux.org/ts/mcp/reference/mcp-policy-policy-liveenabled/
+[mcpref-mcp-policy-policy-maxresultlines]: https://libtmux.org/ts/mcp/reference/mcp-policy-policy-maxresultlines/
+[mcpref-mcp-policy-policy-tools]: https://libtmux.org/ts/mcp/reference/mcp-policy-policy-tools/
+[mcpref-mcp-policy-policy-toolsets]: https://libtmux.org/ts/mcp/reference/mcp-policy-policy-toolsets/
+[mcpref-mcp-server-createtmuxmcpserver]: https://libtmux.org/ts/mcp/reference/mcp-server-createtmuxmcpserver/
+[mcpref-mcp-server-main]: https://libtmux.org/ts/mcp/reference/mcp-server-main/
+[mcpref-mcp-server-serverfromenvironment]: https://libtmux.org/ts/mcp/reference/mcp-server-serverfromenvironment/
+[ref-server-server]: https://libtmux.org/ts/reference/server-server/
+[res-capabilities]: https://libtmux.org/ts/mcp/resources/capabilities/
+[tool-call_read_tools_batch]: https://libtmux.org/ts/mcp/tools/call_read_tools_batch/
+[tool-capture_pane]: https://libtmux.org/ts/mcp/tools/capture_pane/
+[tool-capture_since]: https://libtmux.org/ts/mcp/tools/capture_since/
+[tool-clear_pane_scrollback]: https://libtmux.org/ts/mcp/tools/clear_pane_scrollback/
+[tool-create_session]: https://libtmux.org/ts/mcp/tools/create_session/
+[tool-create_window]: https://libtmux.org/ts/mcp/tools/create_window/
+[tool-find_pane_by_position]: https://libtmux.org/ts/mcp/tools/find_pane_by_position/
+[tool-get_pane_info]: https://libtmux.org/ts/mcp/tools/get_pane_info/
+[tool-get_server_info]: https://libtmux.org/ts/mcp/tools/get_server_info/
+[tool-get_session_info]: https://libtmux.org/ts/mcp/tools/get_session_info/
+[tool-get_tmux_variables]: https://libtmux.org/ts/mcp/tools/get_tmux_variables/
+[tool-get_window_info]: https://libtmux.org/ts/mcp/tools/get_window_info/
+[tool-kill_pane]: https://libtmux.org/ts/mcp/tools/kill_pane/
+[tool-kill_session]: https://libtmux.org/ts/mcp/tools/kill_session/
+[tool-kill_window]: https://libtmux.org/ts/mcp/tools/kill_window/
+[tool-list_panes]: https://libtmux.org/ts/mcp/tools/list_panes/
+[tool-list_sessions]: https://libtmux.org/ts/mcp/tools/list_sessions/
+[tool-list_windows]: https://libtmux.org/ts/mcp/tools/list_windows/
+[tool-move_window]: https://libtmux.org/ts/mcp/tools/move_window/
+[tool-paste_text]: https://libtmux.org/ts/mcp/tools/paste_text/
+[tool-rename_session]: https://libtmux.org/ts/mcp/tools/rename_session/
+[tool-rename_window]: https://libtmux.org/ts/mcp/tools/rename_window/
+[tool-resize_pane]: https://libtmux.org/ts/mcp/tools/resize_pane/
+[tool-resize_window]: https://libtmux.org/ts/mcp/tools/resize_window/
+[tool-respawn_pane]: https://libtmux.org/ts/mcp/tools/respawn_pane/
+[tool-run_program]: https://libtmux.org/ts/mcp/tools/run_program/
+[tool-run_shell_command]: https://libtmux.org/ts/mcp/tools/run_shell_command/
+[tool-search_panes]: https://libtmux.org/ts/mcp/tools/search_panes/
+[tool-select_layout]: https://libtmux.org/ts/mcp/tools/select_layout/
+[tool-select_pane]: https://libtmux.org/ts/mcp/tools/select_pane/
+[tool-select_window]: https://libtmux.org/ts/mcp/tools/select_window/
+[tool-send_keys]: https://libtmux.org/ts/mcp/tools/send_keys/
+[tool-send_keys_batch]: https://libtmux.org/ts/mcp/tools/send_keys_batch/
+[tool-set_history_limit]: https://libtmux.org/ts/mcp/tools/set_history_limit/
+[tool-set_mouse_enabled]: https://libtmux.org/ts/mcp/tools/set_mouse_enabled/
+[tool-set_pane_title]: https://libtmux.org/ts/mcp/tools/set_pane_title/
+[tool-set_synchronize_panes]: https://libtmux.org/ts/mcp/tools/set_synchronize_panes/
+[tool-show_environment]: https://libtmux.org/ts/mcp/tools/show_environment/
+[tool-show_hooks]: https://libtmux.org/ts/mcp/tools/show_hooks/
+[tool-show_option]: https://libtmux.org/ts/mcp/tools/show_option/
+[tool-signal_channel]: https://libtmux.org/ts/mcp/tools/signal_channel/
+[tool-snapshot_pane]: https://libtmux.org/ts/mcp/tools/snapshot_pane/
+[tool-split_window]: https://libtmux.org/ts/mcp/tools/split_window/
+[tool-swap_pane]: https://libtmux.org/ts/mcp/tools/swap_pane/
+[tool-wait_for_channel]: https://libtmux.org/ts/mcp/tools/wait_for_channel/
+[tool-read_program]: https://libtmux.org/ts/mcp/tools/read_program/
+[tool-start_program]: https://libtmux.org/ts/mcp/tools/start_program/
+[tool-stop_program]: https://libtmux.org/ts/mcp/tools/stop_program/
+[tool-wait_for_exit]: https://libtmux.org/ts/mcp/tools/wait_for_exit/
+[tool-wait_for_text]: https://libtmux.org/ts/mcp/tools/wait_for_text/
+[tools-index]: https://libtmux.org/ts/mcp/tools/
+[topic-commands-waits-and-cursors]: https://libtmux.org/ts/mcp/topics/#commands-waits-and-cursors
+[topic-pane-input-and-human-activity]: https://libtmux.org/ts/mcp/topics/#pane-input-and-human-activity
+[topic-toolsets-and-startup-provenance]: https://libtmux.org/ts/mcp/topics/#toolsets-and-startup-provenance

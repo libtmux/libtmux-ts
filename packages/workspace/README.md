@@ -14,15 +14,15 @@
 **Describe a tmux session as data; apply it. Applying twice converges rather
 than duplicating.**
 
-[API reference](https://libtmux.org/en/ts/latest/workspace/reference/) •
-[Guide](https://libtmux.org/en/ts/latest/workspace/internals/guides/) •
+[API reference](https://libtmux.org/ts/workspace/reference/) •
+[Guide](https://libtmux.org/ts/workspace/internals/guides/) •
 [npm](https://www.npmjs.com/package/@libtmux/workspace)
 
 [![@libtmux/workspace](https://img.shields.io/npm/v/@libtmux/workspace?label=%40libtmux%2Fworkspace)](https://www.npmjs.com/package/@libtmux/workspace)
 [![typescript](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml/badge.svg)](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml)
 [![tmux](https://img.shields.io/badge/tmux-3.3a%E2%80%933.8a-1bb91f)](https://github.com/libtmux/libtmux-ts/actions/workflows/typescript.yml)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/en/ts/latest/workspace/)
+[![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/ts/workspace/)
 
 </div>
 
@@ -493,58 +493,58 @@ $ bun test examples/workspace
 
 [MIT](LICENSE)
 
-[cli-config-commands]: https://libtmux.org/en/ts/latest/workspace/configuration/commands/
-[cli-config-directories]: https://libtmux.org/en/ts/latest/workspace/configuration/directories/
-[cli-config-environment]: https://libtmux.org/en/ts/latest/workspace/configuration/environment/
-[cli-config-layouts]: https://libtmux.org/en/ts/latest/workspace/configuration/layouts/
-[cli-config-panes]: https://libtmux.org/en/ts/latest/workspace/configuration/panes/
-[cli-config-session]: https://libtmux.org/en/ts/latest/workspace/configuration/session/
-[cli-config-windows]: https://libtmux.org/en/ts/latest/workspace/configuration/windows/
-[cli-freeze]: https://libtmux.org/en/ts/latest/workspace/cli/freeze/
-[cli-load]: https://libtmux.org/en/ts/latest/workspace/cli/load/
-[cli-tmux-workspace]: https://libtmux.org/en/ts/latest/workspace/cli/
-[concept-workspaces]: https://libtmux.org/en/ts/latest/concepts/workspaces/
-[guide-workspace-internals]: https://libtmux.org/en/ts/latest/workspace/internals/guides/
-[ref-server]: https://libtmux.org/en/ts/latest/reference/server-server/
-[ref-server-validatelayouts]: https://libtmux.org/en/ts/latest/reference/server-server-validatelayouts/
-[ref-session]: https://libtmux.org/en/ts/latest/reference/session-session/
-[topic-workspace-builder]: https://libtmux.org/en/ts/latest/workspace/internals/topics/
-[topic-workspace-commands]: https://libtmux.org/en/ts/latest/workspace/internals/topics/#commands-and-options
-[topic-workspace-ownership]: https://libtmux.org/en/ts/latest/workspace/internals/topics/#ownership-and-shared-objects
-[topic-workspace-plans]: https://libtmux.org/en/ts/latest/workspace/internals/topics/#plans-and-failures
-[wsref-applyworkspace]: https://libtmux.org/en/ts/latest/workspace/reference/builder-applyworkspace/
-[wsref-applyworkspaceoptions]: https://libtmux.org/en/ts/latest/workspace/reference/operation_options-applyworkspaceoptions/
-[wsref-applyworkspaceoptions-commands]: https://libtmux.org/en/ts/latest/workspace/reference/operation_options-applyworkspaceoptions-commands/
-[wsref-applyworkspaceoptions-prune]: https://libtmux.org/en/ts/latest/workspace/reference/operation_options-applyworkspaceoptions-prune/
-[wsref-applyworkspaceoptions-signal]: https://libtmux.org/en/ts/latest/workspace/reference/operation_options-applyworkspaceoptions-signal/
-[wsref-claimsession]: https://libtmux.org/en/ts/latest/workspace/reference/ownership-claimsession/
-[wsref-commandpolicy]: https://libtmux.org/en/ts/latest/workspace/reference/operation_options-commandpolicy/
-[wsref-index]: https://libtmux.org/en/ts/latest/workspace/reference/
-[wsref-initialpanestartdirectory]: https://libtmux.org/en/ts/latest/workspace/reference/config-initialpanestartdirectory/
-[wsref-ownedbyworkspace]: https://libtmux.org/en/ts/latest/workspace/reference/ownership-ownedbyworkspace/
-[wsref-panestartdirectory]: https://libtmux.org/en/ts/latest/workspace/reference/config-panestartdirectory/
-[wsref-parseworkspace]: https://libtmux.org/en/ts/latest/workspace/reference/config-parseworkspace/
-[wsref-parseworkspaceyaml]: https://libtmux.org/en/ts/latest/workspace/reference/config-parseworkspaceyaml/
-[wsref-planworkspace]: https://libtmux.org/en/ts/latest/workspace/reference/builder-planworkspace/
-[wsref-planworkspaceoptions-prune]: https://libtmux.org/en/ts/latest/workspace/reference/operation_options-planworkspaceoptions-prune/
-[wsref-prunepolicy]: https://libtmux.org/en/ts/latest/workspace/reference/ownership-prunepolicy/
-[wsref-windowstartdirectory]: https://libtmux.org/en/ts/latest/workspace/reference/config-windowstartdirectory/
-[wsref-workspace]: https://libtmux.org/en/ts/latest/workspace/reference/config-workspace/
-[wsref-workspaceapplyerror]: https://libtmux.org/en/ts/latest/workspace/reference/builder-workspaceapplyerror/
-[wsref-workspaceapplyerror-completed]: https://libtmux.org/en/ts/latest/workspace/reference/builder-workspaceapplyerror-completed/
-[wsref-workspaceapplyerror-failed]: https://libtmux.org/en/ts/latest/workspace/reference/builder-workspaceapplyerror-failed/
-[wsref-workspaceapplyerror-requiresreplan]: https://libtmux.org/en/ts/latest/workspace/reference/builder-workspaceapplyerror-requiresreplan/
-[wsref-workspaceapplymilestone]: https://libtmux.org/en/ts/latest/workspace/reference/builder-workspaceapplymilestone/
-[wsref-workspaceapplystage]: https://libtmux.org/en/ts/latest/workspace/reference/builder-workspaceapplystage/
-[wsref-workspaceinput]: https://libtmux.org/en/ts/latest/workspace/reference/config-workspaceinput/
-[wsref-workspaceoptionvalue]: https://libtmux.org/en/ts/latest/workspace/reference/config-workspaceoptionvalue/
-[wsref-workspaceplan]: https://libtmux.org/en/ts/latest/workspace/reference/planning-workspaceplan/
-[wsref-workspaceplan-createspanes]: https://libtmux.org/en/ts/latest/workspace/reference/planning-workspaceplan-createspanes/
-[wsref-workspaceplan-createssession]: https://libtmux.org/en/ts/latest/workspace/reference/planning-workspaceplan-createssession/
-[wsref-workspaceplan-createswindows]: https://libtmux.org/en/ts/latest/workspace/reference/planning-workspaceplan-createswindows/
-[wsref-workspaceplan-owned]: https://libtmux.org/en/ts/latest/workspace/reference/planning-workspaceplan-owned/
-[wsref-workspaceplan-removespanes]: https://libtmux.org/en/ts/latest/workspace/reference/planning-workspaceplan-removespanes/
-[wsref-workspaceplan-removeswindows]: https://libtmux.org/en/ts/latest/workspace/reference/planning-workspaceplan-removeswindows/
-[wsref-workspaceplan-renameswindows]: https://libtmux.org/en/ts/latest/workspace/reference/planning-workspaceplan-renameswindows/
-[wsref-workspaceplan-retains]: https://libtmux.org/en/ts/latest/workspace/reference/planning-workspaceplan-retains/
-[wsref-workspaceretention]: https://libtmux.org/en/ts/latest/workspace/reference/planning-workspaceretention/
+[cli-config-commands]: https://libtmux.org/ts/workspace/configuration/commands/
+[cli-config-directories]: https://libtmux.org/ts/workspace/configuration/directories/
+[cli-config-environment]: https://libtmux.org/ts/workspace/configuration/environment/
+[cli-config-layouts]: https://libtmux.org/ts/workspace/configuration/layouts/
+[cli-config-panes]: https://libtmux.org/ts/workspace/configuration/panes/
+[cli-config-session]: https://libtmux.org/ts/workspace/configuration/session/
+[cli-config-windows]: https://libtmux.org/ts/workspace/configuration/windows/
+[cli-freeze]: https://libtmux.org/ts/workspace/cli/freeze/
+[cli-load]: https://libtmux.org/ts/workspace/cli/load/
+[cli-tmux-workspace]: https://libtmux.org/ts/workspace/cli/
+[concept-workspaces]: https://libtmux.org/ts/concepts/workspaces/
+[guide-workspace-internals]: https://libtmux.org/ts/workspace/internals/guides/
+[ref-server]: https://libtmux.org/ts/reference/server-server/
+[ref-server-validatelayouts]: https://libtmux.org/ts/reference/server-server-validatelayouts/
+[ref-session]: https://libtmux.org/ts/reference/session-session/
+[topic-workspace-builder]: https://libtmux.org/ts/workspace/internals/topics/
+[topic-workspace-commands]: https://libtmux.org/ts/workspace/internals/topics/#commands-and-options
+[topic-workspace-ownership]: https://libtmux.org/ts/workspace/internals/topics/#ownership-and-shared-objects
+[topic-workspace-plans]: https://libtmux.org/ts/workspace/internals/topics/#plans-and-failures
+[wsref-applyworkspace]: https://libtmux.org/ts/workspace/reference/builder-applyworkspace/
+[wsref-applyworkspaceoptions]: https://libtmux.org/ts/workspace/reference/operation_options-applyworkspaceoptions/
+[wsref-applyworkspaceoptions-commands]: https://libtmux.org/ts/workspace/reference/operation_options-applyworkspaceoptions-commands/
+[wsref-applyworkspaceoptions-prune]: https://libtmux.org/ts/workspace/reference/operation_options-applyworkspaceoptions-prune/
+[wsref-applyworkspaceoptions-signal]: https://libtmux.org/ts/workspace/reference/operation_options-applyworkspaceoptions-signal/
+[wsref-claimsession]: https://libtmux.org/ts/workspace/reference/ownership-claimsession/
+[wsref-commandpolicy]: https://libtmux.org/ts/workspace/reference/operation_options-commandpolicy/
+[wsref-index]: https://libtmux.org/ts/workspace/reference/
+[wsref-initialpanestartdirectory]: https://libtmux.org/ts/workspace/reference/config-initialpanestartdirectory/
+[wsref-ownedbyworkspace]: https://libtmux.org/ts/workspace/reference/ownership-ownedbyworkspace/
+[wsref-panestartdirectory]: https://libtmux.org/ts/workspace/reference/config-panestartdirectory/
+[wsref-parseworkspace]: https://libtmux.org/ts/workspace/reference/config-parseworkspace/
+[wsref-parseworkspaceyaml]: https://libtmux.org/ts/workspace/reference/config-parseworkspaceyaml/
+[wsref-planworkspace]: https://libtmux.org/ts/workspace/reference/builder-planworkspace/
+[wsref-planworkspaceoptions-prune]: https://libtmux.org/ts/workspace/reference/operation_options-planworkspaceoptions-prune/
+[wsref-prunepolicy]: https://libtmux.org/ts/workspace/reference/ownership-prunepolicy/
+[wsref-windowstartdirectory]: https://libtmux.org/ts/workspace/reference/config-windowstartdirectory/
+[wsref-workspace]: https://libtmux.org/ts/workspace/reference/config-workspace/
+[wsref-workspaceapplyerror]: https://libtmux.org/ts/workspace/reference/builder-workspaceapplyerror/
+[wsref-workspaceapplyerror-completed]: https://libtmux.org/ts/workspace/reference/builder-workspaceapplyerror-completed/
+[wsref-workspaceapplyerror-failed]: https://libtmux.org/ts/workspace/reference/builder-workspaceapplyerror-failed/
+[wsref-workspaceapplyerror-requiresreplan]: https://libtmux.org/ts/workspace/reference/builder-workspaceapplyerror-requiresreplan/
+[wsref-workspaceapplymilestone]: https://libtmux.org/ts/workspace/reference/builder-workspaceapplymilestone/
+[wsref-workspaceapplystage]: https://libtmux.org/ts/workspace/reference/builder-workspaceapplystage/
+[wsref-workspaceinput]: https://libtmux.org/ts/workspace/reference/config-workspaceinput/
+[wsref-workspaceoptionvalue]: https://libtmux.org/ts/workspace/reference/config-workspaceoptionvalue/
+[wsref-workspaceplan]: https://libtmux.org/ts/workspace/reference/planning-workspaceplan/
+[wsref-workspaceplan-createspanes]: https://libtmux.org/ts/workspace/reference/planning-workspaceplan-createspanes/
+[wsref-workspaceplan-createssession]: https://libtmux.org/ts/workspace/reference/planning-workspaceplan-createssession/
+[wsref-workspaceplan-createswindows]: https://libtmux.org/ts/workspace/reference/planning-workspaceplan-createswindows/
+[wsref-workspaceplan-owned]: https://libtmux.org/ts/workspace/reference/planning-workspaceplan-owned/
+[wsref-workspaceplan-removespanes]: https://libtmux.org/ts/workspace/reference/planning-workspaceplan-removespanes/
+[wsref-workspaceplan-removeswindows]: https://libtmux.org/ts/workspace/reference/planning-workspaceplan-removeswindows/
+[wsref-workspaceplan-renameswindows]: https://libtmux.org/ts/workspace/reference/planning-workspaceplan-renameswindows/
+[wsref-workspaceplan-retains]: https://libtmux.org/ts/workspace/reference/planning-workspaceplan-retains/
+[wsref-workspaceretention]: https://libtmux.org/ts/workspace/reference/planning-workspaceretention/

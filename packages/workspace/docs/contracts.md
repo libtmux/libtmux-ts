@@ -169,18 +169,18 @@ of converging it. Its
 [README](https://github.com/libtmux/libtmux-ts/tree/master/packages/workspace-cli#readme)
 lists what else differs.
 
-[ref-server-validatelayouts]: https://libtmux.org/en/ts/latest/reference/server-server-validatelayouts/
-[topic-workspace-commands]: https://libtmux.org/en/ts/latest/workspace/internals/topics/#commands-and-options
-[topic-workspace-ownership]: https://libtmux.org/en/ts/latest/workspace/internals/topics/#ownership-and-shared-objects
-[wsref-applyworkspace]: https://libtmux.org/en/ts/latest/workspace/reference/builder-applyworkspace/
-[wsref-applyworkspaceoptions-commands]: https://libtmux.org/en/ts/latest/workspace/reference/operation_options-applyworkspaceoptions-commands/
-[wsref-applyworkspaceoptions-prune]: https://libtmux.org/en/ts/latest/workspace/reference/operation_options-applyworkspaceoptions-prune/
-[wsref-claimsession]: https://libtmux.org/en/ts/latest/workspace/reference/ownership-claimsession/
-[wsref-commandpolicy]: https://libtmux.org/en/ts/latest/workspace/reference/operation_options-commandpolicy/
-[wsref-ownedbyworkspace]: https://libtmux.org/en/ts/latest/workspace/reference/ownership-ownedbyworkspace/
-[wsref-planworkspace]: https://libtmux.org/en/ts/latest/workspace/reference/builder-planworkspace/
-[wsref-workspaceapplyerror]: https://libtmux.org/en/ts/latest/workspace/reference/builder-workspaceapplyerror/
-[wsref-workspaceapplyerror-completed]: https://libtmux.org/en/ts/latest/workspace/reference/builder-workspaceapplyerror-completed/
-[wsref-workspaceapplyerror-failed]: https://libtmux.org/en/ts/latest/workspace/reference/builder-workspaceapplyerror-failed/
-[wsref-workspaceapplyerror-requiresreplan]: https://libtmux.org/en/ts/latest/workspace/reference/builder-workspaceapplyerror-requiresreplan/
-[wsref-workspaceplan]: https://libtmux.org/en/ts/latest/workspace/reference/planning-workspaceplan/
+[ref-server-validatelayouts]: https://libtmux.org/ts/reference/server-server-validatelayouts/
+[topic-workspace-commands]: https://libtmux.org/ts/workspace/internals/topics/#commands-and-options
+[topic-workspace-ownership]: https://libtmux.org/ts/workspace/internals/topics/#ownership-and-shared-objects
+[wsref-applyworkspace]: https://libtmux.org/ts/workspace/reference/builder-applyworkspace/
+[wsref-applyworkspaceoptions-commands]: https://libtmux.org/ts/workspace/reference/operation_options-applyworkspaceoptions-commands/
+[wsref-applyworkspaceoptions-prune]: https://libtmux.org/ts/workspace/reference/operation_options-applyworkspaceoptions-prune/
+[wsref-claimsession]: https://libtmux.org/ts/workspace/reference/ownership-claimsession/
+[wsref-commandpolicy]: https://libtmux.org/ts/workspace/reference/operation_options-commandpolicy/
+[wsref-ownedbyworkspace]: https://libtmux.org/ts/workspace/reference/ownership-ownedbyworkspace/
+[wsref-planworkspace]: https://libtmux.org/ts/workspace/reference/builder-planworkspace/
+[wsref-workspaceapplyerror]: https://libtmux.org/ts/workspace/reference/builder-workspaceapplyerror/
+[wsref-workspaceapplyerror-completed]: https://libtmux.org/ts/workspace/reference/builder-workspaceapplyerror-completed/
+[wsref-workspaceapplyerror-failed]: https://libtmux.org/ts/workspace/reference/builder-workspaceapplyerror-failed/
+[wsref-workspaceapplyerror-requiresreplan]: https://libtmux.org/ts/workspace/reference/builder-workspaceapplyerror-requiresreplan/
+[wsref-workspaceplan]: https://libtmux.org/ts/workspace/reference/planning-workspaceplan/

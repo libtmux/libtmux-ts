@@ -347,10 +347,10 @@ Cancellation joins the owned Python process group, then allows up to one second
 to observe surviving topology. A changed daemon or failed observation is
 reported without comparing IDs across daemon lifetimes.
 
-[cli-import-teamocil]: https://libtmux.org/en/ts/latest/workspace/cli/import-teamocil/
-[cli-import-tmuxinator]: https://libtmux.org/en/ts/latest/workspace/cli/import-tmuxinator/
-[cli-load]: https://libtmux.org/en/ts/latest/workspace/cli/load/
-[cli-search]: https://libtmux.org/en/ts/latest/workspace/cli/search/
-[cli-shell]: https://libtmux.org/en/ts/latest/workspace/cli/shell/
-[wsconfig-layouts]: https://libtmux.org/en/ts/latest/workspace/configuration/layouts/
-[wsref-output]: https://libtmux.org/en/ts/latest/workspace/reference/output/
+[cli-import-teamocil]: https://libtmux.org/ts/workspace/cli/import-teamocil/
+[cli-import-tmuxinator]: https://libtmux.org/ts/workspace/cli/import-tmuxinator/
+[cli-load]: https://libtmux.org/ts/workspace/cli/load/
+[cli-search]: https://libtmux.org/ts/workspace/cli/search/
+[cli-shell]: https://libtmux.org/ts/workspace/cli/shell/
+[wsconfig-layouts]: https://libtmux.org/ts/workspace/configuration/layouts/
+[wsref-output]: https://libtmux.org/ts/workspace/reference/output/
