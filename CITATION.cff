@@ -6,6 +6,6 @@ authors:
     orcid: "https://orcid.org/0000-0002-2568-415X"
 title: "libtmux-ts"
 type: software
-url: "https://libtmux.org/en/ts/"
+url: "https://libtmux.org/ts/"
 repository-code: "https://github.com/libtmux/libtmux-ts"
 license: MIT

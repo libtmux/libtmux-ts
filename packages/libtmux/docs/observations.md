@@ -353,11 +353,11 @@ and records the cause in `endReason`.
 For `pauseAfterSeconds`, `Server.connect()`, format subscriptions, and
 `waitFor()`, see the [control-mode guide](watch.md).
 
-[ref-pane-capture]: https://libtmux.org/en/ts/latest/reference/pane-pane-capture/
-[ref-pane-sendkeys]: https://libtmux.org/en/ts/latest/reference/pane-pane-sendkeys/
-[ref-pane-waitforcommand]: https://libtmux.org/en/ts/latest/reference/pane-pane-waitforcommand/
-[ref-pane-waitforexit]: https://libtmux.org/en/ts/latest/reference/pane-pane-waitforexit/
-[ref-pane-waitfortext]: https://libtmux.org/en/ts/latest/reference/pane-pane-waitfortext/
-[ref-server-connect]: https://libtmux.org/en/ts/latest/reference/server-server-connect/
-[ref-server-watch]: https://libtmux.org/en/ts/latest/reference/server-server-watch/
-[ref-tmuxeventstream]: https://libtmux.org/en/ts/latest/reference/types-tmuxeventstream/
+[ref-pane-capture]: https://libtmux.org/ts/reference/pane-pane-capture/
+[ref-pane-sendkeys]: https://libtmux.org/ts/reference/pane-pane-sendkeys/
+[ref-pane-waitforcommand]: https://libtmux.org/ts/reference/pane-pane-waitforcommand/
+[ref-pane-waitforexit]: https://libtmux.org/ts/reference/pane-pane-waitforexit/
+[ref-pane-waitfortext]: https://libtmux.org/ts/reference/pane-pane-waitfortext/
+[ref-server-connect]: https://libtmux.org/ts/reference/server-server-connect/
+[ref-server-watch]: https://libtmux.org/ts/reference/server-server-watch/
+[ref-tmuxeventstream]: https://libtmux.org/ts/reference/types-tmuxeventstream/

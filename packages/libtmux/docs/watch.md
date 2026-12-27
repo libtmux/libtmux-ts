@@ -174,12 +174,12 @@ const opened = await live
   });
 ```
 
-[ref-connected-subscribe]: https://libtmux.org/en/ts/latest/reference/types-connectedserver-subscribe/
-[ref-connected-subscribeformat]: https://libtmux.org/en/ts/latest/reference/types-connectedserver-subscribeformat/
-[ref-connected-unsubscribeformat]: https://libtmux.org/en/ts/latest/reference/types-connectedserver-unsubscribeformat/
-[ref-connected-waitfor]: https://libtmux.org/en/ts/latest/reference/types-connectedserver-waitfor/
-[ref-server]: https://libtmux.org/en/ts/latest/reference/server-server/
-[ref-server-connect]: https://libtmux.org/en/ts/latest/reference/server-server-connect/
-[ref-server-watch]: https://libtmux.org/en/ts/latest/reference/server-server-watch/
-[ref-tmuxeventstream]: https://libtmux.org/en/ts/latest/reference/types-tmuxeventstream/
-[ref-watchoptions]: https://libtmux.org/en/ts/latest/reference/types-watchoptions/
+[ref-connected-subscribe]: https://libtmux.org/ts/reference/types-connectedserver-subscribe/
+[ref-connected-subscribeformat]: https://libtmux.org/ts/reference/types-connectedserver-subscribeformat/
+[ref-connected-unsubscribeformat]: https://libtmux.org/ts/reference/types-connectedserver-unsubscribeformat/
+[ref-connected-waitfor]: https://libtmux.org/ts/reference/types-connectedserver-waitfor/
+[ref-server]: https://libtmux.org/ts/reference/server-server/
+[ref-server-connect]: https://libtmux.org/ts/reference/server-server-connect/
+[ref-server-watch]: https://libtmux.org/ts/reference/server-server-watch/
+[ref-tmuxeventstream]: https://libtmux.org/ts/reference/types-tmuxeventstream/
+[ref-watchoptions]: https://libtmux.org/ts/reference/types-watchoptions/

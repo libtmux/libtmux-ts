@@ -10,7 +10,7 @@
     "terminal",
     "tmux"
   ],
-  "homepage": "https://libtmux.org/en/ts/latest/mcp/",
+  "homepage": "https://libtmux.org/ts/mcp/",
   "bugs": {
     "url": "https://github.com/libtmux/libtmux-ts/issues"
   },

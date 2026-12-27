@@ -10,7 +10,7 @@
     "tmuxp",
     "workspace"
   ],
-  "homepage": "https://libtmux.org/en/ts/latest/workspace/",
+  "homepage": "https://libtmux.org/ts/workspace/",
   "bugs": {
     "url": "https://github.com/libtmux/libtmux-ts/issues"
   },

@@ -11,15 +11,15 @@
 
 # Workspace CLI
 
-[`tmux-workspace`](https://libtmux.org/en/ts/latest/workspace/cli/) loads,
+[`tmux-workspace`](https://libtmux.org/ts/workspace/cli/) loads,
 captures, converts and imports tmuxp workspace files, on Node 22.12 or newer or
 Bun 1.3.14 or newer.
 
-[Command reference](https://libtmux.org/en/ts/latest/workspace/cli/) •
-[Guides](https://libtmux.org/en/ts/latest/workspace/guides/) •
+[Command reference](https://libtmux.org/ts/workspace/cli/) •
+[Guides](https://libtmux.org/ts/workspace/guides/) •
 [npm](https://www.npmjs.com/package/@libtmux/workspace-cli)
 
-[![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/en/ts/latest/workspace/)
+[![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/ts/workspace/)
 [![@libtmux/workspace-cli](https://img.shields.io/npm/v/%40libtmux%2Fworkspace-cli?label=%40libtmux%2Fworkspace-cli)](https://www.npmjs.com/package/@libtmux/workspace-cli)
 
 </div>
@@ -665,46 +665,46 @@ $ bun run --cwd packages/workspace-cli test:install
   and terminal text helpers are bundled into this CLI; `libtmux` remains a
   separate package.
 
-[cli-completion]: https://libtmux.org/en/ts/latest/workspace/cli/completion/
-[cli-convert]: https://libtmux.org/en/ts/latest/workspace/cli/convert/
-[cli-debug-info]: https://libtmux.org/en/ts/latest/workspace/cli/debug-info/
-[cli-edit]: https://libtmux.org/en/ts/latest/workspace/cli/edit/
-[cli-freeze]: https://libtmux.org/en/ts/latest/workspace/cli/freeze/
-[cli-import]: https://libtmux.org/en/ts/latest/workspace/cli/import/
-[cli-import-teamocil]: https://libtmux.org/en/ts/latest/workspace/cli/import-teamocil/
-[cli-import-tmuxinator]: https://libtmux.org/en/ts/latest/workspace/cli/import-tmuxinator/
-[cli-index]: https://libtmux.org/en/ts/latest/workspace/cli/
-[cli-load]: https://libtmux.org/en/ts/latest/workspace/cli/load/
-[cli-ls]: https://libtmux.org/en/ts/latest/workspace/cli/ls/
-[cli-search]: https://libtmux.org/en/ts/latest/workspace/cli/search/
-[cli-shell]: https://libtmux.org/en/ts/latest/workspace/cli/shell/
-[concept-workspaces]: https://libtmux.org/en/ts/latest/concepts/workspaces/
-[examples-gallery]: https://libtmux.org/en/ts/latest/workspace/examples/gallery/
-[guide-automation]: https://libtmux.org/en/ts/latest/workspace/guides/automation/
-[guide-discovery]: https://libtmux.org/en/ts/latest/workspace/guides/discovery/
-[guide-export-session]: https://libtmux.org/en/ts/latest/workspace/guides/export-session/
-[guide-index]: https://libtmux.org/en/ts/latest/workspace/guides/
-[guide-inspect-with-mcp]: https://libtmux.org/en/ts/latest/workspace/guides/inspect-with-mcp/
-[guide-installation]: https://libtmux.org/en/ts/latest/workspace/guides/installation/
-[guide-troubleshooting]: https://libtmux.org/en/ts/latest/workspace/guides/troubleshooting/
-[mcpref-policy-toolsets]: https://libtmux.org/en/ts/latest/mcp/reference/mcp-policy-policy-toolsets/
-[res-capabilities]: https://libtmux.org/en/ts/latest/mcp/resources/capabilities/
-[tool-capture_pane]: https://libtmux.org/en/ts/latest/mcp/tools/capture_pane/
-[tool-capture_since]: https://libtmux.org/en/ts/latest/mcp/tools/capture_since/
-[tool-list_panes]: https://libtmux.org/en/ts/latest/mcp/tools/list_panes/
-[tool-list_sessions]: https://libtmux.org/en/ts/latest/mcp/tools/list_sessions/
-[tool-list_windows]: https://libtmux.org/en/ts/latest/mcp/tools/list_windows/
-[tool-wait_for_text]: https://libtmux.org/en/ts/latest/mcp/tools/wait_for_text/
-[topic-socket-and-servers]: https://libtmux.org/en/ts/latest/topics/socket-and-servers/
-[wsconfig-commands]: https://libtmux.org/en/ts/latest/workspace/configuration/commands/
-[wsconfig-directories]: https://libtmux.org/en/ts/latest/workspace/configuration/directories/
-[wsconfig-environment]: https://libtmux.org/en/ts/latest/workspace/configuration/environment/
-[wsconfig-hooks]: https://libtmux.org/en/ts/latest/workspace/configuration/hooks/
-[wsconfig-index]: https://libtmux.org/en/ts/latest/workspace/configuration/
-[wsconfig-layouts]: https://libtmux.org/en/ts/latest/workspace/configuration/layouts/
-[wsconfig-panes]: https://libtmux.org/en/ts/latest/workspace/configuration/panes/
-[wsconfig-session]: https://libtmux.org/en/ts/latest/workspace/configuration/session/
-[wsconfig-windows]: https://libtmux.org/en/ts/latest/workspace/configuration/windows/
-[wsref-compatibility]: https://libtmux.org/en/ts/latest/workspace/reference/compatibility/
-[wsref-exit-codes]: https://libtmux.org/en/ts/latest/workspace/reference/exit-codes/
-[wsref-output]: https://libtmux.org/en/ts/latest/workspace/reference/output/
+[cli-completion]: https://libtmux.org/ts/workspace/cli/completion/
+[cli-convert]: https://libtmux.org/ts/workspace/cli/convert/
+[cli-debug-info]: https://libtmux.org/ts/workspace/cli/debug-info/
+[cli-edit]: https://libtmux.org/ts/workspace/cli/edit/
+[cli-freeze]: https://libtmux.org/ts/workspace/cli/freeze/
+[cli-import]: https://libtmux.org/ts/workspace/cli/import/
+[cli-import-teamocil]: https://libtmux.org/ts/workspace/cli/import-teamocil/
+[cli-import-tmuxinator]: https://libtmux.org/ts/workspace/cli/import-tmuxinator/
+[cli-index]: https://libtmux.org/ts/workspace/cli/
+[cli-load]: https://libtmux.org/ts/workspace/cli/load/
+[cli-ls]: https://libtmux.org/ts/workspace/cli/ls/
+[cli-search]: https://libtmux.org/ts/workspace/cli/search/
+[cli-shell]: https://libtmux.org/ts/workspace/cli/shell/
+[concept-workspaces]: https://libtmux.org/ts/concepts/workspaces/
+[examples-gallery]: https://libtmux.org/ts/workspace/examples/gallery/
+[guide-automation]: https://libtmux.org/ts/workspace/guides/automation/
+[guide-discovery]: https://libtmux.org/ts/workspace/guides/discovery/
+[guide-export-session]: https://libtmux.org/ts/workspace/guides/export-session/
+[guide-index]: https://libtmux.org/ts/workspace/guides/
+[guide-inspect-with-mcp]: https://libtmux.org/ts/workspace/guides/inspect-with-mcp/
+[guide-installation]: https://libtmux.org/ts/workspace/guides/installation/
+[guide-troubleshooting]: https://libtmux.org/ts/workspace/guides/troubleshooting/
+[mcpref-policy-toolsets]: https://libtmux.org/ts/mcp/reference/mcp-policy-policy-toolsets/
+[res-capabilities]: https://libtmux.org/ts/mcp/resources/capabilities/
+[tool-capture_pane]: https://libtmux.org/ts/mcp/tools/capture_pane/
+[tool-capture_since]: https://libtmux.org/ts/mcp/tools/capture_since/
+[tool-list_panes]: https://libtmux.org/ts/mcp/tools/list_panes/
+[tool-list_sessions]: https://libtmux.org/ts/mcp/tools/list_sessions/
+[tool-list_windows]: https://libtmux.org/ts/mcp/tools/list_windows/
+[tool-wait_for_text]: https://libtmux.org/ts/mcp/tools/wait_for_text/
+[topic-socket-and-servers]: https://libtmux.org/ts/topics/socket-and-servers/
+[wsconfig-commands]: https://libtmux.org/ts/workspace/configuration/commands/
+[wsconfig-directories]: https://libtmux.org/ts/workspace/configuration/directories/
+[wsconfig-environment]: https://libtmux.org/ts/workspace/configuration/environment/
+[wsconfig-hooks]: https://libtmux.org/ts/workspace/configuration/hooks/
+[wsconfig-index]: https://libtmux.org/ts/workspace/configuration/
+[wsconfig-layouts]: https://libtmux.org/ts/workspace/configuration/layouts/
+[wsconfig-panes]: https://libtmux.org/ts/workspace/configuration/panes/
+[wsconfig-session]: https://libtmux.org/ts/workspace/configuration/session/
+[wsconfig-windows]: https://libtmux.org/ts/workspace/configuration/windows/
+[wsref-compatibility]: https://libtmux.org/ts/workspace/reference/compatibility/
+[wsref-exit-codes]: https://libtmux.org/ts/workspace/reference/exit-codes/
+[wsref-output]: https://libtmux.org/ts/workspace/reference/output/

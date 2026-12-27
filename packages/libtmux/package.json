@@ -14,7 +14,7 @@
     "tmux",
     "typescript"
   ],
-  "homepage": "https://libtmux.org/en/ts/latest/core/",
+  "homepage": "https://libtmux.org/ts/core/",
   "bugs": {
     "url": "https://github.com/libtmux/libtmux-ts/issues"
   },
