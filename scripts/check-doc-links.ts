@@ -51,6 +51,8 @@ const listed = await tracked`git ls-files "*.md"`.cwd(repositoryRoot).text();
 const files = listed
   .split("\n")
   .filter((line) => line !== "")
+  // The pages of libtmux.org are written for its addresses, which its own build checks.
+  .filter((line) => !line.startsWith("docs/pages/"))
   // A symlinked doc is the same bytes as its target; checking it twice only
   // reports the same failure twice, under a name that does not exist.
   .filter((file) => !lstatSync(join(repositoryRoot, file)).isSymbolicLink());
