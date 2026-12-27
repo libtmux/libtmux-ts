@@ -1,0 +1,29 @@
+[
+  {
+    "port": "ts",
+    "name": "guardedChain",
+    "purpose": "refuses a command list when the tmux daemon is not the one the handle was read from",
+    "conditional": true,
+    "when": "the command carries a tmux id the runtime has seen a daemon for",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/_internal/transport/daemon_guard.ts",
+        "has": [
+          "function guardedChain("
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/_internal/transport/daemon_guard.ts",
+        "has": [
+          "\"if-shell\", \"-F\", daemonCondition(daemon), chain"
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/_internal/operations/command.ts",
+        "has": [
+          "lastObservedDaemon(runtime)"
+        ]
+      }
+    ]
+  }
+]

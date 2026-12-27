@@ -1,0 +1,22 @@
+{
+  "objects": {
+    "server": "server.Server",
+    "session": "session.Session",
+    "window": "window.Window",
+    "pane": "pane.Pane"
+  },
+  "capabilities": {
+    "objects": "pane.Pane",
+    "ids": "common.PaneId",
+    "queries": "selection.Selection.where",
+    "errors": "errors.LibTmuxError",
+    "traversal": "server.Server.panes",
+    "version-gate": "errors.VersionTooLowError",
+    "async": "server.Server.newSession",
+    "argv": "server.Server.cmd",
+    "servers": "server.Server",
+    "send-keys": "pane.Pane.sendKeys",
+    "control-mode": "server.Server.watch",
+    "capture": "pane.Pane.capture"
+  }
+}

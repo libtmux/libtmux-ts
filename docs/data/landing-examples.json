@@ -1,0 +1,22 @@
+{
+  "mcp": {
+    "file": "examples/mcp-agent/mcp-agent.ts",
+    "lang": "typescript",
+    "from": "export async function connectAgent",
+    "to": "=}",
+    "ci": {
+      "workflow": ".github/workflows/typescript.yml",
+      "command": "bun ../scripts/tmux_isolation/check-tmux-isolation.ts bun run test"
+    }
+  },
+  "workspace": {
+    "file": "examples/workspace/workspace.ts",
+    "lang": "typescript",
+    "from": "export const DEVELOPMENT_WORKSPACE",
+    "to": "=}",
+    "ci": {
+      "workflow": ".github/workflows/typescript.yml",
+      "command": "bun ../scripts/tmux_isolation/check-tmux-isolation.ts bun run test"
+    }
+  }
+}

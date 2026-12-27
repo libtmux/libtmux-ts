@@ -1,0 +1,1008 @@
+{
+  "generated": "scripts/gen-mcp-transcript.mjs",
+  "repo": "libtmux/libtmux-ts",
+  "revision": "4739ae12ee6538429c0999ade354fe021e5594c8",
+  "sandbox": {
+    "tmux": "tmux 3.8",
+    "pytest": "pytest 9.2.0",
+    "project": [
+      "test_example.py",
+      "checks.log"
+    ],
+    "expected": [
+      "2 passed",
+      "checks finished"
+    ],
+    "rewritten": {
+      "projectDirectory": "/home/user/project"
+    }
+  },
+  "serverInfo": {
+    "name": "libtmux",
+    "title": "tmux",
+    "version": "0.1.9"
+  },
+  "contracts": {
+    "create_session": {
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "height": {
+            "description": "Rows. Default 24, because a detached session has no client to size it.",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "name": {
+            "description": "Session name; tmux picks a number when omitted.",
+            "type": "string",
+            "x-libtmux-tmux-format": "literalized-once"
+          },
+          "startDirectory": {
+            "description": "Working directory for the first pane. Defaults to the server's.",
+            "type": "string",
+            "x-libtmux-tmux-format": "literalized-once"
+          },
+          "width": {
+            "description": "Columns. Default 80, and a program that formats to its terminal width — ps, git log --graph, docker ps — truncates to that at the source, where no capture option can recover it.",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "windowName": {
+            "description": "Name for the first window, so the session does not open with a stray shell.",
+            "type": "string",
+            "x-libtmux-tmux-format": "literalized-once"
+          }
+        },
+        "type": "object"
+      },
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "paneId": {
+            "description": "The new session's first pane. Target this.",
+            "pattern": "^%\\d+$",
+            "type": "string"
+          },
+          "session": {
+            "additionalProperties": false,
+            "properties": {
+              "attachedClients": {
+                "description": "Raw client count from tmux; 0 means detached. Includes control-mode clients - this server's own wait_for_text or other live read holds one open while it runs, and another program on this socket may hold others. See humanAttachedClients for a person-only count.",
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "humanAttachedClients": {
+                "description": "attachedClients minus every control-mode client, this server's own included.",
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "id": {
+                "description": "Stable session id, e.g. $1.",
+                "pattern": "^\\$\\d+$",
+                "type": "string"
+              },
+              "metadataComplete": {
+                "description": "Whether the session name is complete.",
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              },
+              "omittedMetadataBytes": {
+                "description": "UTF-8 bytes omitted from the session name.",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "windows": {
+                "description": "How many windows it holds.",
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "attachedClients",
+              "humanAttachedClients",
+              "id",
+              "metadataComplete",
+              "name",
+              "omittedMetadataBytes",
+              "windows"
+            ],
+            "type": "object"
+          },
+          "windowId": {
+            "description": "Stable window id, e.g. @1.",
+            "pattern": "^@\\d+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "paneId",
+          "session",
+          "windowId"
+        ],
+        "type": "object"
+      }
+    },
+    "split_window": {
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "direction": {
+            "description": "Default below.",
+            "enum": [
+              "above",
+              "below",
+              "left",
+              "right"
+            ],
+            "type": "string"
+          },
+          "paneId": {
+            "description": "Stable pane id, e.g. %1.",
+            "pattern": "^%\\d+$",
+            "type": "string"
+          },
+          "startDirectory": {
+            "description": "Defaults to the directory the pane being split is in.",
+            "type": "string",
+            "x-libtmux-tmux-format": "literalized-once"
+          }
+        },
+        "required": [
+          "paneId"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "pane": {
+            "additionalProperties": false,
+            "properties": {
+              "active": {
+                "description": "Whether this is its window's active pane.",
+                "type": "boolean"
+              },
+              "command": {
+                "description": "The command tmux reports running in it.",
+                "type": "string"
+              },
+              "cwd": {
+                "description": "Its current working directory.",
+                "type": "string"
+              },
+              "dead": {
+                "description": "Whether its process exited and remain-on-exit kept it.",
+                "type": "boolean"
+              },
+              "height": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "id": {
+                "description": "Stable pane id. Prefer this for entity-scoped targeting.",
+                "pattern": "^%\\d+$",
+                "type": "string"
+              },
+              "index": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "isAttended": {
+                "description": "A person is currently looking at this pane.",
+                "type": "boolean"
+              },
+              "isCallerPane": {
+                "description": "This is the pane this MCP server runs in.",
+                "type": "boolean"
+              },
+              "left": {
+                "description": "Zero-based column from the left of the window.",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "metadataComplete": {
+                "description": "Whether every projected metadata string is complete.",
+                "type": "boolean"
+              },
+              "omittedMetadataBytes": {
+                "description": "UTF-8 bytes omitted from projected metadata strings.",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "omittedPlacements": {
+                "description": "Later placements omitted.",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "placements": {
+                "description": "Retained session and window indexes through which this pane is reachable.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "index": {
+                      "description": "The window index in this session.",
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "sessionId": {
+                      "description": "Stable session id, e.g. $1.",
+                      "pattern": "^\\$\\d+$",
+                      "type": "string"
+                    },
+                    "sessionName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "index",
+                    "sessionId",
+                    "sessionName"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "placementsComplete": {
+                "description": "Whether placements contains every placement.",
+                "type": "boolean"
+              },
+              "title": {
+                "type": "string"
+              },
+              "top": {
+                "description": "Zero-based row from the top of the window.",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "width": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "windowId": {
+                "description": "Stable window id, e.g. @1.",
+                "pattern": "^@\\d+$",
+                "type": "string"
+              },
+              "windowName": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "active",
+              "command",
+              "cwd",
+              "dead",
+              "height",
+              "id",
+              "index",
+              "isAttended",
+              "isCallerPane",
+              "left",
+              "metadataComplete",
+              "omittedMetadataBytes",
+              "omittedPlacements",
+              "placements",
+              "placementsComplete",
+              "title",
+              "top",
+              "width",
+              "windowId",
+              "windowName"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "pane"
+        ],
+        "type": "object"
+      }
+    },
+    "list_windows": {
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "session": {
+            "description": "Session id ($1) or name. Omit for all sessions.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "complete": {
+            "type": "boolean"
+          },
+          "omittedEntries": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "windows": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "description": "Stable window id, e.g. @1.",
+                  "pattern": "^@\\d+$",
+                  "type": "string"
+                },
+                "layout": {
+                  "description": "tmux's observed saved layout, including any resizing or pruning; feed it back only when metadataComplete is true.",
+                  "type": "string"
+                },
+                "metadataComplete": {
+                  "description": "Whether every projected metadata string is complete.",
+                  "type": "boolean"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "omittedMetadataBytes": {
+                  "description": "UTF-8 bytes omitted from projected metadata strings.",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "omittedPlacements": {
+                  "description": "Later placements omitted.",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "panes": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "placements": {
+                  "description": "Retained sessions and indexes where this window is linked.",
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "active": {
+                        "description": "Whether this placement is current in its session.",
+                        "type": "boolean"
+                      },
+                      "index": {
+                        "description": "The window index in this session.",
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      },
+                      "sessionId": {
+                        "description": "Stable session id, e.g. $1.",
+                        "pattern": "^\\$\\d+$",
+                        "type": "string"
+                      },
+                      "sessionName": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "index",
+                      "sessionId",
+                      "sessionName",
+                      "active"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "placementsComplete": {
+                  "description": "Whether placements contains every placement.",
+                  "type": "boolean"
+                },
+                "zoomed": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "layout",
+                "metadataComplete",
+                "name",
+                "omittedMetadataBytes",
+                "panes",
+                "omittedPlacements",
+                "placements",
+                "placementsComplete",
+                "zoomed"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "complete",
+          "omittedEntries",
+          "windows"
+        ],
+        "type": "object"
+      }
+    },
+    "run_shell_command": {
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "description": "The shell command to run.",
+            "type": "string"
+          },
+          "force": {
+            "description": "Allow writing to the pane this server itself was called from, which is otherwise refused. It does not override the refusal to write to a pane a person is watching — a pane an attached client has on screen is still refused with force.",
+            "type": "boolean"
+          },
+          "maxLines": {
+            "description": "Keep at most this many lines, from the end. Defaults to the server limit.",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "paneId": {
+            "description": "Stable pane id, e.g. %1.",
+            "pattern": "^%\\d+$",
+            "type": "string"
+          },
+          "timeoutMs": {
+            "description": "How long to wait. Clamped by the server ceiling; the result says what was used.",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "command",
+          "paneId"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "droppedLines": {
+            "description": "Lines of output withheld by maxLines. The text half says so in a notice; a caller reading only the structured half would otherwise take the tail for the whole.",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "effectiveTimeoutMs": {
+            "description": "The timeout enforced.",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "exitStatus": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The command's exit status; null if it did not finish."
+          },
+          "foreignOutputSuspected": {
+            "description": "Another writer printed into this pane while the command ran. Output that could be attributed to them was removed; what is left may still include theirs. False means no foreign marker was seen, not that the output is certainly this command's.",
+            "type": "boolean"
+          },
+          "missedBytes": {
+            "description": "Output that fell out of the pane's buffer before this read reached it. Nonzero means the command printed more than was kept, so the output here starts partway through it.",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "omittedBytes": {
+            "description": "Output bytes omitted by the result ceiling.",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "outcome": {
+            "description": "Why this returned. Read it rather than inferring from the text.",
+            "enum": [
+              "completed",
+              "timed_out",
+              "pane_died",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "output": {
+            "description": "The bounded tail of the command's output.",
+            "type": "string"
+          },
+          "outputComplete": {
+            "description": "False when capture or result limits omitted any command output.",
+            "type": "boolean"
+          },
+          "paneId": {
+            "description": "Stable pane id, e.g. %1.",
+            "pattern": "^%\\d+$",
+            "type": "string"
+          },
+          "returnedBytes": {
+            "description": "UTF-8 output bytes returned.",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "stillRunning": {
+            "description": "Whether the command may still be running. The text lists available recovery tools.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "effectiveTimeoutMs",
+          "droppedLines",
+          "missedBytes",
+          "omittedBytes",
+          "foreignOutputSuspected",
+          "exitStatus",
+          "outcome",
+          "output",
+          "outputComplete",
+          "paneId",
+          "returnedBytes",
+          "stillRunning"
+        ],
+        "type": "object"
+      }
+    },
+    "kill_session": {
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "force": {
+            "description": "Allow this to target the pane this server itself was called from, which is otherwise refused. It does not override the refusal to touch a pane a person is watching.",
+            "type": "boolean"
+          },
+          "session": {
+            "description": "Session id ($1) or name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "killed": {
+            "description": "Stable session id, e.g. $1.",
+            "pattern": "^\\$\\d+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "killed"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "prompt": "Create a tmux session called checks, split its window into two panes, run pytest -q in one and show checks.log in the other, show me the results, then remove the session.",
+  "reply": "pytest printed \"2 passed\" and checks.log ends with \"checks finished\". I removed the checks session.",
+  "tmuxBefore": {
+    "sessions": [],
+    "windows": [],
+    "panes": []
+  },
+  "steps": [
+    {
+      "tool": "create_session",
+      "arguments": {
+        "name": "checks"
+      },
+      "isError": false,
+      "content": [
+        {
+          "type": "text",
+          "text": "Created checks ($0); its pane is %0."
+        }
+      ],
+      "structuredContent": {
+        "paneId": "%0",
+        "session": {
+          "attachedClients": 0,
+          "humanAttachedClients": 0,
+          "id": "$0",
+          "metadataComplete": true,
+          "name": "checks",
+          "omittedMetadataBytes": 0,
+          "windows": 1
+        },
+        "windowId": "@0"
+      },
+      "tmux": {
+        "sessions": [
+          {
+            "id": "$0",
+            "name": "checks"
+          }
+        ],
+        "windows": [
+          {
+            "session": "$0",
+            "id": "@0",
+            "index": 0,
+            "name": "sh",
+            "active": true,
+            "layout": "{\"V\":2,\"L\":{\"t\":\"p\",\"w\":80,\"h\":24,\"x\":0,\"y\":0,\"a\":true,\"i\":0,\"I\":\"%0\"}}"
+          }
+        ],
+        "panes": [
+          {
+            "window": "@0",
+            "id": "%0",
+            "command": "sh",
+            "left": 0,
+            "top": 0,
+            "width": 80,
+            "height": 24,
+            "active": true
+          }
+        ]
+      },
+      "caption": "Create the session."
+    },
+    {
+      "tool": "split_window",
+      "arguments": {
+        "paneId": "%0",
+        "direction": "right"
+      },
+      "isError": false,
+      "content": [
+        {
+          "type": "text",
+          "text": "%1  checks:0 sh.1  39x24 at (41,0)  sh  /home/user/project"
+        }
+      ],
+      "structuredContent": {
+        "pane": {
+          "active": false,
+          "command": "sh",
+          "cwd": "/home/user/project",
+          "dead": false,
+          "height": 24,
+          "id": "%1",
+          "index": 1,
+          "isAttended": false,
+          "isCallerPane": false,
+          "left": 41,
+          "metadataComplete": true,
+          "omittedMetadataBytes": 0,
+          "title": "host",
+          "top": 0,
+          "width": 39,
+          "windowId": "@0",
+          "windowName": "sh",
+          "omittedPlacements": 0,
+          "placements": [
+            {
+              "index": 0,
+              "sessionId": "$0",
+              "sessionName": "checks"
+            }
+          ],
+          "placementsComplete": true
+        }
+      },
+      "tmux": {
+        "sessions": [
+          {
+            "id": "$0",
+            "name": "checks"
+          }
+        ],
+        "windows": [
+          {
+            "session": "$0",
+            "id": "@0",
+            "index": 0,
+            "name": "sh",
+            "active": true,
+            "layout": "{\"V\":2,\"L\":{\"t\":\"h\",\"w\":80,\"h\":24,\"x\":0,\"y\":0,\"c\":[{\"t\":\"p\",\"w\":40,\"h\":24,\"x\":0,\"y\":0,\"a\":true,\"i\":0,\"I\":\"%0\"},{\"t\":\"p\",\"w\":39,\"h\":24,\"x\":41,\"y\":0,\"i\":1,\"I\":\"%1\"}]}}"
+          }
+        ],
+        "panes": [
+          {
+            "window": "@0",
+            "id": "%0",
+            "command": "sh",
+            "left": 0,
+            "top": 0,
+            "width": 40,
+            "height": 24,
+            "active": true
+          },
+          {
+            "window": "@0",
+            "id": "%1",
+            "command": "sh",
+            "left": 41,
+            "top": 0,
+            "width": 39,
+            "height": 24,
+            "active": false
+          }
+        ]
+      },
+      "caption": "Split the pane the create result returned (%0) in two."
+    },
+    {
+      "tool": "list_windows",
+      "arguments": {
+        "session": "checks"
+      },
+      "isError": false,
+      "content": [
+        {
+          "type": "text",
+          "text": "@0  checks:0* sh  2 panes"
+        }
+      ],
+      "structuredContent": {
+        "complete": true,
+        "omittedEntries": 0,
+        "windows": [
+          {
+            "id": "@0",
+            "layout": "{\"V\":2,\"L\":{\"t\":\"h\",\"w\":80,\"h\":24,\"x\":0,\"y\":0,\"c\":[{\"t\":\"p\",\"w\":40,\"h\":24,\"x\":0,\"y\":0,\"a\":true,\"i\":0,\"I\":\"%0\"},{\"t\":\"p\",\"w\":39,\"h\":24,\"x\":41,\"y\":0,\"i\":1,\"I\":\"%1\"}]}}",
+            "metadataComplete": true,
+            "name": "sh",
+            "omittedMetadataBytes": 0,
+            "panes": 2,
+            "zoomed": false,
+            "omittedPlacements": 0,
+            "placements": [
+              {
+                "active": true,
+                "index": 0,
+                "sessionId": "$0",
+                "sessionName": "checks"
+              }
+            ],
+            "placementsComplete": true
+          }
+        ]
+      },
+      "tmux": {
+        "sessions": [
+          {
+            "id": "$0",
+            "name": "checks"
+          }
+        ],
+        "windows": [
+          {
+            "session": "$0",
+            "id": "@0",
+            "index": 0,
+            "name": "sh",
+            "active": true,
+            "layout": "{\"V\":2,\"L\":{\"t\":\"h\",\"w\":80,\"h\":24,\"x\":0,\"y\":0,\"c\":[{\"t\":\"p\",\"w\":40,\"h\":24,\"x\":0,\"y\":0,\"a\":true,\"i\":0,\"I\":\"%0\"},{\"t\":\"p\",\"w\":39,\"h\":24,\"x\":41,\"y\":0,\"i\":1,\"I\":\"%1\"}]}}"
+          }
+        ],
+        "panes": [
+          {
+            "window": "@0",
+            "id": "%0",
+            "command": "sh",
+            "left": 0,
+            "top": 0,
+            "width": 40,
+            "height": 24,
+            "active": true
+          },
+          {
+            "window": "@0",
+            "id": "%1",
+            "command": "sh",
+            "left": 41,
+            "top": 0,
+            "width": 39,
+            "height": 24,
+            "active": false
+          }
+        ]
+      },
+      "caption": "Read the window's layout."
+    },
+    {
+      "tool": "run_shell_command",
+      "arguments": {
+        "paneId": "%0",
+        "command": "pytest -q"
+      },
+      "isError": false,
+      "content": [
+        {
+          "type": "text",
+          "text": "..                               [100%]\n2 passed in 0.01s\n\n[exit 0]"
+        }
+      ],
+      "structuredContent": {
+        "effectiveTimeoutMs": 30000,
+        "exitStatus": 0,
+        "foreignOutputSuspected": false,
+        "droppedLines": 0,
+        "missedBytes": 0,
+        "omittedBytes": 0,
+        "outcome": "completed",
+        "output": "..                               [100%]\n2 passed in 0.01s",
+        "outputComplete": true,
+        "paneId": "%0",
+        "returnedBytes": 57,
+        "stillRunning": false
+      },
+      "tmux": {
+        "sessions": [
+          {
+            "id": "$0",
+            "name": "checks"
+          }
+        ],
+        "windows": [
+          {
+            "session": "$0",
+            "id": "@0",
+            "index": 0,
+            "name": "sh",
+            "active": true,
+            "layout": "{\"V\":2,\"L\":{\"t\":\"h\",\"w\":80,\"h\":24,\"x\":0,\"y\":0,\"c\":[{\"t\":\"p\",\"w\":40,\"h\":24,\"x\":0,\"y\":0,\"a\":true,\"i\":0,\"I\":\"%0\"},{\"t\":\"p\",\"w\":39,\"h\":24,\"x\":41,\"y\":0,\"i\":1,\"I\":\"%1\"}]}}"
+          }
+        ],
+        "panes": [
+          {
+            "window": "@0",
+            "id": "%0",
+            "command": "sh",
+            "left": 0,
+            "top": 0,
+            "width": 40,
+            "height": 24,
+            "active": true
+          },
+          {
+            "window": "@0",
+            "id": "%1",
+            "command": "sh",
+            "left": 41,
+            "top": 0,
+            "width": 39,
+            "height": 24,
+            "active": false
+          }
+        ]
+      },
+      "caption": "Run the tests in the pane the create result returned (%0)."
+    },
+    {
+      "tool": "run_shell_command",
+      "arguments": {
+        "paneId": "%1",
+        "command": "cat checks.log"
+      },
+      "isError": false,
+      "content": [
+        {
+          "type": "text",
+          "text": "2026-01-01 checks started\n2026-01-01 checks finished\n\n[exit 0]"
+        }
+      ],
+      "structuredContent": {
+        "effectiveTimeoutMs": 30000,
+        "exitStatus": 0,
+        "foreignOutputSuspected": false,
+        "droppedLines": 0,
+        "missedBytes": 0,
+        "omittedBytes": 0,
+        "outcome": "completed",
+        "output": "2026-01-01 checks started\n2026-01-01 checks finished",
+        "outputComplete": true,
+        "paneId": "%1",
+        "returnedBytes": 52,
+        "stillRunning": false
+      },
+      "tmux": {
+        "sessions": [
+          {
+            "id": "$0",
+            "name": "checks"
+          }
+        ],
+        "windows": [
+          {
+            "session": "$0",
+            "id": "@0",
+            "index": 0,
+            "name": "sh",
+            "active": true,
+            "layout": "{\"V\":2,\"L\":{\"t\":\"h\",\"w\":80,\"h\":24,\"x\":0,\"y\":0,\"c\":[{\"t\":\"p\",\"w\":40,\"h\":24,\"x\":0,\"y\":0,\"a\":true,\"i\":0,\"I\":\"%0\"},{\"t\":\"p\",\"w\":39,\"h\":24,\"x\":41,\"y\":0,\"i\":1,\"I\":\"%1\"}]}}"
+          }
+        ],
+        "panes": [
+          {
+            "window": "@0",
+            "id": "%0",
+            "command": "sh",
+            "left": 0,
+            "top": 0,
+            "width": 40,
+            "height": 24,
+            "active": true
+          },
+          {
+            "window": "@0",
+            "id": "%1",
+            "command": "sh",
+            "left": 41,
+            "top": 0,
+            "width": 39,
+            "height": 24,
+            "active": false
+          }
+        ]
+      },
+      "caption": "Show the log in the new pane the split returned (%1)."
+    },
+    {
+      "tool": "kill_session",
+      "arguments": {
+        "session": "checks"
+      },
+      "isError": false,
+      "content": [
+        {
+          "type": "text",
+          "text": "Killed session $0. Windows and panes shared with other sessions remain there."
+        }
+      ],
+      "structuredContent": {
+        "killed": "$0"
+      },
+      "tmux": {
+        "sessions": [],
+        "windows": [],
+        "panes": []
+      },
+      "caption": "Remove the session once the result is read."
+    }
+  ]
+}

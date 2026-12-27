@@ -1,0 +1,65 @@
+[
+  {
+    "port": "ts",
+    "owner": "Pane",
+    "names": [
+      "exitCopyMode"
+    ],
+    "commands": [
+      "copy-mode"
+    ],
+    "why": "exitCopyMode calls setCopyMode with active false, which sends send-keys -X cancel; the copy-mode branch is for entering.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/_internal/operations/shell.ts",
+        "has": [
+          "if (active)"
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/_internal/operations/shell.ts",
+        "has": [
+          "\"copy-mode\""
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/pane.ts",
+        "has": [
+          "setCopyMode(runtimeForHandle(this), this.id, false)"
+        ]
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "owner": "Pane",
+    "names": [
+      "enterCopyMode"
+    ],
+    "commands": [
+      "send-keys"
+    ],
+    "why": "enterCopyMode calls setCopyMode with active true, which returns after copy-mode; the send-keys -X cancel branch is for leaving.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/_internal/operations/shell.ts",
+        "has": [
+          "\"copy-mode\""
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/_internal/operations/shell.ts",
+        "has": [
+          "return;"
+        ],
+        "within": "setCopyMode"
+      },
+      {
+        "at": "packages/libtmux/src/pane.ts",
+        "has": [
+          "setCopyMode(runtimeForHandle(this), this.id, true)"
+        ]
+      }
+    ]
+  }
+]
