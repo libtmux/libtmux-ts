@@ -54,7 +54,7 @@ jobs:
           bun-version-file: package.json
           no-cache: true
       - run: bun install --frozen-lockfile
-      - uses: libtmux/docs@0823b0fcc9ff396f3eae6122577af058f2b835f5
+      - uses: libtmux/docs@1177f1b942a35532441488bc0e1bc52139681353
         with:
           port: ts
           publish: ${{ github.event_name == 'push' || inputs.publish == true }}
