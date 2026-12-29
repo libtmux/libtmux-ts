@@ -1,0 +1,65 @@
+{
+  "workspace": {
+    "repo": "libtmux/libtmux-ts",
+    "revision": "4739ae12ee6538429c0999ade354fe021e5594c8",
+    "verbs": [
+      "load",
+      "freeze",
+      "convert"
+    ],
+    "formats": [
+      "YAML",
+      "JSON"
+    ],
+    "checks": [
+      {
+        "path": "packages/workspace-cli/src/grammar.json",
+        "find": [
+          {
+            "text": "\"command\": \"tmuxp load\"",
+            "line": 3
+          },
+          {
+            "text": "\"command\": \"tmuxp freeze\"",
+            "line": 673
+          },
+          {
+            "text": "\"command\": \"tmuxp convert\"",
+            "line": 408
+          }
+        ],
+        "absent": []
+      },
+      {
+        "path": "packages/workspace-cli/src/documents.ts",
+        "find": [
+          {
+            "text": "const extensions = [\".yaml\", \".yml\", \".json\"];",
+            "line": 28
+          }
+        ],
+        "absent": []
+      }
+    ]
+  },
+  "mcp": {
+    "repo": "libtmux/libtmux-ts",
+    "revision": "4739ae12ee6538429c0999ade354fe021e5594c8",
+    "sdk": {
+      "name": "MCP TypeScript SDK",
+      "href": "https://github.com/modelcontextprotocol/typescript-sdk"
+    },
+    "checks": [
+      {
+        "path": "packages/mcp/package.json",
+        "find": [
+          {
+            "text": "\"@modelcontextprotocol/sdk\"",
+            "line": 54
+          }
+        ],
+        "absent": []
+      }
+    ]
+  }
+}

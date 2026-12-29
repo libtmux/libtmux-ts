@@ -1,0 +1,126 @@
+{
+  "repo": "libtmux/libtmux-ts",
+  "revision": "4739ae12ee6538429c0999ade354fe021e5594c8",
+  "tools": {
+    "capture_pane": {
+      "call": "pane.Pane.captureBounded",
+      "source": "packages/mcp/src/tools/capture.ts:76"
+    },
+    "clear_pane_scrollback": {
+      "call": "pane.Pane.clearHistory",
+      "source": "packages/mcp/src/tools/target.ts:584"
+    },
+    "create_session": {
+      "call": "server.Server.newSession",
+      "source": "packages/mcp/src/tools/lifecycle.ts:135"
+    },
+    "create_window": {
+      "call": "session.Session.newWindow",
+      "source": "packages/mcp/src/tools/lifecycle.ts:189"
+    },
+    "kill_pane": {
+      "call": "pane.Pane.kill",
+      "source": "packages/mcp/src/tools/lifecycle.ts:395"
+    },
+    "kill_session": {
+      "call": "session.Session.kill",
+      "source": "packages/mcp/src/tools/lifecycle.ts:464"
+    },
+    "kill_window": {
+      "call": "window.Window.kill",
+      "source": "packages/mcp/src/tools/lifecycle.ts:429"
+    },
+    "list_panes": {
+      "call": "server.Server.snapshot",
+      "source": "packages/mcp/src/context.ts:65"
+    },
+    "list_sessions": {
+      "call": "server.Server.snapshot",
+      "source": "packages/mcp/src/context.ts:65"
+    },
+    "list_windows": {
+      "call": "server.Server.snapshot",
+      "source": "packages/mcp/src/context.ts:65"
+    },
+    "move_window": {
+      "call": "window.Window.move",
+      "source": "packages/mcp/src/tools/layout.ts:299"
+    },
+    "paste_text": {
+      "call": "pane.Pane.pasteBuffer",
+      "source": "packages/mcp/src/tools/input.ts:512"
+    },
+    "rename_session": {
+      "call": "session.Session.rename",
+      "source": "packages/mcp/src/tools/lifecycle.ts:272"
+    },
+    "rename_window": {
+      "call": "window.Window.rename",
+      "source": "packages/mcp/src/tools/lifecycle.ts:298"
+    },
+    "resize_pane": {
+      "call": "pane.Pane.resize",
+      "source": "packages/mcp/src/tools/layout.ts:135"
+    },
+    "resize_window": {
+      "call": "window.Window.resize",
+      "source": "packages/mcp/src/tools/layout.ts:335"
+    },
+    "respawn_pane": {
+      "call": "pane.Pane.respawn",
+      "source": "packages/mcp/src/tools/lifecycle.ts:357"
+    },
+    "run_program": {
+      "call": "server.Server.run",
+      "source": "packages/mcp/src/tools/input.ts:936"
+    },
+    "select_layout": {
+      "call": "window.Window.selectLayout",
+      "source": "packages/mcp/src/tools/layout.ts:221"
+    },
+    "select_pane": {
+      "call": "pane.Pane.select",
+      "source": "packages/mcp/src/tools/layout.ts:163"
+    },
+    "select_window": {
+      "call": "window.Window.select",
+      "source": "packages/mcp/src/tools/layout.ts:191"
+    },
+    "set_history_limit": {
+      "call": "server.Server.setGlobalOption",
+      "source": "packages/mcp/src/tools/target.ts:433"
+    },
+    "set_mouse_enabled": {
+      "call": "server.Server.setGlobalOption",
+      "source": "packages/mcp/src/tools/target.ts:412"
+    },
+    "set_pane_title": {
+      "call": "pane.Pane.setTitle",
+      "source": "packages/mcp/src/tools/layout.ts:362"
+    },
+    "set_synchronize_panes": {
+      "call": "window.Window.setOption",
+      "source": "packages/mcp/src/tools/target.ts:457"
+    },
+    "split_window": {
+      "call": "pane.Pane.split",
+      "source": "packages/mcp/src/tools/lifecycle.ts:246"
+    },
+    "start_program": {
+      "call": "server.Server.spawn",
+      "source": "packages/mcp/src/tools/programs.ts:309"
+    },
+    "stop_program": {
+      "call": "program.Program.kill",
+      "source": "packages/mcp/src/tools/programs.ts:224"
+    },
+    "swap_pane": {
+      "call": "pane.Pane.swapWith",
+      "source": "packages/mcp/src/tools/layout.ts:246"
+    },
+    "wait_for_exit": {
+      "call": "pane.Pane.waitForExit",
+      "source": "packages/mcp/src/tools/wait.ts:650"
+    }
+  }
+}

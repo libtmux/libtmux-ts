@@ -1,0 +1,35 @@
+[
+  {
+    "port": "ts",
+    "symbol": "session.Session.selectWindow",
+    "command": "select-window",
+    "scope": null,
+    "when": "the target is not last, next or previous",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/_internal/operations/session_nav.ts",
+        "has": [
+          "target === \"last\""
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/_internal/operations/session_nav.ts",
+        "has": [
+          "target === \"next\""
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/_internal/operations/session_nav.ts",
+        "has": [
+          "target === \"previous\""
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/_internal/operations/session_nav.ts",
+        "has": [
+          "\"select-window\""
+        ]
+      }
+    ]
+  }
+]
