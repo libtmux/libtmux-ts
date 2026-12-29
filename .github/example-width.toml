@@ -6,6 +6,10 @@ doc_comments = ["packages/*/src/**/*.ts"]
 allow_ceiling = 1
 
 [[exclude]]
+glob = "docs/pages/**/*.md"
+reason = "pages of libtmux.org, which that site builds and checks"
+
+[[exclude]]
 glob = "**/THIRD-PARTY-NOTICES.md"
 reason = "third-party license text, not ours to wrap"
 

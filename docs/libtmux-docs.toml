@@ -1,0 +1,202 @@
+schema = 1
+
+[ports.ts]
+projectName = "libtmux-ts"
+logoLanguage = "typescript"
+shortName = "TS"
+workspaceCli = "tmux-workspace load"
+workspaceCliAvailability = "published"
+name = "TypeScript"
+language = "TypeScript"
+packageName = "libtmux"
+repo = "libtmux/libtmux-ts"
+checkout = "~/work/libtmux/libtmux-ts"
+worktree = "~/work/libtmux/libtmux-ts-docs"
+tagGrammar = "semver"
+renderer = "astro"
+generator = "@microsoft/api-extractor JSON"
+
+[[ports.ts.packages]]
+id = "mcp"
+name = "@libtmux/mcp"
+registry = "https://www.npmjs.com/package/@libtmux/mcp"
+require = "@libtmux/mcp"
+executable = "libtmux-mcp"
+
+[ports.ts.packages.source]
+path = "packages/mcp"
+ref = "master"
+
+[[ports.ts.packages]]
+id = "workspace"
+name = "@libtmux/workspace-cli"
+registry = "https://www.npmjs.com/package/@libtmux/workspace-cli"
+executable = "tmux-workspace"
+
+[ports.ts.packages.source]
+path = "packages/workspace-cli"
+ref = "master"
+
+[[ports.ts.packages.installs]]
+label = "npx"
+target = "Terminal"
+lang = "console"
+code = "npx -y @libtmux/workspace-cli --help"
+note = "Runs tmux-workspace without installing it. Pass a command such as load ./workspace.yaml in place of --help."
+
+[ports.ts.packages.installs.cooldown]
+bypass = "npx -y --min-release-age=0 @libtmux/workspace-cli --help"
+note = "npx ignores --min-release-age-exclude, so a cooldown here would also hold back the release this runs. This command runs without one."
+
+[[ports.ts.packages.installs]]
+label = "bunx"
+target = "Terminal"
+lang = "console"
+code = "bunx --bun @libtmux/workspace-cli --help"
+note = "--bun runs the command on Bun. Without it, bunx runs the command on Node when Node is installed, because its shebang names node."
+
+[ports.ts.packages.installs.cooldown]
+bypass = "bunx --bun --minimum-release-age=0 @libtmux/workspace-cli --help"
+note = "Bun cannot exempt @libtmux/workspace-cli from its own cooldown, so a cooldown here would also hold back the release this installs. This command runs without one."
+
+[[ports.ts.packages.installs]]
+label = "pnpm dlx"
+target = "Terminal"
+lang = "console"
+code = "pnpm dlx @libtmux/workspace-cli --help"
+
+[ports.ts.packages.installs.cooldown]
+code = '''
+EXCLUDE='["@libtmux/workspace-cli","libtmux"]' && \
+pnpm_config_minimum_release_age=<COOLDOWN_MINUTES> \
+    pnpm_config_minimum_release_age_exclude="$EXCLUDE" \
+    pnpm dlx @libtmux/workspace-cli --help'''
+bypass = "pnpm_config_minimum_release_age=0 pnpm dlx @libtmux/workspace-cli --help"
+
+[[ports.ts.packages.installs]]
+label = "yarn dlx"
+target = "Terminal"
+lang = "console"
+code = "yarn dlx @libtmux/workspace-cli --help"
+note = "Yarn refuses a release younger than its npmMinimalAgeGate, one day by default."
+
+[ports.ts.packages.installs.cooldown]
+code = '''
+YARN_NPM_MINIMAL_AGE_GATE=<COOLDOWN_DAYS>d \
+    YARN_NPM_PREAPPROVED_PACKAGES=@libtmux/workspace-cli,libtmux \
+    yarn dlx @libtmux/workspace-cli --help'''
+bypass = "YARN_NPM_MINIMAL_AGE_GATE=0 yarn dlx @libtmux/workspace-cli --help"
+
+[[ports.ts.packages.installs]]
+label = "npm -g"
+target = "Terminal"
+lang = "console"
+code = "npm install -g @libtmux/workspace-cli"
+note = "Puts tmux-workspace on PATH, so a workspace loads with tmux-workspace load ./workspace.yaml."
+
+[ports.ts.packages.installs.cooldown]
+code = '''
+npm install -g \
+    --min-release-age=<COOLDOWN_DAYS> \
+    --min-release-age-exclude=@libtmux/workspace-cli \
+    --min-release-age-exclude=libtmux \
+    @libtmux/workspace-cli'''
+bypass = "npm install -g --min-release-age=0 @libtmux/workspace-cli"
+
+[[ports.ts.packages.installs]]
+label = "pnpm -g"
+target = "Terminal"
+lang = "console"
+code = "pnpm add -g @libtmux/workspace-cli"
+
+[ports.ts.packages.installs.cooldown]
+code = '''
+EXCLUDE='["@libtmux/workspace-cli","libtmux"]' && \
+pnpm_config_minimum_release_age=<COOLDOWN_MINUTES> \
+    pnpm_config_minimum_release_age_exclude="$EXCLUDE" \
+    pnpm add -g @libtmux/workspace-cli'''
+bypass = "pnpm_config_minimum_release_age=0 pnpm add -g @libtmux/workspace-cli"
+
+[[ports.ts.packages.installs]]
+label = "bun -g"
+target = "Terminal"
+lang = "console"
+code = "bun add -g @libtmux/workspace-cli"
+
+[ports.ts.packages.installs.cooldown]
+bypass = "bun add -g --minimum-release-age=0 @libtmux/workspace-cli"
+note = "Bun cannot exempt @libtmux/workspace-cli from its own cooldown, so a cooldown here would also hold back the release this installs. This command runs without one."
+
+[ports.ts.docsDispatch]
+workflow = "docs.yml"
+
+[[ports.ts.installs]]
+label = "npm"
+target = "Terminal"
+lang = "console"
+code = "npm install libtmux"
+
+[ports.ts.installs.cooldown]
+code = '''
+npm install \
+    --min-release-age=<COOLDOWN_DAYS> \
+    --min-release-age-exclude=libtmux \
+    libtmux'''
+bypass = "npm install --min-release-age=0 libtmux"
+
+[[ports.ts.installs]]
+label = "pnpm"
+target = "Terminal"
+lang = "console"
+code = "pnpm add libtmux"
+
+[ports.ts.installs.cooldown]
+code = '''
+pnpm_config_minimum_release_age=<COOLDOWN_MINUTES> \
+    pnpm_config_minimum_release_age_exclude='["libtmux"]' \
+    pnpm add libtmux'''
+bypass = "pnpm_config_minimum_release_age=0 pnpm add libtmux"
+
+[[ports.ts.installs]]
+label = "yarn"
+target = "Terminal"
+lang = "console"
+code = "yarn add libtmux"
+
+[ports.ts.installs.cooldown]
+code = '''
+YARN_NPM_MINIMAL_AGE_GATE=<COOLDOWN_DAYS>d \
+    YARN_NPM_PREAPPROVED_PACKAGES=libtmux \
+    yarn add libtmux'''
+bypass = "YARN_NPM_MINIMAL_AGE_GATE=0 yarn add libtmux"
+
+[[ports.ts.installs]]
+label = "bun"
+target = "Terminal"
+lang = "console"
+code = "bun add libtmux"
+
+[ports.ts.installs.cooldown]
+bypass = "bun add --minimum-release-age=0 libtmux"
+note = "Bun cannot exempt libtmux from its own cooldown, so a cooldown here would also hold back the release this installs. This command runs without one."
+
+[ports.ts.registry]
+name = "npm"
+url = "https://www.npmjs.com/package/libtmux"
+icon = "npm"
+
+[ports.ts.initProject]
+code = "bun init"
+lang = "console"
+
+[ports.ts.installForms.release]
+code = "bun add libtmux"
+lang = "console"
+
+[ports.ts.installForms.prerelease]
+code = "bun add libtmux@{version}"
+lang = "console"
+
+[ports.ts.installForms.git]
+code = "git clone --branch {tag} https://github.com/libtmux/libtmux-ts && bun add ./libtmux-ts/packages/libtmux"
+lang = "console"

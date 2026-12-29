@@ -1,0 +1,682 @@
+[
+  {
+    "port": "ts",
+    "owner": "ConnectedServer",
+    "names": [
+      "close",
+      "waitFor"
+    ],
+    "commands": [
+      "kill-server",
+      "wait-for"
+    ],
+    "kind": "no-send",
+    "why": "ConnectedServer is the interface of a server with a live control connection; its close ends the connection and its waitFor waits on the observed state, and neither sends kill-server or wait-for.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/types.ts",
+        "has": [
+          "export interface ConnectedServer extends Server"
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/types.ts:1959",
+        "has": [
+          "close(): Promise<void>"
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/types.ts:2008",
+        "has": [
+          "waitFor("
+        ]
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "owner": "Pane",
+    "names": [
+      "clearHistory"
+    ],
+    "commands": [
+      "clear-prompt-history"
+    ],
+    "kind": "other-command",
+    "why": "clearHistory sends clear-history; clear-prompt-history is a different command.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/_internal/operations/pane_io.ts",
+        "has": [
+          "clear-history"
+        ]
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "owner": "Pane",
+    "names": [
+      "findWindow"
+    ],
+    "commands": [
+      "list-panes",
+      "list-windows"
+    ],
+    "kind": "other-command",
+    "why": "findWindow sends find-window, which has its own entry; it lists no panes or windows.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/_internal/operations/interactive.ts",
+        "has": [
+          "find-window\","
+        ]
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "owner": "Pane",
+    "names": [
+      "killIfWindowUnshared"
+    ],
+    "commands": [
+      "kill-window"
+    ],
+    "kind": "other-command",
+    "why": "killIfWindowUnshared kills a pane with kill-pane, only while its window is not linked elsewhere; it does not kill a window.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/_internal/operations/plans.ts",
+        "has": [
+          "[\"kill-pane\", \"-t\", target]"
+        ]
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "owner": "Pane",
+    "names": [
+      "showHooks"
+    ],
+    "commands": [
+      "display-panes"
+    ],
+    "kind": "other-command",
+    "why": "showHooks reads hooks with show-hooks; it does not send display-panes.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/_internal/operations/hooks.ts",
+        "has": [
+          "[\"show-hooks\", ...hookScopeArguments(scope, target)]"
+        ]
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "owner": "Pane",
+    "names": [
+      "showOptions",
+      "showResolvedOptions"
+    ],
+    "commands": [
+      "display-panes"
+    ],
+    "kind": "other-command",
+    "why": "showOptions and showResolvedOptions read options with show-options; they do not send display-panes.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/_internal/operations/options.ts",
+        "has": [
+          "\"show-options\""
+        ],
+        "within": "showOptions"
+      },
+      {
+        "at": "packages/libtmux/src/_internal/operations/options.ts",
+        "has": [
+          "[\"show-options\", \"-A\""
+        ],
+        "within": "showResolvedOptions"
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "owner": "PanePlans",
+    "kind": "builds",
+    "why": "The plan getters return planned operations for Server.batch to run; they send nothing themselves.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/pane.ts",
+        "has": [
+          "get plan(): PanePlans"
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/_internal/operations/plans.ts",
+        "has": [
+          "export function planKill("
+        ]
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "owner": "PaneWhere",
+    "kind": "values",
+    "why": "A Where type names the fields a selection may test; its members are field names, not commands.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/selection.ts",
+        "has": [
+          "export interface PaneWhere"
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/selection.ts",
+        "has": [
+          "readonly searchString?: ScalarCriteria"
+        ]
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "owner": "SaveBufferOptions",
+    "names": [
+      "append"
+    ],
+    "kind": "values",
+    "why": "append is a flag in an options object, not a command.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/types.ts",
+        "has": [
+          "export interface SaveBufferOptions"
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/types.ts:745",
+        "has": [
+          "readonly append?: boolean"
+        ]
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "owner": "Server",
+    "names": [
+      "deleteBuffer"
+    ],
+    "commands": [
+      "kill-server"
+    ],
+    "kind": "other-command",
+    "why": "deleteBuffer sends delete-buffer, and not kill-server.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/_internal/operations/server_utils.ts",
+        "has": [
+          "delete-buffer"
+        ]
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "owner": "Server",
+    "names": [
+      "removeEnvironment"
+    ],
+    "commands": [
+      "kill-server"
+    ],
+    "kind": "other-command",
+    "why": "removeEnvironment unsets a variable with set-environment, and sends no kill-server.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/_internal/operations/environment.ts",
+        "has": [
+          "set-environment"
+        ],
+        "within": "removeEnvironment"
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "owner": "Session",
+    "names": [
+      "getEnvironment",
+      "removeEnvironment"
+    ],
+    "commands": [
+      "list-sessions",
+      "kill-session"
+    ],
+    "kind": "other-command",
+    "why": "getEnvironment reads a variable with show-environment, and removeEnvironment unsets it with set-environment; neither lists or kills a session.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/_internal/operations/environment.ts:71",
+        "has": [
+          "show-environment"
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/_internal/operations/environment.ts",
+        "has": [
+          "set-environment"
+        ],
+        "within": "removeEnvironment"
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "owner": "SessionPlans",
+    "kind": "builds",
+    "why": "The plan getters return planned operations for Server.batch to run; they send nothing themselves.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/session.ts",
+        "has": [
+          "get plan(): SessionPlans"
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/_internal/operations/plans.ts",
+        "has": [
+          "export function planKill("
+        ]
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "owner": "SessionWhere",
+    "kind": "values",
+    "why": "A Where type names the fields a selection may test; its members are field names, not commands.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/selection.ts",
+        "has": [
+          "export interface SessionWhere"
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/selection.ts",
+        "has": [
+          "readonly attachedList?: ScalarCriteria"
+        ]
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "owner": "SetHookOptions",
+    "names": [
+      "append"
+    ],
+    "kind": "values",
+    "why": "append is a flag in an options object, not a command.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/types.ts",
+        "has": [
+          "export interface SetHookOptions"
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/types.ts:754",
+        "has": [
+          "readonly append?: boolean"
+        ]
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "owner": "SetOptionOptions",
+    "names": [
+      "append"
+    ],
+    "kind": "values",
+    "why": "append is a flag in an options object, not a command.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/types.ts",
+        "has": [
+          "export interface SetOptionOptions"
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/types.ts:504",
+        "has": [
+          "readonly append?: boolean"
+        ]
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "owner": "Window",
+    "names": [
+      "removePlacement"
+    ],
+    "commands": [
+      "kill-window"
+    ],
+    "kind": "other-command",
+    "why": "removePlacement removes one placement of a window with unlink-window -k, which destroys the window only when it has no other placement, and sends no kill-window.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/_internal/operations/plans.ts",
+        "has": [
+          "[\"unlink-window\", \"-k\", \"-t\", placement.target]"
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/_internal/operations/topology.ts",
+        "has": [
+          "planRemoveWindowPlacement(placement).argv"
+        ]
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "owner": "WindowPlans",
+    "kind": "builds",
+    "why": "The plan getters return planned operations for Server.batch to run; they send nothing themselves.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/window.ts",
+        "has": [
+          "get plan(): WindowPlans"
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/_internal/operations/plans.ts",
+        "has": [
+          "export function planKill("
+        ]
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "owner": "WindowWhere",
+    "kind": "values",
+    "why": "A Where type names the fields a selection may test; its members are field names, not commands.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/selection.ts",
+        "has": [
+          "export interface WindowWhere"
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/selection.ts",
+        "has": [
+          "readonly lastFlag?"
+        ]
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "owner": "PaneCaptureObservation",
+    "names": [
+      "capture"
+    ],
+    "kind": "values",
+    "why": "capture is the capture policy an observation was read with, a value and not a command.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/types.ts",
+        "has": [
+          "export interface PaneCaptureObservation"
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/types.ts",
+        "has": [
+          "readonly capture: Readonly<PaneCapturePolicy>;"
+        ]
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "owner": "PaneCaptureWaitOptions",
+    "names": [
+      "capture"
+    ],
+    "kind": "values",
+    "why": "capture is an options field naming the capture policy, a value and not a command.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/types.ts",
+        "has": [
+          "export interface PaneCaptureWaitOptions"
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/types.ts",
+        "has": [
+          "readonly capture?: PaneCapturePolicy;"
+        ]
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "owner": "PaneScreenStream",
+    "names": [
+      "close"
+    ],
+    "commands": [
+      "kill-pane"
+    ],
+    "kind": "no-send",
+    "why": "PaneScreenStream.close interrupts the pending read and stops sampling; the pane stays.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/types.ts",
+        "has": [
+          "export interface PaneScreenStream"
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/types.ts:1141",
+        "has": [
+          "close(): Promise<void>;"
+        ]
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "owner": "PaneTail",
+    "names": [
+      "close"
+    ],
+    "commands": [
+      "kill-pane"
+    ],
+    "kind": "no-send",
+    "why": "PaneTail.close ends the tail and its event stream; it kills no pane.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/pane_tail.ts",
+        "has": [
+          "close(reason: PaneTailEndReason = \"closed\"): void {"
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/pane_tail.ts",
+        "has": [
+          "void this.#events?.close()"
+        ]
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "owner": "Pane",
+    "names": [
+      "waitForCapture"
+    ],
+    "commands": [
+      "wait-for"
+    ],
+    "kind": "other-command",
+    "why": "waitForCapture polls the pane with capture-pane until the predicate holds; it sends no wait-for.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/_internal/operations/pane_wait.ts",
+        "has": [
+          "await capturePane(runtime, paneId, { ...capture, ...pinned })"
+        ]
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "owner": "Pane",
+    "names": [
+      "waitForStable"
+    ],
+    "commands": [
+      "wait-for"
+    ],
+    "kind": "other-command",
+    "why": "waitForStable samples the screen with display-message and capture-pane, woken by control-mode output; it sends no wait-for.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/_internal/operations/pane_wait.ts",
+        "has": [
+          "await samplePaneScreen(runtime, target.id, { daemon, signal: stop.signal })"
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/_internal/operations/pane_io.ts",
+        "has": [
+          "captureArguments(paneId),"
+        ],
+        "within": "samplePaneScreen"
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "names": [
+      "waitForAllPaneText",
+      "waitForAnyPaneText"
+    ],
+    "commands": [
+      "wait-for"
+    ],
+    "in": "packages/libtmux/src/pane.ts",
+    "kind": "other-command",
+    "why": "The group waits sample each pane with display-message and capture-pane until it matches; they send no wait-for.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/_internal/operations/pane_group_wait.ts",
+        "has": [
+          "await samplePaneText(runtime, pane.id, {"
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/_internal/operations/pane_wait.ts",
+        "has": [
+          "[\"capture-pane\", \"-p\", \"-J\", \"-t\", paneId]"
+        ]
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "names": [
+      "runFramedShellCommand"
+    ],
+    "commands": [
+      "run-shell"
+    ],
+    "in": "packages/libtmux/src/shell_command.ts",
+    "kind": "other-command",
+    "why": "runFramedShellCommand types a framed shell command into a pane through its driver, and sends no run-shell.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/shell_command.ts",
+        "has": [
+          "await driver.dispatch(target, line, request());"
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/shell_command.ts",
+        "has": [
+          "readonly dispatch: (pane: Pane, line: string, options: CommandOptions) => Promise<void>;"
+        ]
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "names": [
+      "findOrCreateWindow"
+    ],
+    "commands": [
+      "find-window"
+    ],
+    "in": "packages/libtmux/src/lifecycle.ts",
+    "kind": "other-command",
+    "why": "findOrCreateWindow matches the name in a fresh listing of windows, and sends no find-window.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/lifecycle.ts",
+        "has": [
+          "refreshedHandle(session, runtime, options.signal)"
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/lifecycle.ts",
+        "has": [
+          "current.windows.filter((window) => window.name === name)"
+        ]
+      }
+    ]
+  },
+  {
+    "port": "ts",
+    "names": [
+      "findOrCreatePane"
+    ],
+    "commands": [
+      "new-pane"
+    ],
+    "in": "packages/libtmux/src/lifecycle.ts",
+    "kind": "other-command",
+    "why": "findOrCreatePane creates a missing pane with split-window, not new-pane.",
+    "evidence": [
+      {
+        "at": "packages/libtmux/src/lifecycle.ts",
+        "has": [
+          "planSplitWindow(window, options)"
+        ]
+      },
+      {
+        "at": "packages/libtmux/src/_internal/operations/plans.ts",
+        "has": [
+          "\"split-window\""
+        ],
+        "within": "splitWindowArgs"
+      }
+    ]
+  }
+]
