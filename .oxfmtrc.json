@@ -3,6 +3,8 @@
   "ignorePatterns": [
     "**/dist/**",
     "**/CHANGELOG.md",
+    "docs/data/**",
+    "docs/pages/**",
     "packages/libtmux/docs/api.md",
     "packages/libtmux/docs/criteria.md"
   ],

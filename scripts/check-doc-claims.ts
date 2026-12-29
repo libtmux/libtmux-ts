@@ -186,6 +186,8 @@ const listed = await new Bun.$.Shell()`git ls-files "*.md"`.cwd(repositoryRoot).
 const files = listed
   .split("\n")
   .filter((line) => line !== "")
+  // The pages of libtmux.org are written for its addresses, which its own build checks.
+  .filter((line) => !line.startsWith("docs/pages/"))
   // CLAUDE.md is AGENTS.md; reporting the same line twice under two names only
   // makes the reader wonder which of them to edit.
   .filter((file) => !lstatSync(join(repositoryRoot, file)).isSymbolicLink());
