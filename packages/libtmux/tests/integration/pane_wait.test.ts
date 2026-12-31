@@ -645,8 +645,9 @@ describe("pane waits", () => {
             signalCode: null,
           });
           // A read between the two daemons finds no pane, and one after them is refused.
-          expect(["restarted", "gone"]).toContain(await exiting);
-          expect(["restarted", "gone"]).toContain(await finishing);
+          const refused: unknown[] = ["restarted", "gone"];
+          expect(refused).toContain(await exiting);
+          expect(refused).toContain(await finishing);
         },
         ({ commands }) => {
           const status = commands.some((command) =>
