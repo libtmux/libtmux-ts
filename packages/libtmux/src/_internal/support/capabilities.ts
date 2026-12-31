@@ -103,6 +103,17 @@ export const CAPABILITIES: readonly CapabilityRecord[] = [
     commands: [{ command: "select-layout" }],
   },
   {
+    id: "program-argv",
+    name: "Literal program arguments",
+    summary:
+      "Start a program from an executable and literal arguments that no shell reads; spawn and run also need program-owned.",
+    since: MINIMUM_TMUX,
+    handling: "refuse",
+    error: "errors.VersionTooLowError",
+    apis: ["server.Server.spawn", "server.Server.run"],
+    commands: [{ command: "respawn-pane" }],
+  },
+  {
     id: "program-owned",
     name: "Program runs",
     summary:

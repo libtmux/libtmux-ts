@@ -108,6 +108,20 @@
       ]
     },
     {
+      "id": "program-argv",
+      "name": "Literal program arguments",
+      "summary": "Start a program from an executable and literal arguments that no shell reads; spawn and run also need program-owned.",
+      "since": "3.3a",
+      "handling": "refuse",
+      "error": "errors.VersionTooLowError",
+      "apis": ["server.Server.spawn", "server.Server.run"],
+      "commands": [
+        {
+          "command": "respawn-pane"
+        }
+      ]
+    },
+    {
       "id": "program-owned",
       "name": "Program runs",
       "summary": "Run a program in a pane of its own and own it to its exit, which tmux reports as an event; 3.7 through 3.7c keep a dead pane's pipe open.",

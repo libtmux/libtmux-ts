@@ -94,6 +94,27 @@ describe("public capability discovery", () => {
     expect(requests).toHaveLength(1);
   });
 
+  test("claims literal program arguments from the floor, where a program run is still refused", async () => {
+    const { server } = discoveryFixture("3.3a");
+    const { features } = await server.capabilities();
+    expect(features["program-argv"]).toMatchObject({ since: "3.3a", supported: true });
+    expect(features["program-argv"].apis).toEqual(features["program-owned"].apis);
+    expect(features["program-owned"]).toMatchObject({ since: "3.8", supported: false });
+    expect(features["pane-exit-event"]).toMatchObject({ since: "3.8", supported: false });
+  });
+
+  test("a daemon below the floor is refused a program before anything is sent", async () => {
+    const { server, requests } = discoveryFixture("3.2a");
+    const refusal = { criteriaName: "libtmux", delivery: "not_started", serverVersion: "3.2a" };
+    for (const refused of [() => server.spawn(["true"]), () => server.run(["true"])]) {
+      // eslint-disable-next-line no-await-in-loop -- one refusal at a time.
+      const failure = await refused().catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(VersionTooLowError);
+      expect(failure).toMatchObject(refusal);
+    }
+    expect(requests).toHaveLength(0);
+  });
+
   test("rechecks identity before returning cached capability decisions", async () => {
     const { server, state, probes } = discoveryFixture();
     const first = await server.capabilities();

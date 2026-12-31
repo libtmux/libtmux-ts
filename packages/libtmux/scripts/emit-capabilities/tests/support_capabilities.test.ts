@@ -101,6 +101,25 @@ describe("support.capabilities", () => {
     expect(named.filter((name) => !resolves(name))).toEqual([]);
   });
 
+  test("the program and pane exit claims name the APIs their refusals guard", () => {
+    const claims = new Map(capabilityManifest().capabilities.map((record) => [record.id, record]));
+    const programs = ["server.Server.spawn", "server.Server.run"];
+    // Literal arguments are claimed from the floor; the APIs that take them also need program-owned.
+    expect(claims.get("program-argv")).toMatchObject({ apis: programs, since: MINIMUM_TMUX });
+    expect(claims.get("program-owned")).toMatchObject({ apis: programs, since: "3.8" });
+    expect(claims.get("pane-exit-event")).toMatchObject({
+      apis: ["pane.Pane.waitForExit"],
+      since: "3.8",
+    });
+    // A shell command's end is not a pane's exit.
+    expect(claims.get("native-events")?.apis).toContain("pane.Pane.waitForCommand");
+    expect(hasCapability("program-argv", version(MINIMUM_TMUX))).toBe(true);
+    for (const id of ["program-owned", "pane-exit-event", "native-events"] as const) {
+      expect(hasCapability(id, version("3.7c"))).toBe(false);
+      expect(hasCapability(id, version("3.8"))).toBe(true);
+    }
+  });
+
   test("reads capability and workaround releases from the table", () => {
     expect(hasCapability("buffer-rename", version("3.3a"))).toBe(false);
     expect(hasCapability("buffer-rename", version("3.4"))).toBe(true);

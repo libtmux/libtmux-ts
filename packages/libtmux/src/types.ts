@@ -52,6 +52,7 @@ export type CapabilityId =
   | "layout-without-checksum"
   | "native-events"
   | "pane-exit-event"
+  | "program-argv"
   | "program-owned";
 
 /** Version-specific defects the library refuses or repairs. */
@@ -82,6 +83,7 @@ export interface CapabilityRecord {
   readonly handling: CapabilityHandling;
   /** The error a refusal raises. Required when `handling` is `refuse`. */
   readonly error?: string;
+  /** The public APIs that need it. One named by several records needs each of them. */
   readonly apis: readonly string[];
   readonly commands: readonly CapabilityCommand[];
 }
