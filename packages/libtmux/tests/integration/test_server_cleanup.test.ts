@@ -30,6 +30,10 @@ import {
 } from "../support/run_root_harness.js";
 import { reapRedLaunch } from "../support/tmux_cleanup.js";
 
+// A Bun spy on a module namespace reaches named imports at once, and since 1.5.0
+// a sync undoes it. A Node spy is on the default export and needs the sync.
+const publishSpy = process.versions.bun ? (): void => {} : syncBuiltinESMExports;
+
 async function writeExitStatusWrapper(parent: string, status: number): Promise<string> {
   return writeProbe(join(parent, `tmux-exit-${String(status)}`), { exit: status });
 }
@@ -294,7 +298,7 @@ describe("TestServer cleanup", () => {
           observeRead as typeof readFile,
         );
         try {
-          syncBuiltinESMExports();
+          publishSpy();
           if (result === "truncated") {
             await expect(server.dispose()).rejects.toThrow(
               "daemon command line has invalid NUL framing",
@@ -317,7 +321,7 @@ describe("TestServer cleanup", () => {
           expect(reads).toBeGreaterThanOrEqual(failingRead);
         } finally {
           intercept.mockRestore();
-          syncBuiltinESMExports();
+          publishSpy();
         }
       } finally {
         await removeIsolatedRunRoot(parent, root);

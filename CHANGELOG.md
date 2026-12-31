@@ -53,6 +53,12 @@ changelog has the documentation, CI and release tooling entries up to 0.1.2.
 
 ## Unreleased
 
+### Development
+
+- Development, the release workflow, and the tmux CI lanes run Bun 1.5.0, and CI
+  runs Bun 1.3.14 and 1.5.0. The published `engines.bun` floor stays
+  `>=1.3.14`. (#631)
+
 ## 0.1.9 (2026-12-18)
 
 Release `0.1.9` ships `libtmux` 0.1.9, `@libtmux/mcp` 0.1.9,

@@ -30,6 +30,6 @@ supported 3.8a
 development master
 
 bun 1.3.14
-bun 1.4.5
+bun 1.5.0
 
-lane-bun 1.4.5
+lane-bun 1.5.0

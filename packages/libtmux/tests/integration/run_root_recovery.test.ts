@@ -44,6 +44,10 @@ import {
   type CapturedTmuxCleanup,
 } from "../support/tmux_cleanup.js";
 
+// A Bun spy on a module namespace reaches named imports at once, and since 1.5.0
+// a sync undoes it. A Node spy is on the default export and needs the sync.
+const publishSpy = process.versions.bun ? (): void => {} : syncBuiltinESMExports;
+
 describe("run-root recovery", () => {
   test("a fixture an unsupervised run starts first ends what a killed one left", async () => {
     const testkit = fileURLToPath(new URL("../../src/_internal/test/testkit.ts", import.meta.url));
@@ -535,14 +539,14 @@ describe("run-root recovery", () => {
       listAfterRemoval as typeof readdir,
     );
     try {
-      syncBuiltinESMExports();
+      publishSpy();
       await prepareRunRoot(root);
       expect(removed).toBe(true);
       expect((await stat(join(root, OWNER_RECORD_NAME))).isFile()).toBe(true);
       await waitForPathAbsent(escrow);
     } finally {
       intercept.mockRestore();
-      syncBuiltinESMExports();
+      publishSpy();
       await rm(parent, { force: true, recursive: true });
     }
   });
@@ -573,7 +577,7 @@ describe("run-root recovery", () => {
       await removeDirectory(path, options);
     });
     try {
-      syncBuiltinESMExports();
+      publishSpy();
       if (sweep) {
         expect(await reapOwnedRunRoot(root)).toEqual({
           leaks: [],
@@ -589,7 +593,7 @@ describe("run-root recovery", () => {
       await waitForPathAbsent(root);
     } finally {
       intercept.mockRestore();
-      syncBuiltinESMExports();
+      publishSpy();
       await rm(parent, { force: true, recursive: true });
     }
   });
@@ -619,7 +623,7 @@ describe("run-root recovery", () => {
       await removeDirectory(path, options);
     });
     try {
-      syncBuiltinESMExports();
+      publishSpy();
       const cleaned = { leaks: [], reservationsFound: 0, rootRemoved: true };
       expect(await reapOwnedRunRoot(root)).toEqual(cleaned);
       expect(await staleReap).toEqual(cleaned);
@@ -627,7 +631,7 @@ describe("run-root recovery", () => {
       await waitForPathAbsent(escrow);
     } finally {
       intercept.mockRestore();
-      syncBuiltinESMExports();
+      publishSpy();
       await rm(parent, { force: true, recursive: true });
     }
   });

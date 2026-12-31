@@ -74,6 +74,7 @@ const exactCompilerArguments = [
   "--noEmit",
   "--incremental",
   "false",
+  "--singleThreaded",
   "--extendedDiagnostics",
   "--pretty",
   "false",

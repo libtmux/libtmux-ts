@@ -30,6 +30,8 @@ const compilerArguments = [
   "--noEmit",
   "--incremental",
   "false",
+  // Parallel checkers repeat work, by an amount that shifts with any edit.
+  "--singleThreaded",
   "--extendedDiagnostics",
   "--pretty",
   "false",
