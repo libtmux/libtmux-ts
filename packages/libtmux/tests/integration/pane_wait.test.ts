@@ -549,6 +549,48 @@ describe("pane waits", () => {
   );
 
   testWait(
+    "a wait running when its daemon is replaced refuses the pane that took its id",
+    async () => {
+      const armed = Promise.withResolvers<void>();
+      await withServer(
+        async (server, fixture) => {
+          const pane = (await server.snapshot()).panes.one();
+          const outcome = (wait: Promise<unknown>): Promise<unknown> =>
+            wait.catch((error: unknown) =>
+              error instanceof TmuxServerRestartedError
+                ? "restarted"
+                : error instanceof ObjectNotFoundError
+                  ? "gone"
+                  : error,
+            );
+          const exiting = outcome(pane.waitForExit({ timeoutMs: deadlineMs(20_000) }));
+          const finishing = outcome(pane.waitForCommand({ timeoutMs: deadlineMs(20_000) }));
+          await armed.promise;
+          await fixture.replace("wait-replacement");
+          await server.setGlobalOption("window", "remain-on-exit", "on");
+          const replacement = (await server.snapshot()).panes.one();
+          expect(replacement.id).toBe(pane.id);
+          await server.cmd("respawn-pane", ["-k", "-t", replacement.id, "exit 9"]);
+          expect(await replacement.waitForExit({ timeoutMs: deadlineMs(10_000) })).toEqual({
+            exitCode: 9,
+            signalCode: null,
+          });
+          // A read between the two daemons finds no pane, and one after them is refused.
+          expect(["restarted", "gone"]).toContain(await exiting);
+          expect(["restarted", "gone"]).toContain(await finishing);
+        },
+        ({ commands }) => {
+          const status = commands.some((command) =>
+            command.at(-1)?.includes("#{pane_dead_status}"),
+          );
+          if (status) armed.resolve();
+        },
+      );
+    },
+    60_000,
+  );
+
+  testWait(
     "giving up leaves the program running",
     async () => {
       await withServer(async (server) => {

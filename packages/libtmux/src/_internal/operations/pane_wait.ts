@@ -106,12 +106,17 @@ function exitOf(payload: Payload): ProgramExit | undefined {
 }
 
 /** The pane's exit, if it is a dead one tmux kept; undefined while it runs. */
-async function deadExit(runtime: RuntimeContext, paneId: string): Promise<ProgramExit | undefined> {
-  const [dead, status = "", signal = ""] = await readPane(runtime, paneId, [
-    "#{pane_dead}",
-    "#{pane_dead_status}",
-    "#{pane_dead_signal}",
-  ]);
+async function deadExit(
+  runtime: RuntimeContext,
+  paneId: string,
+  daemon: DaemonGuard,
+): Promise<ProgramExit | undefined> {
+  const [dead, status = "", signal = ""] = await readPane(
+    runtime,
+    paneId,
+    ["#{pane_dead}", "#{pane_dead_status}", "#{pane_dead_signal}"],
+    { daemon },
+  );
   if (dead !== "1" || (status === "" && signal === "")) return undefined;
   return { exitCode: status === "" ? null : Number(status), signalCode: signalName(signal) };
 }
@@ -122,10 +127,10 @@ interface PaneWait<T> {
   readonly events: readonly string[];
   /** The answer a payload carries, if any. */
   readonly decide: (payload: Payload) => T | undefined;
-  /** Read the pane for an answer the events may have come before. */
-  readonly check: () => Promise<T | undefined>;
+  /** Read the pane, on the wait's daemon, for an answer the events may have come before. */
+  readonly check: (daemon: DaemonGuard) => Promise<T | undefined>;
   /** Run once the waiters are armed. */
-  readonly act?: () => Promise<void>;
+  readonly act?: (daemon: DaemonGuard) => Promise<void>;
   /** What a timeout says was still awaited, and the likely reason. */
   readonly awaited: string;
 }
@@ -137,13 +142,15 @@ interface PaneWait<T> {
 async function waitOnPane<T>(
   runtime: RuntimeContext,
   paneId: string,
-  options: ProgramWaitOptions,
+  options: ProgramWaitOptions & DaemonCommandOption,
   wait: PaneWait<T>,
 ): Promise<T> {
   const { signal, timeoutMs } = options;
   requireCount("timeoutMs", timeoutMs, MAX_TIMER_MS);
   if (signal?.aborted === true) throw cancelled(signal);
-  const daemon = await requirePaneWait(runtime, wait.capability, signal);
+  const bound = await requirePaneWait(runtime, wait.capability, signal);
+  // A replacement daemon can give another pane this id, so every command names the handle's own.
+  const daemon = options.daemon ?? bound;
   const deadline = timeoutMs === undefined ? Infinity : performance.now() + timeoutMs;
   const stop = new AbortController();
   const onAbort = (): void => stop.abort();
@@ -166,13 +173,13 @@ async function waitOnPane<T>(
       });
     }
     // An end before the waiters armed shows in the pane, which every read checks.
-    await wait.act?.();
+    await wait.act?.(daemon);
     for (;;) {
       if (found !== undefined) return found;
       let seen: T | undefined;
       try {
         // eslint-disable-next-line no-await-in-loop -- each read follows the last wake.
-        seen = await wait.check();
+        seen = await wait.check(daemon);
       } catch (error) {
         if (!(error instanceof TmuxObjectNotFoundError)) throw error;
         // A pane that closed fired its event as it went; the payload may still be on its way.
@@ -209,12 +216,12 @@ async function waitOnPane<T>(
 export async function waitForPaneExit(
   runtime: RuntimeContext,
   paneId: string,
-  options: ProgramWaitOptions = {},
+  options: ProgramWaitOptions & DaemonCommandOption = {},
 ): Promise<ProgramExit> {
   return waitOnPane(runtime, paneId, options, {
     awaited: "its program was still running",
     capability: "pane-exit-event",
-    check: () => deadExit(runtime, paneId),
+    check: (daemon) => deadExit(runtime, paneId, daemon),
     decide: exitOf,
     events: ["pane-exited", "pane-died"],
   });
@@ -224,21 +231,21 @@ export async function waitForPaneExit(
 export async function waitForPaneCommand(
   runtime: RuntimeContext,
   paneId: string,
-  options: CommandWaitOptions = {},
+  options: CommandWaitOptions & DaemonCommandOption = {},
 ): Promise<number> {
   return waitOnPane(runtime, paneId, options, {
-    act: async () => {
+    act: async (daemon) => {
       if (options.send !== undefined) {
-        await sendKeys(runtime, paneId, options.send, { literal: true });
+        await sendKeys(runtime, paneId, options.send, { daemon, literal: true });
       }
     },
     awaited:
       "no command had finished; only a shell that marks each command's end with OSC 133 D " +
       "reports one",
     capability: "native-events",
-    check: async () => {
+    check: async (daemon) => {
       // A gone pane fails the read; a dead one will finish no command.
-      const [dead] = await readPane(runtime, paneId, ["#{pane_dead}"]);
+      const [dead] = await readPane(runtime, paneId, ["#{pane_dead}"], { daemon });
       if (dead === "1") throw new LibTmuxError(`${paneId} has exited; no command will finish`);
       return undefined;
     },

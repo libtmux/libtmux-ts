@@ -650,7 +650,10 @@ export class Pane {
   waitForExit(options?: ProgramWaitOptions): Promise<ProgramExit> {
     const refused = rejectedOptions("Pane.waitForExit", options, PROGRAM_WAIT_OPTIONS);
     if (refused !== undefined) return refused;
-    return waitForPaneExit(runtimeForHandle(this), this.id, options);
+    return waitForPaneExit(runtimeForHandle(this), this.id, {
+      ...options,
+      daemon: originGraphForHandle(this).capture.daemon,
+    });
   }
 
   /**
@@ -700,7 +703,10 @@ export class Pane {
   waitForCommand(options?: CommandWaitOptions): Promise<number> {
     const refused = rejectedOptions("Pane.waitForCommand", options, COMMAND_WAIT_OPTIONS);
     if (refused !== undefined) return refused;
-    return waitForPaneCommand(runtimeForHandle(this), this.id, options);
+    return waitForPaneCommand(runtimeForHandle(this), this.id, {
+      ...options,
+      daemon: originGraphForHandle(this).capture.daemon,
+    });
   }
 
   /**

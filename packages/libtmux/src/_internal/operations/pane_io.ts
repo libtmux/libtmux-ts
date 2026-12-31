@@ -49,7 +49,7 @@ export async function sendKeys(
   runtime: RuntimeContext,
   paneId: string | null,
   keys: string,
-  options: SendKeysOptions = {},
+  options: SendKeysOptions & Pick<PinnedCommandOptions, "daemon"> = {},
 ): Promise<void> {
   await sendKeysWithResult(runtime, paneId, keys, options);
 }
@@ -59,7 +59,7 @@ export async function sendKeysWithResult(
   runtime: RuntimeContext,
   paneId: string | null,
   keys: string,
-  options: SendKeysOptions = {},
+  options: SendKeysOptions & Pick<PinnedCommandOptions, "daemon"> = {},
 ): Promise<CommandResult> {
   const at = paneId == null ? [] : ["-t", paneId];
   // `--` prevents leading-dash text (e.g., `-R`) from parsing as send-keys flags.
