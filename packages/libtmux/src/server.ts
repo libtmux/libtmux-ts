@@ -1628,7 +1628,8 @@ export class Server {
    * dead panes never close `stream` pipes through 3.7c).
    *
    * @throws TypeError, before tmux sees anything, for an `argv` that is not a
-   * non-empty array of strings, a `startDirectory` that is not a string, or a
+   * non-empty array of strings, a `startDirectory` that is not a string, a NUL
+   * or a lone surrogate in `argv`, `environment` or `startDirectory`, or a
    * count out of its range or options that do not go together.
    * @throws TmuxServerRestartedError if the daemon changes during launch.
    * Only `delivery: "not_started"` rules out running the program.
@@ -1665,7 +1666,8 @@ export class Server {
    * after SIGTERM/SIGKILL; `signal` stops and rejects. Requires tmux 3.8+.
    *
    * @throws TypeError, before tmux sees anything, for an `argv` that is not a
-   * non-empty array of strings, a `startDirectory` that is not a string, or a
+   * non-empty array of strings, a `startDirectory` that is not a string, a NUL
+   * or a lone surrogate in `argv`, `environment` or `startDirectory`, or a
    * count out of its range or options that do not go together.
    * @throws TmuxServerRestartedError if the daemon changes during launch.
    * Only `delivery: "not_started"` rules out running the program.

@@ -132,6 +132,15 @@ function literalPipe(command: string): string {
   return literalFormat(command).replaceAll("%", "%%");
 }
 
+/**
+ * Refuse text a tmux command cannot carry to the program unchanged: an argument
+ * ends at a NUL, and a lone surrogate has no UTF-8 form, so U+FFFD would arrive.
+ */
+function requireCarried(name: string, value: string): void {
+  if (value.includes("\0")) throw new TypeError(`${name} must not contain a NUL`);
+  if (!value.isWellFormed()) throw new TypeError(`${name} must be well-formed Unicode`);
+}
+
 /** Where the program runs, refusing a placement its options do not fit. */
 function requireSpawn(argv: readonly string[], spawn: SpawnOptions): ProgramPlacement {
   // A caller without types can pass anything.
@@ -141,18 +150,26 @@ function requireSpawn(argv: readonly string[], spawn: SpawnOptions): ProgramPlac
     if (typeof value !== "string") {
       throw new TypeError(`argv[${String(index)}] must be a string, not ${kind(value)}`);
     }
+    requireCarried(`argv[${String(index)}]`, value);
   }
-  if (spawn.startDirectory !== undefined && typeof spawn.startDirectory !== "string") {
-    throw new TypeError(`startDirectory must be a string, not ${kind(spawn.startDirectory)}`);
+  if (spawn.startDirectory !== undefined) {
+    if (typeof spawn.startDirectory !== "string") {
+      throw new TypeError(`startDirectory must be a string, not ${kind(spawn.startDirectory)}`);
+    }
+    requireCarried("startDirectory", spawn.startDirectory);
   }
   const [program = ""] = argv;
   if (program === "") throw new TypeError("argv must name a program");
   // bash, which is /bin/sh on some systems, reads `exec -l` as an option to exec itself.
   if (program.startsWith("-")) throw new TypeError("argv[0] must not start with -; name it ./-x");
-  for (const name of Object.keys(spawn.environment ?? {})) {
-    if (name === "" || name.includes("=")) {
+  for (const [name, value] of Object.entries(spawn.environment ?? {})) {
+    if (name === "" || name.includes("=") || name.includes("\0") || !name.isWellFormed()) {
       throw new TypeError(`environment variable name ${JSON.stringify(name)} is not valid`);
     }
+    if (typeof value !== "string") {
+      throw new TypeError(`environment variable ${name} must be a string, not ${kind(value)}`);
+    }
+    requireCarried(`environment variable ${name}`, value);
   }
   const placement = spawn.placement ?? (spawn.from === undefined ? "session" : "window");
   if (!["session", "split", "window"].includes(placement)) {

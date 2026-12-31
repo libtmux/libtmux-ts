@@ -417,6 +417,9 @@ What a run does not do:
 - `argv` and `environment` go to tmux in one command, which tmux caps at about
   16 KiB, and a longer one is refused before the program starts; data that size
   belongs in `input`.
+- A NUL or a lone surrogate in `argv`, `environment` or `startDirectory` is a
+  `TypeError` before tmux is asked anything. A tmux argument ends at a NUL, and
+  a lone surrogate has no UTF-8 form, so the program would get U+FFFD.
 - A run costs a few tmux round trips and the 50 ms linger: `true` took about
   71 ms a run one after another, and sixteen side by side about 0.5 s in all,
   under half what they take in turn. [Benchmarks](benchmarks.md#running-a-program)

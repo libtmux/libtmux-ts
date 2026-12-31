@@ -747,6 +747,52 @@ describe("program runs", () => {
   );
 
   testProgram(
+    "refuses text tmux cannot carry in argv, a variable or the directory before tmux sees it",
+    async () => {
+      let asked = 0;
+      let refusing = false;
+      await withServer(
+        async (server) => {
+          const lone = "\ud800";
+          refusing = true;
+          for (const [refused, message] of [
+            [() => server.run(["printf", "a\0b"]), "argv[1] must not contain a NUL"],
+            [() => server.spawn(["printf", "a\0b"]), "argv[1] must not contain a NUL"],
+            [() => server.run([`x${lone}`]), "argv[0] must be well-formed Unicode"],
+            [
+              () => server.run(["true"], { environment: { A: "b\0" } }),
+              "environment variable A must not contain a NUL",
+            ],
+            [
+              () => server.run(["true"], { environment: { A: lone } }),
+              "environment variable A must be well-formed Unicode",
+            ],
+            [
+              () => server.run(["true"], { environment: { "A\0": "b" } }),
+              'environment variable name "A\\u0000" is not valid',
+            ],
+            [
+              () => server.run(["true"], { startDirectory: "/tmp\0" }),
+              "startDirectory must not contain a NUL",
+            ],
+          ] as const) {
+            // eslint-disable-next-line no-await-in-loop -- one refusal at a time.
+            await rejects(refused(), new TypeError(message));
+          }
+          // Each was refused here, so tmux was asked nothing and made nothing.
+          expect(asked).toBe(0);
+          refusing = false;
+          expect(await programSessions(server)).toBe(0);
+        },
+        () => {
+          if (refusing) asked += 1;
+        },
+      );
+    },
+    40_000,
+  );
+
+  testProgram(
     "a program that never ran is an error, and one that exits 127 is not",
     async () => {
       await withServer(async (server, directory) => {
