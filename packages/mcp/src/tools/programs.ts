@@ -5,6 +5,7 @@
 
 import { randomUUID } from "node:crypto";
 import {
+  ObjectNotFoundError,
   ProgramStartError,
   ServerNotLocalError,
   StreamLimitError,
@@ -574,12 +575,16 @@ export function registerPrograms(mcp: ToolRegistrar, context: ToolContext): Star
           reason: `No started program ${programId}.`,
         });
       }
-      const gone = entry.endedBy === "gone";
       await end(programId, entry, "stopped");
+      // The kill kept the exit it read; without one, the pane was no longer the program's.
+      const gone = await entry.program.wait({ timeoutMs: 1000 }).then(
+        () => false,
+        (error: unknown) => error instanceof ObjectNotFoundError,
+      );
       return ok(
         { programId },
         gone
-          ? `[forgot ${programId}; its pane had been removed or respawned, so nothing was ended]`
+          ? `[forgot ${programId}; its pane had been removed or respawned, so no exit was read]`
           : `[stopped ${programId}; its pane is removed]`,
       );
     },

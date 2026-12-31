@@ -92,24 +92,28 @@ testProgram(
       await withClient(fixture, async (client) => {
         const call: Call = (request) => client.callTool(request);
         const server = serverFor(fixture);
-        const started = structured<Started>(
-          await call({ arguments: { argv: ["sleep", "30"] }, name: "start_program" }),
-        );
-        await server.cmd("respawn-pane", ["-k", "-t", started.paneId, "exec sleep 60"]);
-        const pid = (): Promise<readonly string[]> =>
-          server.cmd("display-message", ["-p", "-t", started.paneId, "#{pane_dead} #{pane_pid}"]);
-        const before = await pid();
-        expect((await readAll(call, started.programId, 5000)).at(-1)).toMatchObject({
-          ended: true,
-          exitStatus: null,
-          outcome: "gone",
-          signal: null,
-        });
-        const { programId } = started;
-        expect(
-          JSON.stringify(await call({ arguments: { programId }, name: "stop_program" })),
-        ).toContain("so nothing was ended");
-        expect(await pid()).toEqual(before);
+        // The second is stopped before any read could find the respawn.
+        for (const reads of [true, false]) {
+          const { paneId, programId } = structured<Started>(
+            await call({ arguments: { argv: ["sleep", "30"] }, name: "start_program" }),
+          );
+          await server.cmd("respawn-pane", ["-k", "-t", paneId, "exec sleep 60"]);
+          const pid = (): Promise<readonly string[]> =>
+            server.cmd("display-message", ["-p", "-t", paneId, "#{pane_dead} #{pane_pid}"]);
+          const before = await pid();
+          if (reads) {
+            expect((await readAll(call, programId, 5000)).at(-1)).toMatchObject({
+              ended: true,
+              exitStatus: null,
+              outcome: "gone",
+              signal: null,
+            });
+          }
+          expect(
+            JSON.stringify(await call({ arguments: { programId }, name: "stop_program" })),
+          ).toContain("had been removed or respawned");
+          expect(await pid()).toEqual(before);
+        }
       });
     });
   },
