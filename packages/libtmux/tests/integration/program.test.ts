@@ -1062,6 +1062,46 @@ console.log(JSON.stringify(outcome));`,
   );
 
   testProgram(
+    "a wait after kill returns the exit kill read before it removed the pane",
+    async () => {
+      await withServer(async (server) => {
+        // Ended by the kill's SIGTERM.
+        const running = await server.spawn(["sleep", "30"]);
+        await running.kill();
+        expect(await programSessions(server)).toBe(0);
+        expect(await running.wait()).toEqual({ exitCode: null, signalCode: "SIGTERM" });
+        // Ended on its own before the kill, and never waited for.
+        const done = await server.spawn(["sh", "-c", "exit 3"]);
+        const status = (pane: Pane): Promise<string | undefined> =>
+          server
+            .cmd("display-message", ["-p", "-t", pane.id, "#{pane_dead_status}"])
+            .then(([line]) => line);
+        expect(
+          await eventually(
+            () => status(done.pane),
+            (seen) => seen === "3",
+            5_000,
+          ),
+        ).toBe("3");
+        await done.kill();
+        expect(await done.wait()).toEqual({ exitCode: 3, signalCode: null });
+        // A program that never ran still rejects with why.
+        const missing = await server.spawn(["/nonexistent-ltx-program"]);
+        expect(
+          await eventually(
+            () => status(missing.pane),
+            (seen) => seen === "127",
+            5_000,
+          ),
+        ).toBe("127");
+        await missing.kill();
+        await rejects(missing.wait(), ProgramStartError);
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
     "leaving a stream early stops it, and a killed program streams nothing",
     async () => {
       await withServer(async (server) => {
