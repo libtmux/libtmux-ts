@@ -261,6 +261,43 @@ const service = await server.spawn(argv, {
   everything else. Debugging past a minute, pass a longer `orphanAfterMs`, or
   `null`, so the program is there when you resume.
 
+### [`Server.capabilities`](api.md#servercapabilities): check what this tmux supports
+
+The report names each feature by the capability ID the libtmux ports share.
+Three cover this page. Each needs tmux 3.8, and below it the APIs it lists
+raise `VersionTooLowError` before tmux is asked to start anything.
+
+| ID                | APIs                         | What it claims                                           |
+| ----------------- | ---------------------------- | -------------------------------------------------------- |
+| `program-argv`    | `Server.run`, `Server.spawn` | `argv` reaches the program with no shell reading it      |
+| `program-owned`   | `Server.run`, `Server.spawn` | The program runs in a pane of its own, owned to its exit |
+| `pane-exit-event` | `Pane.waitForExit`           | Any pane's exit, learned from tmux's own event           |
+
+```ts
+import { Server } from "libtmux";
+
+await Server.withPrivate(async (server) => {
+  await server.newSession({ name: "work" });
+  const { features } = await server.capabilities();
+  const owned = features["program-owned"];
+  if (owned.supported && features["program-argv"].supported) {
+    const result = await server.run(["printf", "%s", "a b"]);
+    console.log(result.output); // a b
+  } else {
+    console.log(owned.reason);
+  }
+  console.log(features["pane-exit-event"].since); // 3.8
+});
+```
+
+- `since` is the first tmux release the feature works on, and `reason` says
+  why a feature is unsupported on the running one.
+- `Pane.waitForCommand` waits for a shell command's end, so it is listed under
+  `native-events`, also from tmux 3.8.
+- The same entries are in
+  [`capabilities.json`](https://github.com/libtmux/libtmux-ts/blob/master/capabilities.json),
+  with the tmux commands each one concerns.
+
 [ref-pane-sendkeys]: https://libtmux.org/ts/reference/pane-pane-sendkeys/
 [ref-pane-waitfortext]: https://libtmux.org/ts/reference/pane-pane-waitfortext/
 [ref-program]: https://libtmux.org/ts/reference/program-program/

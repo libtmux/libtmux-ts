@@ -373,6 +373,11 @@ nothing into it.
 | 3.7 to 3.7c   | `VersionTooLowError` | No `wait-for -E`; a remain-on-exit pane never closes its pipe      |
 | 3.3a to 3.6b  | `VersionTooLowError` | Also: `history-limit` does not reach an existing pane              |
 
+`Server.capabilities` reports these rows as `program-argv` and `program-owned`,
+and `Pane.waitForExit` as `pane-exit-event`;
+[Running programs](programs.md#servercapabilities-check-what-this-tmux-supports)
+maps each ID to its APIs.
+
 tmux 3.8
 [added `wait-for -E`](https://github.com/tmux/tmux/blob/3.8/CHANGES#L82-L83),
 and its `server_destroy_pane`
