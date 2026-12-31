@@ -547,7 +547,7 @@ console.log(JSON.stringify(outcome));`,
           exitCode: null,
           signalCode: "SIGTERM",
         });
-        // Nothing to wait for: this one is gone before the first read of its pane.
+        // This one is gone before the first read of its pane, so the wait has nothing to wait for.
         expect(await server.run(["true"])).toMatchObject({ exitCode: 0, signalCode: null });
         const program = await server.spawn(["sh", "-c", "exit 7"]);
         expect(await program.wait({ timeoutMs: deadlineMs(10_000) })).toEqual({
