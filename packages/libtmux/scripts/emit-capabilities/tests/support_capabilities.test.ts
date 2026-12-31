@@ -42,6 +42,19 @@ describe("support.capabilities", () => {
     expect(await readFile(MANIFEST_PATH, "utf8")).toBe(renderCapabilityManifest());
   });
 
+  test("expands a string array only when the formatter would", () => {
+    const expanded = renderCapabilityManifest().matchAll(
+      /^( *"[^"]+": )\[\n((?: +"[^"\n]*",?\n)+) *\](,?)$/gmu,
+    );
+    for (const [, lead = "", items = "", trail = ""] of expanded) {
+      const inline = `${lead}[${items
+        .trim()
+        .split(/,\n\s*/u)
+        .join(", ")}]${trail}`;
+      expect(inline.length).toBeGreaterThan(100);
+    }
+  });
+
   test("names the floor the package enforces", () => {
     expect(capabilityManifest().floor.minimum).toBe(MINIMUM_TMUX);
   });

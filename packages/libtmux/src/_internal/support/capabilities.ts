@@ -367,8 +367,9 @@ function render(value: unknown, depth: number, lead: string, trail: string): str
   if (Array.isArray(value)) {
     if (value.length === 0) return `${lead}[]${trail}`;
     if (value.every((item) => typeof item === "string")) {
+      // `lead` already carries the indentation.
       const inline = `${lead}${JSON.stringify(value).replaceAll('","', '", "')}${trail}`;
-      if (pad.length + inline.length <= PRINT_WIDTH) return inline;
+      if (inline.length <= PRINT_WIDTH) return inline;
     }
     const items = value.map((item, index) =>
       render(item, depth + 1, "  ".repeat(depth + 1), index === value.length - 1 ? "" : ","),
