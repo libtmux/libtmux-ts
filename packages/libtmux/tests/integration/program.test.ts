@@ -2750,7 +2750,7 @@ setInterval(() => undefined, 1000);`,
           // Removes the pane the moment the kill has read it alive, before it signals.
           onInvocation: (report) => {
             const read = (c: readonly string[]): boolean =>
-              c.includes(paneId) && c.some((arg) => arg.endsWith("\t#{pane_dead}"));
+              c.includes(paneId) && c.some((arg) => arg.includes("#{pane_dead_status}"));
             if (paneId !== "" && report.commands.some(read)) {
               spawnSync(
                 fixture.tmuxExecutable,
@@ -2782,6 +2782,8 @@ setInterval(() => undefined, 1000);`,
           await new Promise((resolve) => setTimeout(resolve, 300));
           paneId = program.pane.id;
           await program.kill().catch(() => undefined);
+          // The hook clears this once it has removed the pane.
+          expect(paneId).toBe("");
           await new Promise((resolve) => setTimeout(resolve, 300));
           expect(
             await server.cmd("display-message", ["-p", "-t", other.pane.id, "#{pane_dead}"]),
