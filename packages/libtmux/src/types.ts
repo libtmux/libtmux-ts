@@ -943,6 +943,8 @@ export interface RunOptions extends Omit<SpawnOptions, "maxStreamBytes" | "strea
    * longer, {@link ProgramResult.stderrLostStart} is set. The file holds all
    * of it until the run ends, in this process's temporary directory, which
    * may be memory-backed.
+   *
+   * versionadded: 0.1.10
    */
   readonly maxStderrBytes?: number;
   /**
@@ -1032,6 +1034,8 @@ export interface ProgramResult extends ProgramExit {
   /**
    * Whether `stderr` lacks its start, which was longer than `maxStderrBytes`.
    * Set when `separateStderr` was.
+   *
+   * versionadded: 0.1.10
    */
   readonly stderrLostStart?: boolean;
   /** Whether the program exited with status 0. */
