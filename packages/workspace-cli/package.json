@@ -53,7 +53,7 @@
   "devDependencies": {
     "cli-truncate": "6.2.1",
     "commander": "15.1.0",
-    "oxfmt": "0.84.0",
+    "oxfmt": "0.85.0",
     "string-width": "9.0.0",
     "yaml": "2.9.1"
   },
