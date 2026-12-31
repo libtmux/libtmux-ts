@@ -5,8 +5,9 @@ import {
   TmuxServerRestartedError,
 } from "../../errors.js";
 import type { DaemonIdentity, RuntimeContext } from "../runtime/context.js";
+import { isPaneId } from "../runtime/ids.js";
 import { runCommands } from "./command.js";
-import { PLACEHOLDER, readPane, type Owned } from "./program.js";
+import { isRunPane, readPane } from "./program.js";
 
 /** A lease tmux holds on the program; see {@link leaseTimer}. */
 export interface Lease {
@@ -22,8 +23,7 @@ export interface Lease {
  * A pane someone respawned by then loses only the run's files.
  */
 export function leaseTimer(
-  paneId: string,
-  owned: Owned | Owned["kind"],
+  target: string,
   keep: boolean,
   files: boolean,
   token: number,
@@ -31,32 +31,28 @@ export function leaseTimer(
   mark: string,
 ): string[][] {
   const clear = files ? "(sleep 1; rm -rf -- ##{q:@libtmux-files}) >/dev/null 2>&1 &" : ":";
-  // Bind both IDs when tmux schedules the first timer, before the creating list replies.
-  // A later pane can have the same name or become the current pane if the old one is gone.
-  const kind = typeof owned === "string" ? owned : owned.kind;
-  const pane = typeof owned === "string" ? "#{pane_id}" : paneId;
-  const target = typeof owned === "string" ? `#{${kind}_id}` : owned.target;
-  const same = `##{==:##{pane_id},${pane}}`;
-  const live = `##{&&:${same},##{==:##{@libtmux-lease},${String(token)}}}`;
+  // tmux binds the first timer to the pane's ID when it schedules it, before the creating list
+  // replies. A later pane can have the same name or become the current pane if that one is gone.
+  const pane = isPaneId(target) ? target : "#{pane_id}";
+  const live = `##{&&:##{==:##{pane_id},${pane}},##{==:##{@libtmux-lease},${String(token)}}}`;
   // The first timer is armed on the placeholder, before the run's own start command.
-  const held = `##{&&:${same},##{m/r:(${PLACEHOLDER[1]}|${mark}),##{pane_start_command}}}`;
+  const held = isRunPane(pane, mark, "##");
   const kill = `##{?${held},##{?pane_dead,:,kill -s KILL -- -##{pane_pid} 2>/dev/null},:}`;
-  const remove = keep ? "" : ` ; if-shell -F -t '${pane}' '${held}' 'kill-${kind} -t ${target}'`;
+  const remove = keep ? "" : ` ; if-shell -F -t '${pane}' '${held}' 'kill-pane -t ${pane}'`;
   const expire = `if-shell -F -t '${pane}' "${live}" "run-shell -t '${pane}' '${kill}; ${clear}'${remove}"`;
   // The timer first: a renewal that stops between the two leaves the last token's timer standing.
   return [
-    ["run-shell", "-b", "-t", paneId, "-d", seconds.toFixed(3), "-C", expire],
-    ["set-option", "-p", "-t", paneId, "@libtmux-lease", String(token)],
+    ["run-shell", "-b", "-t", target, "-d", seconds.toFixed(3), "-C", expire],
+    ["set-option", "-p", "-t", target, "@libtmux-lease", String(token)],
   ];
 }
 
-/** What a lease covers: the pane, and what its expiry removes. */
+/** What a lease covers: the pane, and whether its expiry removes that and the files. */
 export interface LeaseTarget {
   readonly files: boolean;
   readonly keep: boolean;
   /** The run's mark, which only the program's own start command carries. */
   readonly mark: string;
-  readonly owned: Owned;
   readonly paneId: string;
   /** The program's daemon: a renewal elsewhere would lease another server's pane of that id. */
   readonly daemon: DaemonIdentity;
@@ -70,11 +66,11 @@ async function renew(target: LeaseTarget, lease: Lease): Promise<void> {
   if (lease.renewing) return;
   lease.renewing = true;
   lease.token += 1;
-  const { daemon, files, keep, mark, owned, paneId, runtime } = target;
+  const { daemon, files, keep, mark, paneId, runtime } = target;
   try {
     await runCommands(
       runtime,
-      leaseTimer(paneId, owned, keep, files, lease.token, lease.ms / 1000, mark),
+      leaseTimer(paneId, keep, files, lease.token, lease.ms / 1000, mark),
       { daemon },
     );
   } catch (error) {

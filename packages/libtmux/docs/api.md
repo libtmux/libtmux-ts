@@ -1845,11 +1845,12 @@ run(argv: readonly string[], options?: RunOptions): Promise<ProgramResult>
 
 Run a program to completion in a pane of its own and return what it printed.
 
-Returns terminal output (scrollback included) and removes the pane (and
-its session when `from` is omitted, obeying `exit-empty`) unless `keep` is
-set. Lease defaults to 1 minute (`orphanAfterMs`). Startup failures reject
-with `ProgramStartError` (`127`/`126`); `timeoutMs` sets `timedOut`
-after SIGTERM/SIGKILL; `signal` stops and rejects. Requires tmux 3.8+.
+Returns terminal output (scrollback included) and removes the pane, with a
+window or session that leaves empty (obeying `exit-empty`), unless `keep`
+is set. Lease defaults to 1 minute (`orphanAfterMs`). Startup failures
+reject with `ProgramStartError` (`127`/`126`); `timeoutMs` sets
+`timedOut` after SIGTERM/SIGKILL; `signal` stops and rejects. Requires
+tmux 3.8+.
 
 @throws TypeError, before tmux sees anything, for an `argv` that is not a
 non-empty array of strings, a `startDirectory` that is not a string, a NUL
@@ -4603,6 +4604,9 @@ kill(): Promise<void>
 ```
 
 End the program and remove its pane, unless kept.
+
+A window or session left empty closes with it. A pane or window that
+another client added stays.
 
 Every call waits for the same end. A running program gets SIGTERM and,
 two seconds later, SIGKILL, sent to its process group on the tmux

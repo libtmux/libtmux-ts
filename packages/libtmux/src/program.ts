@@ -168,6 +168,9 @@ export class Program implements AsyncDisposable {
   /**
    * End the program and remove its pane, unless kept.
    *
+   * A window or session left empty closes with it. A pane or window that
+   * another client added stays.
+   *
    * Every call waits for the same end. A running program gets SIGTERM and,
    * two seconds later, SIGKILL, sent to its process group on the tmux
    * server's machine, so one that ignores SIGHUP still ends. A

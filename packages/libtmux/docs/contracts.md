@@ -442,12 +442,15 @@ and window.
 
 Both keep the creating daemon's identity for launch, lease renewal and cleanup.
 
-A program owns the session, window or split identified by tmux's creation
-reply. Cleanup uses its ID even if someone renames it. `Program.sessionName`
-records the name at launch.
+A program owns one pane, the one tmux's creation reply identifies, and not the
+session or window made for it. Cleanup removes that pane by its ID, even if
+someone renamed its session or moved it to another window. tmux closes a window
+with its last pane and a session with its last window, so those go too unless
+someone else's pane is in them. `Program.sessionName` records the name at
+launch.
 
 If a later command in the setup list fails, a complete reply still lets libtmux
-remove the resource it created. A missing or partial reply leaves ownership
+remove the pane it created. A missing or partial reply leaves ownership
 unknown. The caller sends no launch or cleanup command for it.
 
 An armed lease can still expire. Check a fresh snapshot for a leftover
@@ -653,6 +656,8 @@ differently.
   `/bin/sh` accepts: dash refuses `kill -NAME -- -PID`.
 - The same `run-shell` checks the run's mark, so a pane that holds another
   program gets no signal, and `kill()` then leaves that pane and its session.
+- `kill-pane` then removes the program's pane, after tmux has checked the mark
+  once more. Nothing else in its window or session is touched.
 - A spawn whose setup fails after the program started ends it the same way.
 
 ### When the caller dies
@@ -662,15 +667,15 @@ differently.
   token, and `run-shell -b -d` queues a timer the tmux server keeps after its
   client is gone.
 - The list that creates a session or window arms the first lease. tmux
-  resolves the pane and its owner's IDs when it schedules the timer. A
-  rename before the reply leaves the timer bound to those IDs. A split
-  gets its first lease in the launch list.
+  resolves the pane's ID when it schedules the timer, so a rename before the
+  reply leaves the timer bound to that pane. A split gets its first lease in
+  the launch list.
 - The caller renews the lease every third of its length: it queues a new timer,
   then moves the token on, so a renewal that stops between the two leaves the
   last token's timer standing. A renewal still in flight is not overtaken, so
   the tokens reach tmux in order. A renewal stops only once the pane is gone.
 - A timer whose token still stands when it fires SIGKILLs the program's process
-  group if the pane is alive and removes its pane unless `keep` is set. A
+  group if the pane is alive and removes that pane unless `keep` is set. A
   renewed timer does nothing, and one that fires on a pane someone respawned
   removes only the run's files.
 - The run's files go a second later, from a background shell: the pane's end

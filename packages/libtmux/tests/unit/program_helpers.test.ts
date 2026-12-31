@@ -7,7 +7,7 @@ import { startRenewal } from "../../src/_internal/operations/program_lease.js";
 import { MarkFilter, markSequences } from "../../src/_internal/operations/program_stream.js";
 import { TmuxConnection } from "../../src/_internal/runtime/connection.js";
 import { createRuntimeContext } from "../../src/_internal/runtime/context.js";
-import type { ConnectionAlias, DaemonEpoch, PaneId } from "../../src/common.js";
+import type { ConnectionAlias, DaemonEpoch } from "../../src/common.js";
 import { TmuxServerRestartedError } from "../../src/errors.js";
 import { builtModuleUrl, runModule } from "../support/runtime_build.js";
 
@@ -145,7 +145,6 @@ describe("program lease renewal", () => {
         files: false,
         keep: false,
         mark: "libtmux-ran-x",
-        owned: { kind: "pane", target: "%1" as PaneId },
         paneId: "%1",
         runtime,
         watcher,

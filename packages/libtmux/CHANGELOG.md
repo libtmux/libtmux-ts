@@ -107,6 +107,15 @@ program's, and ended it. (#646)
 **Before:** `await program.pane.respawn("htop", { kill: true }); await program.kill();` ended `htop` and removed the pane.
 **After:** `kill()` leaves both; call `await program.pane.kill()` to remove the pane.
 
+**Breaking.** Ending a program removes its own pane and nothing else.
+`Program.kill`, `Server.run`, the lease and a failed start removed the session
+or window made for the program, with every pane and window another client had
+opened there or swapped in. tmux still closes that window or session when the
+program's pane was the last in it. (#646)
+
+**Before:** `await program.pane.split(); await program.kill();` also removed the split.
+**After:** the split stays; keep the pane `split()` returned and call `kill()` on it too.
+
 ### Operations and runtime
 
 - `program-argv`: new capability for starting a program from an executable

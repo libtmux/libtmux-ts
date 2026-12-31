@@ -77,6 +77,19 @@ async function panePid(server: Server, paneId: string): Promise<number> {
   return Number((await server.cmd("display-message", ["-p", "-t", paneId, "#{pane_pid}"]))[0]);
 }
 
+/** Every pane with its process, but for one: what others keep when that one goes. */
+async function panesBut(server: Server, paneId: string): Promise<string[]> {
+  const panes = await server.cmd("list-panes", ["-a", "-F", "#{pane_id} #{pane_pid}"]);
+  return panes.filter((line) => !line.startsWith(`${paneId} `)).toSorted();
+}
+
+/** What another client adds around a program: a window to its session and a split to its window. */
+async function addAround(server: Server, paneId: string): Promise<void> {
+  const [session = ""] = await server.cmd("display-message", ["-p", "-t", paneId, "#{session_id}"]);
+  await server.cmd("new-window", ["-d", "-t", `${session}:`, "sleep 60"]);
+  await server.cmd("split-window", ["-d", "-t", paneId, "sleep 60"]);
+}
+
 /** The mark a run's wrapper carries in its arguments. */
 async function runMark(server: Server, paneId: string): Promise<string> {
   const [command = ""] = await server.cmd("display-message", [
@@ -1195,6 +1208,51 @@ console.log(JSON.stringify(outcome));`,
     40_000,
   );
 
+  for (const placement of ["session", "window"] as const) {
+    testProgram(
+      `kill leaves the window and the split another client added around a program in a ${placement}`,
+      async () => {
+        await withServer(async (server) => {
+          const from = (await server.panes()).one();
+          const options: SpawnOptions = placement === "window" ? { from, placement } : {};
+          const program = await server.spawn(["sleep", "30"], options);
+          await addAround(server, program.pane.id);
+          const others = await panesBut(server, program.pane.id);
+          expect(others).toHaveLength(3);
+          await program.kill();
+          expect(await panesBut(server, "")).toEqual(others);
+        });
+      },
+      40_000,
+    );
+
+    testProgram(
+      `kill follows a program in a ${placement} whose pane another client swapped with its own`,
+      async () => {
+        await withServer(async (server) => {
+          const from = (await server.panes()).one();
+          const options: SpawnOptions = placement === "window" ? { from, placement } : {};
+          const program = await server.spawn(["sleep", "30"], options);
+          const pid = await panePid(server, program.pane.id);
+          const [theirs = ""] = await server.cmd("new-session", [
+            "-d",
+            "-P",
+            "-F",
+            "#{pane_id}",
+            "sleep 60",
+          ]);
+          await server.cmd("swap-pane", ["-d", "-s", theirs, "-t", program.pane.id]);
+          const others = await panesBut(server, program.pane.id);
+          expect(others).toHaveLength(2);
+          await program.kill();
+          expect(await panesBut(server, "")).toEqual(others);
+          expect(processExists(pid)).toBe(false);
+        });
+      },
+      40_000,
+    );
+  }
+
   for (const placement of ["session", "split"] as const) {
     testProgram(
       `a respawned ${placement} pane is not the program's: no read reports it, and kill leaves it`,
@@ -2069,11 +2127,9 @@ console.log(JSON.stringify(outcome));`,
       await withServer(async (server) => {
         const program = await server.spawn(["sh", "-c", "trap '' HUP TERM; sleep 30"]);
         const pid = await panePid(server, program.pane.id);
-        const owned = { kind: "session", target: program.pane.session!.id } as const;
         // The token first: a timer queued with no delay fires before a later command.
         for (const [command = "", ...args] of leaseTimer(
           program.pane.id,
-          owned,
           false,
           false,
           7,
@@ -2102,6 +2158,48 @@ console.log(JSON.stringify(outcome));`,
     },
     40_000,
   );
+
+  for (const bound of ["at creation", "at a renewal"] as const) {
+    testProgram(
+      `a lease armed ${bound} removes only the program's pane when it expires`,
+      async () => {
+        await withServer(async (server) => {
+          const program = await server.spawn(["sh", "-c", "trap '' HUP TERM; sleep 30"]);
+          const { id } = program.pane;
+          const pid = await panePid(server, id);
+          await addAround(server, id);
+          const others = await panesBut(server, id);
+          // The creating list has only the session's name; a renewal has the pane's ID.
+          const target = bound === "at creation" ? `=${program.sessionName}:` : id;
+          // The token first: a timer queued with no delay fires before a later command.
+          for (const [command = "", ...args] of leaseTimer(
+            target,
+            false,
+            false,
+            7,
+            0,
+            await runMark(server, id),
+          ).toReversed()) {
+            // eslint-disable-next-line no-await-in-loop -- the timer reads the lease the first sets.
+            await server.cmd(command, args);
+          }
+          expect(
+            await eventually(
+              async () => ({
+                panes: await panesBut(server, ""),
+                running: processExists(pid),
+              }),
+              ({ panes, running }) => !running && panes.length <= others.length,
+              5000,
+            ),
+          ).toEqual({ panes: others, running: false });
+          await program.kill();
+          expect(await panesBut(server, "")).toEqual(others);
+        });
+      },
+      40_000,
+    );
+  }
 
   testProgram(
     "a lease that expires on a respawned pane removes the run's files and leaves the pane",
@@ -2175,12 +2273,10 @@ setInterval(() => undefined, 1000);`,
         const script =
           'trap "" HUP; sleep 30 </dev/null >/dev/null 2>&1 & echo $!; i=0; while [ ! -e "$0" ] && [ $i -lt 200 ]; do sleep 0.05; i=$((i+1)); done';
         await using program = await server.spawn(["sh", "-c", script, gate], { keep: true });
-        const owned = { kind: "session", target: program.pane.session!.id } as const;
         const queued = Date.now();
         // The token first: a timer queued with no delay fires before a later command.
         for (const [command = "", ...args] of leaseTimer(
           program.pane.id,
-          owned,
           true,
           false,
           3,
@@ -2413,15 +2509,17 @@ setInterval(() => undefined, 1000);`,
             await owner.newSession({ name: "home" });
             const raw = new NodeSpawnTransport();
             let launches = 0;
+            let created = "";
+            let others: string[] = [];
             const removals: string[] = [];
             const server = new Server({
               configFile: "/dev/null",
               socketPath: owner.socketPath!,
               engine: {
                 async execute(request) {
-                  for (const [name, , target] of request.commands) {
+                  for (const [name, ...args] of request.commands) {
                     if (name === "respawn-pane") launches += 1;
-                    if (name?.startsWith("kill-") && target !== undefined) removals.push(target);
+                    removals.push(...args.filter((arg) => arg.startsWith("kill-")));
                   }
                   const result = await raw.execute(request);
                   if (
@@ -2432,6 +2530,12 @@ setInterval(() => undefined, 1000);`,
                   )
                     return result;
                   if (reply === "short") return { ...result, stdout: result.stdout.slice(0, -2) };
+                  if (reply === "confirmed") {
+                    created = new TextDecoder().decode(result.stdout).split(" ")[0] ?? "";
+                    // Another client can add to what tmux made before the failed start is undone.
+                    await owner.cmd("split-window", ["-d", "-t", created, "sleep 60"]);
+                    others = await panesBut(owner, created);
+                  }
                   throw new TmuxTransportError("lost connection", {
                     delivery: "indeterminate",
                     kind: "timeout",
@@ -2455,14 +2559,15 @@ setInterval(() => undefined, 1000);`,
             else expect(result).toBeInstanceOf(TmuxTransportError);
             expect(launches).toBe(0);
             if (reply === "confirmed") {
-              expect(removals).toHaveLength(1);
-              expect(removals[0]).toMatch(/^[%@$]\d+$/u);
+              expect(others).toHaveLength(2);
+              expect(await panesBut(owner, "")).toEqual(others);
+              expect(removals).toEqual([`kill-pane -t '${created}'`]);
             } else {
               expect(removals).toEqual([]);
+              const panes = (await owner.panes()).toArray();
+              expect(panes).toHaveLength(2);
+              expect(panes.map((pane) => pane.id)).toContain(from.id);
             }
-            const panes = (await owner.panes()).toArray();
-            expect(panes).toHaveLength(reply === "confirmed" ? 1 : 2);
-            expect(panes.map((pane) => pane.id)).toContain(from.id);
           });
         },
         40_000,
@@ -2475,7 +2580,7 @@ setInterval(() => undefined, 1000);`,
     ["spawn", "wait-for", "indeterminate"],
     ["run", "capture-pane", "replied"],
     ["spawn", "list-sessions", "replied"],
-    ["run", "kill-session", "replied"],
+    ["run", "kill-pane", "replied"],
   ] as const) {
     for (const kind of ["transport", "version"] as const) {
       testProgram(
@@ -2521,9 +2626,11 @@ setInterval(() => undefined, 1000);`,
                     }
                     if (
                       request.commands.some(
-                        ([name, arg]) =>
-                          name === step &&
-                          (step !== "wait-for" || arg?.startsWith("libtmux-program-started-")),
+                        ([name, arg, ...rest]) =>
+                          (name === step &&
+                            (step !== "wait-for" || arg?.startsWith("libtmux-program-started-"))) ||
+                          // The pane is removed inside a check that it is still the run's.
+                          rest.some((command) => command.startsWith(`${step} -t`)),
                       )
                     ) {
                       await finished.promise;

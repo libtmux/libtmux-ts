@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { access, open, rm } from "node:fs/promises";
 import { constants as osConstants } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
-import type { DeliveryStatus, PaneId, SessionId, WindowId } from "../../common.js";
+import type { DeliveryStatus } from "../../common.js";
 import type { DaemonGuard } from "../../engine.js";
 import {
   isServerGone,
@@ -56,19 +56,11 @@ export interface StreamFiles {
   readonly limit: number | undefined;
 }
 
-/** A session of the program's own, or the window or split it added to someone else's. */
-export type Owned =
-  | { readonly kind: "pane"; readonly target: PaneId }
-  | { readonly kind: "session"; readonly target: SessionId }
-  | { readonly kind: "window"; readonly target: WindowId };
-
 export interface ProgramState {
   readonly runtime: RuntimeContext;
   /** The daemon that created this pane. A replacement can reuse the pane id. */
   readonly daemon: DaemonGuard;
   readonly paneId: string;
-  /** What this program created, and removes when it ends. */
-  readonly owned: Owned;
   /** Aborts the `wait-for` client when the program is killed first. */
   readonly watcher: AbortController;
   /** Settles when tmux reports the exit, or the waiter is stopped; never rejects. */
@@ -184,6 +176,18 @@ export type ProgramPane = Pick<ProgramState, "daemon" | "mark" | "paneId" | "run
  */
 function holdsRun(mark: string): string {
   return `#{m:*${mark}*,#{pane_start_command}}`;
+}
+
+/**
+ * A format that is 1 while `paneId` holds the run's program, or still its placeholder, so the
+ * run may remove it. It compares the id because a `-t` naming a pane that is gone reads another.
+ * With `##` for `hash`, tmux reads the pane only when the command it is in runs.
+ */
+export function isRunPane(paneId: string, mark: string, hash: "#" | "##" = "#"): string {
+  return (
+    `${hash}{&&:${hash}{==:${hash}{pane_id},${paneId}},` +
+    `${hash}{m/r:(${PLACEHOLDER[1]}|${mark}),${hash}{pane_start_command}}}`
+  );
 }
 
 /** A pane someone respawned: how its first program ended is not known. */
@@ -528,7 +532,7 @@ async function endProgram(state: ProgramState): Promise<void> {
     if (typeof last === "object") keepExit(state, last);
     // What someone respawned the pane with is theirs, and so is the pane.
     const left = state.keep || last === "replaced";
-    if (!left) await removeOwned(state.runtime, state.owned, state.daemon);
+    if (!left) await removePane(state);
     // A pane left behind outlives its lease: retire the token, so no queued timer acts on it.
     else if (state.lease !== undefined) {
       await runCommand(
@@ -544,24 +548,25 @@ async function endProgram(state: ProgramState): Promise<void> {
   }
 }
 
-/** Remove what a program created; an error stands only while that still exists. */
-export async function removeOwned(
-  runtime: RuntimeContext,
-  owned: Owned,
-  daemon: DaemonGuard,
-): Promise<void> {
+/**
+ * Remove a program's pane wherever it is now. tmux closes the window with its last pane and
+ * the session with its last window, so what anyone else put in them stays. An error stands
+ * only while the pane still exists.
+ */
+export async function removePane(pane: ProgramPane): Promise<void> {
+  const { daemon, mark, paneId, runtime } = pane;
   try {
-    await runCommand(runtime, [`kill-${owned.kind}`, "-t", owned.target], { daemon });
-  } catch (error) {
-    const probe =
-      owned.kind === "session"
-        ? ["has-session", "-t", owned.target]
-        : ["display-message", "-p", "-t", owned.target, `#{${owned.kind}_id}`];
-    const [still = ""] = await runCommand(runtime, probe, { daemon }).then(
-      (lines) => (owned.kind === "session" ? ["yes"] : lines),
-      () => [""],
+    await runCommand(
+      runtime,
+      ["if-shell", "-F", "-t", paneId, isRunPane(paneId, mark), `kill-pane -t '${paneId}'`],
+      { daemon },
     );
-    if (still !== "") throw error;
+  } catch (error) {
+    const exists = await readPane(runtime, paneId, [], { daemon }).then(
+      () => true,
+      () => false,
+    );
+    if (exists) throw error;
   }
 }
 

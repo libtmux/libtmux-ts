@@ -275,7 +275,7 @@ it, and another client can type into it or kill it; a kill fails the call.
 `fromPaneId` puts the program in a new background window of that pane's session
 instead, or with `placement: "split"` in a split of that pane made without
 moving focus. It starts in the pane's current directory with the session's tmux
-environment, and only its own window or split is removed. It types nothing into
+environment, and only its own pane is removed. It types nothing into
 the pane, so the caller and attended-pane protections that guard pane input do
 not apply.
 

@@ -70,6 +70,14 @@ Before: `stop_program` ended what the pane had been respawned with and removed t
 
 After: Call `kill_pane` with the `paneId` to remove it.
 
+**Breaking.** `run_program`, `stop_program` and the lifetime remove the
+program's own pane and nothing else. A pane or window opened beside it stays,
+with the window or session made for the program. (#646)
+
+Before: `split_window` on the program's `paneId`, then `stop_program`, removed both panes.
+
+After: Call `kill_pane` with the split's `paneId` as well.
+
 ## 0.1.9 (2026-12-18)
 
 No entries for `@libtmux/mcp`.
