@@ -64,18 +64,56 @@ manifest's `id` values change. Both features still require tmux 3.8. (#646)
 **Before:** `report.features["program-run"].supported` and `report.features["pane-wait"].supported`
 **After:** `report.features["program-owned"].supported` and `report.features["pane-exit-event"].supported`
 
-**Breaking.** `Pane.waitForCommand` is listed under `native-events`. It waits
-for a shell command's end, which is not a pane's exit. It still requires tmux
-3.8 and still raises `VersionTooLowError` below it. (#646)
+**Breaking.** `Pane.waitForCommand` is listed under `native-events`, because
+it waits for a shell command's end. It still requires tmux 3.8 and still
+raises `VersionTooLowError` below it. (#646)
 
 **Before:** `report.features["pane-wait"].apis` named `pane.Pane.waitForCommand`.
 **After:** `report.features["native-events"].apis` names it.
+
+**Breaking.** `Server.run` with `separateStderr` returns at most the last
+`maxStderrBytes` bytes of stderr, 1 MiB unless set, and sets
+`stderrLostStart` on the result when earlier bytes were cut. It read the
+whole file into one string, whatever its size. (#646)
+
+**Before:** `(await server.run(argv, { separateStderr: true })).stderr` held all of stderr.
+**After:** pass `maxStderrBytes`, up to 268435456, to get more than 1 MiB, and check `result.stderrLostStart`.
+
+**Breaking.** `Server.run` and `Server.spawn` refuse a NUL or a lone surrogate
+in `argv`, in an `environment` name or value, or in `startDirectory`, and an
+`environment` value that is not a string, with a `TypeError` before tmux is
+asked anything. A NUL was refused as `TmuxTransportError` after the program's
+session existed, and a lone surrogate reached the program as U+FFFD. (#646)
+
+**Before:** `await server.run(["printf", "%s", "a\ud800b"])` printed `a` U+FFFD `b`.
+**After:** it rejects with `TypeError`; pass `"a\ud800b".toWellFormed()` to send U+FFFD.
+
+**Breaking.** `Program.wait` after `Program.kill` resolves with the exit tmux
+recorded: the signal that ended a running program, or the exit of one that
+had finished. It rejected with `ObjectNotFoundError`, because `kill()` had
+removed the pane. A program that never ran still rejects with
+`ProgramStartError`. (#646)
+
+**Before:** `await program.kill(); await program.wait();` rejected with `ObjectNotFoundError`.
+**After:** it resolves, with `{ exitCode: null, signalCode: "SIGTERM" }` for a program SIGTERM ended.
 
 ### Operations and runtime
 
 - `program-argv`: new capability for starting a program from an executable
   and literal arguments that no shell reads. Only `Server.spawn` and
   `Server.run` take such an argv, so it requires tmux 3.8 as they do. (#646)
+- `Pane.waitForExit` takes a kept pane's exit from tmux's event. It reads
+  `pane_dead_status` once, when its waiters are registered, and the read each
+  second only checks that the pane exists; that read took the status too. The
+  status read resumes if a waiter's tmux client ends without an event. (#646)
+- `Pane.waitForExit` and `Pane.waitForCommand` pin every read and key send to
+  the pane's own daemon. After a restart during the wait they raise
+  `TmuxServerRestartedError` or `ObjectNotFoundError`; a read could answer
+  from the pane that took the id on the new server. (#646)
+- `Program.wait` and `Program.stream` read the pane once a second when the
+  program's exit watch ended early, as when its tmux client was killed. They
+  read it every 50 ms for as long as the program ran; that rate now applies
+  only during `Program.kill`. (#646)
 
 ## 0.1.9 (2026-12-18)
 
