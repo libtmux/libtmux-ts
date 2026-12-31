@@ -422,10 +422,63 @@ describe("pane waits", () => {
     await withServer(async (server) => {
       if (supported) return;
       const pane = await paneRunning(server, "old", "sleep 30");
-      await rejects(pane.waitForExit(), VersionTooLowError);
-      await rejects(pane.waitForCommand(), VersionTooLowError);
+      const refusal = { criteriaName: "pane wait", delivery: "not_started", since: "3.8" };
+      for (const refused of [() => pane.waitForExit(), () => pane.waitForCommand()]) {
+        // eslint-disable-next-line no-await-in-loop -- one refusal at a time.
+        const failure = await refused().catch((error: unknown) => error);
+        expect(failure).toBeInstanceOf(VersionTooLowError);
+        expect(failure).toMatchObject(refusal);
+      }
     });
   }, 40_000);
+
+  testWait(
+    "an exit wait takes a kept pane's exit from tmux's event, with no read on a timer",
+    async () => {
+      let reads = 0;
+      let watching = false;
+      const read = Promise.withResolvers<void>();
+      await withServer(
+        async (server) => {
+          // A kept pane holds its status, so a read on a timer could answer as well as the event.
+          await server.setGlobalOption("window", "remain-on-exit", "on");
+          const pane = await paneRunning(server, "event", "read -r go; exit 7");
+          watching = true;
+          const waiting = pane.waitForExit({ timeoutMs: deadlineMs(10_000) });
+          // The wait reads the pane once its waiters are armed; only then does the program end.
+          await read.promise;
+          await server.cmd("send-keys", ["-t", pane.id, "Enter"]);
+          expect(await waiting).toEqual({ exitCode: 7, signalCode: null });
+          // That one read found the program running, so its status came with the event.
+          expect(reads).toBe(1);
+        },
+        ({ commands }) => {
+          const status = commands.some((command) =>
+            command.at(-1)?.includes("#{pane_dead_status}"),
+          );
+          if (!watching || !status) return;
+          reads += 1;
+          read.resolve();
+        },
+      );
+    },
+    40_000,
+  );
+
+  testWait(
+    "an exit wait still reports a program that exited at once",
+    async () => {
+      await withServer(async (server) => {
+        await server.setGlobalOption("window", "remain-on-exit", "on");
+        const pane = await paneRunning(server, "instant", "exit 3");
+        expect(await pane.waitForExit({ timeoutMs: deadlineMs(10_000) })).toEqual({
+          exitCode: 3,
+          signalCode: null,
+        });
+      });
+    },
+    40_000,
+  );
 
   testWait(
     "a pane that closes reports the status it took with it",
