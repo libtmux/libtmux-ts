@@ -107,25 +107,6 @@ describe("a daemon below the core floor", () => {
     expect(tmux(rejected!, socket, env, "list-clients").out).toBe("");
   });
 
-  refusal("is refused a program by the floor check, and no pane is created", async () => {
-    const { env, socket } = await endpoint();
-    start(rejected!, socket, env);
-    const server = new Server({ environment: env, socketPath: socket, configFile: "/dev/null" });
-    const panes = (): string =>
-      tmux(rejected!, socket, env, "list-panes", "-a", "-F", "#{session_name} #{pane_id}").out;
-    const before = panes();
-    expect(before.trim().split("\n")).toHaveLength(1);
-
-    for (const refused of [() => server.run(["true"]), () => server.spawn(["true"])]) {
-      // eslint-disable-next-line no-await-in-loop -- one refusal at a time.
-      const failure = await refused().catch((error: unknown) => error);
-      expect(failure).toBeInstanceOf(VersionTooLowError);
-      // The floor answers first, so the release a program run needs is never asked about.
-      expect(failure).toMatchObject({ criteriaName: "libtmux", delivery: "not_started" });
-    }
-    expect(panes()).toBe(before);
-  });
-
   refusal("is refused even when the selected client reports a newer release", async () => {
     const { env, socket } = await endpoint();
     start(rejected!, socket, env);

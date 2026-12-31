@@ -449,7 +449,7 @@ async function createBeside(
 }
 
 /** The wrapper and its arguments: argv stays `$0 "$@"`, after what the steps take. */
-export function wrapped(
+function wrapped(
   argv: readonly string[],
   spawn: SpawnOptions,
   mark: string,

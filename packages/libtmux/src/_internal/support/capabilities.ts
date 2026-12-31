@@ -106,8 +106,8 @@ export const CAPABILITIES: readonly CapabilityRecord[] = [
     id: "program-argv",
     name: "Literal program arguments",
     summary:
-      "Start a program from an executable and literal arguments that no shell reads; spawn and run also need program-owned.",
-    since: MINIMUM_TMUX,
+      "Start a program from an executable and literal arguments that no shell reads; only spawn and run take them, so it needs what program-owned needs.",
+    since: "3.8",
     handling: "refuse",
     error: "errors.VersionTooLowError",
     apis: ["server.Server.spawn", "server.Server.run"],

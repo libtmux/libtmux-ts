@@ -5,7 +5,6 @@ import { access, mkdir, readdir, readFile, realpath, rm, writeFile } from "node:
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { leaseTimer } from "../../src/_internal/operations/program_lease.js";
-import { wrapped } from "../../src/_internal/operations/program_start.js";
 import {
   deadlineMs,
   prepareRunRoot,
@@ -140,17 +139,6 @@ async function programSessions(server: Server): Promise<number> {
     .filter((session) => session.name?.startsWith("libtmux-program-") === true).length;
 }
 
-/** The `program-argv` cases, each with what its program prints. */
-async function literalArgv(directory: string): Promise<(readonly [string[], string])[]> {
-  // A shell would split this path at its space, and tmux would end the command at its `;`.
-  const lone = join(directory, "one word;");
-  await writeFile(lone, '#!/bin/sh\necho "lone $#"\n', { mode: 0o755 });
-  return [
-    [["printf", "[%s]", "a b", "$HOME", "", "x;"], "[a b][$HOME][][x;]"],
-    [[lone], "lone 0"],
-  ];
-}
-
 /** Program runs need tmux 3.8, candidates refused; below it the first test checks the refusal. */
 const supported = tmuxReaches("3.8");
 const testProgram = supported ? test.concurrent : test.skip;
@@ -217,34 +205,10 @@ describe("program runs", () => {
       }
       expect(await panes()).toEqual(before);
       expect(await programSessions(server)).toBe(0);
-    });
-  }, 40_000);
-
-  // `program-argv` is claimed from the oldest tmux, where `spawn` and `run` refuse, so this
-  // starts their wrapper through `cmd` on whatever tmux is on PATH.
-  test.concurrent("the wrapper hands an argv to its program unread on every tmux", async () => {
-    await withServer(async (server, directory) => {
-      const session = await server.newSession({ name: "argv", shellCommand: "sleep 30" });
-      const pane = session.activePane;
-      if (pane === undefined) throw new Error("a new session has a pane");
-      await server.cmd("set-option", ["-w", "-t", pane.id, "remain-on-exit", "on"]);
-      const read = (command: string, ...args: string[]): Promise<readonly string[]> =>
-        server.cmd(command, ["-t", pane.id, ...args]);
-      for (const [argv, printed] of await literalArgv(directory)) {
-        const command = wrapped(argv, {}, "ltx-argv", undefined, undefined);
-        // eslint-disable-next-line no-await-in-loop -- one program in the pane at a time.
-        await server.cmd("respawn-pane", ["-k", "-t", pane.id, "--", ...command]);
-        // eslint-disable-next-line no-await-in-loop -- one program in the pane at a time.
-        const dead = await eventually(
-          async () => (await read("display-message", "-p", "#{pane_dead}"))[0],
-          (flag) => flag === "1",
-          deadlineMs(10_000),
-        );
-        expect(dead).toBe("1");
-        // A pane's death scrolls its screen by a line, so the first one is in the history.
-        // eslint-disable-next-line no-await-in-loop -- one program in the pane at a time.
-        expect(await read("capture-pane", "-p", "-J", "-S", "-")).toContain(printed);
-      }
+      // Only `spawn` and `run` take an argv, so neither claim reads as supported where they refuse.
+      const { features } = await server.capabilities();
+      expect(features["program-argv"]).toMatchObject({ since: "3.8", supported: false });
+      expect(features["program-owned"]).toMatchObject({ since: "3.8", supported: false });
     });
   }, 40_000);
 
@@ -492,7 +456,15 @@ describe("program runs", () => {
     "argv reaches the program unread: a space, a $, an empty word, a final ; and a lone word",
     async () => {
       await withServer(async (server, directory) => {
-        for (const [argv, printed] of await literalArgv(directory)) {
+        expect((await server.capabilities()).features["program-argv"].supported).toBe(true);
+        // A shell would split this path at its space, and tmux would end the command at its `;`.
+        const lone = join(directory, "one word;");
+        await writeFile(lone, '#!/bin/sh\necho "lone $#"\n', { mode: 0o755 });
+        const cases: (readonly [string[], string])[] = [
+          [["printf", "[%s]", "a b", "$HOME", "", "x;"], "[a b][$HOME][][x;]"],
+          [[lone], "lone 0"],
+        ];
+        for (const [argv, printed] of cases) {
           // eslint-disable-next-line no-await-in-loop -- one run at a time.
           expect((await server.run(argv)).output).toBe(printed);
           // eslint-disable-next-line no-await-in-loop -- one run at a time.

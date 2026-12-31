@@ -83,7 +83,6 @@ export interface CapabilityRecord {
   readonly handling: CapabilityHandling;
   /** The error a refusal raises. Required when `handling` is `refuse`. */
   readonly error?: string;
-  /** The public APIs that need it. One named by several records needs each of them. */
   readonly apis: readonly string[];
   readonly commands: readonly CapabilityCommand[];
 }
