@@ -120,6 +120,28 @@ testProgram(
   40_000,
 );
 
+testProgram(
+  "stop_program removes the program's pane and leaves a split of it",
+  async () => {
+    await withServer(async (fixture) => {
+      await withClient(fixture, async (client) => {
+        const call: Call = (request) => client.callTool(request);
+        const { paneId, programId } = structured<Started>(
+          await call({ arguments: { argv: ["sleep", "30"] }, name: "start_program" }),
+        );
+        const { pane } = structured<{ pane: { id: string } }>(
+          await call({ arguments: { paneId }, name: "split_window" }),
+        );
+        await call({ arguments: { programId }, name: "stop_program" });
+        const left = await serverFor(fixture).cmd("list-panes", ["-a", "-F", "#{pane_id}"]);
+        expect(left).toContain(pane.id);
+        expect(left).not.toContain(paneId);
+      });
+    });
+  },
+  40_000,
+);
+
 const FIVE_LINES = ["sh", "-c", "for i in 1 2 3 4 5; do echo line$i; sleep 1; done; exit 0"];
 
 testProgram(
