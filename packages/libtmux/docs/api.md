@@ -4504,7 +4504,8 @@ Giving up leaves the program running: a timeout throws
 `WaitTimeoutError` and an abort throws `TmuxTransportError`
 of kind `cancelled`; with neither it waits as long as the program runs. A
 pane killed from outside fires no event, so the wait reads its pane every
-second and raises `ObjectNotFoundError` within about a second of the kill.
+second and raises `ObjectNotFoundError` within about a second of the kill,
+or of a respawn that gave the pane another command.
 
 ```ts
 await using program = await server.spawn(["sh", "-c", "exit 3"]);
@@ -4527,7 +4528,8 @@ the end mark is missing, so the last write is unverified.
 The text joins wrapped lines and keeps tabs and trailing spaces.
 Use [`Program.streamBytes`](#programstreambytes) for the copied terminal bytes.
 
-@throws ObjectNotFoundError if the pane has been removed.
+@throws ObjectNotFoundError if the pane has been removed or respawned
+with another command.
 @throws `TmuxTransportError` if two captures in a row lack a
 valid status or a reply marker. Only the read is repeated.
 @throws TmuxServerRestartedError if a different daemon owns the socket.
@@ -4583,7 +4585,7 @@ that reader and leaves the program running.
 @throws `StreamLimitError` after yielding the prefix if output exceeds `maxStreamBytes`.
 @throws `OutputLostError` if the end of the output cannot be verified.
 @throws `ProgramStartError` if the program never started.
-@throws `ObjectNotFoundError` if the pane is removed.
+@throws `ObjectNotFoundError` if the pane is removed or respawned with another command.
 @throws `LibTmuxError` if the program is killed through its handle.
 @throws `TmuxTransportError` of kind `cancelled` if aborted.
 
@@ -4608,7 +4610,8 @@ two seconds later, SIGKILL, sent to its process group on the tmux
 server's machine, so one that ignores SIGHUP still ends. A
 [`Program.wait`](#programwait) during or after it resolves with the exit tmux
 recorded: the signal that ended a program still running, or the exit of
-one that had finished.
+one that had finished. A pane respawned with another command is left as
+it is, with what runs there.
 
 ```ts
 const program = await server.spawn(["sleep", "30"]);

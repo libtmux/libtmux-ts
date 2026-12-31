@@ -144,6 +144,7 @@ describe("program lease renewal", () => {
         daemon: { pid: "42", startTime: "1700000000" },
         files: false,
         keep: false,
+      mark: "libtmux-ran-x",
         owned: { kind: "pane", target: "%1" as PaneId },
         paneId: "%1",
         runtime,

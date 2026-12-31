@@ -77,6 +77,19 @@ async function panePid(server: Server, paneId: string): Promise<number> {
   return Number((await server.cmd("display-message", ["-p", "-t", paneId, "#{pane_pid}"]))[0]);
 }
 
+/** The mark a run's wrapper carries in its arguments. */
+async function runMark(server: Server, paneId: string): Promise<string> {
+  const [command = ""] = await server.cmd("display-message", [
+    "-p",
+    "-t",
+    paneId,
+    "#{pane_start_command}",
+  ]);
+  const mark = /libtmux-ran-[0-9a-f-]+/u.exec(command)?.[0];
+  if (mark === undefined) throw new Error(`no run's mark in ${command}`);
+  return mark;
+}
+
 const SERVER_MODULE = builtModuleUrl("server");
 const CAPABILITIES_MODULE = builtModuleUrl("_internal/support/capabilities");
 
@@ -1143,6 +1156,110 @@ console.log(JSON.stringify(outcome));`,
   );
 
   testProgram(
+    "a kill that finds the pane dead before its status waits for the status",
+    async () => {
+      await withServer(async (_owner, _directory, fixture) => {
+        const native = new NodeSpawnTransport();
+        let early = false;
+        const server = new Server({
+          engine: {
+            async execute(request) {
+              const result = await native.execute(request);
+              const status = request.commands.some((command) =>
+                command.at(-1)?.includes("#{pane_dead_status}"),
+              );
+              if (!early || !status) return result;
+              // tmux closes the pane's pty a moment before it has the status; answer as it does then.
+              early = false;
+              const line = Buffer.from(result.stdout).toString("utf8");
+              expect(line).toContain("\t1\t3\t");
+              return { ...result, stdout: Buffer.from(line.replace("\t1\t3\t", "\t1\t\t")) };
+            },
+          },
+          environment: fixture.controllerEnvironment,
+          socketPath: fixture.socketPath,
+          tmuxBin: fixture.tmuxExecutable,
+        });
+        const program = await server.spawn(["sh", "-c", "exit 3"]);
+        const status = (): Promise<string | undefined> =>
+          server
+            .cmd("display-message", ["-p", "-t", program.pane.id, "#{pane_dead_status}"])
+            .then(([line]) => line);
+        expect(await eventually(status, (seen) => seen === "3", 5_000)).toBe("3");
+        early = true;
+        await program.kill();
+        expect(early).toBe(false);
+        expect(await program.wait()).toEqual({ exitCode: 3, signalCode: null });
+      });
+    },
+    40_000,
+  );
+
+  for (const placement of ["session", "split"] as const) {
+    testProgram(
+      `a respawned ${placement} pane is not the program's: no read reports it, and kill leaves it`,
+      async () => {
+        await withServer(async (server) => {
+          const from = (await server.panes()).one();
+          const options: SpawnOptions = placement === "split" ? { from, placement } : {};
+          const respawn = (pane: Pane, command: string): Promise<readonly string[]> =>
+            server.cmd("respawn-pane", ["-k", "-t", pane.id, command]);
+          const status = (pane: Pane): Promise<string | undefined> =>
+            server
+              .cmd("display-message", ["-p", "-t", pane.id, "#{pane_dead_status}"])
+              .then(([line]) => line);
+          const lost = (pane: Pane): { message: string; name: string } => ({
+            message: `${pane.id}: the pane was respawned and holds another program`,
+            name: "TmuxObjectNotFoundError",
+          });
+          // tmux names no process for a pane whose program has ended, so a pid could not tell.
+          const ended = await server.spawn(["sleep", "30"], options);
+          await respawn(ended.pane, "exit 9");
+          expect(
+            await eventually(
+              () => status(ended.pane),
+              (seen) => seen === "9",
+              5_000,
+            ),
+          ).toBe("9");
+          await rejects(ended.wait(), lost(ended.pane));
+          await ended.kill();
+          expect(await status(ended.pane)).toBe("9");
+
+          const live = await server.spawn(["sleep", "30"], { ...options, stream: true });
+          const refusedAt = async (read: Promise<unknown>): Promise<number> => {
+            await rejects(read, lost(live.pane));
+            return performance.now();
+          };
+          const waiting = refusedAt(live.wait({ timeoutMs: deadlineMs(20_000) }));
+          const streaming = refusedAt(
+            (async (): Promise<void> => {
+              for await (const chunk of live.stream()) expect(chunk).toBeString();
+            })(),
+          );
+          await respawn(live.pane, "while :; do echo other; sleep 0.1; done");
+          const pid = await panePid(server, live.pane.id);
+          const [waited, streamed] = await Promise.all([waiting, streaming]);
+          // The pipe outlives a respawn: a stream that waited for its end would run five seconds on.
+          expect(streamed - waited).toBeLessThan(4_000);
+          await rejects(live.output(), lost(live.pane));
+          await live.kill();
+          expect(processExists(pid)).toBe(true);
+          expect(await panePid(server, live.pane.id)).toBe(pid);
+
+          // An exit read before the respawn stays the program's.
+          const done = await server.spawn(["sh", "-c", "exit 3"], options);
+          const exit = { exitCode: 3, signalCode: null };
+          expect(await done.wait({ timeoutMs: deadlineMs(10_000) })).toEqual(exit);
+          await respawn(done.pane, "exit 9");
+          expect(await done.wait()).toEqual(exit);
+        });
+      },
+      60_000,
+    );
+  }
+
+  testProgram(
     "leaving a stream early stops it, and a killed program streams nothing",
     async () => {
       await withServer(async (server) => {
@@ -1961,6 +2078,7 @@ console.log(JSON.stringify(outcome));`,
           false,
           7,
           0,
+          await runMark(server, program.pane.id),
         ).toReversed()) {
           // eslint-disable-next-line no-await-in-loop -- the timer reads the lease the first sets.
           await server.cmd(command, args);
@@ -1980,6 +2098,52 @@ console.log(JSON.stringify(outcome));`,
           ),
         ).toBe(false);
         await program.kill();
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "a lease that expires on a respawned pane removes the run's files and leaves the pane",
+    async () => {
+      await withServer(async (server, _directory, fixture) => {
+        const { files, pane, pid } = await withCaller(
+          `import { Server } from ${JSON.stringify(SERVER_MODULE)};
+const server = new Server(JSON.parse(process.env.LTX_PROGRAM_SERVER));
+const program = await server.spawn(["sleep", "300"], { orphanAfterMs: 1000, stream: true });
+console.log(JSON.stringify(program.pane.id));
+setInterval(() => undefined, 1000);`,
+          {
+            LTX_PROGRAM_SERVER: JSON.stringify({
+              environment: fixture.controllerEnvironment,
+              socketPath: fixture.socketPath,
+              tmuxBin: fixture.tmuxExecutable,
+            }),
+          },
+          async (first) => {
+            const pane = String(first);
+            const [files = ""] = await server.cmd("show-options", [
+              "-p",
+              "-v",
+              "-t",
+              pane,
+              "@libtmux-files",
+            ]);
+            expect(await gone(files)).toBe(false);
+            await server.cmd("respawn-pane", ["-k", "-t", pane, "exec sleep 60"]);
+            return { files, pane, pid: await panePid(server, pane) };
+          },
+        );
+        // The files go once the lease has expired, so by then the pane was left on purpose.
+        expect(
+          await eventually(
+            () => gone(files),
+            (removed) => removed,
+            10_000,
+          ),
+        ).toBe(true);
+        expect(processExists(pid)).toBe(true);
+        expect(await panePid(server, pane)).toBe(pid);
       });
     },
     40_000,
@@ -2021,6 +2185,7 @@ console.log(JSON.stringify(outcome));`,
           false,
           3,
           4,
+          await runMark(server, program.pane.id),
         ).toReversed()) {
           // eslint-disable-next-line no-await-in-loop -- in order.
           await server.cmd(command, args);

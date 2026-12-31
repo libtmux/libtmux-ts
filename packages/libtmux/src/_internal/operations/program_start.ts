@@ -221,6 +221,7 @@ function arming(
   keep: boolean,
   files: RunFiles | undefined,
   lease: Lease | undefined,
+  mark: string,
 ): string[][] {
   return [
     ...(files === undefined
@@ -228,7 +229,7 @@ function arming(
       : [["set-option", "-p", "-t", target, "@libtmux-files", files.directory]]),
     ...(lease === undefined
       ? []
-      : leaseTimer(target, kind, keep, files !== undefined, 0, lease.ms / 1000)),
+      : leaseTimer(target, kind, keep, files !== undefined, 0, lease.ms / 1000, mark)),
   ];
 }
 
@@ -711,6 +712,7 @@ async function startProgram(
   let owned: Owned | undefined;
   let paneId: string | undefined;
   let exitUnattached = "";
+  const mark = `libtmux-ran-${randomUUID()}`;
   try {
     files = await runFiles(spawn);
     const orphanAfterMs =
@@ -723,7 +725,7 @@ async function startProgram(
     const probe = files === undefined ? undefined : join(files.directory, "shared");
     const setup: ProgramSetup = {
       probe: probe === undefined ? [] : [sharedProbe(probe)],
-      arm: (target, kind) => arming(target, kind, keep, files, lease),
+      arm: (target, kind) => arming(target, kind, keep, files, lease, mark),
     };
     let sessionName: string;
     // A split is made by one command, so its files and lease wait for the start list.
@@ -757,12 +759,11 @@ async function startProgram(
     if (probe !== undefined) await requireShared(probe);
     if (lease !== undefined) {
       startRenewal(
-        { daemon, files: files !== undefined, keep, owned, paneId, runtime, watcher },
+        { daemon, files: files !== undefined, keep, mark, owned, paneId, runtime, watcher },
         lease,
       );
     }
     let failure: unknown;
-    const mark = `libtmux-ran-${randomUUID()}`;
     const started = `libtmux-program-started-${randomUUID()}`;
     const exited = runCommands(
       runtime,
@@ -791,6 +792,7 @@ async function startProgram(
       owned,
       paneId,
       program: argv[0] ?? "",
+      replaced: false,
       runtime,
       settled: false,
       startError: undefined,
@@ -804,7 +806,7 @@ async function startProgram(
     watcher.abort();
     clearInterval(lease?.timer);
     if (daemon !== undefined) {
-      if (paneId !== undefined) await stopPane(runtime, paneId, daemon).catch(() => undefined);
+      if (paneId !== undefined) await stopPane({ daemon, mark, paneId, runtime });
       if (owned !== undefined && spawn.keep !== true) {
         await removeOwned(runtime, owned, daemon).catch(() => undefined);
       }

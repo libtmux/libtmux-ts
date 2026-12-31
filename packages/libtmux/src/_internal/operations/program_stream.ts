@@ -201,9 +201,12 @@ async function* readStream<Chunk>(
     let offset = 0;
     let drainUntil = Infinity;
     while (!stop.signal.aborted) {
-      // Wait until the pane dies and `cat` exits, bounded by COPY_DRAIN_MS.
-      // eslint-disable-next-line no-await-in-loop -- decided before the read that may be the last.
-      const complete = ended && ((await exists(files.done)) || performance.now() >= drainUntil);
+      // Wait until the pane dies and `cat` exits, bounded by COPY_DRAIN_MS. A respawned pane
+      // keeps its pipe, which then copies the other program, so nothing more is waited for.
+      const complete =
+        ended &&
+        // eslint-disable-next-line no-await-in-loop -- decided before the read that may be the last.
+        (program.replaced || (await exists(files.done)) || performance.now() >= drainUntil);
       let read: number;
       do {
         // eslint-disable-next-line no-await-in-loop -- read what has arrived, in order.

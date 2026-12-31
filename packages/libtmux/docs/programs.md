@@ -146,6 +146,9 @@ await service.kill();
 - `wait()` during or after `kill()` resolves with the exit tmux recorded: the
   signal that ended a program still running, or the exit of one that had
   finished.
+- A pane respawned with another command is no longer the program's: `wait()`
+  and `output()` raise `ObjectNotFoundError`, and `kill()` leaves the pane and
+  what runs in it.
 
 ### [`Pane.runCommand`](api.md#paneruncommand): use the pane's shell
 

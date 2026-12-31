@@ -70,7 +70,8 @@ export class Program implements AsyncDisposable {
    * {@link WaitTimeoutError} and an abort throws {@link TmuxTransportError}
    * of kind `cancelled`; with neither it waits as long as the program runs. A
    * pane killed from outside fires no event, so the wait reads its pane every
-   * second and raises {@link ObjectNotFoundError} within about a second of the kill.
+   * second and raises {@link ObjectNotFoundError} within about a second of the kill,
+   * or of a respawn that gave the pane another command.
    *
    * ```ts
    * await using program = await server.spawn(["sh", "-c", "exit 3"]);
@@ -94,7 +95,8 @@ export class Program implements AsyncDisposable {
    * The text joins wrapped lines and keeps tabs and trailing spaces.
    * Use {@link Program.streamBytes} for the copied terminal bytes.
    *
-   * @throws ObjectNotFoundError if the pane has been removed.
+   * @throws ObjectNotFoundError if the pane has been removed or respawned
+   * with another command.
    * @throws {@link TmuxTransportError} if two captures in a row lack a
    * valid status or a reply marker. Only the read is repeated.
    * @throws TmuxServerRestartedError if a different daemon owns the socket.
@@ -147,7 +149,7 @@ export class Program implements AsyncDisposable {
    * @throws {@link StreamLimitError} after yielding the prefix if output exceeds `maxStreamBytes`.
    * @throws {@link OutputLostError} if the end of the output cannot be verified.
    * @throws {@link ProgramStartError} if the program never started.
-   * @throws {@link ObjectNotFoundError} if the pane is removed.
+   * @throws {@link ObjectNotFoundError} if the pane is removed or respawned with another command.
    * @throws {@link LibTmuxError} if the program is killed through its handle.
    * @throws {@link TmuxTransportError} of kind `cancelled` if aborted.
    *
@@ -172,7 +174,8 @@ export class Program implements AsyncDisposable {
    * server's machine, so one that ignores SIGHUP still ends. A
    * {@link Program.wait} during or after it resolves with the exit tmux
    * recorded: the signal that ended a program still running, or the exit of
-   * one that had finished.
+   * one that had finished. A pane respawned with another command is left as
+   * it is, with what runs there.
    *
    * ```ts
    * const program = await server.spawn(["sleep", "30"]);

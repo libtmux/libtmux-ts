@@ -98,6 +98,15 @@ kill read the exit first. A program that never ran still rejects with
 **Before:** `await program.kill(); await program.wait();` rejected with `ObjectNotFoundError`.
 **After:** it resolves, with `{ exitCode: null, signalCode: "SIGTERM" }` for a program SIGTERM ended.
 
+**Breaking.** A program's pane that someone respawned with another command is
+no longer the program's. `Program.wait`, `Program.output` and `Program.stream`
+raise `ObjectNotFoundError`, and `Program.kill` and the lease leave the pane
+and what runs in it. They reported the other program's exit and output as the
+program's, and ended it. (#646)
+
+**Before:** `await program.pane.respawn("htop", { kill: true }); await program.kill();` ended `htop` and removed the pane.
+**After:** `kill()` leaves both; call `await program.pane.kill()` to remove the pane.
+
 ### Operations and runtime
 
 - `program-argv`: new capability for starting a program from an executable

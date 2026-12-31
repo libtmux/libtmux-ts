@@ -27,7 +27,6 @@ export const PLACEHOLDER: readonly ["true", "libtmux-program-placeholder"] = [
   "true",
   "libtmux-program-placeholder",
 ];
-const PLACEHOLDER_COMMAND = PLACEHOLDER.join(" ");
 /** A killed pane fires no event, so a wait also reads the pane this often. */
 export const BACKSTOP_MS = 1000;
 /** How often a wait reads the pane during a kill, whose watcher is stopped first. */
@@ -86,6 +85,8 @@ export interface ProgramState {
   /** Set with `exit` when the wrapper's mark said the program never ran. */
   startError: ProgramStartError | undefined;
   killing: Promise<void> | undefined;
+  /** Whether a wait found the pane respawned, so its copy no longer ends with the program. */
+  replaced: boolean;
   /** Whether `exited` has settled; then each wait in `wakes` was woken once. */
   settled: boolean;
   readonly wakes: Set<AbortController>;
@@ -172,6 +173,28 @@ export async function sleep(ms: number, wake?: AbortSignal): Promise<void> {
   );
 }
 
+/** What finds a program's pane and tells it from one a respawn gave to something else. */
+export type ProgramPane = Pick<ProgramState, "daemon" | "mark" | "paneId" | "runtime">;
+
+/**
+ * A format that is 1 while a pane holds the program of the run `mark` names. A respawn keeps
+ * the pane's id, but only the run's own start command carries its mark; tmux still has that
+ * command once the program has ended, when it names no process. A respawn with no command
+ * runs the program's again, which reads as the same run.
+ */
+function holdsRun(mark: string): string {
+  return `#{m:*${mark}*,#{pane_start_command}}`;
+}
+
+/** A pane someone respawned: how its first program ended is not known. */
+function paneReplaced(paneId: string): TmuxObjectNotFoundError {
+  return new TmuxObjectNotFoundError({
+    message: `${paneId}: the pane was respawned and holds another program`,
+    obj_id: paneId,
+    obj_key: "pane_id",
+  });
+}
+
 /** A pane that is gone, named as the caller knows it. */
 export function paneGone(paneId: string): TmuxObjectNotFoundError {
   return new TmuxObjectNotFoundError({
@@ -209,46 +232,29 @@ export async function readPane(
 type PaneExit = ProgramExit & { readonly path: string };
 
 /**
- * How the program in a pane ended, once tmux has its status or signal: `pane_dead`
- * can turn 1 first, when the pty closes. The placeholder's death never counts.
+ * How a program's pane stands: running, ended, or holding what someone respawned it with.
+ * `"ending"` is a pty that closed before tmux had the status.
  */
-async function readExit(
-  runtime: RuntimeContext,
-  paneId: string,
-  options: PinnedCommandOptions = {},
-): Promise<PaneExit | undefined> {
-  return (await readEnd(runtime, paneId, options)).exit;
-}
+type PaneState = PaneExit | "ending" | "replaced" | "running";
 
-/** Whether a pane is dead, and its program's exit once tmux has that too. */
-async function readEnd(
-  runtime: RuntimeContext,
-  paneId: string,
-  options: PinnedCommandOptions,
-): Promise<{ readonly dead: boolean; readonly exit: PaneExit | undefined }> {
-  const [dead, status = "", signal = "", path = "", command] = await readPane(
+async function readState(
+  { daemon, mark, paneId, runtime }: ProgramPane,
+  options: Pick<PinnedCommandOptions, "signal"> = {},
+): Promise<PaneState> {
+  const [held, dead, status = "", signal = "", path = ""] = await readPane(
     runtime,
     paneId,
-    [
-      "#{pane_dead}",
-      "#{pane_dead_status}",
-      "#{pane_dead_signal}",
-      "#{pane_path}",
-      "#{pane_start_command}",
-    ],
-    options,
+    [holdsRun(mark), "#{pane_dead}", "#{pane_dead_status}", "#{pane_dead_signal}", "#{pane_path}"],
+    { ...options, daemon },
   );
-  if (dead !== "1" || command === PLACEHOLDER_COMMAND || (status === "" && signal === "")) {
-    return { dead: dead === "1", exit: undefined };
-  }
+  if (held !== "1") return "replaced";
+  if (dead !== "1") return "running";
+  if (status === "" && signal === "") return "ending";
   // The wrapper exits with `$?`, which is 128 plus the number of a signal that ended the
   // program; reported as that signal, as a child process's would be.
   const killedBy = status === "" ? undefined : signalOf(Number(status) - 128);
-  const exit =
-    killedBy === undefined
-      ? { exitCode: status === "" ? null : Number(status), path, signalCode: signalName(signal) }
-      : { exitCode: null, path, signalCode: killedBy };
-  return { dead: true, exit };
+  if (killedBy !== undefined) return { exitCode: null, path, signalCode: killedBy };
+  return { exitCode: status === "" ? null : Number(status), path, signalCode: signalName(signal) };
 }
 
 /** Keep the first exit read of a program, and the start failure its pane path names. */
@@ -296,10 +302,7 @@ export async function waitProgram(
   const deadline = timeoutMs === undefined ? Infinity : performance.now() + timeoutMs;
   const [aborted, stopListening] = onAbort(signal);
   // An abort also stops a read already in flight.
-  const read = {
-    daemon: state.daemon,
-    ...(options.signal === undefined ? {} : { signal: options.signal }),
-  };
+  const read = options.signal === undefined ? {} : { signal: options.signal };
   // Once the watcher has settled, waking on it again would spin, so only an abort wakes the wait.
   const wake = new AbortController();
   const gaveUp = new AbortController();
@@ -313,7 +316,7 @@ export async function waitProgram(
       // An abort wakes the loop; a read sent after it would be refused as unsent.
       if (isAborted(signal)) throw cancelled(signal);
       // eslint-disable-next-line no-await-in-loop -- each read follows the last wake.
-      const exit = await readExit(state.runtime, state.paneId, read).catch((error: unknown) => {
+      const seen = await readState(state, read).catch((error: unknown) => {
         // A read the abort cut short leaves the program running, as any cancelled wait does.
         if (isAborted(signal)) throw cancelled(signal);
         // A kill keeps the exit it read before it removes the pane.
@@ -322,9 +325,14 @@ export async function waitProgram(
         if (error instanceof TmuxObjectNotFoundError) state.watcher.abort();
         throw error;
       });
-      if (exit !== undefined) keepExit(state, exit);
+      if (typeof seen === "object") keepExit(state, seen);
       const kept = keptExit(state);
       if (kept !== undefined) return kept;
+      if (seen === "replaced") {
+        state.replaced = true;
+        state.watcher.abort();
+        throw paneReplaced(state.paneId);
+      }
       if (performance.now() >= deadline) {
         throw new WaitTimeoutError(
           `the program in ${state.paneId} was still running after ${String(timeoutMs)}ms`,
@@ -416,7 +424,7 @@ async function readScreen(
         "-p",
         "-t",
         paneId,
-        `#{${historyCollectedField}}\t#{pane_dead}\t#{pane_path}\t#{pane_id}\t${boundary}`,
+        `#{${historyCollectedField}}\t#{pane_dead}\t${holdsRun(mark)}\t#{pane_path}\t#{pane_id}\t${boundary}`,
       ],
       ["capture-pane", "-p", "-J", "-S", "-", "-E", "-", "-t", paneId],
       ["display-message", "-p", "-t", paneId, boundary],
@@ -429,7 +437,7 @@ async function readScreen(
     throw error;
   });
   const footer = lines.pop();
-  const [rawCollected = "", dead = "", path, id, header] = read.split("\t");
+  const [rawCollected = "", dead = "", held, path, id, header] = read.split("\t");
   const collected = decodeFormatValue(historyCollectedField, rawCollected);
   const ended = decodeFormatValue("pane_dead", dead);
   if (
@@ -443,6 +451,7 @@ async function readScreen(
     lines.length === 0
   )
     return undefined;
+  if (held !== "1") throw paneReplaced(paneId);
 
   let end = lines.length;
   while (end > 0 && lines[end - 1] === "") end -= 1;
@@ -455,15 +464,13 @@ async function readScreen(
 }
 
 /**
- * Signal a live pane's process group on the tmux server's machine. tmux reads
- * `pane_dead` and `pane_pid` as it runs this, so a dead pane's reused pid is spared,
- * and the pane id must match, since a `-t` naming a pane that is gone reads another.
+ * Signal a live program's process group on the tmux server's machine. tmux reads the
+ * pane as it runs this, so a dead pane's reused pid is spared, and so is another pane's
+ * program: a `-t` naming a pane that is gone reads another, which lacks the run's mark.
  */
 async function signalPane(
-  runtime: RuntimeContext,
-  paneId: string,
+  { daemon, mark, paneId, runtime }: ProgramPane,
   signal: "KILL" | "TERM",
-  daemon: DaemonGuard | undefined,
 ): Promise<void> {
   // `-s NAME` is POSIX's form, and dash takes no other: it refuses `-NAME -- -PID`.
   await runCommand(
@@ -472,27 +479,22 @@ async function signalPane(
       "run-shell",
       "-t",
       paneId,
-      `#{?#{==:#{pane_id},${paneId}},#{?pane_dead,:,kill -s ${signal} -- -#{pane_pid} 2>/dev/null},:}; :`,
+      `#{?${holdsRun(mark)},#{?pane_dead,:,kill -s ${signal} -- -#{pane_pid} 2>/dev/null},:}; :`,
     ],
     { daemon },
   ).catch(() => undefined);
 }
 
 /**
- * The exit tmux records for the pane within `ms`, which it does once it has reaped
- * the program; `"gone"` for a pane that vanished, which counts as ended.
+ * How the pane stands once tmux has reaped its program, which it is given `ms` to do;
+ * `"gone"` for a pane that vanished, which counts as ended.
  */
-async function reaped(
-  runtime: RuntimeContext,
-  paneId: string,
-  ms: number,
-  daemon: DaemonGuard | undefined,
-): Promise<PaneExit | "gone" | undefined> {
+async function reaped(pane: ProgramPane, ms: number): Promise<PaneState | "gone"> {
   const deadline = performance.now() + ms;
   for (;;) {
     // eslint-disable-next-line no-await-in-loop -- read until it is gone.
-    const ended = await readExit(runtime, paneId, { daemon }).catch(() => "gone" as const);
-    if (ended !== undefined || performance.now() >= deadline) return ended;
+    const seen = await readState(pane).catch(() => "gone" as const);
+    if ((seen !== "running" && seen !== "ending") || performance.now() >= deadline) return seen;
     // eslint-disable-next-line no-await-in-loop -- not yet.
     await delay(50);
   }
@@ -501,23 +503,18 @@ async function reaped(
 /**
  * End the program in a pane: SIGTERM, then SIGKILL after the grace, back once
  * tmux has reaped it, with the exit it then records. A program ignoring SIGHUP
- * outlives its pane's removal.
+ * outlives its pane's removal. A pane that holds another program is left alone.
  */
-export async function stopPane(
-  runtime: RuntimeContext,
-  paneId: string,
-  daemon: DaemonGuard,
-): Promise<PaneExit | undefined> {
-  const first = await readEnd(runtime, paneId, { daemon }).catch(() => undefined);
-  // A program that ended before the kill needs no signal, and its exit is already there.
-  if (first === undefined || first.dead) return first?.exit;
-  await signalPane(runtime, paneId, "TERM", daemon);
-  let ended = await reaped(runtime, paneId, KILL_GRACE_MS, daemon);
-  if (ended === undefined) {
-    await signalPane(runtime, paneId, "KILL", daemon);
-    ended = await reaped(runtime, paneId, KILL_GRACE_MS, daemon);
-  }
-  return ended === "gone" ? undefined : ended;
+export async function stopPane(pane: ProgramPane): Promise<PaneState | "gone"> {
+  let seen = await readState(pane).catch(() => "gone" as const);
+  // A program that ended before the kill needs no signal; its status can be a moment behind.
+  if (seen === "ending") seen = await reaped(pane, KILL_GRACE_MS);
+  if (seen !== "running") return seen;
+  await signalPane(pane, "TERM");
+  seen = await reaped(pane, KILL_GRACE_MS);
+  if (seen !== "running") return seen;
+  await signalPane(pane, "KILL");
+  return reaped(pane, KILL_GRACE_MS);
 }
 
 async function endProgram(state: ProgramState): Promise<void> {
@@ -526,11 +523,13 @@ async function endProgram(state: ProgramState): Promise<void> {
     state.watcher.abort();
     await state.exited;
     // A server that has restarted took the pane with it: each of these is refused there.
-    const exit = await stopPane(state.runtime, state.paneId, state.daemon);
+    const last = await stopPane(state);
     // The pane is removed next, so a wait after the kill finds the exit here.
-    if (exit !== undefined) keepExit(state, exit);
-    if (!state.keep) await removeOwned(state.runtime, state.owned, state.daemon);
-    // A kept pane outlives its lease: retire the token, so no queued timer acts on it.
+    if (typeof last === "object") keepExit(state, last);
+    // What someone respawned the pane with is theirs, and so is the pane.
+    const left = state.keep || last === "replaced";
+    if (!left) await removeOwned(state.runtime, state.owned, state.daemon);
+    // A pane left behind outlives its lease: retire the token, so no queued timer acts on it.
     else if (state.lease !== undefined) {
       await runCommand(
         state.runtime,

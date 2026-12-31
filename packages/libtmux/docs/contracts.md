@@ -403,6 +403,7 @@ What each outcome looks like to a caller:
 | `signal` fired                                                     | `TmuxTransportError` of kind `cancelled`, whose `delivery` says whether it had started                                 |
 | tmux did not confirm the launch within ten seconds                 | `LibTmuxError`. The program may have run. The pane is removed unless `keep` is set.                                    |
 | The pane was killed from outside, its server with it or not        | `ObjectNotFoundError` from `wait()`, `output()` and `run`; the program is hung up, and one that ignores SIGHUP runs on |
+| Someone respawned the program's pane with another command          | `ObjectNotFoundError` from `wait()`, `output()`, `stream()` and `run`; `kill()` and the lease leave the pane alone     |
 | The caller died                                                    | tmux ends the program within `orphanAfterMs`                                                                           |
 | `input`, `stream` or `separateStderr` with a tmux server elsewhere | `ServerNotLocalError`, before the program starts                                                                       |
 
@@ -625,6 +626,13 @@ differently.
   pane killed from outside, so it raises `ObjectNotFoundError` within about a
   second
   of such a kill.
+- A pane someone respawned keeps its id, so each read of the status or the
+  screen also checks that `#{pane_start_command}` holds the run's mark, which
+  `sh` gets as an argument. Without it `output()` raises `ObjectNotFoundError`,
+  as `wait()` and `stream()` do within about a second of the respawn, which
+  killed the program and left tmux no status of it. The stream's pipe outlives
+  a respawn, so its last chunks can be the other program's. A respawn with no
+  command starts the same `sh` and program again, which reads as the same run.
 - If the exit watch's tmux client ends before the program does, as a lost
   connection ends it, that read each second is how a wait learns of the exit.
   During `kill()` a wait reads every 50 ms, until tmux has reaped the program.
@@ -643,6 +651,8 @@ differently.
 - The signal goes through `run-shell` on the tmux server's own machine, where
   the pane's pid names that process. `kill -s NAME -- -PID` is the form every
   `/bin/sh` accepts: dash refuses `kill -NAME -- -PID`.
+- The same `run-shell` checks the run's mark, so a pane that holds another
+  program gets no signal, and `kill()` then leaves that pane and its session.
 - A spawn whose setup fails after the program started ends it the same way.
 
 ### When the caller dies
@@ -661,7 +671,8 @@ differently.
   the tokens reach tmux in order. A renewal stops only once the pane is gone.
 - A timer whose token still stands when it fires SIGKILLs the program's process
   group if the pane is alive and removes its pane unless `keep` is set. A
-  renewed timer does nothing.
+  renewed timer does nothing, and one that fires on a pane someone respawned
+  removes only the run's files.
 - The run's files go a second later, from a background shell: the pane's end
   also ends a stream's writer, whose last step would otherwise recreate a file
   inside the directory being removed. The shell is not tmux's job, so it still
