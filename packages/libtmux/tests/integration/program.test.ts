@@ -140,6 +140,50 @@ async function programSessions(server: Server): Promise<number> {
     .filter((session) => session.name?.startsWith("libtmux-program-") === true).length;
 }
 
+/** A server whose newest exit watch can be ended from here, as a lost connection ends it. */
+function cuttableServer(
+  fixture: TestServer,
+  onStatusRead: () => void,
+): { readonly cutWatch: () => void; readonly server: Server } {
+  const native = new NodeSpawnTransport();
+  let watch: AbortController | undefined;
+  const server = new Server({
+    engine: {
+      async execute(request) {
+        const status = request.commands.some(
+          (command) =>
+            command[0] === "display-message" &&
+            command.at(-1)?.includes("#{pane_dead_status}") === true,
+        );
+        if (status) onStatusRead();
+        const watching = request.commands.some(
+          (command) => command[0] === "wait-for" && command.includes("-E"),
+        );
+        if (!watching) return native.execute(request);
+        const cut = new AbortController();
+        const forward = (): void => cut.abort(request.signal?.reason);
+        request.signal?.addEventListener("abort", forward, { once: true });
+        watch = cut;
+        try {
+          return await native.execute({ ...request, signal: cut.signal });
+        } finally {
+          request.signal?.removeEventListener("abort", forward);
+        }
+      },
+    },
+    environment: fixture.controllerEnvironment,
+    socketPath: fixture.socketPath,
+    tmuxBin: fixture.tmuxExecutable,
+  });
+  return {
+    cutWatch: () => {
+      if (watch === undefined) throw new Error("the start list held no exit watch");
+      watch.abort(new Error("the exit watch's client ended"));
+    },
+    server,
+  };
+}
+
 /** Program runs need tmux 3.8, candidates refused; below it the first test checks the refusal. */
 const supported = tmuxReaches("3.8");
 const testProgram = supported ? test.concurrent : test.skip;
@@ -253,45 +297,14 @@ console.log(JSON.stringify(outcome));`,
     "a wait whose exit watch ended early reads the pane each second and still reports the exit",
     async () => {
       await withServer(async (_owner, _directory, fixture) => {
-        const native = new NodeSpawnTransport();
-        let watch: AbortController | undefined;
         let reads = 0;
         let onRead: (() => void) | undefined;
-        const server = new Server({
-          engine: {
-            async execute(request) {
-              const status = request.commands.some(
-                (command) =>
-                  command[0] === "display-message" &&
-                  command.at(-1)?.includes("#{pane_dead_status}") === true,
-              );
-              if (status) {
-                reads += 1;
-                onRead?.();
-              }
-              const watching = request.commands.some(
-                (command) => command[0] === "wait-for" && command.includes("-E"),
-              );
-              if (!watching) return native.execute(request);
-              // The exit watch's tmux client can be ended from here, as a lost connection ends it.
-              const cut = new AbortController();
-              const forward = (): void => cut.abort(request.signal?.reason);
-              request.signal?.addEventListener("abort", forward, { once: true });
-              watch = cut;
-              try {
-                return await native.execute({ ...request, signal: cut.signal });
-              } finally {
-                request.signal?.removeEventListener("abort", forward);
-              }
-            },
-          },
-          environment: fixture.controllerEnvironment,
-          socketPath: fixture.socketPath,
-          tmuxBin: fixture.tmuxExecutable,
+        const { cutWatch, server } = cuttableServer(fixture, () => {
+          reads += 1;
+          onRead?.();
         });
         await using program = await server.spawn(["sh", "-c", "read -r go; exit 7"]);
-        if (watch === undefined) throw new Error("the start list held no exit watch");
-        watch.abort(new Error("the exit watch's client ended"));
+        cutWatch();
         reads = 0;
         await rejects(program.wait({ timeoutMs: 2_500 }), WaitTimeoutError);
         // One read at once and one each second; a read every 50 ms would make about fifty.
@@ -1096,6 +1109,34 @@ console.log(JSON.stringify(outcome));`,
         ).toBe("127");
         await missing.kill();
         await rejects(missing.wait(), ProgramStartError);
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "a wait that sleeps through a kill resolves with the exit the kill read",
+    async () => {
+      await withServer(async (_owner, _directory, fixture) => {
+        let reads = 0;
+        const { cutWatch, server } = cuttableServer(fixture, () => {
+          reads += 1;
+        });
+        const program = await server.spawn(["sleep", "30"]);
+        cutWatch();
+        reads = 0;
+        const waiting = program.wait({ timeoutMs: deadlineMs(20_000) });
+        // With its exit watch gone the wait sleeps a second after each read, longer than the kill takes.
+        expect(
+          await eventually(
+            () => Promise.resolve(reads),
+            (seen) => seen >= 2,
+            10_000,
+          ),
+        ).toBe(2);
+        await program.kill();
+        expect(await programSessions(server)).toBe(0);
+        expect(await waiting).toEqual({ exitCode: null, signalCode: "SIGTERM" });
       });
     },
     40_000,

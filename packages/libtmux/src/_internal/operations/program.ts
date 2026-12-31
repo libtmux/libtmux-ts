@@ -252,9 +252,14 @@ async function readEnd(
 }
 
 /** Keep the first exit read of a program, and the start failure its pane path names. */
-function keepExit(state: ProgramState, exit: PaneExit): ProgramExit {
+function keepExit(state: ProgramState, exit: PaneExit): void {
   state.exit ??= { exitCode: exit.exitCode, signalCode: exit.signalCode };
   state.startError ??= startError(state, exit.path);
+}
+
+/** The exit a wait or a kill has kept, if any; throws why for a program that never ran. */
+function keptExit(state: ProgramState): ProgramExit | undefined {
+  if (state.startError !== undefined) throw state.startError;
   return state.exit;
 }
 
@@ -284,8 +289,8 @@ export async function waitProgram(
   state: ProgramState,
   options: ProgramWaitOptions = {},
 ): Promise<ProgramExit> {
-  if (state.startError !== undefined) throw state.startError;
-  if (state.exit !== undefined) return state.exit;
+  const known = keptExit(state);
+  if (known !== undefined) return known;
   const { signal, timeoutMs } = options;
   requireCount("timeoutMs", timeoutMs, MAX_TIMER_MS);
   const deadline = timeoutMs === undefined ? Infinity : performance.now() + timeoutMs;
@@ -311,15 +316,15 @@ export async function waitProgram(
       const exit = await readExit(state.runtime, state.paneId, read).catch((error: unknown) => {
         // A read the abort cut short leaves the program running, as any cancelled wait does.
         if (isAborted(signal)) throw cancelled(signal);
+        // A kill keeps the exit it read before it removes the pane.
+        if (state.exit !== undefined) return undefined;
         // tmux fires no event for a pane removed from outside, so its exit watch would wait on.
         if (error instanceof TmuxObjectNotFoundError) state.watcher.abort();
         throw error;
       });
-      if (exit !== undefined) {
-        const kept = keepExit(state, exit);
-        if (state.startError !== undefined) throw state.startError;
-        return kept;
-      }
+      if (exit !== undefined) keepExit(state, exit);
+      const kept = keptExit(state);
+      if (kept !== undefined) return kept;
       if (performance.now() >= deadline) {
         throw new WaitTimeoutError(
           `the program in ${state.paneId} was still running after ${String(timeoutMs)}ms`,

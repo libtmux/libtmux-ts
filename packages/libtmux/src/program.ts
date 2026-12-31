@@ -170,9 +170,9 @@ export class Program implements AsyncDisposable {
    * Every call waits for the same end. A running program gets SIGTERM and,
    * two seconds later, SIGKILL, sent to its process group on the tmux
    * server's machine, so one that ignores SIGHUP still ends. A
-   * {@link Program.wait} after it resolves with the exit tmux recorded:
-   * the signal that ended a program still running, or the exit of one that
-   * had finished.
+   * {@link Program.wait} during or after it resolves with the exit tmux
+   * recorded: the signal that ended a program still running, or the exit of
+   * one that had finished.
    *
    * ```ts
    * const program = await server.spawn(["sleep", "30"]);

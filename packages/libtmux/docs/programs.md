@@ -143,8 +143,9 @@ await service.kill();
   pane, unless `keep` is set, and the program's files.
 - Every call waits for the same end, so a second `kill()`, or `await using`
   after one, is safe.
-- `wait()` after `kill()` resolves with the exit tmux recorded: the signal
-  that ended a program still running, or the exit of one that had finished.
+- `wait()` during or after `kill()` resolves with the exit tmux recorded: the
+  signal that ended a program still running, or the exit of one that had
+  finished.
 
 ### [`Pane.runCommand`](api.md#paneruncommand): use the pane's shell
 

@@ -88,10 +88,11 @@ session existed, and a lone surrogate reached the program as U+FFFD. (#646)
 **Before:** `await server.run(["printf", "%s", "a\ud800b"])` printed `a` U+FFFD `b`.
 **After:** it rejects with `TypeError`; pass `"a\ud800b".toWellFormed()` to send U+FFFD.
 
-**Breaking.** `Program.wait` after `Program.kill` resolves with the exit tmux
-recorded: the signal that ended a running program, or the exit of one that
-had finished. It rejected with `ObjectNotFoundError`, because `kill()` had
-removed the pane. A program that never ran still rejects with
+**Breaking.** `Program.wait` during or after `Program.kill` resolves with the
+exit tmux recorded: the signal that ended a running program, or the exit of
+one that had finished. After a kill it rejected with `ObjectNotFoundError`,
+because `kill()` had removed the pane, and during one it did so whenever the
+kill read the exit first. A program that never ran still rejects with
 `ProgramStartError`. (#646)
 
 **Before:** `await program.kill(); await program.wait();` rejected with `ObjectNotFoundError`.
