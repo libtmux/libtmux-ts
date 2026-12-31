@@ -62,6 +62,14 @@ Before: Match `program-run` or `pane-wait` in `libraryFeatures[].id`.
 After: Match `program-owned` or `pane-exit-event`. `pane.Pane.waitForCommand`
 is now under `native-events`.
 
+**Breaking.** A `start_program` pane that was respawned with another command
+is no longer that program's. `read_program` reports `gone`, and `stop_program`
+and the lifetime leave the pane and what runs in it. (#646)
+
+Before: `stop_program` ended what the pane had been respawned with and removed the pane.
+
+After: Call `kill_pane` with the `paneId` to remove it.
+
 ## 0.1.9 (2026-12-18)
 
 No entries for `@libtmux/mcp`.

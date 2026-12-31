@@ -133,8 +133,8 @@ async function pump(entry: Entry): Promise<void> {
     entry.exit = await entry.program.wait();
     entry.endedBy ??= "exited";
   } catch (error) {
-    // Killed by this server, or its pane removed from outside: no status to report. One
-    // that never ran exited, with the reason its copy ended with.
+    // Its pane was removed or respawned from outside: no status to report. One that never
+    // ran exited, with the reason its copy ended with.
     entry.endedBy ??= error instanceof ProgramStartError ? "exited" : "gone";
   }
   entry.endedAt ||= performance.now();
@@ -443,7 +443,7 @@ export function registerPrograms(mcp: ToolRegistrar, context: ToolContext): Star
               "not be entered; text says which. " +
               "expired: its lifetime ended it; start it again with a longer lifetimeMs. " +
               "stopped: stop_program ended it while this read waited. gone: its pane was " +
-              "removed from outside, with no status.",
+              "removed or respawned from outside, with no status.",
           ),
         outputComplete: z
           .boolean()
@@ -554,7 +554,8 @@ export function registerPrograms(mcp: ToolRegistrar, context: ToolContext): Star
     {
       description:
         "End a started program and remove its pane now: SIGTERM, then SIGKILL two seconds " +
-        "later. Its id is forgotten, so read what you need with read_program first.",
+        "later. A pane respawned with another command is left as it is. Its id is " +
+        "forgotten, so read what you need with read_program first.",
       inputSchema: {
         programId: z.string().min(1).max(64).describe("The id start_program returned."),
       },
@@ -573,8 +574,14 @@ export function registerPrograms(mcp: ToolRegistrar, context: ToolContext): Star
           reason: `No started program ${programId}.`,
         });
       }
+      const gone = entry.endedBy === "gone";
       await end(programId, entry, "stopped");
-      return ok({ programId }, `[stopped ${programId}; its pane is removed]`);
+      return ok(
+        { programId },
+        gone
+          ? `[forgot ${programId}; its pane had been removed or respawned, so nothing was ended]`
+          : `[stopped ${programId}; its pane is removed]`,
+      );
     },
   );
 

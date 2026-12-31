@@ -85,6 +85,37 @@ test("a read never splits a character, wherever the limit falls", () => {
   }
 });
 
+testProgram(
+  "read_program calls a respawned pane gone, and stop_program leaves it",
+  async () => {
+    await withServer(async (fixture) => {
+      await withClient(fixture, async (client) => {
+        const call: Call = (request) => client.callTool(request);
+        const server = serverFor(fixture);
+        const started = structured<Started>(
+          await call({ arguments: { argv: ["sleep", "30"] }, name: "start_program" }),
+        );
+        await server.cmd("respawn-pane", ["-k", "-t", started.paneId, "exec sleep 60"]);
+        const pid = (): Promise<readonly string[]> =>
+          server.cmd("display-message", ["-p", "-t", started.paneId, "#{pane_dead} #{pane_pid}"]);
+        const before = await pid();
+        expect((await readAll(call, started.programId, 5000)).at(-1)).toMatchObject({
+          ended: true,
+          exitStatus: null,
+          outcome: "gone",
+          signal: null,
+        });
+        const { programId } = started;
+        expect(
+          JSON.stringify(await call({ arguments: { programId }, name: "stop_program" })),
+        ).toContain("so nothing was ended");
+        expect(await pid()).toEqual(before);
+      });
+    });
+  },
+  40_000,
+);
+
 const FIVE_LINES = ["sh", "-c", "for i in 1 2 3 4 5; do echo line$i; sleep 1; done; exit 0"];
 
 testProgram(

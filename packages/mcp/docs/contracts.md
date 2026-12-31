@@ -380,7 +380,9 @@ No later call owns cleanup:
   process that leaves it, through `setsid` or by daemonizing, is not followed,
   as in the library.
 
-`stop_program` ends one at once and forgets its id. The `paneId`
+`stop_program` ends one at once and forgets its id. A program whose pane was
+respawned with another command reads as `gone`, and `stop_program` leaves that
+pane and what runs in it. The `paneId`
 `start_program` returns is an ordinary pane, so `send_keys` reaches the program
 with the usual pane-input checks.
 
