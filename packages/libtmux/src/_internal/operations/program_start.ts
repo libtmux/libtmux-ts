@@ -50,9 +50,11 @@ import { detachedServerError, EXIT_UNATTACHED_FORMAT } from "./detached_session.
 import { clearWaitChannel } from "./events.js";
 import {
   cancelled,
+  DEFAULT_STDERR_BYTES,
   exists,
   isAborted,
   killProgram,
+  MAX_STDERR_BYTES,
   MAX_TIMER_MS,
   PLACEHOLDER,
   programOutput,
@@ -854,6 +856,10 @@ export async function runProgram(
   options: RunOptions = {},
 ): Promise<ProgramResult> {
   requireCount("timeoutMs", options.timeoutMs, MAX_TIMER_MS);
+  requireCount("maxStderrBytes", options.maxStderrBytes, MAX_STDERR_BYTES);
+  if (options.maxStderrBytes !== undefined && options.separateStderr !== true) {
+    throw new TypeError("maxStderrBytes needs separateStderr: true");
+  }
   // Bun before 1.4 stops an AbortSignal.timeout once its last listener goes, and setup removes
   // its own: https://github.com/oven-sh/bun/pull/37666
   const hold = (): void => undefined;
@@ -889,7 +895,7 @@ async function runSpawned(
       timedOut = true;
     }
     const { lostEnd, lostStart, text } = await programOutput(state);
-    const stderr = await programStderr(state);
+    const stderr = await programStderr(state, options.maxStderrBytes ?? DEFAULT_STDERR_BYTES);
     failed = false;
     // A timed-out run is read before its end, so no mark is due yet.
     return {
@@ -897,7 +903,7 @@ async function runSpawned(
       lostEnd: lostEnd && !timedOut,
       lostStart,
       output: text,
-      ...(stderr === undefined ? {} : { stderr }),
+      ...(stderr === undefined ? {} : { stderr: stderr.text, stderrLostStart: stderr.lostStart }),
       success: exit.exitCode === 0,
       timedOut,
     };

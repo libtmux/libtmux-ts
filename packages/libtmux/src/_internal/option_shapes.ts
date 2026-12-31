@@ -290,6 +290,7 @@ export const RUN_OPTIONS = {
   historyLimit: ["number"],
   input: ["object", "string"],
   keep: ["boolean"],
+  maxStderrBytes: ["number"],
   orphanAfterMs: ["null", "number"],
   placement: ["string"],
   separateStderr: ["boolean"],

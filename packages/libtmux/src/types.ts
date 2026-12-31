@@ -938,6 +938,14 @@ export interface RunOptions extends Omit<SpawnOptions, "maxStreamBytes" | "strea
    */
   readonly separateStderr?: boolean;
   /**
+   * Most bytes of stderr to return with `separateStderr`: the last the program
+   * wrote. From 1 to 268435456, and 1048576 by default. When stderr was
+   * longer, {@link ProgramResult.stderrLostStart} is set. The file holds all
+   * of it until the run ends, in this process's temporary directory, which
+   * may be memory-backed.
+   */
+  readonly maxStderrBytes?: number;
+  /**
    * Stop the program after this many milliseconds and report what it printed
    * with `timedOut` set. A positive timer-safe integer; no limit by default.
    */
@@ -1015,8 +1023,16 @@ export interface ProgramResult extends ProgramExit {
    * raw copied bytes.
    */
   readonly output: string;
-  /** The program's stderr as UTF-8 text, including a leading U+FEFF, when `separateStderr` was set. */
+  /**
+   * The program's stderr as UTF-8 text, including a leading U+FEFF, when
+   * `separateStderr` was set: at most its last `maxStderrBytes` bytes.
+   */
   readonly stderr?: string;
+  /**
+   * Whether `stderr` lacks its start, which was longer than `maxStderrBytes`.
+   * Set when `separateStderr` was.
+   */
+  readonly stderrLostStart?: boolean;
   /** Whether the program exited with status 0. */
   readonly success: boolean;
   /** Whether `timeoutMs` stopped the program; its exit fields are then null. */

@@ -1,6 +1,7 @@
 // Program runs: the program's state once started, and waiting on, reading and ending it.
+import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
-import { access, readFile, rm } from "node:fs/promises";
+import { access, open, rm } from "node:fs/promises";
 import { constants as osConstants } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import type { DeliveryStatus, PaneId, SessionId, WindowId } from "../../common.js";
@@ -317,11 +318,34 @@ export async function waitProgram(
   }
 }
 
-/** What the program wrote to stderr, for a run that kept it apart from the terminal. */
-export async function programStderr(state: ProgramState): Promise<string | undefined> {
+/** The most stderr a run returns unless it asks for another amount. */
+export const DEFAULT_STDERR_BYTES: number = 1024 * 1024;
+/** Under the longest string either runtime builds, so the text read always fits one. */
+export const MAX_STDERR_BYTES: number = 256 * 1024 * 1024;
+
+/**
+ * The last `limit` bytes the program wrote to stderr, for a run that kept it apart
+ * from the terminal, and whether more came before them.
+ */
+export async function programStderr(
+  state: ProgramState,
+  limit: number,
+): Promise<{ readonly lostStart: boolean; readonly text: string } | undefined> {
   const path = state.files?.stderr;
   if (path === undefined) return undefined;
-  return readFile(path, "utf8");
+  const handle = await open(path, "r");
+  try {
+    const { size } = await handle.stat();
+    const start = Math.max(0, size - limit);
+    const buffer = Buffer.alloc(size - start);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
+    // A cut can land inside a character, whose remaining bytes would read as U+FFFD.
+    let from = 0;
+    while (start > 0 && from < bytesRead && from < 3 && (buffer[from]! & 0xc0) === 0x80) from += 1;
+    return { lostStart: start > 0, text: buffer.toString("utf8", from, bytesRead) };
+  } finally {
+    await handle.close();
+  }
 }
 
 /** The pane's rendered text, and whether its start or end may be missing. */

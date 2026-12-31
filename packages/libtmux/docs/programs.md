@@ -191,6 +191,8 @@ const result = await server.run(argv, { separateStderr: true });
 
 - stderr goes to a private file rather than the terminal and comes back as
   `stderr`, as written, so `output` holds stdout alone.
+- `stderr` holds at most the last `maxStderrBytes` bytes the program wrote,
+  1 MiB unless set, and `stderrLostStart` says when earlier ones were cut.
 - stderr is then no terminal, which a program that colors its errors notices.
 - Like `input`, it needs the tmux server on this machine.
 

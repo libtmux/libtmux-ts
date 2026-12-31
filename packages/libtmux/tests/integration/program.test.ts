@@ -1207,6 +1207,34 @@ console.log(JSON.stringify(outcome));`,
   );
 
   testProgram(
+    "separateStderr returns at most maxStderrBytes, the last written, and says when it cut",
+    async () => {
+      await withServer(async (server) => {
+        // Two mebibytes of stderr, then a line the default limit must keep.
+        const loud = ["sh", "-c", "head -c 2097152 /dev/zero | tr '\\0' x >&2; echo end >&2"];
+        const cut = await server.run(loud, { separateStderr: true });
+        expect(Buffer.byteLength(cut.stderr ?? "")).toBe(1_048_576);
+        expect(cut.stderr?.endsWith("xend\n")).toBe(true);
+        expect(cut.stderrLostStart).toBe(true);
+        const whole = await server.run(loud, { maxStderrBytes: 4_194_304, separateStderr: true });
+        expect(Buffer.byteLength(whole.stderr ?? "")).toBe(2_097_152 + 4);
+        expect(whole.stderrLostStart).toBe(false);
+        // A cut inside a character drops the rest of it, so no U+FFFD stands in.
+        const split = await server.run(["sh", "-c", "printf 'aé\\n' >&2"], {
+          maxStderrBytes: 2,
+          separateStderr: true,
+        });
+        expect(split).toMatchObject({ stderr: "\n", stderrLostStart: true });
+        await rejects(
+          server.run(["true"], { maxStderrBytes: 10 }),
+          new TypeError("maxStderrBytes needs separateStderr: true"),
+        );
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
     "separateStderr returns stderr apart from the terminal's output",
     async () => {
       await withServer(async (server) => {

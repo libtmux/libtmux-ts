@@ -393,6 +393,7 @@ What each outcome looks like to a caller:
 | tmux missed the end mark                                           | `lostEnd`; `stream()` ends with `OutputLostError`                                                                      |
 | The stream copy reached `maxStreamBytes`                           | `stream()` ends with `StreamLimitError`; the program runs on                                                           |
 | `run`'s `timeoutMs` passed                                         | `timedOut`, with the output so far                                                                                     |
+| The separate stderr was longer than `maxStderrBytes`               | `stderrLostStart`, with the last bytes in `stderr`                                                                     |
 | `argv[0]` cannot run, or `startDirectory` cannot be entered        | `ProgramStartError` from `run`, `wait()` and `stream()`, with `reason` and a shell's `exitCode`, 127 or 126            |
 | `signal` fired                                                     | `TmuxTransportError` of kind `cancelled`, whose `delivery` says whether it had started                                 |
 | tmux did not confirm the launch within ten seconds                 | `LibTmuxError`. The program may have run. The pane is removed unless `keep` is set.                                    |
@@ -406,7 +407,9 @@ What a run does not do:
   control bytes are dropped, and wrapped lines are joined. `spawn` with
   `stream: true` yields what the program wrote, escapes included.
 - stderr shares the terminal unless `separateStderr` keeps it apart, which needs
-  the tmux server on this machine and leaves stderr no terminal.
+  the tmux server on this machine and leaves stderr no terminal. `stderr` is
+  then the last `maxStderrBytes` bytes of it at most, 1 MiB by default, and
+  `stderrLostStart` reports a cut.
 - A successful exit and complete output are separate checks. Inspect
   `lostStart` and `lostEnd` before relying on the capture. If every line
   matters, have the program write to a file. Repeat a command only if its
