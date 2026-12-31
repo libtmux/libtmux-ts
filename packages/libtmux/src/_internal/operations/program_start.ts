@@ -231,6 +231,18 @@ function arming(
   ];
 }
 
+/**
+ * Keep the pane once its program ends, with no line of tmux's in it. Sent in the creating
+ * list: from a second invocation it arrives after an instant program's pane is already gone.
+ * On the pane, so it goes where the pane is moved and no other pane in the window has it.
+ */
+function remainOnExit(target: string): string[][] {
+  return [
+    ["set-option", "-p", "-t", target, "remain-on-exit", "on"],
+    ["set-option", "-p", "-t", target, "remain-on-exit-format", ""],
+  ];
+}
+
 interface ProgramSetup {
   readonly probe: readonly string[][];
   readonly arm: (target: string) => string[][];
@@ -311,13 +323,10 @@ async function createSession(
       "--",
       ...PLACEHOLDER,
     ],
-    // In the creating list: set by a second invocation, it arrives after an
-    // instant program's pane is already gone.
-    ["set-option", "-w", "-t", target, "remain-on-exit", "on"],
+    ...remainOnExit(target),
     // destroy-unattached removes an unattached session as soon as the client
     // that made it exits, before the program could start in it.
     ["set-option", "-t", target, "destroy-unattached", "off"],
-    ["set-option", "-w", "-t", target, "remain-on-exit-format", ""],
     [
       "set-option",
       "-t",
@@ -448,8 +457,7 @@ async function createBeside(
         "--",
         ...PLACEHOLDER,
       ],
-      ["set-option", "-w", "-t", window, "remain-on-exit", "on"],
-      ["set-option", "-w", "-t", window, "remain-on-exit-format", ""],
+      ...remainOnExit(window),
       ...setup.arm(window),
     ],
     daemon,

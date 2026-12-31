@@ -1253,6 +1253,45 @@ console.log(JSON.stringify(outcome));`,
     );
   }
 
+  for (const placement of ["session", "window"] as const) {
+    testProgram(
+      `a program in a ${placement} keeps its exit when its pane is moved, and other panes there close`,
+      async () => {
+        await withServer(async (server) => {
+          const from = (await server.panes()).one();
+          const options: SpawnOptions = placement === "window" ? { from, placement } : {};
+          const program = await server.spawn(["sh", "-c", "read -r line; exit 3"], options);
+          const { id } = program.pane;
+          const split = async (command: string): Promise<string> => {
+            const args = ["-d", "-P", "-F", "#{pane_id}", "-t", id, command];
+            return (await server.cmd("split-window", args))[0] ?? "";
+          };
+          // One pane stays behind, so the window the program leaves stays open.
+          await split("sleep 60");
+          const closing = await split("read -r line");
+          await server.cmd("join-pane", ["-d", "-s", id, "-t", from.id]);
+          for (const pane of [closing, id]) {
+            // eslint-disable-next-line no-await-in-loop -- in order.
+            await server.cmd("send-keys", ["-t", pane, "Enter"]);
+          }
+          expect(await program.wait({ timeoutMs: deadlineMs(10_000) })).toEqual({
+            exitCode: 3,
+            signalCode: null,
+          });
+          const open = await eventually(
+            async () => server.cmd("list-panes", ["-a", "-F", "#{pane_id}"]),
+            (ids) => !ids.includes(closing),
+            5_000,
+          );
+          expect(open).not.toContain(closing);
+          await program.kill();
+          expect((await server.panes()).toArray()).toHaveLength(2);
+        });
+      },
+      40_000,
+    );
+  }
+
   for (const placement of ["session", "split"] as const) {
     testProgram(
       `a respawned ${placement} pane is not the program's: no read reports it, and kill leaves it`,

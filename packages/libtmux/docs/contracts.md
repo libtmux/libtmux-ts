@@ -469,7 +469,9 @@ Check the program's effects in either case.
 - The session's one pane starts with a placeholder that exits at once and stays
   as a dead pane, so its id exists before the program does.
 - `remain-on-exit` is set in the list that creates the session: set by a second
-  invocation, it arrives after an instant program's pane is already gone.
+  invocation, it arrives after an instant program's pane is already gone. It is
+  set on the pane, so it stays with a pane that is moved to another window, and
+  a split someone adds to the program's window closes as usual.
 - `destroy-unattached` is turned off for that session in the same list. tmux
   [checks it](https://github.com/tmux/tmux/blob/3.8/server-fn.c#L530) as each
   client [goes](https://github.com/tmux/tmux/blob/3.8/server-client.c#L565), so
@@ -712,16 +714,17 @@ differently.
 - With `from`, the placeholder is a new pane in that pane's session, starting
   in `#{pane_current_path}` with the session's tmux environment.
 - `placement: "window"`, the default, makes it a background window, created
-  `-d` so no client's view moves, by a unique name that the same list sets
-  remain-on-exit on, which keeps even an instant placeholder.
+  `-d` so no client's view moves, by a unique name. The same list finds the
+  pane by that name to set `remain-on-exit` on it, which keeps even an instant
+  placeholder.
 - `placement: "split"` splits the pane with `split-window -d`, so focus stays
   where it was. `-m ''` sets `remain-on-exit key` and an empty
   `remain-on-exit-format` on the new pane alone, as tmux creates it, so the
   window's own options are untouched. A dead split closes at the next key
   pressed in it.
-- The program owns only its window or split: `kill()` and the lease remove that,
-  never the session. Size and `historyLimit` belong to the session, so `from`
-  refuses them.
+- The program owns only its pane: `kill()` and the lease remove that, never
+  another pane or the session. Size and `historyLimit` belong to the session,
+  so `from` refuses them.
 - `keep: true` leaves the pane, dead and showing the output, once the run
   returns or the program is killed; a person closes it.
 

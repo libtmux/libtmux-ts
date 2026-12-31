@@ -133,6 +133,10 @@ program's pane was the last in it. (#646)
   program's exit watch ended early, as when its tmux client was killed. They
   read it every 50 ms for as long as the program ran; that rate now applies
   only during `Program.kill`. (#646)
+- A program in a session or window of its own keeps its exit when its pane is
+  moved to another window; `Program.wait` raised `ObjectNotFoundError`. A split
+  that someone adds to the program's window closes when its command ends; it
+  stayed as a dead pane. (#646)
 
 ## 0.1.9 (2026-12-18)
 
