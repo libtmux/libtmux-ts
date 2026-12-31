@@ -19,6 +19,7 @@ import { Program } from "../../program.js";
 import type { Server } from "../../server.js";
 import type {
   AbortLike,
+  CapabilityId,
   ProgramExit,
   ProgramPlacement,
   ProgramResult,
@@ -34,6 +35,7 @@ import {
 } from "../runtime/context.js";
 import { isPaneId, isSessionId, isWindowId } from "../runtime/ids.js";
 import { originForHandle, requireOnServer } from "../runtime/live_handle.js";
+import { tmuxVersionAtLeast } from "../runtime/tmux_version.js";
 import { capabilitySince, hasCapability } from "../support/capabilities.js";
 import { serverUpgradeRemedy } from "../support/versions.js";
 import { acquireServerGraph } from "./acquire.js";
@@ -626,7 +628,10 @@ async function confirmStarted(
   if (timedOut) throw new LibTmuxError(`tmux did not confirm the program launch in ${paneId}`);
 }
 
-/** Refuse a tmux below 3.8; on a cold socket, the executable that will start the server answers. */
+/** Every claim that lists `Server.spawn` and `Server.run`; their refusal reads each one's release. */
+export const PROGRAM_CLAIMS: readonly CapabilityId[] = ["program-argv", "program-owned"];
+
+/** Refuse a tmux that lacks a program claim; on a cold socket, the executable that will start the server answers. */
 async function requireProgramRun(
   runtime: RuntimeContext,
   mayStart: boolean,
@@ -637,8 +642,12 @@ async function requireProgramRun(
     (mayStart
       ? (await probeVersion(runtime, signal === undefined ? {} : { signal })).version
       : (await runtime.capabilities.bind(signal)).tmuxVersion);
-  if (hasCapability("program-owned", tmuxVersion)) return;
-  const since = capabilitySince("program-owned").raw;
+  const missing = PROGRAM_CLAIMS.filter((id) => !hasCapability(id, tmuxVersion));
+  if (missing.length === 0) return;
+  // The first release with all of them is the newest that any of them starts at.
+  const since = missing
+    .map((id) => capabilitySince(id))
+    .reduce((newest, next) => (tmuxVersionAtLeast(next, newest) ? next : newest)).raw;
   throw new VersionTooLowError({
     criteriaName: "program run",
     delivery: "not_started",

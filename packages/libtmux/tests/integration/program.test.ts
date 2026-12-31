@@ -78,6 +78,7 @@ async function panePid(server: Server, paneId: string): Promise<number> {
 }
 
 const SERVER_MODULE = builtModuleUrl("server");
+const CAPABILITIES_MODULE = builtModuleUrl("_internal/support/capabilities");
 
 function onPath(name: string): boolean {
   return spawnSync("sh", ["-c", `command -v ${name}`]).status === 0;
@@ -212,6 +213,37 @@ describe("program runs", () => {
         const { features } = await server.capabilities();
         expect(features["program-argv"]).toMatchObject({ since: "3.8", supported: false });
         expect(features["program-owned"]).toMatchObject({ since: "3.8", supported: false });
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "the refusal reads the release of each program claim, the argv claim included",
+    async () => {
+      await withServer(async (server, _directory, fixture) => {
+        // A process of its own, so only its copy of the registry states another release.
+        const outcome = await withCaller(
+          `import { CAPABILITIES } from ${JSON.stringify(CAPABILITIES_MODULE)};
+import { Server } from ${JSON.stringify(SERVER_MODULE)};
+CAPABILITIES.find((record) => record.id === "program-argv").since = "99.0";
+const server = new Server(JSON.parse(process.env.LTX_PROGRAM_SERVER));
+const outcome = await server.run(["true"]).then(
+  () => "ran",
+  (error) => [error.name, error.since, error.delivery].join(" "),
+);
+console.log(JSON.stringify(outcome));`,
+          {
+            LTX_PROGRAM_SERVER: JSON.stringify({
+              environment: fixture.controllerEnvironment,
+              socketPath: fixture.socketPath,
+              tmuxBin: fixture.tmuxExecutable,
+            }),
+          },
+          (first) => Promise.resolve(first),
+        );
+        expect(outcome).toBe("VersionTooLowError 99.0 not_started");
+        expect(await programSessions(server)).toBe(0);
       });
     },
     40_000,

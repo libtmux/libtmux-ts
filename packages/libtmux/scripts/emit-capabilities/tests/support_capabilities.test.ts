@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { CATALOGUE_UPDATES } from "../../../src/_generated/tmux_catalogue.js";
+import { PROGRAM_CLAIMS } from "../../../src/_internal/operations/program_start.js";
 import { parseTmuxVersion } from "../../../src/_internal/runtime/tmux_version.js";
 import {
   CAPABILITIES,
@@ -99,6 +100,15 @@ describe("support.capabilities", () => {
         : record.apis,
     );
     expect(named.filter((name) => !resolves(name))).toEqual([]);
+  });
+
+  test("the program refusal reads every claim that lists spawn and run", () => {
+    // An entry the refusal does not read could state a release that nothing enforces.
+    const listed = CAPABILITIES.filter(
+      (record) => record.handling === "refuse" && record.apis.includes("server.Server.spawn"),
+    ).map((record) => record.id);
+    expect(listed).toContain("program-argv");
+    expect(PROGRAM_CLAIMS.toSorted()).toEqual(listed.toSorted());
   });
 
   test("the program and pane exit claims name the APIs their refusals guard", () => {
