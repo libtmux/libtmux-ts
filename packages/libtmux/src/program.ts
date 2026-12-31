@@ -68,10 +68,9 @@ export class Program implements AsyncDisposable {
    *
    * Giving up leaves the program running: a timeout throws
    * {@link WaitTimeoutError} and an abort throws {@link TmuxTransportError}
-   * of kind `cancelled`; with neither it waits as long as the program runs. A
-   * pane killed from outside fires no event, so the wait reads its pane every
-   * second and raises {@link ObjectNotFoundError} within about a second of the kill,
-   * or of a respawn that gave the pane another command.
+   * of kind `cancelled`; with neither it waits as long as the program runs.
+   * The wait reads its pane every second, so one killed from outside or
+   * respawned with another command raises {@link ObjectNotFoundError} by then.
    *
    * ```ts
    * await using program = await server.spawn(["sh", "-c", "exit 3"]);

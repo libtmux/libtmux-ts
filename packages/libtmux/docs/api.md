@@ -4502,10 +4502,9 @@ with `ProgramStartError`, and its stream ends with it.
 
 Giving up leaves the program running: a timeout throws
 `WaitTimeoutError` and an abort throws `TmuxTransportError`
-of kind `cancelled`; with neither it waits as long as the program runs. A
-pane killed from outside fires no event, so the wait reads its pane every
-second and raises `ObjectNotFoundError` within about a second of the kill,
-or of a respawn that gave the pane another command.
+of kind `cancelled`; with neither it waits as long as the program runs.
+The wait reads its pane every second, so one killed from outside or
+respawned with another command raises `ObjectNotFoundError` by then.
 
 ```ts
 await using program = await server.spawn(["sh", "-c", "exit 3"]);
