@@ -93,6 +93,8 @@ const MARKED_BASH =
 const supported = tmuxReaches("3.8");
 const testWait = supported ? test.concurrent : test.skip;
 const testWaitSerial = supported ? test : test.skip;
+/** The refusal has nothing to refuse from 3.8, so there it is reported as skipped. */
+const testRefusal = supported ? test.skip : test.concurrent;
 const testMarked =
   supported && spawnSync("sh", ["-c", "command -v bash"]).status === 0
     ? test.concurrent
@@ -419,19 +421,22 @@ describe("pane waits", () => {
     });
   }, 30_000);
 
-  test.concurrent("refuses exit and command waits below tmux 3.8", async () => {
-    await withServer(async (server) => {
-      if (supported) return;
-      const pane = await paneRunning(server, "old", "sleep 30");
-      const refusal = { criteriaName: "pane wait", delivery: "not_started", since: "3.8" };
-      for (const refused of [() => pane.waitForExit(), () => pane.waitForCommand()]) {
-        // eslint-disable-next-line no-await-in-loop -- one refusal at a time.
-        const failure = await refused().catch((error: unknown) => error);
-        expect(failure).toBeInstanceOf(VersionTooLowError);
-        expect(failure).toMatchObject(refusal);
-      }
-    });
-  }, 40_000);
+  testRefusal(
+    "refuses exit and command waits below tmux 3.8",
+    async () => {
+      await withServer(async (server) => {
+        const pane = await paneRunning(server, "old", "sleep 30");
+        const refusal = { criteriaName: "pane wait", delivery: "not_started", since: "3.8" };
+        for (const refused of [() => pane.waitForExit(), () => pane.waitForCommand()]) {
+          // eslint-disable-next-line no-await-in-loop -- one refusal at a time.
+          const failure = await refused().catch((error: unknown) => error);
+          expect(failure).toBeInstanceOf(VersionTooLowError);
+          expect(failure).toMatchObject(refusal);
+        }
+      });
+    },
+    40_000,
+  );
 
   testWait(
     "an exit wait takes a kept pane's exit from tmux's event and never reads its status on a timer",

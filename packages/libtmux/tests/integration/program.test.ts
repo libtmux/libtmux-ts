@@ -144,6 +144,8 @@ const supported = tmuxReaches("3.8");
 const testProgram = supported ? test.concurrent : test.skip;
 const testProgramSerial = supported ? test : test.skip;
 const testWithVim = supported && onPath("vim") ? test.concurrent : test.skip;
+/** The refusal has nothing to refuse from 3.8, so there it is reported as skipped. */
+const testRefusal = supported ? test.skip : test.concurrent;
 
 describe("program runs", () => {
   test("reaps the program caller if a check fails before the caller is killed", async () => {
@@ -190,27 +192,30 @@ describe("program runs", () => {
     },
     deadlineMs(10_000),
   );
-  test.concurrent("refuses below tmux 3.8 and creates nothing", async () => {
-    await withServer(async (server) => {
-      if (supported) return;
-      const panes = async (): Promise<string[]> =>
-        (await server.panes()).toArray().map((pane) => pane.id);
-      const before = await panes();
-      const refusal = { criteriaName: "program run", delivery: "not_started", since: "3.8" };
-      for (const refused of [() => server.run(["true"]), () => server.spawn(["true"])]) {
-        // eslint-disable-next-line no-await-in-loop -- one refusal at a time.
-        const failure = await refused().catch((error: unknown) => error);
-        expect(failure).toBeInstanceOf(VersionTooLowError);
-        expect(failure).toMatchObject(refusal);
-      }
-      expect(await panes()).toEqual(before);
-      expect(await programSessions(server)).toBe(0);
-      // Only `spawn` and `run` take an argv, so neither claim reads as supported where they refuse.
-      const { features } = await server.capabilities();
-      expect(features["program-argv"]).toMatchObject({ since: "3.8", supported: false });
-      expect(features["program-owned"]).toMatchObject({ since: "3.8", supported: false });
-    });
-  }, 40_000);
+  testRefusal(
+    "refuses below tmux 3.8 and creates nothing",
+    async () => {
+      await withServer(async (server) => {
+        const panes = async (): Promise<string[]> =>
+          (await server.panes()).toArray().map((pane) => pane.id);
+        const before = await panes();
+        const refusal = { criteriaName: "program run", delivery: "not_started", since: "3.8" };
+        for (const refused of [() => server.run(["true"]), () => server.spawn(["true"])]) {
+          // eslint-disable-next-line no-await-in-loop -- one refusal at a time.
+          const failure = await refused().catch((error: unknown) => error);
+          expect(failure).toBeInstanceOf(VersionTooLowError);
+          expect(failure).toMatchObject(refusal);
+        }
+        expect(await panes()).toEqual(before);
+        expect(await programSessions(server)).toBe(0);
+        // Only `spawn` and `run` take an argv, so neither claim reads as supported where they refuse.
+        const { features } = await server.capabilities();
+        expect(features["program-argv"]).toMatchObject({ since: "3.8", supported: false });
+        expect(features["program-owned"]).toMatchObject({ since: "3.8", supported: false });
+      });
+    },
+    40_000,
+  );
 
   testProgram(
     "output stops reading when the capture transport times out",
