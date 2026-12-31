@@ -73,10 +73,9 @@ for a shell command's end, which is not a pane's exit. It still requires tmux
 
 ### Operations and runtime
 
-- `program-argv`: new capability, claimed from tmux 3.3a, for starting a
-  program from an executable and literal arguments that no shell reads.
-  `Server.spawn` and `Server.run` take such an argv. They also need
-  `program-owned`, so they still require tmux 3.8. (#646)
+- `program-argv`: new capability for starting a program from an executable
+  and literal arguments that no shell reads. Only `Server.spawn` and
+  `Server.run` take such an argv, so it requires tmux 3.8 as they do. (#646)
 
 ## 0.1.9 (2026-12-18)
 
