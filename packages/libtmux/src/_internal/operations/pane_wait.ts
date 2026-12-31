@@ -58,9 +58,15 @@ const TEXT_ROUND_MS = 50;
 const TEXT_POLL_MS = 100;
 
 type Payload = ReadonlyMap<string, string>;
+/** A pane's exit is its own capability; every other pane event is a native event. */
+type PaneWaitCapability = "native-events" | "pane-exit-event";
 
-function requirePaneWait(runtime: RuntimeContext, signal?: AbortLike): Promise<DaemonGuard> {
-  return requireEventCapability(runtime, "pane-wait", "pane wait", signal);
+function requirePaneWait(
+  runtime: RuntimeContext,
+  id: PaneWaitCapability,
+  signal?: AbortLike,
+): Promise<DaemonGuard> {
+  return requireEventCapability(runtime, id, "pane wait", signal);
 }
 
 /** Arm a native event filtered to this pane. Pane waits also check current state. */
@@ -112,6 +118,7 @@ async function deadExit(runtime: RuntimeContext, paneId: string): Promise<Progra
 
 /** What a pane wait listens for and how it reads its answer. */
 interface PaneWait<T> {
+  readonly capability: PaneWaitCapability;
   readonly events: readonly string[];
   /** The answer a payload carries, if any. */
   readonly decide: (payload: Payload) => T | undefined;
@@ -136,7 +143,7 @@ async function waitOnPane<T>(
   const { signal, timeoutMs } = options;
   requireCount("timeoutMs", timeoutMs, MAX_TIMER_MS);
   if (signal?.aborted === true) throw cancelled(signal);
-  const daemon = await requirePaneWait(runtime, signal);
+  const daemon = await requirePaneWait(runtime, wait.capability, signal);
   const deadline = timeoutMs === undefined ? Infinity : performance.now() + timeoutMs;
   const stop = new AbortController();
   const onAbort = (): void => stop.abort();
@@ -206,6 +213,7 @@ export async function waitForPaneExit(
 ): Promise<ProgramExit> {
   return waitOnPane(runtime, paneId, options, {
     awaited: "its program was still running",
+    capability: "pane-exit-event",
     check: () => deadExit(runtime, paneId),
     decide: exitOf,
     events: ["pane-exited", "pane-died"],
@@ -227,6 +235,7 @@ export async function waitForPaneCommand(
     awaited:
       "no command had finished; only a shell that marks each command's end with OSC 133 D " +
       "reports one",
+    capability: "native-events",
     check: async () => {
       // A gone pane fails the read; a dead one will finish no command.
       const [dead] = await readPane(runtime, paneId, ["#{pane_dead}"]);
@@ -312,7 +321,7 @@ export async function waitForPaneText(
   if (isAborted(signal)) onAbort();
   try {
     const bound = await runtime.capabilities.bind(stop.signal);
-    const wakeOnActivity = hasCapability("pane-wait", bound.tmuxVersion);
+    const wakeOnActivity = hasCapability("native-events", bound.tmuxVersion);
     for (;;) {
       checkDeadline();
       checkDaemon();

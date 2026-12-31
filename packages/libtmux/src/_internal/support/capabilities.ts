@@ -133,25 +133,25 @@ export const CAPABILITIES: readonly CapabilityRecord[] = [
   {
     id: "native-events",
     name: "Native event waits",
-    summary: "Arm a waiter for a tmux event and fire user events with target attribution.",
+    summary:
+      "Arm a waiter for a tmux event, such as a shell command's end, and fire user events with target attribution.",
     since: "3.8",
     handling: "refuse",
     error: "errors.VersionTooLowError",
-    apis: ["server.Server.armEvent", "server.Server.fireEvent"],
+    apis: ["server.Server.armEvent", "server.Server.fireEvent", "pane.Pane.waitForCommand"],
     commands: [
       { command: "wait-for", flags: ["-E", "-F", "-v", "-l"] },
       { command: "set-hook", flags: ["-E"] },
     ],
   },
   {
-    id: "pane-wait",
-    name: "Pane waits",
-    summary:
-      "Wait for any pane's program to exit, or its shell's command to finish, through tmux's own events.",
+    id: "pane-exit-event",
+    name: "Pane exit events",
+    summary: "Wait for any pane's program to exit and learn how it ended from tmux's own event.",
     since: "3.8",
     handling: "refuse",
     error: "errors.VersionTooLowError",
-    apis: ["pane.Pane.waitForExit", "pane.Pane.waitForCommand"],
+    apis: ["pane.Pane.waitForExit"],
     commands: [{ command: "wait-for", flags: ["-E", "-F", "-v"] }],
   },
   {

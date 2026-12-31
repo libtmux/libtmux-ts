@@ -51,7 +51,7 @@ export type CapabilityId =
   | "layout-mirrored-main"
   | "layout-without-checksum"
   | "native-events"
-  | "pane-wait"
+  | "pane-exit-event"
   | "program-owned";
 
 /** Version-specific defects the library refuses or repairs. */
