@@ -129,6 +129,11 @@ interface PaneWait<T> {
   readonly decide: (payload: Payload) => T | undefined;
   /** Read the pane, on the wait's daemon, for an answer the events may have come before. */
   readonly check: (daemon: DaemonGuard) => Promise<T | undefined>;
+  /**
+   * Test only that the pane is still there. A wait whose events carry every answer
+   * has one, and its once-a-second read is this in place of `check`.
+   */
+  readonly present?: (daemon: DaemonGuard) => Promise<void>;
   /** Run once the waiters are armed. */
   readonly act?: (daemon: DaemonGuard) => Promise<void>;
   /** What a timeout says was still awaited, and the likely reason. */
@@ -161,25 +166,35 @@ async function waitOnPane<T>(
     );
     if (isAborted(signal)) throw cancelled(signal);
     let found: T | undefined;
+    // A waiter that ended with no answer delivers none, so the reads must find it from then on.
+    let unanswered = false;
     const wake = new AbortController();
     stop.signal.addEventListener("abort", () => wake.abort(), { once: true });
     for (const { fired } of waiters) {
       void fired.then((payload) => {
         const value = payload === undefined ? undefined : wait.decide(payload);
-        if (value !== undefined && found === undefined) {
+        if (value === undefined) unanswered = true;
+        else if (found === undefined) {
           found = value;
           wake.abort();
         }
       });
     }
-    // An end before the waiters armed shows in the pane, which every read checks.
     await wait.act?.(daemon);
+    // An end before the waiters armed shows in the pane, which the first read checks.
+    let armed = true;
     for (;;) {
       if (found !== undefined) return found;
       let seen: T | undefined;
       try {
-        // eslint-disable-next-line no-await-in-loop -- each read follows the last wake.
-        seen = await wait.check(daemon);
+        if (armed || unanswered || wait.present === undefined) {
+          // eslint-disable-next-line no-await-in-loop -- each read follows the last wake.
+          seen = await wait.check(daemon);
+        } else {
+          // eslint-disable-next-line no-await-in-loop -- a pane removed from outside fires no event.
+          await wait.present(daemon);
+        }
+        armed = false;
       } catch (error) {
         if (!(error instanceof TmuxObjectNotFoundError)) throw error;
         // A pane that closed fired its event as it went; the payload may still be on its way.
@@ -224,6 +239,9 @@ export async function waitForPaneExit(
     check: (daemon) => deadExit(runtime, paneId, daemon),
     decide: exitOf,
     events: ["pane-exited", "pane-died"],
+    present: async (daemon) => {
+      await readPane(runtime, paneId, [], { daemon });
+    },
   });
 }
 

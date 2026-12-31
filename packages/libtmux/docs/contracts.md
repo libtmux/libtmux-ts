@@ -862,6 +862,10 @@ It reads the visible screen with `capture-pane -J` at once and then polls every
   each as its keys in sorted order, so a key that does not sort after the one
   before it starts the next event, and the match is the last.
 - `kill-pane` fires neither event, so the waits read the pane every second.
+  `waitForExit` reads `pane_dead_status` once, when its waiters are registered,
+  and its read each second tests only that the pane is still there, so the
+  status comes from the event. If a waiter's tmux client ends without an event,
+  that read takes the status too, until the pane has one.
   Once it is gone, `waitForExit` and `waitForCommand` give the event a closing
   pane fires up to a second to arrive, then raise `ObjectNotFoundError`, within
   about two seconds of the kill; `waitForText` raises at that read.

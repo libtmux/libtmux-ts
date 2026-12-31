@@ -13,6 +13,7 @@ import {
   TestServer,
   makeTestDirectory,
 } from "../../src/_internal/test/testkit.js";
+import { NodeSpawnTransport } from "../../src/_internal/transport/node_spawn_transport.js";
 import type { TmuxInvocationObserver } from "../../src/common.js";
 import {
   LibTmuxError,
@@ -433,34 +434,97 @@ describe("pane waits", () => {
   }, 40_000);
 
   testWait(
-    "an exit wait takes a kept pane's exit from tmux's event, with no read on a timer",
+    "an exit wait takes a kept pane's exit from tmux's event and never reads its status on a timer",
     async () => {
-      let reads = 0;
+      let statusReads = 0;
+      let timerReads = 0;
       let watching = false;
-      const read = Promise.withResolvers<void>();
+      const armed = Promise.withResolvers<void>();
+      const waited = Promise.withResolvers<void>();
       await withServer(
         async (server) => {
           // A kept pane holds its status, so a read on a timer could answer as well as the event.
           await server.setGlobalOption("window", "remain-on-exit", "on");
           const pane = await paneRunning(server, "event", "read -r go; exit 7");
           watching = true;
-          const waiting = pane.waitForExit({ timeoutMs: deadlineMs(10_000) });
-          // The wait reads the pane once its waiters are armed; only then does the program end.
-          await read.promise;
+          const waiting = pane.waitForExit({ timeoutMs: deadlineMs(20_000) });
+          // The wait reads the status once its waiters are armed, then the pane twice on its timer.
+          await armed.promise;
+          await waited.promise;
           await server.cmd("send-keys", ["-t", pane.id, "Enter"]);
           expect(await waiting).toEqual({ exitCode: 7, signalCode: null });
-          // That one read found the program running, so its status came with the event.
-          expect(reads).toBe(1);
+          // Every read found the program running, so its status came with the event.
+          expect(statusReads).toBe(1);
+          expect(timerReads).toBeGreaterThanOrEqual(2);
         },
         ({ commands }) => {
-          const status = commands.some((command) =>
-            command.at(-1)?.includes("#{pane_dead_status}"),
-          );
-          if (!watching || !status) return;
-          reads += 1;
-          read.resolve();
+          if (!watching) return;
+          const formats = commands
+            .filter(([name]) => name === "display-message")
+            .map((command) => command.at(-1) ?? "");
+          if (formats.some((format) => format.includes("#{pane_dead_status}"))) {
+            statusReads += 1;
+            armed.resolve();
+          } else if (formats.includes("#{pane_id}")) timerReads += 1;
+          if (statusReads + timerReads >= 3) waited.resolve();
         },
       );
+    },
+    40_000,
+  );
+
+  testWait(
+    "an exit wait whose waiters ended early reads the pane's status until it has one",
+    async () => {
+      await withServer(async (_owner, fixture) => {
+        const native = new NodeSpawnTransport();
+        const waiters = new Set<AbortController>();
+        let statusReads = 0;
+        const armed = Promise.withResolvers<void>();
+        const server = new Server({
+          engine: {
+            async execute(request) {
+              const status = request.commands.some(
+                (command) =>
+                  command[0] === "display-message" &&
+                  command.at(-1)?.includes("#{pane_dead_status}") === true,
+              );
+              if (status) {
+                statusReads += 1;
+                armed.resolve();
+              }
+              const waiter = request.commands.some(
+                (command) => command[0] === "wait-for" && command.includes("-E"),
+              );
+              if (!waiter) return native.execute(request);
+              // Each waiter's tmux client can be ended from here, as a lost connection ends it.
+              const cut = new AbortController();
+              const forward = (): void => cut.abort(request.signal?.reason);
+              request.signal?.addEventListener("abort", forward, { once: true });
+              waiters.add(cut);
+              try {
+                return await native.execute({ ...request, signal: cut.signal });
+              } finally {
+                request.signal?.removeEventListener("abort", forward);
+                waiters.delete(cut);
+              }
+            },
+          },
+          environment: fixture.controllerEnvironment,
+          socketPath: fixture.socketPath,
+          tmuxBin: fixture.tmuxExecutable,
+        });
+        await server.setGlobalOption("window", "remain-on-exit", "on");
+        const pane = await paneRunning(server, "cut", "read -r go; exit 7");
+        const waiting = pane.waitForExit({ timeoutMs: deadlineMs(10_000) });
+        await armed.promise;
+        expect(waiters.size).toBe(2);
+        for (const cut of waiters) cut.abort(new Error("the waiter's client ended"));
+        // No event can answer now, so the status has to come from a read.
+        await server.cmd("send-keys", ["-t", pane.id, "Enter"]);
+        expect(await waiting).toEqual({ exitCode: 7, signalCode: null });
+        expect(statusReads).toBeGreaterThanOrEqual(2);
+      });
     },
     40_000,
   );
