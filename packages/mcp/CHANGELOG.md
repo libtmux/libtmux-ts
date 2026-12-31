@@ -53,6 +53,15 @@ are in the [root changelog](../../CHANGELOG.md).
 - A malformed request can get a shorter error: the MCP SDK 1.32.3 stops a list or
   record after ten validation issues.
 
+**Breaking.** `get_server_info` names program runs `program-owned` and pane
+exit waits `pane-exit-event`, in `libraryFeatures` and in its text. It also
+lists the new `program-argv`. The IDs are the library's. (#646)
+
+Before: Match `program-run` or `pane-wait` in `libraryFeatures[].id`.
+
+After: Match `program-owned` or `pane-exit-event`. `pane.Pane.waitForCommand`
+is now under `native-events`.
+
 ## 0.1.9 (2026-12-18)
 
 No entries for `@libtmux/mcp`.

@@ -54,6 +54,30 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+### Breaking changes
+
+**Breaking.** `Server.capabilities` and `capabilities.json` name program runs
+`program-owned` and pane exit waits `pane-exit-event`, the capability IDs the
+libtmux ports share. `CapabilityId`, the keys of `report.features` and the
+manifest's `id` values change. Both features still require tmux 3.8. (#646)
+
+**Before:** `report.features["program-run"].supported` and `report.features["pane-wait"].supported`
+**After:** `report.features["program-owned"].supported` and `report.features["pane-exit-event"].supported`
+
+**Breaking.** `Pane.waitForCommand` is listed under `native-events`. It waits
+for a shell command's end, which is not a pane's exit. It still requires tmux
+3.8 and still raises `VersionTooLowError` below it. (#646)
+
+**Before:** `report.features["pane-wait"].apis` named `pane.Pane.waitForCommand`.
+**After:** `report.features["native-events"].apis` names it.
+
+### Operations and runtime
+
+- `program-argv`: new capability, claimed from tmux 3.3a, for starting a
+  program from an executable and literal arguments that no shell reads.
+  `Server.spawn` and `Server.run` take such an argv. They also need
+  `program-owned`, so they still require tmux 3.8. (#646)
+
 ## 0.1.9 (2026-12-18)
 
 `libtmux` 0.1.9 removes the deprecated Python-compatibility surface and
