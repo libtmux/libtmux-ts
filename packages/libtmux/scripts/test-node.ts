@@ -551,7 +551,7 @@ try {
     socketPath: task4Server.socketPath,
     tmuxBin: task4Server.tmuxExecutable,
   });
-  if (hasCapability("program-run", await programs.version())) {
+  if (hasCapability("program-owned", await programs.version())) {
     const ran = await programs.run(["sh", "-c", "echo out; exit 3"], { timeoutMs: 10_000 });
     assert.deepEqual([ran.output, ran.exitCode, ran.lostEnd], ["out", 3, false]);
     assert.equal((await programs.run(["sleep", "30"], { timeoutMs: 300 })).timedOut, true);
@@ -561,10 +561,10 @@ try {
       (error) => error instanceof TmuxTransportError && error.delivery === "replied",
     );
     await sleeper.kill();
-    programScenario = "program-run";
+    programScenario = "program-owned";
   } else {
     await assert.rejects(programs.run(["true"]), VersionTooLowError);
-    programScenario = "program-run-version-refusal";
+    programScenario = "program-owned-version-refusal";
   }
 } finally {
   await task4Server?.dispose();

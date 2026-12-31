@@ -620,8 +620,8 @@ async function requireProgramRun(
     (mayStart
       ? (await probeVersion(runtime, signal === undefined ? {} : { signal })).version
       : (await runtime.capabilities.bind(signal)).tmuxVersion);
-  if (hasCapability("program-run", tmuxVersion)) return;
-  const since = capabilitySince("program-run").raw;
+  if (hasCapability("program-owned", tmuxVersion)) return;
+  const since = capabilitySince("program-owned").raw;
   throw new VersionTooLowError({
     criteriaName: "program run",
     delivery: "not_started",

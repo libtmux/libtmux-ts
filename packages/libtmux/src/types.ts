@@ -52,7 +52,7 @@ export type CapabilityId =
   | "layout-without-checksum"
   | "native-events"
   | "pane-wait"
-  | "program-run";
+  | "program-owned";
 
 /** Version-specific defects the library refuses or repairs. */
 export type WorkaroundId =

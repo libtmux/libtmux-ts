@@ -87,9 +87,9 @@ describe("public capability discovery", () => {
     expect(report.version).toBe(version);
     expect(report.minimumVersion).toBe("3.3a");
     expect(report.daemonIdentity).toEqual(state.identity);
-    expect(report.features["program-run"].supported).toBe(supported);
-    expect(report.features["program-run"].since).toBe("3.8");
-    expect(report.features["program-run"].reason).toContain(version);
+    expect(report.features["program-owned"].supported).toBe(supported);
+    expect(report.features["program-owned"].since).toBe("3.8");
+    expect(report.features["program-owned"].reason).toContain(version);
     expect(report.features["buffer-rename"].supported).toBe(true);
     expect(requests).toHaveLength(1);
   });
@@ -101,10 +101,10 @@ describe("public capability discovery", () => {
     state.identity = { pid: "303", startTime: "404" };
     const second = await server.capabilities();
     expect(second.daemonIdentity).toEqual(state.identity);
-    expect(second.features["program-run"].supported).toBe(false);
+    expect(second.features["program-owned"].supported).toBe(false);
     expect(second.daemonEpoch).not.toBe(first.daemonEpoch);
     expect(second.fingerprint).not.toBe(first.fingerprint);
-    expect(first.features["program-run"].supported).toBe(true);
+    expect(first.features["program-owned"].supported).toBe(true);
     expect(probes).toHaveLength(2);
   });
 
@@ -127,15 +127,15 @@ describe("public capability discovery", () => {
   test("freezes nested metadata without exposing mutable admission rules", async () => {
     const { server } = discoveryFixture("3.3a");
     const report = await server.capabilities();
-    const feature = report.features["program-run"];
+    const feature = report.features["program-owned"];
     expect(Reflect.set(feature, "supported", true)).toBe(false);
     expect(Reflect.set(feature, "since", "3.3a")).toBe(false);
     expect(Reflect.set(feature.commands[0]!.flags!, "0", "-bad")).toBe(false);
-    expect(Reflect.set(report.features, "program-run", {})).toBe(false);
+    expect(Reflect.set(report.features, "program-owned", {})).toBe(false);
     expect(Reflect.set(report.daemonIdentity, "pid", "999")).toBe(false);
     const next = await server.capabilities();
-    expect(next.features["program-run"].supported).toBe(false);
-    expect(next.features["program-run"].since).toBe("3.8");
+    expect(next.features["program-owned"].supported).toBe(false);
+    expect(next.features["program-owned"].since).toBe("3.8");
     expect(next.workarounds["name-separators-rejected"].active).toBe(false);
     expect(next.workarounds["run-shell-output-in-copy-mode"].active).toBe(true);
   });
@@ -157,7 +157,7 @@ describe("tmux capabilities", () => {
   test("exposes native command, option and hook availability by release", () => {
     const floor = tmuxCatalogue("3.3a");
     const recent = tmuxCatalogue("3.8");
-    expect(capabilityManifest().capabilities.find(({ id }) => id === "program-run")?.since).toBe(
+    expect(capabilityManifest().capabilities.find(({ id }) => id === "program-owned")?.since).toBe(
       "3.8",
     );
     expect(floor.options["tiled-layout-max-columns"]).toBeUndefined();

@@ -28,7 +28,7 @@ describe("support.capabilities", () => {
     const manifest = capabilityManifest();
     const floors = new Map(manifest.capabilities.map(({ id, since }) => [id, since]));
     const control = floors.get("control-mode");
-    const program = floors.get("program-run");
+    const program = floors.get("program-owned");
     expect(control).toBeDefined();
     expect(program).toBeDefined();
     expect(versions).toEqual([

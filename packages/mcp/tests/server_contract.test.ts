@@ -220,7 +220,7 @@ testControl(
         await call("list_windows", { session: created.session.id });
         await call("list_panes", { session: created.session.id });
         const serverInfo = await call("get_server_info");
-        expect(JSON.stringify(serverInfo.content)).toContain("program-run:");
+        expect(JSON.stringify(serverInfo.content)).toContain("program-owned:");
         expect(JSON.stringify(serverInfo.content)).toContain("tmux://capabilities");
         await call("get_session_info", { session: created.session.id });
         await call("get_window_info", { windowId: created.windowId });
@@ -930,7 +930,7 @@ for (const form of ["prefix", "mirrored", "uppercase-saved", "pruned-saved"] as 
         }>(await call("get_server_info"));
         expect(server.pid).toMatch(/^\d+$/u);
         expect(server.minimumVersion).toBe("3.3a");
-        expect(server.libraryFeatures.find(({ id }) => id === "program-run")?.since).toBe("3.8");
+        expect(server.libraryFeatures.find(({ id }) => id === "program-owned")?.since).toBe("3.8");
         expect(server.libraryFeatures.find(({ id }) => id === "buffer-rename")).toBeDefined();
         expect(
           server.libraryWorkarounds.find(({ id }) => id === "name-separators-rejected"),

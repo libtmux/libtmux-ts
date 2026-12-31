@@ -195,9 +195,9 @@ async function main(): Promise<void> {
         tmuxBin: binary,
       });
       const version = `tmux ${detected.raw}`;
-      if (!hasCapability("program-run", detected)) {
+      if (!hasCapability("program-owned", detected)) {
         throw new Error(
-          `${binary} reports ${version}. Program runs require tmux ${capabilitySince("program-run").raw} or newer.`,
+          `${binary} reports ${version}. Program runs require tmux ${capabilitySince("program-owned").raw} or newer.`,
         );
       }
       const started = performance.now();

@@ -1414,7 +1414,7 @@ most recent supported release at or below the observed version.
 
 ```ts
 const report = await server.capabilities();
-if (report.features["program-run"].supported) {
+if (report.features["program-owned"].supported) {
   console.log("Managed programs available on tmux", report.version);
 }
 ```

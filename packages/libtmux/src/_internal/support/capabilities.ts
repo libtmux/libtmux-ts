@@ -103,10 +103,10 @@ export const CAPABILITIES: readonly CapabilityRecord[] = [
     commands: [{ command: "select-layout" }],
   },
   {
-    id: "program-run",
+    id: "program-owned",
     name: "Program runs",
     summary:
-      "Run a program in a detached pane and learn of its exit from tmux; 3.7 through 3.7c keep a dead pane's pipe open.",
+      "Run a program in a pane of its own and own it to its exit, which tmux reports as an event; 3.7 through 3.7c keep a dead pane's pipe open.",
     since: "3.8",
     handling: "refuse",
     error: "errors.VersionTooLowError",
