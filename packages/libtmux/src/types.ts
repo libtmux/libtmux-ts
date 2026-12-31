@@ -1024,8 +1024,9 @@ export interface ProgramResult extends ProgramExit {
    */
   readonly output: string;
   /**
-   * The program's stderr as UTF-8 text, including a leading U+FEFF, when
-   * `separateStderr` was set: at most its last `maxStderrBytes` bytes.
+   * The program's stderr as UTF-8 text, including a leading U+FEFF, when `separateStderr` was set.
+   *
+   * It holds at most the last `maxStderrBytes` bytes.
    */
   readonly stderr?: string;
   /**
