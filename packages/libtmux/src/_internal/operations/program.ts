@@ -29,11 +29,8 @@ export const PLACEHOLDER: readonly ["true", "libtmux-program-placeholder"] = [
 const PLACEHOLDER_COMMAND = PLACEHOLDER.join(" ");
 /** A killed pane fires no event, so a wait also reads the pane this often. */
 export const BACKSTOP_MS = 1000;
-/**
- * How often a wait reads the pane after the watcher has settled without an exit:
- * during a kill's grace period, or after the waiter's tmux client ended.
- */
-const SETTLED_POLL_MS = 50;
+/** How often a wait reads the pane during a kill, whose watcher is stopped first. */
+const KILL_POLL_MS = 50;
 /** How long a killed program gets between SIGTERM and SIGKILL. */
 const KILL_GRACE_MS = 2000;
 export const MAX_TIMER_MS: number = 2 ** 31 - 1;
@@ -275,10 +272,14 @@ export async function waitProgram(
     daemon: state.daemon,
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   };
-  // Once the watcher has settled, waking on it again would spin.
+  // Once the watcher has settled, waking on it again would spin, so only an abort wakes the wait.
   const wake = new AbortController();
+  const gaveUp = new AbortController();
   state.wakes.add(wake);
-  void aborted.then(() => wake.abort());
+  void aborted.then(() => {
+    wake.abort();
+    gaveUp.abort();
+  });
   try {
     for (;;) {
       // An abort wakes the loop; a read sent after it would be refused as unsent.
@@ -302,13 +303,12 @@ export async function waitProgram(
           `the program in ${state.paneId} was still running after ${String(timeoutMs)}ms`,
         );
       }
+      // A watcher whose tmux client ended early leaves the program running, read each second.
+      const killing = state.settled && state.killing !== undefined;
       // eslint-disable-next-line no-await-in-loop -- sleep until the exit, an abort, or the next read.
       await sleep(
-        Math.min(
-          state.settled ? SETTLED_POLL_MS : BACKSTOP_MS,
-          Math.max(1, deadline - performance.now()),
-        ),
-        state.settled ? undefined : wake.signal,
+        Math.min(killing ? KILL_POLL_MS : BACKSTOP_MS, Math.max(1, deadline - performance.now())),
+        state.settled ? gaveUp.signal : wake.signal,
       );
     }
   } finally {

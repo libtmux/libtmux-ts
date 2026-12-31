@@ -617,6 +617,9 @@ differently.
   pane killed from outside, so it raises `ObjectNotFoundError` within about a
   second
   of such a kill.
+- If the exit watch's tmux client ends before the program does, as a lost
+  connection ends it, that read each second is how a wait learns of the exit.
+  During `kill()` a wait reads every 50 ms, until tmux has reaped the program.
 - The list ends in that wait, so it holds no slot of `maxInFlight` for the
   program's life; each live program costs one tmux client, its exit watch. With
   50 programs on 3.8a, each client held about 4 MiB, while the tmux server grew

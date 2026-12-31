@@ -250,6 +250,81 @@ console.log(JSON.stringify(outcome));`,
   );
 
   testProgram(
+    "a wait whose exit watch ended early reads the pane each second and still reports the exit",
+    async () => {
+      await withServer(async (_owner, _directory, fixture) => {
+        const native = new NodeSpawnTransport();
+        let watch: AbortController | undefined;
+        let reads = 0;
+        let onRead: (() => void) | undefined;
+        const server = new Server({
+          engine: {
+            async execute(request) {
+              const status = request.commands.some(
+                (command) =>
+                  command[0] === "display-message" &&
+                  command.at(-1)?.includes("#{pane_dead_status}") === true,
+              );
+              if (status) {
+                reads += 1;
+                onRead?.();
+              }
+              const watching = request.commands.some(
+                (command) => command[0] === "wait-for" && command.includes("-E"),
+              );
+              if (!watching) return native.execute(request);
+              // The exit watch's tmux client can be ended from here, as a lost connection ends it.
+              const cut = new AbortController();
+              const forward = (): void => cut.abort(request.signal?.reason);
+              request.signal?.addEventListener("abort", forward, { once: true });
+              watch = cut;
+              try {
+                return await native.execute({ ...request, signal: cut.signal });
+              } finally {
+                request.signal?.removeEventListener("abort", forward);
+              }
+            },
+          },
+          environment: fixture.controllerEnvironment,
+          socketPath: fixture.socketPath,
+          tmuxBin: fixture.tmuxExecutable,
+        });
+        await using program = await server.spawn(["sh", "-c", "read -r go; exit 7"]);
+        if (watch === undefined) throw new Error("the start list held no exit watch");
+        watch.abort(new Error("the exit watch's client ended"));
+        reads = 0;
+        await rejects(program.wait({ timeoutMs: 2_500 }), WaitTimeoutError);
+        // One read at once and one each second; a read every 50 ms would make about fifty.
+        expect(reads).toBeGreaterThanOrEqual(2);
+        expect(reads).toBeLessThanOrEqual(5);
+
+        // An abort ends the wait inside the second it would otherwise sleep.
+        const stop = new AbortController();
+        let abortedAt = Infinity;
+        onRead = (): void => {
+          onRead = undefined;
+          setTimeout(() => {
+            abortedAt = performance.now();
+            stop.abort(new Error("enough"));
+          }, 200);
+        };
+        const stopped = await program
+          .wait({ signal: stop.signal })
+          .catch((error: unknown) => error);
+        expect(stopped).toBeInstanceOf(TmuxTransportError);
+        expect(performance.now() - abortedAt).toBeLessThan(500);
+
+        await server.cmd("send-keys", ["-t", program.pane.id, "Enter"]);
+        expect(await program.wait({ timeoutMs: deadlineMs(10_000) })).toEqual({
+          exitCode: 7,
+          signalCode: null,
+        });
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
     "output stops reading when the capture transport times out",
     async () => {
       await withServer(async (_owner, _directory, fixture) => {
