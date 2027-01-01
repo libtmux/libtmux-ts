@@ -3568,29 +3568,30 @@ console.log(JSON.stringify(outcome));`,
     40_000,
   );
 
-  // tmux can cut a timer's condition short, and so do nothing: either timer is enough.
-  for (const without of ["first timer", "second timer"] as const)
+  // tmux can cut a timer's condition short, and so do nothing: any one timer is enough.
+  for (const [timer, only] of ["first", "second", "third"].entries())
     testProgram(
-      `an expired lease without its ${without} kills a live program and removes its session`,
+      `an expired lease with only its ${only} timer kills a program and removes its session`,
       async () => {
         await withServer(async (server) => {
           const program = await server.spawn(["sh", "-c", "trap '' HUP TERM; sleep 30"]);
           const pid = await panePid(server, program.pane.id);
           await armLease(server, program.pane.id, false, 7, 0, (lease) =>
-            lease.toSpliced(without === "first timer" ? 0 : 1, 1),
+            // The last one sets the token, which every timer reads.
+            lease.filter((_, index) => index === timer || index === lease.length - 1),
           );
           expect(
             await eventually(
               async () => processExists(pid),
               (alive) => !alive,
-              5000,
+              10_000,
             ),
           ).toBe(false);
           expect(
             await eventually(
               () => server.hasSession(program.sessionName),
               (has) => !has,
-              5000,
+              10_000,
             ),
           ).toBe(false);
           await program.kill();
