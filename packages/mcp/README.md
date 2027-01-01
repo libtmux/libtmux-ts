@@ -590,9 +590,10 @@ const ran = await callTool<CommandResult>(client, "run_program", {
   server die mid-run, tmux ends the program and removes its pane within a
   minute.
 - `output` is the terminal's rendering, stderr included. `outputComplete` is
-  false when scrollback, `maxLines` or the byte limit cut it, when `lostEnd`
-  says tmux closed the pane before the end was read, or when the timeout ended
-  the program.
+  false when scrollback, `maxLines` or the byte limit cut it, when the timeout
+  ended the program, or when `lostEnd` is true: tmux closed the pane before the
+  end was read, or the program ended on the alternate screen, which hides the
+  last rows before it.
 - Needs tmux 3.8 or newer. An earlier supported server can suggest
   `run_shell_command` when it offers that tool and the program never started.
   If a failure says the program may have run, check its effects before

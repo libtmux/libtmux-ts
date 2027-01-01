@@ -846,7 +846,8 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
         lostEnd: z
           .boolean()
           .describe(
-            "True when the end may be missing: tmux closed the pane before reading it. " +
+            "True when the end may be missing: tmux closed the pane before reading it, or the " +
+              "program ended on the alternate screen, which hides the last rows before it. " +
               "Running it again repeats what it did; for one with effects, have it write its " +
               'output to a file with ["sh", "-c", "... > file"] and read the file.',
           ),
@@ -1019,7 +1020,7 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
         )}\n\n[${headline}]${
           (result.lostStart ? "\n[its start scrolled past the scrollback limit and is gone]" : "") +
           (result.lostEnd
-            ? "\n[its end may be missing: tmux closed the pane before reading it]"
+            ? "\n[its end may be missing: tmux closed the pane before reading it, or the program ended on the alternate screen]"
             : "") +
           (stderr === undefined
             ? ""
