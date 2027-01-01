@@ -439,7 +439,10 @@ export async function waitProgram(
       const watched = !state.settled;
       let silence: TmuxTransportError | undefined;
       // An abort also stops a read already in flight.
-      const read = { ...(signal === undefined ? {} : { signal }), ...readLimit(runtime, deadline) };
+      const read = {
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+        ...readLimit(runtime, deadline),
+      };
       // eslint-disable-next-line no-await-in-loop -- each read follows the last wake.
       const seen = await readState(state, read).catch((error: unknown) => {
         // A read the abort cut short leaves the program running, as any cancelled wait does.
