@@ -3668,10 +3668,10 @@ setInterval(() => undefined, 1000);`,
         const program = await server.spawn(["sleep", "30"]);
         const { id } = program.pane;
         const pid = await panePid(server, id);
-        // The signal's shell stays for a second, and the removal comes after it.
+        // The signal's shell stays for three seconds, and the removal comes after it.
         await armLease(server, id, false, 7, 0, (lease) =>
           lease.map((command) =>
-            command.map((arg) => arg.replaceAll("2>/dev/null;", "2>/dev/null; sleep 1;")),
+            command.map((arg) => arg.replaceAll("2>/dev/null;", "2>/dev/null; sleep 3;")),
           ),
         );
         expect(
@@ -3683,7 +3683,7 @@ setInterval(() => undefined, 1000);`,
         ).toBe(false);
         await server.cmd("respawn-pane", ["-k", "-t", id, "exec sleep 60"]);
         const theirs = await panePid(server, id);
-        await new Promise((resolve) => setTimeout(resolve, 3_000));
+        await new Promise((resolve) => setTimeout(resolve, 5_000));
         expect(processExists(theirs)).toBe(true);
         expect(await panePid(server, id)).toBe(theirs);
       });
