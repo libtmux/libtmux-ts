@@ -8,9 +8,11 @@ import type { DeliveryStatus } from "../../common.js";
 import type { DaemonGuard } from "../../engine.js";
 import {
   isServerGone,
+  LibTmuxError,
   ProgramStartError,
   TmuxCommandError,
   TmuxObjectNotFoundError,
+  TmuxServerRestartedError,
   TmuxTransportError,
   WaitTimeoutError,
   type ProgramStartFailure,
@@ -19,18 +21,25 @@ import type { Program } from "../../program.js";
 import type { AbortLike, ProgramExit, ProgramOutput, ProgramWaitOptions } from "../../types.js";
 import { decodeFormatValue } from "../codec/format_values.js";
 import type { RuntimeContext } from "../runtime/context.js";
-import { runCommand, runCommands, type PinnedCommandOptions } from "./command.js";
+import {
+  runCommand,
+  runCommands,
+  stdoutAfterFailure,
+  type PinnedCommandOptions,
+} from "./command.js";
 import type { Lease } from "./program_lease.js";
 
+/** A killed pane fires no event, so a wait also reads the pane this often. */
+export const BACKSTOP_MS = 1000;
+/** How often a wait reads the pane during a kill, whose watcher is stopped first. */
+const KILL_POLL_MS = 50;
 /** The pane's first process: it exits at once and stays, so the pane id exists before the program. */
 export const PLACEHOLDER: readonly ["true", "libtmux-program-placeholder"] = [
   "true",
   "libtmux-program-placeholder",
 ];
-/** A killed pane fires no event, so a wait also reads the pane this often. */
-export const BACKSTOP_MS = 1000;
-/** How often a wait reads the pane during a kill, whose watcher is stopped first. */
-const KILL_POLL_MS = 50;
+/** How often a kill tries again what tmux did not do or answer. */
+const RETRY_MS = 50;
 /** How long a killed program gets between SIGTERM and SIGKILL. */
 const KILL_GRACE_MS = 2000;
 export const MAX_TIMER_MS: number = 2 ** 31 - 1;
@@ -190,7 +199,7 @@ export function isRunPane(paneId: string, mark: string, hash: "#" | "##" = "#"):
   );
 }
 
-/** A pane someone respawned: how its first program ended is not known. */
+/** A respawned pane: how the program in it ended is not known. */
 function paneReplaced(paneId: string): TmuxObjectNotFoundError {
   return new TmuxObjectNotFoundError({
     message: `${paneId}: the pane was respawned and holds another program`,
@@ -261,7 +270,7 @@ export async function readPane(
 type PaneExit = ProgramExit & { readonly path: string };
 
 /**
- * How a program's pane stands: running, ended, or holding what someone respawned it with.
+ * How a program's pane stands: running, ended, or respawned by someone.
  * `"ending"` is a pty that closed before tmux had the status.
  */
 type PaneState = PaneExit | "ending" | "replaced" | "running";
@@ -493,57 +502,98 @@ async function readScreen(
 }
 
 /**
- * Signal a live program's process group on the tmux server's machine. tmux reads the
- * pane as it runs this, so a dead pane's reused pid is spared, and so is another pane's
- * program: a `-t` naming a pane that is gone reads another, which lacks the run's mark.
+ * A shell script for tmux to expand and run, which signals the process group of a live run.
+ * tmux reads the pane as it runs this, so a dead pane's reused pid is spared. It fails for a
+ * pane that does not hold the run, and does nothing at all if tmux cut it short: its last
+ * word is a format's, like {@link END_FORMAT}, and a shell refuses an `if` without its `fi`.
  */
-async function signalPane(
-  { daemon, mark, paneId, runtime }: ProgramPane,
-  signal: "KILL" | "TERM",
-): Promise<void> {
+function signalScript(mark: string, signal: "KILL" | "TERM"): string {
   // `-s NAME` is POSIX's form, and dash takes no other: it refuses `-NAME -- -PID`.
-  await runCommand(
-    runtime,
-    [
-      "run-shell",
-      "-t",
-      paneId,
-      `#{?${holdsRun(mark)},#{?pane_dead,:,kill -s ${signal} -- -#{pane_pid} 2>/dev/null},:}; :`,
-    ],
-    { daemon },
-  ).catch(() => undefined);
+  const live = "#{&&:#{!:#{pane_dead}},#{pane_pid}}";
+  const kill = `#{?${live},kill -s ${signal} -- -#{pane_pid} 2>/dev/null;,}`;
+  return `if [ "${holdsRun(mark)}" = 1 ]; then ${kill} :; else false; #{l:fi}`;
+}
+
+/** What tmux prints once it has done what a kill asked for. */
+const DONE = "libtmux-done";
+
+/** Whether an error says the pane went with its server, or was not there. */
+function isPaneGone(error: unknown): boolean {
+  return (
+    error instanceof TmuxObjectNotFoundError ||
+    error instanceof TmuxServerRestartedError ||
+    isServerGone(error)
+  );
+}
+
+/** Whether tmux may do or answer the same thing if asked again. */
+function isPassing(error: unknown): boolean {
+  return (
+    error instanceof TmuxTransportError && (error.kind === "timeout" || error.kind === "protocol")
+  );
+}
+
+/** Whether tmux ran `command` to its `DONE`. A refusal means no; the pane's state says why. */
+async function didRun({ daemon, runtime }: ProgramPane, command: string[]): Promise<boolean> {
+  const lines = await runCommand(runtime, command, { daemon }).catch((error: unknown) => {
+    // A hook of the user's can fail a command that tmux did run.
+    if (error instanceof TmuxCommandError) return stdoutAfterFailure(error);
+    throw error;
+  });
+  return lines.includes(DONE);
 }
 
 /**
- * How the pane stands once tmux has reaped its program, which it is given `ms` to do;
- * `"gone"` for a pane that vanished, which counts as ended.
+ * Repeat `step` until it gives a value, for `KILL_GRACE_MS`; `"gone"` once the pane is. An
+ * answer that never came says nothing about the pane, so in the end it is an error.
  */
-async function reaped(pane: ProgramPane, ms: number): Promise<PaneState | "gone"> {
-  const deadline = performance.now() + ms;
+async function untilSettled<T>(
+  { paneId }: ProgramPane,
+  step: (last: boolean) => Promise<T | undefined>,
+): Promise<T | "gone"> {
+  const deadline = performance.now() + KILL_GRACE_MS;
   for (;;) {
-    // eslint-disable-next-line no-await-in-loop -- read until it is gone.
-    const seen = await readState(pane).catch(() => "gone" as const);
-    if ((seen !== "running" && seen !== "ending") || performance.now() >= deadline) return seen;
+    const last = performance.now() >= deadline;
+    let failure: unknown;
+    try {
+      // eslint-disable-next-line no-await-in-loop -- each try follows the last one's answer.
+      const value = await step(last);
+      if (value !== undefined) return value;
+    } catch (error) {
+      if (isPaneGone(error)) return "gone";
+      if (!isPassing(error)) throw error;
+      failure = error;
+    }
+    if (last) throw failure ?? new LibTmuxError(`tmux did not end the program in ${paneId}`);
     // eslint-disable-next-line no-await-in-loop -- not yet.
-    await delay(50);
+    await delay(RETRY_MS);
   }
 }
 
 /**
  * End the program in a pane: SIGTERM, then SIGKILL after the grace, back once
  * tmux has reaped it, with the exit it then records. A program ignoring SIGHUP
- * outlives its pane's removal. A pane that holds another program is left alone.
+ * outlives its pane's removal. A pane that was respawned is left alone.
  */
 export async function stopPane(pane: ProgramPane): Promise<PaneState | "gone"> {
-  let seen = await readState(pane).catch(() => "gone" as const);
-  // A program that ended before the kill needs no signal; its status can be a moment behind.
-  if (seen === "ending") seen = await reaped(pane, KILL_GRACE_MS);
-  if (seen !== "running") return seen;
-  await signalPane(pane, "TERM");
-  seen = await reaped(pane, KILL_GRACE_MS);
-  if (seen !== "running") return seen;
-  await signalPane(pane, "KILL");
-  return reaped(pane, KILL_GRACE_MS);
+  for (const signal of ["TERM", "KILL"] as const) {
+    const script = signalScript(pane.mark, signal);
+    const act = ["if-shell", "-t", pane.paneId, script, `display-message -p ${DONE}`];
+    // eslint-disable-next-line no-await-in-loop -- SIGKILL only once SIGTERM did not do.
+    const signalled = await untilSettled(pane, async () => {
+      const seen = await readState(pane);
+      return seen !== "running" || (await didRun(pane, act)) ? seen : undefined;
+    });
+    if (signalled !== "running" && signalled !== "ending") return signalled;
+    // A program that ended before the kill needs no signal; its status can be a moment behind.
+    // eslint-disable-next-line no-await-in-loop -- as above.
+    const seen = await untilSettled(pane, async (last) => {
+      const state = await readState(pane);
+      return (state === "running" || state === "ending") && !last ? undefined : state;
+    });
+    if (seen !== "running") return seen;
+  }
+  return "running";
 }
 
 async function endProgram(state: ProgramState): Promise<void> {
@@ -556,15 +606,9 @@ async function endProgram(state: ProgramState): Promise<void> {
     // The pane is removed next, so a wait after the kill finds the exit here.
     if (typeof last === "object") keepExit(state, last);
     // What someone respawned the pane with is theirs, and so is the pane.
-    const left = state.keep || last === "replaced";
-    if (!left) await removePane(state);
-    // A pane left behind outlives its lease: retire the token, so no queued timer acts on it.
-    else if (state.lease !== undefined) {
-      await runCommand(
-        state.runtime,
-        ["set-option", "-p", "-t", state.paneId, "@libtmux-lease", "ended"],
-        { daemon: state.daemon },
-      ).catch(() => undefined);
+    if (last !== "gone") {
+      if (state.keep || last === "replaced") await retireLease(state);
+      else await removePane(state);
     }
   } finally {
     if (state.files !== undefined) {
@@ -573,26 +617,27 @@ async function endProgram(state: ProgramState): Promise<void> {
   }
 }
 
+/** A pane left behind outlives its lease: no queued timer may act on what runs there next. */
+async function retireLease({ daemon, lease, paneId, runtime }: ProgramState): Promise<void> {
+  if (lease === undefined) return;
+  await runCommand(runtime, ["set-option", "-p", "-t", paneId, "@libtmux-lease", "ended"], {
+    daemon,
+  }).catch(() => undefined);
+}
+
 /**
  * Remove a program's pane wherever it is now. tmux closes the window with its last pane and
- * the session with its last window, so what anyone else put in them stays. An error stands
- * only while the pane still exists.
+ * the session with its last window, so what anyone else put in them stays.
  */
 export async function removePane(pane: ProgramPane): Promise<void> {
-  const { daemon, mark, paneId, runtime } = pane;
-  try {
-    await runCommand(
-      runtime,
-      ["if-shell", "-F", "-t", paneId, isRunPane(paneId, mark), `kill-pane -t '${paneId}'`],
-      { daemon },
-    );
-  } catch (error) {
-    const exists = await readPane(runtime, paneId, [], { daemon }).then(
-      () => true,
-      () => false,
-    );
-    if (exists) throw error;
-  }
+  const { mark, paneId } = pane;
+  const command = `display-message -p ${DONE} ; kill-pane -t '${paneId}'`;
+  const act = ["if-shell", "-F", "-t", paneId, isRunPane(paneId, mark), command];
+  await untilSettled(pane, async () => {
+    if (await didRun(pane, act)) return true;
+    // tmux can cut the condition short too, which reads as a pane that is not the run's.
+    return (await readState(pane)) === "replaced" ? true : undefined;
+  });
 }
 
 /** End the program, then remove its pane unless kept, and its files. Every call waits for the same end. */

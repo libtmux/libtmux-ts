@@ -4608,13 +4608,14 @@ End the program and remove its pane, unless kept.
 A window or session left empty closes with it. A pane or window that
 another client added stays.
 
-Every call waits for the same end. A running program gets SIGTERM and,
-two seconds later, SIGKILL, sent to its process group on the tmux
-server's machine, so one that ignores SIGHUP still ends. A
-[`Program.wait`](#programwait) during or after it resolves with the exit tmux
-recorded: the signal that ended a program still running, or the exit of
-one that had finished. A pane respawned with another command is left as
-it is, with what runs there.
+Every call waits for the same end. A running program gets SIGTERM and, two
+seconds later, SIGKILL, sent to its process group on the tmux server's
+machine, so one that ignores SIGHUP still ends. [`Program.wait`](#programwait) then
+resolves with the exit tmux recorded. A pane respawned with another
+command is left as it is, with what runs there.
+
+Rejects with a `TmuxTransportError` when tmux does not answer. The
+program may still run then, so call it again.
 
 ```ts
 const program = await server.spawn(["sleep", "30"]);

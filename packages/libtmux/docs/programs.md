@@ -142,7 +142,8 @@ await service.kill();
   process group, and resolves once tmux has reaped it. It then removes the
   pane, unless `keep` is set, and the program's files.
 - Every call waits for the same end, so a second `kill()`, or `await using`
-  after one, is safe.
+  after one, is safe. It rejects if tmux does not answer, because the program
+  may still be running; call it again then.
 - `wait()` during or after `kill()` resolves with the exit tmux recorded: the
   signal that ended a program still running, or the exit of one that had
   finished.

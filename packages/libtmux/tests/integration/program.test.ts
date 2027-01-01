@@ -1239,7 +1239,7 @@ console.log(JSON.stringify(outcome));`,
   testProgram(
     "a status reply that tmux cut short is read again, and never reads as a respawn",
     async () => {
-      await withServer(async (_owner, _directory, fixture) => {
+      await withServer(async (owner, _directory, fixture) => {
         let cuts = 0;
         const server = serverThrough(fixture, async (request, native) => {
           const result = await native(request);
@@ -1254,6 +1254,84 @@ console.log(JSON.stringify(outcome));`,
         expect(await exits.wait({ timeoutMs: deadlineMs(10_000) })).toMatchObject({ exitCode: 7 });
         expect(cuts).toBe(0);
         await exits.kill();
+
+        const program = await server.spawn(["sleep", "30"]);
+        const pid = await panePid(owner, program.pane.id);
+        // A kill that never learns how the pane stands must not say the program is gone.
+        cuts = Number.POSITIVE_INFINITY;
+        await rejects(program.kill(), { kind: "protocol", name: "TmuxTransportError" });
+        expect(processExists(pid)).toBe(true);
+        cuts = 2;
+        await program.kill();
+        expect(processExists(pid)).toBe(false);
+        expect(await programSessions(owner)).toBe(0);
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "a kill whose signal or removal tmux cut short sends it again",
+    async () => {
+      await withServer(async (owner, _directory, fixture) => {
+        // tmux at its limit leaves the format it is in, and all from the next `#{` on, empty.
+        const signalCuts = [
+          // Stopped as it checks the run's mark, then as it reads the pid.
+          (script: string) => script.split("#{", 1)[0]!,
+          (script: string) => {
+            const [head = "", rest = ""] = script.split(/#\{m:.*?\}\}/u);
+            return `${head}1${rest.split("#{", 1)[0]!}${/ :; else[^#]*/u.exec(rest)![0]}`;
+          },
+        ];
+        const removalCuts = [() => "0"];
+        const server = serverThrough(fixture, (request, native) => {
+          // The connection's own version check comes first.
+          const [guard, [name, ...args] = [""], ...rest] = request.commands;
+          const at = args.findIndex((arg) => arg.includes("#{pane_start_command}"));
+          const check = args[at];
+          if (name !== "if-shell" || check === undefined) return native(request);
+          const cut = (args[0] === "-F" ? removalCuts : signalCuts).shift();
+          if (cut === undefined) return native(request);
+          return native({
+            ...request,
+            commands: [guard, [name, ...args.with(at, cut(check))], ...rest],
+          });
+        });
+        const program = await server.spawn(["sleep", "30"]);
+        const pid = await panePid(owner, program.pane.id);
+        await program.kill();
+        expect([...signalCuts, ...removalCuts]).toEqual([]);
+        expect(processExists(pid)).toBe(false);
+        expect(await programSessions(owner)).toBe(0);
+        expect(await program.wait()).toEqual({ exitCode: null, signalCode: "SIGTERM" });
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "a kill that gets no answer from tmux rejects, and can be tried again",
+    async () => {
+      await withServer(async (owner, _directory, fixture) => {
+        let stalled = false;
+        const server = serverThrough(fixture, (request, native) => {
+          if (!stalled) return native(request);
+          return Promise.reject(
+            new TmuxTransportError("command timed out", {
+              delivery: "indeterminate",
+              kind: "timeout",
+            }),
+          );
+        });
+        const program = await server.spawn(["sleep", "30"]);
+        const pid = await panePid(owner, program.pane.id);
+        stalled = true;
+        await rejects(program.kill(), { kind: "timeout", name: "TmuxTransportError" });
+        expect(processExists(pid)).toBe(true);
+        stalled = false;
+        await program.kill();
+        expect(processExists(pid)).toBe(false);
+        expect(await programSessions(owner)).toBe(0);
       });
     },
     40_000,
@@ -2640,7 +2718,7 @@ setInterval(() => undefined, 1000);`,
                 async execute(request) {
                   for (const [name, ...args] of request.commands) {
                     if (name === "respawn-pane") launches += 1;
-                    removals.push(...args.filter((arg) => arg.startsWith("kill-")));
+                    removals.push(...args.filter((arg) => arg.includes("kill-")));
                   }
                   const result = await raw.execute(request);
                   if (
@@ -2682,7 +2760,7 @@ setInterval(() => undefined, 1000);`,
             if (reply === "confirmed") {
               expect(others).toHaveLength(2);
               expect(await panesBut(owner, "")).toEqual(others);
-              expect(removals).toEqual([`kill-pane -t '${created}'`]);
+              expect(removals).toEqual([expect.stringContaining(`kill-pane -t '${created}'`)]);
             } else {
               expect(removals).toEqual([]);
               const panes = (await owner.panes()).toArray();
@@ -2751,7 +2829,7 @@ setInterval(() => undefined, 1000);`,
                           (name === step &&
                             (step !== "wait-for" || arg?.startsWith("libtmux-program-started-"))) ||
                           // The pane is removed inside a check that it is still the run's.
-                          rest.some((command) => command.startsWith(`${step} -t`)),
+                          rest.some((command) => command.includes(` ; ${step} -t`)),
                       )
                     ) {
                       await finished.promise;

@@ -661,13 +661,17 @@ differently.
   SIGTERM and, two seconds later, SIGKILL, then return once tmux has reaped it,
   or two seconds after the SIGKILL. Removing the pane only closes the pty, which
   a program ignoring SIGHUP outlives.
-- The signal goes through `run-shell` on the tmux server's own machine, where
+- The signal goes through `if-shell` on the tmux server's own machine, where
   the pane's pid names that process. `kill -s NAME -- -PID` is the form every
   `/bin/sh` accepts: dash refuses `kill -NAME -- -PID`.
-- The same `run-shell` checks the run's mark, so a pane that holds another
+- The same `if-shell` checks the run's mark, so a pane that holds another
   program gets no signal, and `kill()` then leaves that pane and its session.
 - `kill-pane` then removes the program's pane, after tmux has checked the mark
   once more. Nothing else in its window or session is touched.
+- A signal or a check that tmux cut short does nothing and is sent again.
+  `kill()` rejects if tmux has not answered for two seconds, because the program
+  may still be running. Call it again; until then the lease stays armed and is
+  no longer renewed, so tmux ends the program when it expires.
 - A spawn whose setup fails after the program started ends it the same way.
 
 ### When the caller dies
