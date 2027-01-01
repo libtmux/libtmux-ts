@@ -115,6 +115,13 @@ program's pane was the last in it. (#646)
 **Before:** `await program.pane.split(); await program.kill();` also removed the split.
 **After:** the split stays; keep the pane `split()` returned and call `kill()` on it too.
 
+**Breaking.** The server's `timeoutMs` is one limit for a whole `Server.run` or
+`Server.spawn` start. Each tmux command of the start had that limit for
+itself. (#646)
+
+**Before:** with `timeoutMs: 500`, a start could take half a second for each of its commands.
+**After:** the whole start has half a second; raise `timeoutMs` where tmux is slow or a hook waits.
+
 ### Operations and runtime
 
 - `program-argv`: new capability for starting a program from an executable
@@ -156,9 +163,8 @@ program's pane was the last in it. (#646)
 - `Program.kill` rejects when tmux does not answer within the server's
   `timeoutMs`, or 30 seconds where that is `null`, and can be called again. It
   resolved although the program could still be running. (#646)
-- The server's `timeoutMs` is one limit for a whole `Server.run` or
-  `Server.spawn` start; each tmux command had a limit of its own. `signal` ends
-  every step of it: an abort went unheard while tmux made the pane. (#646)
+- `signal` ends every step of a `Server.run` or `Server.spawn` start. An abort
+  went unheard while tmux made the pane. (#646)
 - When tmux does not answer as a start fails, the error names the pane that may
   remain, or the mark that finds it. (#646)
 - A snapshot, and so `Server.spawn`, is read once more when tmux printed a row of
