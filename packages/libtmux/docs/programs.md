@@ -33,7 +33,8 @@ await Server.withPrivate(async (server) => {
   and the next run starts it again. A session of your own keeps it up.
 - `output` is the terminal's rendering, scrollback included. Check both loss
   flags even after a successful exit. `lostStart` means the first lines
-  scrolled past `historyLimit`. `lostEnd` means tmux missed the end mark,
+  scrolled past `historyLimit`, or, with `from` a session whose `history-limit`
+  is 0, that they may have. `lostEnd` means tmux missed the end mark,
   so the last lines may be missing, or that the program ended on the
   alternate screen, which hides the main screen's last rows.
 - `historyLimit` bounds `output` to that many rows of scrollback plus the

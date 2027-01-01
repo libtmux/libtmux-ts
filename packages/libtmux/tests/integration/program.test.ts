@@ -561,13 +561,11 @@ console.log(JSON.stringify(outcome));`,
     async () => {
       await withServer(async (fixtureServer, _directory, fixture) => {
         const commands: string[] = [];
-        const listed: string[][] = [];
         const server = new Server({
           environment: fixture.controllerEnvironment,
           onInvocation: (report) => {
-            for (const [name, ...args] of report.commands) {
+            for (const [name] of report.commands) {
               if (name !== undefined) commands.push(name);
-              if (name?.startsWith("list-") === true) listed.push(args);
             }
           },
           socketPath: fixture.socketPath,
@@ -577,14 +575,11 @@ console.log(JSON.stringify(outcome));`,
         const result = await server.run(["sh", "-c", "printf answered; exit 7"]);
         expect(result).toMatchObject({ exitCode: 7, output: "answered" });
         expect(commands.filter((name) => name === "respawn-pane")).toHaveLength(1);
-        // Only the panes made with the program's own session.
-        expect(listed).toHaveLength(1);
-        expect(listed[0]?.slice(0, 2)).toEqual(["-s", "-t"]);
-        expect(listed[0]?.[2]).toStartWith("=libtmux-program-");
+        expect(commands.filter((name) => name.startsWith("list-"))).toEqual([]);
         expect(await programSessions(fixtureServer)).toBe(0);
 
         await using program = await server.spawn(["sleep", "30"]);
-        expect(listed.length).toBeGreaterThan(2);
+        expect(commands).toContain("list-panes");
         expect(program.pane.session?.name).toBe(program.sessionName);
       });
     },
@@ -757,6 +752,34 @@ console.log(JSON.stringify(outcome));`,
           lostStart: true,
           text: result.output,
         });
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "a global history-limit of 0 leaves a run its own history, and is reported in another's session",
+    async () => {
+      await withServer(async (server) => {
+        await server.setGlobalOption("session", "history-limit", "0");
+        const before = await panesBut(server, "");
+        const from = (await server.panes()).one();
+        const size = { height: 10, width: 40 };
+        const run = await server.run(["sh", "-c", "stty size; seq 3000"], size);
+        expect(run).toMatchObject({ lostEnd: false, lostStart: false });
+        expect(run.output).toBe(
+          `10 40\n${Array.from({ length: 3000 }, (_, i) => i + 1).join("\n")}`,
+        );
+        const limited = await server.run(["seq", "3000"], { historyLimit: 100 });
+        expect(limited).toMatchObject({ lostEnd: false, lostStart: true });
+        expect(limited.output.split("\n").length).toBeGreaterThan(60);
+        // A pane in someone's session has the history that session gives it.
+        for (const placement of ["window", "split"] as const) {
+          // eslint-disable-next-line no-await-in-loop -- one pane beside the other at a time.
+          const beside = await server.run(["seq", "3000"], { from, placement });
+          expect(beside).toMatchObject({ lostEnd: false, lostStart: true });
+        }
+        expect(await panesBut(server, "")).toEqual(before);
       });
     },
     40_000,

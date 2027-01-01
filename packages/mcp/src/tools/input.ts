@@ -856,7 +856,8 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
         lostStart: z
           .boolean()
           .describe(
-            "True when the start scrolled past the scrollback limit; pipe a long output " +
+            "True when the start scrolled past the scrollback limit, or may have: with " +
+              "fromPaneId in a session whose history-limit is 0, always. Pipe a long output " +
               "into a file, or read it with start_program.",
           ),
         outputComplete: z
@@ -1020,7 +1021,9 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
           bounded,
           "raise maxLines within the server limit or pipe large output before running",
         )}\n\n[${headline}]${
-          (result.lostStart ? "\n[its start scrolled past the scrollback limit and is gone]" : "") +
+          (result.lostStart
+            ? "\n[its start may be missing: it scrolled past the scrollback limit]"
+            : "") +
           (result.lostEnd
             ? "\n[its end may be missing: tmux closed the pane before reading it, or the program ended on the alternate screen]"
             : "") +

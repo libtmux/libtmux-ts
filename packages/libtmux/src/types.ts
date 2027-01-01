@@ -1011,7 +1011,7 @@ export interface ProgramOutput {
   readonly text: string;
   /** Whether the program's pane had stopped when tmux read the screen. */
   readonly ended: boolean;
-  /** Whether the first lines scrolled past the history limit. */
+  /** Whether the first lines scrolled past the history limit; always true with a limit of 0. */
   readonly lostStart: boolean;
   /**
    * Whether the pane ended without its end mark or on the alternate screen, which hides
@@ -1046,7 +1046,10 @@ export interface ProgramResult extends ProgramExit {
   readonly success: boolean;
   /** Whether `timeoutMs` stopped the program; its exit fields are then null. */
   readonly timedOut: boolean;
-  /** Whether `output` lacks its start, which scrolled past `historyLimit`. */
+  /**
+   * Whether `output` lacks its start, which scrolled past `historyLimit`. Always true with
+   * `from` a session whose `history-limit` is 0.
+   */
   readonly lostStart: boolean;
   /**
    * Whether `output` may be missing trailing bytes.

@@ -394,7 +394,7 @@ What each outcome looks like to a caller:
 | What happened                                                      | What the caller sees                                                                                                   |
 | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
 | The program ended                                                  | `exitCode`, or `signalCode` with `exitCode` null when a signal ended it                                                |
-| Its output's start scrolled past `historyLimit`                    | `lostStart`                                                                                                            |
+| Its output's start scrolled past `historyLimit`                    | `lostStart`, always true in a pane that [keeps no history](#output-and-streams)                                        |
 | tmux missed the end mark                                           | `lostEnd`; `stream()` ends with `OutputLostError`                                                                      |
 | The stream copy reached `maxStreamBytes`                           | `stream()` ends with `StreamLimitError`; the program runs on                                                           |
 | `run`'s `timeoutMs` passed                                         | `timedOut`, with the output so far                                                                                     |
@@ -813,7 +813,12 @@ differently.
   screen, only the terminal copy can still contain what it wrote there.
   Use `streamBytes()` to read that copy.
 - The pane's history, up to its limit, is the run's memory in the tmux server.
-- `lostStart` reads `#{history_collected}`, the lines tmux dropped past
+- tmux gives a pane made while `history-limit` is 0 no history, whatever the
+  limit is later. Where that is the global value, a run in a session of its own
+  gets its pane in a second window, after `historyLimit` is set there. With
+  `from`, the limit is that session's, and with 0 there `lostStart` is always
+  true, because tmux counts nothing that scrolls off.
+- `lostStart` otherwise reads `#{history_collected}`, the lines tmux dropped past
   `historyLimit`; `history_size` stays below the limit after tmux drops a chunk,
   so it cannot say.
 - `stream()` reads a file that `pipe-pane -O` writes in the program's own 0700

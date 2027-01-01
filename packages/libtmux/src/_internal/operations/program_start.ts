@@ -261,9 +261,12 @@ interface ProgramSetup {
 interface CreatedPane {
   readonly daemon: DaemonIdentity;
   readonly exitUnattached: string;
+  /** Whether tmux gave the pane a history, which it does not under a `history-limit` of 0. */
+  readonly history: boolean;
   /** What the pane's session sets of {@link SHELL_VARIABLES}. */
   readonly inherited: Readonly<Record<string, string>>;
   readonly paneId: string;
+  readonly sessionId: string;
 }
 
 /** What a creation reports. A hook of the user's can print too, so each line carries the mark. */
@@ -275,6 +278,8 @@ function receiptFormat(mark: string): string {
     "#{pid}",
     "#{start_time}",
     EXIT_UNATTACHED_FORMAT,
+    "#{history_limit}",
+    "#{session_id}",
     ...variables,
     END_FORMAT,
   ].join("\t");
@@ -293,8 +298,15 @@ function creationReceipt(
   mark: string,
   expected: DaemonIdentity | undefined,
 ): CreatedPane | undefined {
-  const [paneId, pid = "", startTime = "", exitUnattached = "", ...values] =
-    markedLine(reply, mark, SHELL_VARIABLES.length + 5) ?? [];
+  const [
+    paneId,
+    pid = "",
+    startTime = "",
+    exitUnattached = "",
+    history,
+    sessionId = "",
+    ...values
+  ] = markedLine(reply, mark, SHELL_VARIABLES.length + 7) ?? [];
   if (
     !isPaneId(paneId) ||
     !/^[1-9]\d*$/u.test(pid) ||
@@ -308,12 +320,14 @@ function creationReceipt(
   return {
     daemon,
     exitUnattached,
+    history: history !== "0",
     inherited: Object.fromEntries(
       SHELL_VARIABLES.map((name, index) => [name, values[index] ?? ""] as const).filter(
         ([, value]) => value !== "",
       ),
     ),
     paneId,
+    sessionId,
   };
 }
 
@@ -381,7 +395,37 @@ async function createSession(
     ["set-option", "-t", `=${sessionName}:`, "destroy-unattached", "off"],
   ]);
   recordDaemonIdentity(runtime, observation, created.daemon);
-  return created;
+  return created.history ? created : createWithHistory(runtime, created, spawn, mark);
+}
+
+/**
+ * A pane made under a `history-limit` of 0 gets no history, whatever the limit is set to later.
+ * So with the limit set on the run's own session, make the pane again there and drop the `first`.
+ */
+async function createWithHistory(
+  runtime: RuntimeContext,
+  first: CreatedPane,
+  spawn: SpawnOptions,
+  mark: string,
+): Promise<CreatedPane> {
+  const { daemon, paneId, sessionId } = first;
+  const window = ["new-window", "-d", "-P", "-F", receiptFormat(mark), "-t", `${sessionId}:`];
+  try {
+    return await createProgramPane(
+      runtime,
+      mark,
+      [historyOption(paneId, spawn), [...window, "--", ...placeholder(mark, undefined)]],
+      daemon,
+    );
+  } finally {
+    await removePane({ daemon, mark, paneId, runtime }).catch(() => undefined);
+  }
+}
+
+/** Sets how many rows the panes of the run's own session keep. */
+function historyOption(paneId: string, spawn: SpawnOptions): string[] {
+  const limit = String(spawn.historyLimit ?? DEFAULT_HISTORY_LIMIT);
+  return ["set-option", "-t", paneId, "history-limit", limit];
 }
 
 function programRestarted(
@@ -597,11 +641,10 @@ function startList(
  */
 function paneOptions(paneId: string, placement: ProgramPlacement, spawn: SpawnOptions): string[][] {
   const remain = placement === "split" ? "key" : "on";
-  const history = String(spawn.historyLimit ?? DEFAULT_HISTORY_LIMIT);
   return [
     ["set-option", "-p", "-t", paneId, "remain-on-exit", remain],
     ["set-option", "-p", "-t", paneId, "remain-on-exit-format", ""],
-    ...(placement === "session" ? [["set-option", "-t", paneId, "history-limit", history]] : []),
+    ...(placement === "session" ? [historyOption(paneId, spawn)] : []),
   ];
 }
 
@@ -820,6 +863,7 @@ async function startProgram(
       exit: undefined,
       exited,
       files,
+      history: created.history,
       keep,
       killing: undefined,
       lease,

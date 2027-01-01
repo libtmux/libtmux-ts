@@ -73,6 +73,8 @@ export interface ProgramState {
   /** Settles when tmux reports the exit, or the waiter is stopped; never rejects. */
   readonly exited: Promise<void>;
   readonly files: RunFiles | undefined;
+  /** Whether the pane keeps what scrolls off its screen, so that a loss is counted. */
+  readonly history: boolean;
   /** Whether the pane outlives the program, for a person to read. */
   readonly keep: boolean;
   readonly lease: Lease | undefined;
@@ -487,7 +489,8 @@ async function readScreen(
     ended,
     // A capture shows the alternate screen in place of the main one's last rows.
     lostEnd: ended && (alternate === "1" || (path !== mark && !path.startsWith(`${mark}:`))),
-    lostStart: collected > 0,
+    // Without a history tmux counts nothing that scrolls off, so a loss cannot be ruled out.
+    lostStart: !state.history || collected > 0,
     text: lines.slice(0, end).join("\n"),
   };
 }
