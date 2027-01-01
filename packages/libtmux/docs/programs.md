@@ -45,6 +45,14 @@ await Server.withPrivate(async (server) => {
   `exitCode` is the 127 or 126 a shell would report.
 - `timeoutMs` ends the program and reports `timedOut` with what it printed so
   far; `signal` ends it and rejects.
+- At most `maxInFlight` programs of a server start at once, 16 unless set. The
+  others wait for their turn, which the server's `timeoutMs` does not count.
+- `run` returns once a `pipe-pane` that you or a hook set on the pane has read
+  all the output, for at most 30 seconds and not past `timeoutMs`. `kill()` cuts
+  such a copy.
+- A program that reads the terminal under `timeout` needs `timeout --foreground`,
+  as in any `sh` script: without it `timeout` leaves the terminal's foreground
+  group, and the read stops the program.
 - `{ from: pane }` runs it in a background window of that pane's session, in the
   pane's directory, with the session's tmux environment.
   [`Pane.sendKeys`][ref-pane-sendkeys] is the way into the pane's own shell.
@@ -88,6 +96,8 @@ const { exitCode } = await vim.wait({ timeoutMs: 10_000 });
   the program writes until it exits. `maxStreamBytes` caps the copy, and the
   stream then throws [`StreamLimitError`][ref-streamlimiterror]. If tmux closes
   the pane before the end is read, it ends with `OutputLostError`.
+- The stream uses the pane's pipe, and a pane has only one: it replaces a
+  `pipe-pane` of yours, and a later one of yours ends the stream's copy.
 
 ### [`Program.stream`][ref-program-stream]: follow it as it writes
 

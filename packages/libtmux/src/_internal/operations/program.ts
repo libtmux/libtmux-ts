@@ -40,6 +40,8 @@ export const HEIGHT_OPTION = "@libtmux-height";
 export const SETTLE_MS = 500;
 /** How long past a wait's `timeoutMs` tmux may take to answer the read asked last. */
 export const LAST_READ_MS = 500;
+/** How long a run waits, once it ended by itself, for another client's `pipe-pane` to be read. */
+const PIPE_MS = 30_000;
 /** How often a kill tries again what tmux did not do or answer. */
 const RETRY_MS = 50;
 /** How long a killed program gets between SIGTERM and SIGKILL. */
@@ -711,6 +713,45 @@ async function readGroup(pane: ProgramPane): Promise<PaneState> {
     `display-message -p ${DONE}`,
   ];
   return (await didRun(pane, test)) ? { ...seen, open: false } : seen;
+}
+
+/**
+ * Wait, once a program has ended by itself, until tmux has written the last of its output to the
+ * pipe another client or a hook gave the pane, as removing the pane would cut that short. tmux
+ * closes the terminal only then. Ends at `deadline`, at `signal`, or after `PIPE_MS`.
+ */
+export async function drainPipe(
+  state: ProgramState,
+  deadline: number,
+  signal: AbortLike | undefined,
+): Promise<void> {
+  // A pane has one pipe, which a stream needs for itself.
+  if (!state.open || state.files?.stream !== undefined) return;
+  const until = Math.min(deadline, performance.now() + PIPE_MS);
+  const { daemon, paneId, runtime } = state;
+  const limit = { daemon, ...answerLimit(state) };
+  // What the program left behind can hold the terminal as well, and a kill ends that.
+  const group = await readGroup(state);
+  if (typeof group !== "object" || group.open) return;
+  const [aborted, stopListening] = onAbort(signal);
+  const wake = new AbortController();
+  state.wakes.add(wake);
+  void aborted.then(() => wake.abort());
+  try {
+    for (;;) {
+      const { settled } = state;
+      // eslint-disable-next-line no-await-in-loop -- each read follows the last wake.
+      const [dead, pipe] = await readPane(runtime, paneId, ["#{pane_dead}", "#{pane_pipe}"], limit);
+      const left = until - performance.now();
+      if (dead === "1" || pipe !== "1" || left <= 0 || isAborted(signal)) return;
+      // The event of the pane's death wakes this; without its watch the pane is read each second.
+      // eslint-disable-next-line no-await-in-loop -- not yet.
+      await sleep(Math.min(left, BACKSTOP_MS), settled ? undefined : wake.signal);
+    }
+  } finally {
+    state.wakes.delete(wake);
+    stopListening();
+  }
 }
 
 /** Whether a kill has something left to signal. */

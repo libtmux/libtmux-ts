@@ -55,6 +55,7 @@ import { clearWaitChannel } from "./events.js";
 import {
   cancelled,
   DEFAULT_STDERR_BYTES,
+  drainPipe,
   END,
   END_FORMAT,
   endUnheld,
@@ -1314,6 +1315,7 @@ async function runSpawned(
     startProgram(server, runtime, argv, options, placement),
   );
   const { signal, timeoutMs } = options;
+  const deadline = timeoutMs === undefined ? Infinity : performance.now() + timeoutMs;
   let result: ProgramResult;
   try {
     let exit: ProgramExit = { exitCode: null, signalCode: null };
@@ -1346,8 +1348,13 @@ async function runSpawned(
     state.answerMs = CLEANUP_MS;
     throw await endAfter(state, launchFailure(error, "replied"));
   }
+  state.answerMs = LATE_ANSWER_MS;
+  // Removing the pane reports what fails here.
+  if (!result.timedOut) await drainPipe(state, deadline, signal).catch(() => undefined);
   await killProgram(state).catch(async (error: unknown) => {
-    throw await endUnheld(state, launchFailure(error, "replied"));
+    const failure = await endUnheld(state, launchFailure(error, "replied"));
+    // A program that has ended has its result, whatever became of its pane.
+    if (result.timedOut) throw failure;
   });
   return result;
 }
