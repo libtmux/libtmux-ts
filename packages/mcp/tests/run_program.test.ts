@@ -354,7 +354,7 @@ testProgram(
 );
 
 testProgram(
-  "wait_for_exit reports a pane's exit and a pane that was killed",
+  "wait_for_exit reports a pane's exit, and a pane that was killed or respawned",
   async () => {
     await withServer(async (fixture) => {
       await withClient(fixture, async (client) => {
@@ -372,7 +372,7 @@ testProgram(
               command,
             ])
           ).stdout[0] ?? "";
-        const created = { paneId: await started("build", "sleep 1; exit 5") };
+        const created = { paneId: await started("build", "sleep 3; exit 5") };
         const exited = structured<{ exitStatus: number | null; outcome: string }>(
           await client.callTool({ arguments: { paneId: created.paneId }, name: "wait_for_exit" }),
         );
@@ -392,6 +392,15 @@ testProgram(
         await new Promise((resolve) => setTimeout(resolve, 300));
         await fixture.executeText(["kill-pane", "-t", slow.paneId]);
         expect(structured<{ outcome: string }>(await waiting).outcome).toBe("gone");
+
+        const replaced = { paneId: await started("replaced", "sleep 30") };
+        const other = client.callTool({
+          arguments: { paneId: replaced.paneId, timeoutMs: 20_000 },
+          name: "wait_for_exit",
+        });
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        await fixture.executeText(["respawn-pane", "-k", "-t", replaced.paneId, "sleep 1; exit 5"]);
+        expect(structured<{ outcome: string }>(await other).outcome).toBe("gone");
       });
     });
   },

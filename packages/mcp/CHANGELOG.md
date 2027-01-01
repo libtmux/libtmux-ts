@@ -78,6 +78,28 @@ Before: `split_window` on the program's `paneId`, then `stop_program`, removed b
 
 After: Call `kill_pane` with the split's `paneId` as well.
 
+**Breaking.** `LIBTMUX_MCP_COMMAND_TIMEOUT_MS`, 30 seconds by default, is one
+limit for a whole start of `run_program` or `start_program`. Each tmux request
+of the start had that limit for itself. A start that waits for its turn beside
+others does not spend it. (#646)
+
+Before: With `LIBTMUX_MCP_COMMAND_TIMEOUT_MS=5000`, a start could take five seconds for each of its requests.
+
+After: The whole start has five seconds. Raise the variable where tmux is slow or a tmux hook waits.
+
+**Breaking.** `wait_for_exit` waits for the program that the pane holds when it
+is called, and answers `gone` once the pane is respawned. (#646)
+
+Before: It answered `completed` with the exit of the program that the pane was respawned with.
+
+After: Call `wait_for_exit` again to wait for that program.
+
+- `run_program`, `stop_program` and the lifetime also end a program's children in
+  process groups of their own on its terminal, as `timeout` and a shell's jobs
+  make them. Those ran on. (#646)
+- `run_program` and `wait_for_exit` keep to their timeout when tmux stops
+  answering: `wait_for_exit` ends half a second after it and `run_program` within
+  a few seconds. They took up to 44 seconds. (#646)
 - `run_program` with `separateStderr` reads at most the last 256 MiB of stderr.
   Past that, it gives what it cut as a minimum, "at least N earlier bytes
   omitted". (#646)

@@ -293,6 +293,9 @@ holds the sessions you already have.
   with `streaming: false`. Both return a null cursor. Omit `cursor` on retry.
 - An over-large tool timeout is clamped, never an error, and every result
   reports the `effectiveTimeoutMs` it used. Cancelling a request stops its wait.
+- The command timeout is also the limit for a whole start of `run_program` or
+  `start_program`, with all its tmux requests. Raise it where tmux is slow or a
+  tmux hook of yours waits.
 - The command timeout is capped at JavaScript's timer range.
   [The full contract](docs/contracts.md#waits-timeouts-and-live-connections).
 
@@ -664,8 +667,8 @@ try {
 - At most sixteen programs run at once, and a start past that is refused. The
   most recently ended stay readable until `stop_program` forgets one. A
   `stop_program` that fails keeps the program's id, so call it again.
-- Only the program's process group ends; a process that daemonizes out of it is
-  not followed.
+- Only the process groups on the program's terminal end; a process that
+  daemonizes out of it is not followed.
 - [Details](docs/contracts.md#start_program-read_program-and-stop_program).
 
 ### [`run_shell_command`][tool-run_shell_command]: run a command and get its exit status
@@ -747,7 +750,8 @@ const exit = await callTool<ExitResult>(client, "wait_for_exit", { paneId });
 - A pane that closes on exit still reports its status: tmux carries it in the
   event. A pane killed from outside has none and answers `gone` within about two
   seconds of the kill: up to one to notice, and up to one for the event a
-  closing pane fires to arrive.
+  closing pane fires to arrive. A pane respawned during the wait holds another
+  program and answers `gone` as well.
 - `timed_out` means the program still runs; call again to keep waiting.
 - Needs tmux 3.8 or newer.
 
