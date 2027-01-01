@@ -34,6 +34,8 @@ import type { Lease } from "./program_lease.js";
 export const BACKSTOP_MS = 1000;
 /** How often a wait reads the pane when its answer is near: during a kill, or as output settles. */
 const NEAR_POLL_MS = 50;
+/** The pane option that keeps the height the program started with. */
+export const HEIGHT_OPTION = "@libtmux-height";
 /** How long output still in the terminal gets to reach tmux once tmux shows the exit. */
 export const SETTLE_MS = 500;
 /** How often a kill tries again what tmux did not do or answer. */
@@ -483,7 +485,7 @@ async function readScreen(
         "-p",
         "-t",
         paneId,
-        `#{${historyCollectedField}}\t#{pane_dead}\t#{pane_dead_status}#{pane_dead_signal}\t${holdsRun(mark)}\t#{alternate_on}\t#{pane_path}\t#{pane_id}\t#{l:${boundary}}`,
+        `#{${historyCollectedField}}\t#{pane_dead}\t#{pane_dead_status}#{pane_dead_signal}\t${holdsRun(mark)}\t#{alternate_on}\t#{${HEIGHT_OPTION}}\t#{pane_height}\t#{pane_path}\t#{pane_id}\t#{l:${boundary}}`,
       ],
       ["capture-pane", "-p", "-J", "-S", "-", "-E", "-", "-t", paneId],
       ["display-message", "-p", "-t", paneId, boundary],
@@ -496,7 +498,7 @@ async function readScreen(
     throw error;
   });
   const footer = lines.pop();
-  const [rawCollected = "", rawDead = "", exit, held, alternate, path, id, header] =
+  const [rawCollected = "", rawDead = "", exit, held, alternate, first, height, path, id, header] =
     read.split("\t");
   const collected = decodeFormatValue(historyCollectedField, rawCollected);
   const dead = decodeFormatValue("pane_dead", rawDead);
@@ -518,10 +520,12 @@ async function readScreen(
   const ended = dead || (exit !== "" && (reported || isSettled(state, { open: true, path })));
   let end = lines.length;
   while (end > 0 && lines[end - 1] === "") end -= 1;
+  // tmux makes a pane lower by deleting the rows below the cursor, and counts none of them.
+  const lowered = !(Number(height) >= Number(first || Infinity));
   return {
     ended,
     // A capture shows the alternate screen in place of the main one's last rows.
-    lostEnd: ended && (alternate === "1" || !isMarked(mark, path)),
+    lostEnd: ended && (alternate === "1" || lowered || !isMarked(mark, path)),
     // Without a history tmux counts nothing that scrolls off, so a loss cannot be ruled out.
     lostStart: !state.history || collected > 0,
     text: lines.slice(0, end).join("\n"),

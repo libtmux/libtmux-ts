@@ -590,8 +590,9 @@ const ran = await callTool<CommandResult>(client, "run_program", {
 - `output` is the terminal's rendering, stderr included. `outputComplete` is
   false when scrollback, `maxLines` or the byte limit cut it, when the timeout
   ended the program, or when `lostEnd` is true: tmux closed the pane before the
-  end was read, or the program ended on the alternate screen, which hides the
-  last rows before it.
+  end was read, the program ended on the alternate screen, which hides the last
+  rows before it, or the pane was made lower, for which tmux deletes the rows
+  below the cursor.
 - Needs tmux 3.8 or newer. An earlier supported server can suggest
   `run_shell_command` when it offers that tool and the program never started.
   If a failure says the program may have run, check its effects before

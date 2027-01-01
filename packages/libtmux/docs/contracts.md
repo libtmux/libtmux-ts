@@ -396,6 +396,7 @@ What each outcome looks like to a caller:
 | The program ended                                                  | `exitCode`, or `signalCode` with `exitCode` null when a signal ended it                                                |
 | Its output's start scrolled past `historyLimit`                    | `lostStart`, always true in a pane that [keeps no history](#output-and-streams)                                        |
 | tmux missed the end mark                                           | `lostEnd`; `stream()` ends with `OutputLostError`                                                                      |
+| The pane is lower than when the program started                    | `lostEnd`; `stream()` loses nothing                                                                                    |
 | The stream copy reached `maxStreamBytes`                           | `stream()` ends with `StreamLimitError`; the program runs on                                                           |
 | `run`'s `timeoutMs` passed                                         | `timedOut`, with the output so far                                                                                     |
 | The separate stderr was longer than `maxStderrBytes`               | `stderrLostStart`, with the last bytes in `stderr`                                                                     |
@@ -425,6 +426,12 @@ What a run does not do:
 - A program's alternate screen is gone once it leaves it, as in a terminal, so
   `output` holds only what the main screen kept. A program that ends without
   leaving it hides the main screen's last rows, and `lostEnd` is true.
+- tmux makes a pane lower by deleting the rows below the cursor
+  ([`screen_resize_y`](https://github.com/tmux/tmux/blob/3.8/screen.c#L430-L444)),
+  as a smaller client, a split or `resize-pane` can cause. It does not say
+  whether they held output, so `lostEnd` is true in any pane that is lower than
+  when its program started. A pane made lower and then higher again before the
+  read has lost the same rows, and no flag says so.
 - `argv` and `environment` go to tmux in one command, which tmux caps at about
   16 KiB, and a longer one is refused before the program starts; data that size
   belongs in `input`.
@@ -817,8 +824,9 @@ differently.
 
 - `Program.output()` reads the screen and its status in one tmux command
   list. `ended` is false while the program runs. Once it ends, `lostEnd`
-  reports a missing end mark even if the last visible line looks complete, or
-  an alternate screen that still hides the main one's last rows. A child that
+  reports a missing end mark even if the last visible line looks complete, an
+  alternate screen that still hides the main one's last rows, or a pane that is
+  lower than at the start. A child that
   outlives the program can add to the screen after `ended` is true.
   Use `wait()` for the exit status.
 - `Program.output()` and `Server.run()` check the status fields and the

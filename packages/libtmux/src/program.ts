@@ -88,9 +88,9 @@ export class Program implements AsyncDisposable {
    *
    * While `ended` is false the program can still write. Use {@link Program.wait}
    * before reading the final screen. Check both flags even after a clean exit.
-   * `lostStart` means older lines scrolled out of history. `lostEnd` means
-   * the end mark is missing, so the last write is unverified, or the
-   * alternate screen still hides the main screen's last rows.
+   * `lostStart` means older lines scrolled out of history. `lostEnd` means the last
+   * rows may be missing: the end mark is, the alternate screen still hides them, or
+   * the pane is lower than at the start, for which tmux deletes rows below the cursor.
    *
    * The text joins wrapped lines and keeps tabs and trailing spaces.
    * Use {@link Program.streamBytes} for the copied terminal bytes.

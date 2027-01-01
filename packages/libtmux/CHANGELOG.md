@@ -180,6 +180,9 @@ program's pane was the last in it. (#646)
 - `Server.run` and `Program.output` set `lostEnd` when a program ends on the
   alternate screen. tmux then leaves the main screen's last rows out of the
   capture, and both flags were false. (#646)
+- They set it too when the program's pane is lower than at the start, as after a
+  smaller client attached. tmux deletes the rows below the cursor for that, and
+  both flags were false. (#646)
 - On tmux 3.8a and newer a pane emptied with `respawn-pane -E` no longer counts as
   the program's: `Program.wait` and `Program.output` raise
   `ObjectNotFoundError`, and `Program.kill` leaves the pane.

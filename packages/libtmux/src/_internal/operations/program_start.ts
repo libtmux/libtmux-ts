@@ -56,6 +56,7 @@ import {
   END_FORMAT,
   endUnheld,
   exists,
+  HEIGHT_OPTION,
   holdsRun,
   isAborted,
   killProgram,
@@ -746,12 +747,14 @@ function startList(
  * The options of the program's pane, set by its ID: a hook of the user's can have made another
  * pane the active one. Kept once the program ends, with no line of tmux's in it; a split closes
  * at the next key pressed in it. The history is the run's to set only in a session of its own.
+ * The height is for telling later whether the pane was made lower.
  */
 function paneOptions(paneId: string, placement: ProgramPlacement, spawn: SpawnOptions): string[][] {
   const remain = placement === "split" ? "key" : "on";
   return [
     ["set-option", "-p", "-t", paneId, "remain-on-exit", remain],
     ["set-option", "-p", "-t", paneId, "remain-on-exit-format", ""],
+    ["set-option", "-p", "-F", "-t", paneId, HEIGHT_OPTION, "#{pane_height}"],
     ...(placement === "session" ? [historyOption(paneId, spawn)] : []),
   ];
 }

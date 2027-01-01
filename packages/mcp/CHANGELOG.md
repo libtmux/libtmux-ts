@@ -82,7 +82,9 @@ After: Call `kill_pane` with the split's `paneId` as well.
   Past that, it gives what it cut as a minimum, "at least N earlier bytes
   omitted". (#646)
 - `run_program` sets `lostEnd`, and `outputComplete` to false, when a program ends
-  on the alternate screen, which hides the last rows printed before it. (#646)
+  on the alternate screen, which hides the last rows printed before it, or when
+  its pane was made lower, for which tmux deletes the rows below the
+  cursor. (#646)
 - `run_program` returns its output where the global `history-limit` is 0. It
   returned only the last screen, with `lostStart` false. With `fromPaneId` in a
   session whose `history-limit` is 0, `lostStart` is always true. (#646)

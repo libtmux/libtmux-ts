@@ -799,6 +799,41 @@ console.log(JSON.stringify(outcome));`,
   );
 
   testProgram(
+    "output says that its end may be missing once the pane was made lower",
+    async () => {
+      await withServer(async (owner, directory) => {
+        // Fifteen rows with the cursor left on the fourth, and then a wait for a file.
+        const script =
+          `i=1; while [ $i -le 15 ]; do echo "row$i"; i=$((i+1)); done; printf '\\033[12A'; ` +
+          `: > "$0.up"; until [ -e "$0" ]; do sleep 0.05; done; exit 4`;
+        for (const [name, rows, kept, lostEnd] of [
+          ["same", 20, 15, false],
+          ["higher", 30, 15, false],
+          ["lower", 6, 6, true],
+        ] as const) {
+          const file = join(directory, name);
+          /* eslint-disable no-await-in-loop -- one pane after the other. */
+          const program = await owner.spawn(["sh", "-c", script, file], { height: 20, width: 60 });
+          await eventually(
+            () => gone(`${file}.up`),
+            (waiting) => !waiting,
+            10_000,
+          );
+          await owner.cmd("resize-window", ["-t", program.pane.id, "-y", String(rows)]);
+          await writeFile(file, "");
+          expect((await program.wait()).exitCode).toBe(4);
+          const screen = await program.output();
+          expect(screen).toMatchObject({ ended: true, lostEnd, lostStart: false });
+          expect(screen.text.split("\n")).toHaveLength(kept);
+          await program.kill();
+          /* eslint-enable no-await-in-loop */
+        }
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
     "a global history-limit of 0 leaves a run its own history, and is reported in another's session",
     async () => {
       await withServer(async (server) => {

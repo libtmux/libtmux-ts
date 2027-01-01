@@ -1015,8 +1015,9 @@ export interface ProgramOutput {
   /** Whether the first lines scrolled past the history limit; always true with a limit of 0. */
   readonly lostStart: boolean;
   /**
-   * Whether the program ended without its end mark or on the alternate screen, which hides
-   * the main screen's last rows. Always false while it runs.
+   * Whether the last rows may be missing. True if the program ended without its end mark, on
+   * the alternate screen, which hides the main screen's, or in a pane that was made lower, for
+   * which tmux deletes the rows below the cursor. Always false while it runs.
    */
   readonly lostEnd: boolean;
 }
@@ -1056,8 +1057,9 @@ export interface ProgramResult extends ProgramExit {
    * Whether `output` may be missing trailing bytes.
    *
    * True when the pane disappeared before readback, SIGKILL left completion
-   * unproven, or the program ended on the alternate screen, which hides the main
-   * screen's last rows; false on timeout (where `timedOut` is true).
+   * unproven, the program ended on the alternate screen, which hides the main
+   * screen's last rows, or the pane was made lower, for which tmux deletes the
+   * rows below the cursor; false on timeout (where `timedOut` is true).
    */
   readonly lostEnd: boolean;
 }
