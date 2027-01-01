@@ -72,17 +72,22 @@ async function readAll(
   throw new Error("program never reported its exit");
 }
 
-/** A tmux whose status replies come back cut, as past its limit for a format, while `cut` exists. */
+/**
+ * A tmux client that runs `act` before a command whose arguments hold `when`. `cut` is a path of
+ * its own; by default status replies come back cut, as past tmux's limit, while it exists.
+ */
 async function withCutTmux(
   fixture: TestServer,
   body: (tmux: string, cut: string) => Promise<void>,
+  when = "pane_dead_status",
+  act = (cut: string): string => `[ ! -e '${cut}' ] || exit 0`,
 ): Promise<void> {
   const directory = await makeTestDirectory("ltx-mcp-cut-");
   const cut = join(directory, "cut");
   const tmux = join(directory, "tmux");
   await writeFile(
     tmux,
-    `#!/bin/sh\ncase "$*" in *pane_dead_status*) [ ! -e '${cut}' ] || exit 0 ;; esac\nexec '${fixture.tmuxExecutable}' "$@"\n`,
+    `#!/bin/sh\ncase "$*" in *${when}*) ${act(cut)} ;; esac\nexec '${fixture.tmuxExecutable}' "$@"\n`,
     { mode: 0o700 },
   );
   try {
@@ -221,6 +226,39 @@ testProgram(
           { LIBTMUX_TMUX_BIN: tmux },
         );
       });
+    });
+  },
+  40_000,
+);
+
+testProgram(
+  "read_program calls a program expired even if its exit is read before its pane is removed",
+  async () => {
+    await withServer(async (fixture) => {
+      // Each command that can remove a pane is late, so the program's exit is known well before.
+      await withCutTmux(
+        fixture,
+        async (tmux) => {
+          await withClient(
+            fixture,
+            async (client) => {
+              const call: Call = (request) => client.callTool(request);
+              const argv = ["sh", "-c", "trap 'exit 5' TERM; echo up; while :; do sleep 0.1; done"];
+              const { programId } = structured<Started>(
+                await call({ arguments: { argv, lifetimeMs: 3_000 }, name: "start_program" }),
+              );
+              expect((await readAll(call, programId, 5_000)).at(-1)).toMatchObject({
+                ended: true,
+                exitStatus: null,
+                outcome: "expired",
+              });
+            },
+            { LIBTMUX_TMUX_BIN: tmux },
+          );
+        },
+        "kill-pane",
+        () => "sleep 1",
+      );
     });
   },
   40_000,
