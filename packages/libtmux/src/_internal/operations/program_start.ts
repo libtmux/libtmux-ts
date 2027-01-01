@@ -635,11 +635,10 @@ async function requireProgramRun(
   mayStart: boolean,
   signal?: AbortLike,
 ): Promise<void> {
-  const tmuxVersion =
-    runtime.capabilities.bound()?.tmuxVersion ??
-    (mayStart
-      ? (await probeVersion(runtime, signal === undefined ? {} : { signal })).version
-      : (await runtime.capabilities.bind(signal)).tmuxVersion);
+  // A start that may meet another daemon asks the one there now, not what an earlier call read.
+  const tmuxVersion = mayStart
+    ? (await probeVersion(runtime, signal === undefined ? {} : { signal })).version
+    : (await runtime.capabilities.bind(signal)).tmuxVersion;
   const missing = PROGRAM_CLAIMS.filter((id) => !hasCapability(id, tmuxVersion));
   if (missing.length === 0) return;
   // The first release with all of them is the newest that any of them starts at.

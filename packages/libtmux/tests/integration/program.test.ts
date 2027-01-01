@@ -1259,6 +1259,37 @@ console.log(JSON.stringify(outcome));`,
     40_000,
   );
 
+  testProgram(
+    "each start asks the tmux there now for its version",
+    async () => {
+      await withServer(async (owner, _directory, fixture) => {
+        let older = false;
+        let created = 0;
+        const server = serverThrough(fixture, async (request, native) => {
+          if (request.commands.some(([name]) => name === "new-session")) created += 1;
+          const result = await native(request);
+          if (!older) return result;
+          // As another daemon on the same socket would answer: its version is in a refusal.
+          const refusal = Buffer.from(result.stderr).toString("utf8");
+          const answer = refusal.replace(/-[^-/\s]+(?=\/\d+\/\d+\s*$)/u, "-3.6b");
+          return { ...result, stderr: Buffer.from(answer) };
+        });
+        // A listing keeps the version it read for the calls that follow.
+        await server.sessions();
+        expect(await server.run(["true"])).toMatchObject({ success: true });
+        expect(created).toBe(1);
+        older = true;
+        for (const refused of [() => server.run(["true"]), () => server.spawn(["true"])]) {
+          // eslint-disable-next-line no-await-in-loop -- one refusal at a time.
+          await rejects(refused(), { name: "VersionTooLowError", serverVersion: "3.6b" });
+        }
+        expect(created).toBe(1);
+        expect(await programSessions(owner)).toBe(0);
+      });
+    },
+    40_000,
+  );
+
   for (const placement of ["session", "window"] as const) {
     testProgram(
       `kill leaves the window and the split another client added around a program in a ${placement}`,

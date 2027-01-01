@@ -140,6 +140,9 @@ program's pane was the last in it. (#646)
 - A status reply that tmux cut short at its 100 ms limit for a format is read
   again. It read as a respawned or removed pane, so `Program.wait`, `Server.run`
   and `Pane.waitForExit` rejected. (#646)
+- Each `Server.run` and `Server.spawn` asks the tmux server that is there now
+  for its version. An older one that had taken the socket since the last call
+  got a session, and then refused the program. (#646)
 - A version check whose tmux client exits without a reply is repeated once. It
   failed with "cannot reach tmux: it exited with status 1". (#646)
 

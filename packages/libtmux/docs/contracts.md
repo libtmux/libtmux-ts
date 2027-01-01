@@ -440,7 +440,8 @@ What a run does not do:
 `Server.spawn` also takes a snapshot to return a `Program.pane` with its session
 and window.
 
-Both keep the creating daemon's identity for launch, lease renewal and cleanup.
+Each start asks the tmux server that is there for its version, and then keeps
+that daemon's identity for launch, lease renewal and cleanup.
 
 A program owns one pane, the one tmux's creation reply identifies, and not the
 session or window made for it. Cleanup removes that pane by its ID, even if
