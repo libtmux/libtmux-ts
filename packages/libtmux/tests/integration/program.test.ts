@@ -1321,28 +1321,38 @@ console.log(JSON.stringify(outcome));`,
   testProgram(
     "an exit counts while the terminal is open, and a kill ends what is left of the group",
     async () => {
-      await withServer(async (server, directory) => {
-        const exit = { exitCode: 4, signalCode: null };
-        // `timeout` takes its child out of the group, so a kill finds nothing to wait for.
-        const elsewhere = LEAVES_A_CHILD["wrote without a pause before the exit"];
-        const program = await endedOpen(server, ["sh", "-c", elsewhere], exit);
-        const started = performance.now();
-        await program.kill();
-        expect(performance.now() - started).toBeLessThan(deadlineMs(1_900));
+      const signals: string[] = [];
+      await withServer(
+        async (server, directory) => {
+          const exit = { exitCode: 4, signalCode: null };
+          // `timeout` takes its child out of the group, so a kill finds nothing to wait for.
+          const elsewhere = LEAVES_A_CHILD["wrote without a pause before the exit"];
+          const program = await endedOpen(server, ["sh", "-c", elsewhere], exit);
+          signals.length = 0;
+          await program.kill();
+          expect(signals).toEqual([]);
 
-        // This child stays in the group, and only SIGKILL ends it before it is done.
-        const file = join(directory, "child");
-        const child =
-          "trap '' HUP TERM; echo $$ > \"$1\"; i=0; " +
-          "while [ $i -lt 300000 ]; do echo bg; i=$((i+1)); done; exec sleep 20";
-        const beside = `sh -c "$0" sh "$1" & sleep 0.3; exit 4`;
-        const other = await endedOpen(server, ["sh", "-c", beside, child, file], exit);
-        const pid = Number(await readFile(file, "utf8"));
-        expect(processExists(pid)).toBe(true);
-        await other.kill();
-        expect(processExists(pid)).toBe(false);
-        expect(await programSessions(server)).toBe(0);
-      });
+          // This child stays in the group, and only SIGKILL ends it before it is done.
+          const file = join(directory, "child");
+          const child =
+            "trap '' HUP TERM; echo $$ > \"$1\"; i=0; " +
+            "while [ $i -lt 300000 ]; do echo bg; i=$((i+1)); done; exec sleep 20";
+          const beside = `sh -c "$0" sh "$1" & sleep 0.3; exit 4`;
+          const other = await endedOpen(server, ["sh", "-c", beside, child, file], exit);
+          const pid = Number(await readFile(file, "utf8"));
+          expect(processExists(pid)).toBe(true);
+          await other.kill();
+          expect(new Set(signals)).toEqual(new Set(["TERM", "KILL"]));
+          expect(processExists(pid)).toBe(false);
+          expect(await programSessions(server)).toBe(0);
+        },
+        ({ commands }) => {
+          // The command that starts a program names a signal too, for its lease to send.
+          if (commands.length > 1) return;
+          const sent = /kill -s (TERM|KILL) /u.exec(commands.flat().join(" "))?.[1];
+          if (sent !== undefined) signals.push(sent);
+        },
+      );
     },
     90_000,
   );
