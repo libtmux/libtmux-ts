@@ -1181,6 +1181,8 @@ console.log(JSON.stringify(outcome));`,
         expect(processExists(pid)).toBe(true);
         await program.kill();
         expect(processExists(pid)).toBe(false);
+        // The signal tmux names for the whole group, where the wrapper left no status.
+        expect(await program.wait()).toEqual({ exitCode: null, signalCode: "SIGKILL" });
 
         const result = await server.run(stubborn, { timeoutMs: 2_000 });
         expect(result).toMatchObject({ output: "ready", timedOut: true });
