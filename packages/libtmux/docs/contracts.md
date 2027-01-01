@@ -526,17 +526,24 @@ Check the program's effects in either case.
   `sleep` takes no fraction, it lingers a second instead. 50 ms is the one
   linger measured; shorter ones were not tried.
   `pane_pid` is that `sh`, and `pane_current_command` names it.
-- Before the linger, the `sh` writes ST and then an OSC 7 path naming the run,
-  which tmux applies to `#{pane_path}` with no option gating it and renders as
-  nothing. tmux reads a pane's bytes in order, so a pane whose path is the run's
+- Before the linger, a child of the `sh` writes ST and then an OSC 7 path naming
+  the run, which tmux applies to `#{pane_path}` with no option gating it and
+  renders as nothing. tmux reads a pane's bytes in order, so a pane whose path is the run's
   mark was read to the end. `lostEnd` and `stream()` report a missing mark, as
   `OutputLostError` for a stream. A SIGKILL to the process group ends the `sh`
   before its mark too, which leaves the end unproven, so it counts as missing.
-- The wrapper catches INT, QUIT and TERM with an empty handler, which `exec`
-  resets, so the program keeps the default dispositions and the wrapper
-  outlives it to report. It leaves HUP
+- A terminal whose output is suspended, as Ctrl-S does it, takes no mark. The
+  child that writes it is ended after 15 seconds, so the exit is reported
+  then, with `lostEnd` true.
+- The wrapper catches every signal a process can catch, but for HUP, with an
+  empty handler, which `exec` resets. So the program keeps the default
+  dispositions, and the wrapper outlives a signal that the program sends to its
+  own group. It leaves HUP
   alone: a pane closed from outside hangs up the `sh`, and the kernel then
-  hangs up the program, as it would a shell's. The `sh` exits with the status it
+  hangs up the program, as it would a shell's. A program that sends HUP to its
+  own group and survives it is therefore reported as ended by SIGHUP. A program
+  that stops itself stays stopped until something sends SIGCONT, where tmux
+  would resume one it runs directly. The `sh` exits with the status it
   saw, and the library reads 128 plus a signal's number as that signal. POSIX
   `sh` cannot tell a program's `exit 130` from a SIGINT death, so the first
   reads

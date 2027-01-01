@@ -103,8 +103,28 @@ const FIND =
   "case $ltx_r in not-found) printf '%s: not found\\n' \"$0\" >&3 ;; " +
   "not-executable) printf '%s: not executable\\n' \"$0\" >&3 ;; esac; ";
 
+/**
+ * Catches every signal but HUP, so that one the program sends its own group does not end the
+ * wrapper; the program starts with the defaults. HUP has to end it: tmux closing the pane hangs
+ * up this `sh` alone, and the kernel then hangs up the program. `command` keeps a number the
+ * platform has no signal for from ending dash. A caught CHLD would cut a `wait` short.
+ */
+const OUTLIVE =
+  'ltx_i=2; while [ "$ltx_i" -lt 65 ]; do command trap : "$ltx_i"; ltx_i=$((ltx_i+1)); done; ' +
+  "trap - CHLD; ";
+
 // Looking up sleep on the program's PATH can run that program a second time.
 export const LINGER = "command -p sleep 0.05 2>/dev/null || command -p sleep 1; ";
+
+/**
+ * Writes the run's mark. A terminal whose output is suspended, as Ctrl-S does, would hold that
+ * write for ever, so a child does it, and gets 15 seconds: beside a child that writes without a
+ * pause it took up to 13 on a busy machine. It ends the `sleep` once it is done.
+ */
+const WRITE_MARK =
+  "command -p sleep 15 & ltx_t=$!; " +
+  "{ printf '\\033\\\\\\033]7;%s\\007' \"$ltx_m${ltx_r:+:$ltx_r}\"; " +
+  'kill -s KILL "$ltx_t"; } & ltx_w=$!; wait "$ltx_t"; ';
 
 /**
  * Runs argv unparsed, writes ST and the run's OSC 7 mark, lingers, and exits
@@ -114,13 +134,14 @@ export const LINGER = "command -p sleep 0.05 2>/dev/null || command -p sleep 1; 
  */
 export function wrapper(environment: readonly string[] = [], program = ""): string {
   return (
-    "trap : INT QUIT TERM; exec 3>&2 2>/dev/null; " +
+    "exec 3>&2 2>/dev/null; " +
+    OUTLIVE +
     FIND +
     `([ -z "$ltx_e" ] || exit "$ltx_e"; unset LC_ALL; ${launch(environment, program)} ` +
     "2>&3 3>&-); ltx_s=$?; " +
-    "printf '\\033\\\\\\033]7;%s\\007' \"$ltx_m${ltx_r:+:$ltx_r}\"; " +
+    WRITE_MARK +
     LINGER +
-    'exit "$ltx_s"'
+    'kill -s KILL "$ltx_w"; wait "$ltx_w"; exit "$ltx_s"'
   );
 }
 
