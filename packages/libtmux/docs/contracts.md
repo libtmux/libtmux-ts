@@ -422,7 +422,8 @@ What a run does not do:
   effects are safe to repeat.
 - A program a signal ended reads `signalCode`, with `exitCode` null.
 - A program's alternate screen is gone once it leaves it, as in a terminal, so
-  `output` holds only what the main screen kept.
+  `output` holds only what the main screen kept. A program that ends without
+  leaving it hides the main screen's last rows, and `lostEnd` is true.
 - `argv` and `environment` go to tmux in one command, which tmux caps at about
   16 KiB, and a longer one is refused before the program starts; data that size
   belongs in `input`.
@@ -777,7 +778,8 @@ differently.
 
 - `Program.output()` reads the screen and its status in one tmux command
   list. `ended` is false while the pane is live. Once it ends, `lostEnd`
-  reports a missing end mark even if the last visible line looks complete.
+  reports a missing end mark even if the last visible line looks complete, or
+  an alternate screen that still hides the main one's last rows.
   Use `wait()` for the exit status.
 - `Program.output()` and `Server.run()` check the status fields and the
   markers around each screen. If a field is invalid or the reply ends

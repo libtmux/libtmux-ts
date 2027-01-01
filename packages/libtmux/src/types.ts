@@ -1012,7 +1012,10 @@ export interface ProgramOutput {
   readonly ended: boolean;
   /** Whether the first lines scrolled past the history limit. */
   readonly lostStart: boolean;
-  /** Whether the pane ended without its end mark. Always false on a live pane. */
+  /**
+   * Whether the pane ended without its end mark or on the alternate screen, which hides
+   * the main screen's last rows. Always false on a live pane.
+   */
   readonly lostEnd: boolean;
 }
 
@@ -1047,8 +1050,9 @@ export interface ProgramResult extends ProgramExit {
   /**
    * Whether `output` may be missing trailing bytes.
    *
-   * True when the pane disappeared before readback or SIGKILL left completion
-   * unproven; false on timeout (where `timedOut` is true).
+   * True when the pane disappeared before readback, SIGKILL left completion
+   * unproven, or the program ended on the alternate screen, which hides the main
+   * screen's last rows; false on timeout (where `timedOut` is true).
    */
   readonly lostEnd: boolean;
 }

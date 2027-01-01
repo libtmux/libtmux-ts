@@ -34,7 +34,8 @@ await Server.withPrivate(async (server) => {
 - `output` is the terminal's rendering, scrollback included. Check both loss
   flags even after a successful exit. `lostStart` means the first lines
   scrolled past `historyLimit`. `lostEnd` means tmux missed the end mark,
-  so the last lines may be missing.
+  so the last lines may be missing, or that the program ended on the
+  alternate screen, which hides the main screen's last rows.
 - `historyLimit` bounds `output` to that many rows of scrollback plus the
   screen, newest kept. Pass a lower one to bound a run's output.
 - A program that never ran rejects with
@@ -119,7 +120,8 @@ if (screen.lostStart || screen.lostEnd) {
 ```
 
 - `screen.text` includes scrollback and joins wrapped lines. `lostStart`
-  means tmux dropped older lines. `lostEnd` means the end mark is missing.
+  means tmux dropped older lines. `lostEnd` means the end mark is missing,
+  or the alternate screen hides the main screen's last rows.
 - Before `wait()`, check `screen.ended`. A live pane can produce more
   output even when both loss flags are false.
 - After `kill()` or `await using` removes the pane, `output()` raises

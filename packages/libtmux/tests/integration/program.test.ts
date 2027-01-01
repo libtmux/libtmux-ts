@@ -723,6 +723,23 @@ console.log(JSON.stringify(outcome));`,
   );
 
   testProgram(
+    "says that rows may be missing when a program ends on the alternate screen",
+    async () => {
+      await withServer(async (server) => {
+        const print = "seq 1 50; printf '\\033[?1049h'";
+        const hidden = await server.run(["sh", "-c", `${print}; printf full`]);
+        expect(hidden.output.split("\n")).not.toContain("50");
+        expect(hidden).toMatchObject({ exitCode: 0, lostEnd: true, lostStart: false });
+
+        const back = await server.run(["sh", "-c", `${print}; printf 'full\\033[?1049l'`]);
+        expect(back.output.endsWith("49\n50")).toBe(true);
+        expect(back).toMatchObject({ exitCode: 0, lostEnd: false, lostStart: false });
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
     "says when output scrolled past the history limit",
     async () => {
       await withServer(async (server) => {

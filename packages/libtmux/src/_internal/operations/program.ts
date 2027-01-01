@@ -455,7 +455,7 @@ async function readScreen(
         "-p",
         "-t",
         paneId,
-        `#{${historyCollectedField}}\t#{pane_dead}\t${holdsRun(mark)}\t#{pane_path}\t#{pane_id}\t#{l:${boundary}}`,
+        `#{${historyCollectedField}}\t#{pane_dead}\t${holdsRun(mark)}\t#{alternate_on}\t#{pane_path}\t#{pane_id}\t#{l:${boundary}}`,
       ],
       ["capture-pane", "-p", "-J", "-S", "-", "-E", "-", "-t", paneId],
       ["display-message", "-p", "-t", paneId, boundary],
@@ -468,7 +468,7 @@ async function readScreen(
     throw error;
   });
   const footer = lines.pop();
-  const [rawCollected = "", dead = "", held, path, id, header] = read.split("\t");
+  const [rawCollected = "", dead = "", held, alternate, path, id, header] = read.split("\t");
   const collected = decodeFormatValue(historyCollectedField, rawCollected);
   const ended = decodeFormatValue("pane_dead", dead);
   if (
@@ -488,7 +488,8 @@ async function readScreen(
   while (end > 0 && lines[end - 1] === "") end -= 1;
   return {
     ended,
-    lostEnd: ended && path !== mark && !path.startsWith(`${mark}:`),
+    // A capture shows the alternate screen in place of the main one's last rows.
+    lostEnd: ended && (alternate === "1" || (path !== mark && !path.startsWith(`${mark}:`))),
     lostStart: collected > 0,
     text: lines.slice(0, end).join("\n"),
   };
