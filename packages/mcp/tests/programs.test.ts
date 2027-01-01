@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
-import { makeTestDirectory } from "../../libtmux/src/_internal/test/testkit.js";
+import { makeTestDirectory, type TestServer } from "../../libtmux/src/_internal/test/testkit.js";
 import { processExists } from "../../libtmux/tests/support/converge.js";
 import { tmuxReaches } from "../../libtmux/tests/support/tmux_release.js";
 import { MAX_RESULT_BYTES } from "../src/policy.js";
@@ -72,6 +72,26 @@ async function readAll(
   throw new Error("program never reported its exit");
 }
 
+/** A tmux whose status replies come back cut, as past its limit for a format, while `cut` exists. */
+async function withCutTmux(
+  fixture: TestServer,
+  body: (tmux: string, cut: string) => Promise<void>,
+): Promise<void> {
+  const directory = await makeTestDirectory("ltx-mcp-cut-");
+  const cut = join(directory, "cut");
+  const tmux = join(directory, "tmux");
+  await writeFile(
+    tmux,
+    `#!/bin/sh\ncase "$*" in *pane_dead_status*) [ ! -e '${cut}' ] || exit 0 ;; esac\nexec '${fixture.tmuxExecutable}' "$@"\n`,
+    { mode: 0o700 },
+  );
+  try {
+    await body(tmux, cut);
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+}
+
 test("a read never splits a character, wherever the limit falls", () => {
   // Three-byte characters, held in chunks split mid-character.
   const whole = Buffer.from("€€€€", "utf8");
@@ -128,16 +148,7 @@ testProgram(
   "stop_program fails while tmux does not say how the program stands, and can be tried again",
   async () => {
     await withServer(async (fixture) => {
-      const directory = await makeTestDirectory("ltx-mcp-cut-");
-      const cut = join(directory, "cut");
-      const tmux = join(directory, "tmux");
-      // While `cut` exists, a status comes back as from a tmux past its limit for a format.
-      await writeFile(
-        tmux,
-        `#!/bin/sh\ncase "$*" in *pane_dead_status*) [ ! -e '${cut}' ] || exit 0 ;; esac\nexec '${fixture.tmuxExecutable}' "$@"\n`,
-        { mode: 0o700 },
-      );
-      try {
+      await withCutTmux(fixture, async (tmux, cut) => {
         await withClient(
           fixture,
           async (client) => {
@@ -153,8 +164,14 @@ testProgram(
             const failed = await call({ arguments: { programId }, name: "stop_program" });
             expect(failed.isError).toBe(true);
             expect(JSON.stringify(failed.content)).toContain("may still be running");
+            const standing = async (): Promise<Read> =>
+              structured<Read>(
+                await call({ arguments: { programId, timeoutMs: 2_000 }, name: "read_program" }),
+              );
+            expect(await standing()).toMatchObject({ ended: false, outcome: "running" });
             expect(processExists(pid)).toBe(true);
             await rm(cut);
+            expect(await standing()).toMatchObject({ ended: false, outcome: "running" });
             const stopped = await call({ arguments: { programId }, name: "stop_program" });
             expect(JSON.stringify(stopped.content)).toContain("its pane is removed");
             expect(processExists(pid)).toBe(false);
@@ -162,9 +179,48 @@ testProgram(
           },
           { LIBTMUX_TMUX_BIN: tmux },
         );
-      } finally {
-        await rm(directory, { force: true, recursive: true });
-      }
+      });
+    });
+  },
+  40_000,
+);
+
+testProgram(
+  "read_program calls a program running that its lifetime could not end",
+  async () => {
+    await withServer(async (fixture) => {
+      await withCutTmux(fixture, async (tmux, cut) => {
+        await withClient(
+          fixture,
+          async (client) => {
+            const call: Call = (request) => client.callTool(request);
+            const { paneId, programId } = structured<Started>(
+              await call({
+                arguments: { argv: ["sleep", "60"], lifetimeMs: 2_000 },
+                name: "start_program",
+              }),
+            );
+            await writeFile(cut, "");
+            const pid = Number(
+              (
+                await serverFor(fixture).cmd("display-message", ["-p", "-t", paneId, "#{pane_pid}"])
+              )[0],
+            );
+            // Past the lifetime and the two seconds in which the kill asks again.
+            await new Promise((resolve) => setTimeout(resolve, 5_000));
+            const read = await call({
+              arguments: { programId, timeoutMs: 0 },
+              name: "read_program",
+            });
+            expect(structured<Read>(read)).toMatchObject({ ended: false, outcome: "running" });
+            expect(processExists(pid)).toBe(true);
+            await rm(cut);
+            await call({ arguments: { programId }, name: "stop_program" });
+            expect(processExists(pid)).toBe(false);
+          },
+          { LIBTMUX_TMUX_BIN: tmux },
+        );
+      });
     });
   },
   40_000,

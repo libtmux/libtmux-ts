@@ -368,7 +368,9 @@ No later call owns cleanup:
   ends the program, SIGTERM and then SIGKILL, and removes its pane, regardless
   of other calls.
 - The program holds a lease that this server renews. Should this server die,
-  tmux ends the program and removes its pane once the lease runs out.
+  tmux ends the program and removes its pane once the lease runs out, unless
+  [a tmux client it relied on](https://github.com/libtmux/libtmux-ts/blob/master/packages/libtmux/docs/contracts.md#when-the-caller-dies)
+  has gone as well.
 - Closing this server refuses new starts, waits for those in flight, and ends
   every program it started.
 - The number running at once is capped. A program that exits in a session of
@@ -381,9 +383,10 @@ No later call owns cleanup:
   as in the library.
 
 `stop_program` ends one at once and forgets its id. If tmux does not say that the
-program has ended, the call fails and keeps the id, so it can be made again; the
-lease is no longer renewed, so tmux ends the program when it runs out. A program
-whose pane was respawned with another command, or emptied with
+program has ended, the call fails and keeps the id, so it can be made again. The
+lease is no longer renewed, so tmux ends the program when it runs out. Until
+then `read_program` calls it `running`, but keeps nothing it writes from there
+on. The same holds for a lifetime that tmux did not confirm. A program whose pane was respawned with another command, or emptied with
 `respawn-pane -E` from tmux 3.8a on, reads as `gone`, and
 `stop_program` leaves that pane and what runs in it. The `paneId`
 `start_program` returns is an ordinary pane, so `send_keys` reaches the program

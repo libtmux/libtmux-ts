@@ -4,11 +4,14 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import {
+  isServerGone,
   ObjectNotFoundError,
   ProgramStartError,
   ServerNotLocalError,
   StreamLimitError,
+  TmuxTransportError,
   type Program,
   type ProgramExit,
 } from "libtmux";
@@ -30,6 +33,8 @@ const MAX_LIVE_PROGRAMS = 16;
 const MAX_ENDED_PROGRAMS = 16;
 /** How soon tmux ends a program after this server stops renewing its lease. */
 const ORPHAN_AFTER_MS = 30_000;
+/** How often a program is asked for again while tmux does not say how it stands. */
+const RETRY_MS = 1_000;
 /** What a read's result carries besides its text: the other fields and the protocol envelope. */
 const ENVELOPE_CHARS = 1_000;
 /** Each program's copy and readable text stop here; the program runs on. */
@@ -51,6 +56,9 @@ interface Entry {
   exit: ProgramExit | undefined;
   /** Why the program never ran, which its copy ended with. */
   startError: ProgramStartError | undefined;
+  /** What is to end it, from the first try on. A program whose end failed still runs. */
+  ending: "lifetime" | "stopped" | undefined;
+  /** Set only once it has ended. */
   endedBy: EndedBy | undefined;
   /** When it ended, which orders the ended programs kept readable. */
   endedAt: number;
@@ -99,6 +107,31 @@ function characterCut(text: Buffer, room: number): number {
   return end;
 }
 
+/** Record that the program has ended, and how. */
+function settle(entry: Entry, by: EndedBy): void {
+  entry.endedBy ??= by;
+  entry.endedAt ||= performance.now();
+  wake(entry);
+}
+
+/** Wait for the program's end, keeping its exit. */
+async function howItEnded(entry: Entry): Promise<"exited" | "gone"> {
+  for (;;) {
+    try {
+      // eslint-disable-next-line no-await-in-loop -- asked again only without an answer.
+      entry.exit = await entry.program.wait();
+      return "exited";
+    } catch (error) {
+      // One that never ran exited, with the reason its copy ended with.
+      if (error instanceof ProgramStartError) return "exited";
+      // Any other error but a silent tmux means its pane was removed or respawned from outside.
+      if (!(error instanceof TmuxTransportError) || isServerGone(error)) return "gone";
+    }
+    // eslint-disable-next-line no-await-in-loop -- as above.
+    await delay(RETRY_MS, undefined, { ref: false });
+  }
+}
+
 /** Copy the program's output in as it is written, then record how it ended. */
 async function pump(entry: Entry): Promise<void> {
   const filter = new TextFilter();
@@ -124,22 +157,15 @@ async function pump(entry: Entry): Promise<void> {
     if (error instanceof ProgramStartError) entry.startError = error;
     else if (error instanceof StreamLimitError) entry.missing = "cut";
     // A stop or the lifetime ends the copy with the program, so its last output may be unread.
-    else if (entry.endedBy !== undefined) entry.missing = "stopped";
-    // tmux never read the end, or the pane was removed from outside before it was.
+    else if (entry.ending !== undefined) entry.missing = "stopped";
+    // tmux never read the end, the pane was removed from outside before it was, or tmux did
+    // not say how the program stands.
     else entry.missing = "lost";
   }
   entry.streamed = true;
   wake(entry);
-  try {
-    entry.exit = await entry.program.wait();
-    entry.endedBy ??= "exited";
-  } catch (error) {
-    // Its pane was removed or respawned from outside: no status to report. One that never
-    // ran exited, with the reason its copy ended with.
-    entry.endedBy ??= error instanceof ProgramStartError ? "exited" : "gone";
-  }
-  entry.endedAt ||= performance.now();
-  wake(entry);
+  const how = await howItEnded(entry);
+  settle(entry, entry.ending ?? how);
   if (entry.beside) return;
   clearTimeout(entry.timer);
   // Its text is held here, so the pane, its lease and its copy can go now.
@@ -216,12 +242,11 @@ export function registerPrograms(mcp: ToolRegistrar, context: ToolContext): Star
   }
 
   /** End the program and remove its pane. Rejects if tmux did not say that it has ended. */
-  async function end(entry: Entry, by: EndedBy): Promise<void> {
+  async function end(entry: Entry, by: "lifetime" | "stopped"): Promise<void> {
     clearTimeout(entry.timer);
-    entry.endedAt ||= performance.now();
-    entry.endedBy ??= by;
-    wake(entry);
+    entry.ending ??= by;
     await entry.program.kill();
+    settle(entry, entry.ending);
   }
 
   mcp.registerTool(
@@ -350,6 +375,7 @@ export function registerPrograms(mcp: ToolRegistrar, context: ToolContext): Star
         chunks: [],
         endedAt: 0,
         endedBy: undefined,
+        ending: undefined,
         missing: undefined,
         streamed: false,
         exit: undefined,
@@ -436,7 +462,10 @@ export function registerPrograms(mcp: ToolRegistrar, context: ToolContext): Star
           ),
         lostEnd: z
           .boolean()
-          .describe("True when tmux closed the pane before reading the end of the output."),
+          .describe(
+            "True when the end of the output may be missing: tmux closed the pane before " +
+              "reading it, or stopped saying how the program stands.",
+          ),
         outcome: z
           .enum(["running", "completed", "not_started", "expired", "stopped", "gone"])
           .describe(
@@ -483,7 +512,7 @@ export function registerPrograms(mcp: ToolRegistrar, context: ToolContext): Star
       const effectiveTimeoutMs = effectiveWaitMs(context.policy, timeoutMs);
       const after = cursor ?? 0;
       const deadline = performance.now() + effectiveTimeoutMs;
-      // A stop marks the end at once; the copy it cuts ends a moment later.
+      // A stop cuts the copy at once; the program ends a moment later.
       const settled = (): boolean => entry.streamed && entry.endedBy !== undefined;
       while (entry.size <= after && !settled() && !extra.signal.aborted) {
         const left = Math.ceil(deadline - performance.now());
@@ -533,8 +562,9 @@ export function registerPrograms(mcp: ToolRegistrar, context: ToolContext): Star
       if (over && !finished) headline += `; more output after cursor ${String(end)}`;
       let note = "";
       if (entry.missing === "cut") note = "\n[output past the copy limit is not kept]";
-      if (entry.missing === "lost") note = "\n[tmux closed the pane before reading the end]";
-      if (entry.missing === "stopped") note = "\n[output written as it was ended may be missing]";
+      if (entry.missing === "lost") note = "\n[the end of its output may be missing]";
+      if (entry.missing === "stopped")
+        note = "\n[output from its stop or lifetime on may be missing]";
       return ok(
         {
           cursor: end,
@@ -566,7 +596,10 @@ export function registerPrograms(mcp: ToolRegistrar, context: ToolContext): Star
       outputSchema: {
         programId: z
           .string()
-          .describe("The program that was ended. Output read_program had not returned is gone."),
+          .describe(
+            "The id, now forgotten: its program has ended, or its pane was respawned and left " +
+              "as it is. Output read_program had not returned is gone.",
+          ),
       },
       title: "Stop a started program",
     },
