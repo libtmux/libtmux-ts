@@ -105,18 +105,29 @@ function exitOf(payload: Payload): ProgramExit | undefined {
   };
 }
 
+/** Fail for a pane someone emptied: from 3.8a tmux takes its terminal and reports no exit. */
+function requireProcess(paneId: string, tty: string | undefined): void {
+  if (tty !== "") return;
+  throw new TmuxObjectNotFoundError({
+    message: `${paneId}: the pane was emptied and holds no process`,
+    obj_id: paneId,
+    obj_key: "pane_id",
+  });
+}
+
 /** The pane's exit, if it is a dead one tmux kept; undefined while it runs. */
 async function deadExit(
   runtime: RuntimeContext,
   paneId: string,
   daemon: DaemonGuard,
 ): Promise<ProgramExit | undefined> {
-  const [dead, status = "", signal = ""] = await readPane(
+  const [dead, status = "", signal = "", tty] = await readPane(
     runtime,
     paneId,
-    ["#{pane_dead}", "#{pane_dead_status}", "#{pane_dead_signal}"],
+    ["#{pane_dead}", "#{pane_dead_status}", "#{pane_dead_signal}", "#{pane_tty}"],
     { daemon },
   );
+  requireProcess(paneId, tty);
   if (dead !== "1" || (status === "" && signal === "")) return undefined;
   return { exitCode: status === "" ? null : Number(status), signalCode: signalName(signal) };
 }
@@ -130,8 +141,8 @@ interface PaneWait<T> {
   /** Read the pane, on the wait's daemon, for an answer the events may have come before. */
   readonly check: (daemon: DaemonGuard) => Promise<T | undefined>;
   /**
-   * Test only that the pane is still there. A wait whose events carry every answer
-   * has one, and its once-a-second read is this in place of `check`.
+   * Test only that the pane is still there and not emptied. A wait whose events carry
+   * every answer has one, and its once-a-second read is this in place of `check`.
    */
   readonly present?: (daemon: DaemonGuard) => Promise<void>;
   /** Run once the waiters are armed. */
@@ -240,7 +251,8 @@ export async function waitForPaneExit(
     decide: exitOf,
     events: ["pane-exited", "pane-died"],
     present: async (daemon) => {
-      await readPane(runtime, paneId, [], { daemon });
+      const [tty] = await readPane(runtime, paneId, ["#{pane_tty}"], { daemon });
+      requireProcess(paneId, tty);
     },
   });
 }
@@ -262,9 +274,11 @@ export async function waitForPaneCommand(
       "reports one",
     capability: "native-events",
     check: async (daemon) => {
-      // A gone pane fails the read; a dead one will finish no command.
-      const [dead] = await readPane(runtime, paneId, ["#{pane_dead}"], { daemon });
+      // A gone pane fails the read; a dead or an emptied one will finish no command.
+      const formats = ["#{pane_dead}", "#{pane_tty}"];
+      const [dead, tty] = await readPane(runtime, paneId, formats, { daemon });
       if (dead === "1") throw new LibTmuxError(`${paneId} has exited; no command will finish`);
+      requireProcess(paneId, tty);
       return undefined;
     },
     decide: (payload) => {

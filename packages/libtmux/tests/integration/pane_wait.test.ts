@@ -438,6 +438,34 @@ describe("pane waits", () => {
     40_000,
   );
 
+  for (const wait of ["waitForExit", "waitForCommand"] as const) {
+    testWait(
+      `${wait} does not wait on a pane that someone emptied`,
+      async () => {
+        await withServer(async (server) => {
+          await server.setGlobalOption("window", "remain-on-exit", "on");
+          const pane = await paneRunning(server, "emptied", "sleep 30");
+          const waiting = pane[wait]({ timeoutMs: deadlineMs(10_000) });
+          // Emptied once the wait has read the pane, so only a later read can find it so.
+          const settled = waiting.then(
+            (value: unknown) => value,
+            (error: unknown) => error,
+          );
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          await server.cmd("respawn-pane", ["-k", "-E", "-t", pane.id]);
+          if (wait === "waitForExit" && !tmuxReaches("3.8a")) {
+            expect(await settled).toEqual({ exitCode: null, signalCode: "SIGHUP" });
+          } else {
+            expect(await settled).toMatchObject({
+              message: expect.stringMatching(/has exited|holds no process/u),
+            });
+          }
+        });
+      },
+      40_000,
+    );
+  }
+
   testWait(
     "an exit wait takes a kept pane's exit from tmux's event and never reads its status on a timer",
     async () => {
