@@ -1727,7 +1727,7 @@ console.log(JSON.stringify(outcome));`,
     ["LC_ALL", "xx_YY.UTF-8"],
     ["SHELLOPTS", "xtrace"],
     ["BASHOPTS", "extdebug"],
-    ["BASH_COMPAT", "99"],
+    ["BASH_COMPAT", "9.9"],
     ["BASH_FUNC_printf%%", "() { echo theirs; }"],
   ] as const) {
     testWithBash(
