@@ -313,6 +313,23 @@ async function endedOpen(server: Server, argv: string[], exit: ProgramExit): Pro
   throw new Error("tmux closed the terminal at each exit");
 }
 
+/** Stop and resume a server's process; one still stopped after 20 s, by a test that hangs, resumes. */
+function pausable(daemon: number): { pause: () => void; resume: () => void } {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const resume = (): void => {
+    clearTimeout(timer);
+    timer = undefined;
+    process.kill(daemon, "SIGCONT");
+  };
+  return {
+    pause: () => {
+      process.kill(daemon, "SIGSTOP");
+      timer ??= setTimeout(resume, 20_000);
+    },
+    resume,
+  };
+}
+
 /** Whether a request reads how a program's pane stands. */
 function readsStatus({ commands }: EngineRequest): boolean {
   return commands.some(
@@ -1926,7 +1943,8 @@ console.log(JSON.stringify(outcome));`,
       `an abort ends a start in ${place} at any step that tmux does not answer`,
       async () => {
         await withServer(async (owner, _directory, fixture) => {
-          const daemon = Number((await owner.cmd("display-message", ["-p", "#{pid}"]))[0]);
+          const pid = Number((await owner.cmd("display-message", ["-p", "#{pid}"]))[0]);
+          const daemon = pausable(pid);
           if (place === "a session without a history") {
             await owner.setGlobalOption("session", "history-limit", "0");
           }
@@ -1958,7 +1976,7 @@ console.log(JSON.stringify(outcome));`,
             const abort = new AbortController();
             let aborted = 0;
             silence = () => {
-              process.kill(daemon, "SIGSTOP");
+              daemon.pause();
               setTimeout(() => {
                 aborted = performance.now();
                 abort.abort(reason);
@@ -1971,7 +1989,7 @@ console.log(JSON.stringify(outcome));`,
                 () => undefined,
                 (error: unknown) => error,
               )
-              .finally(() => process.kill(daemon, "SIGCONT"));
+              .finally(daemon.resume);
             expect(failure).toMatchObject({ cause: reason, kind: "cancelled" });
             expect(performance.now() - aborted).toBeLessThan(8_000);
           }
@@ -1993,14 +2011,15 @@ console.log(JSON.stringify(outcome));`,
     "a start that tmux does not answer takes one limit, and names what may remain",
     async () => {
       await withServer(async (owner, _directory, fixture) => {
-        const daemon = Number((await owner.cmd("display-message", ["-p", "#{pid}"]))[0]);
+        const pid = Number((await owner.cmd("display-message", ["-p", "#{pid}"]))[0]);
+        const daemon = pausable(pid);
         let stopped = 0;
         const server = serverThrough(
           fixture,
           (request, native) => {
             if (stopped === 0 && request.commands.some(([name]) => name === "new-session")) {
               stopped = performance.now();
-              process.kill(daemon, "SIGSTOP");
+              daemon.pause();
             }
             return native(request);
           },
@@ -2012,7 +2031,7 @@ console.log(JSON.stringify(outcome));`,
             () => undefined,
             (error: unknown) => error,
           )
-          .finally(() => process.kill(daemon, "SIGCONT"));
+          .finally(daemon.resume);
         // One limit and a second to look for the pane; each step once had a limit of its own.
         expect(performance.now() - stopped).toBeLessThan(7_500);
         expect(failure).toMatchObject({ kind: "timeout" });
@@ -2069,13 +2088,14 @@ console.log(JSON.stringify(outcome));`,
         async () => {
           await withServer(async (owner, directory, fixture) => {
             const file = join(directory, "pid");
-            const daemon = Number((await owner.cmd("display-message", ["-p", "#{pid}"]))[0]);
+            const serverPid = Number((await owner.cmd("display-message", ["-p", "#{pid}"]))[0]);
+            const daemon = pausable(serverPid);
             let started = false;
             const server = serverThrough(
               fixture,
               async (request, native) => {
                 // From the first command after the start, tmux reads nothing.
-                if (started) process.kill(daemon, "SIGSTOP");
+                if (started) daemon.pause();
                 const reply = await native(request);
                 started ||= request.commands.some(
                   ([name, channel]) =>
@@ -2092,7 +2112,7 @@ console.log(JSON.stringify(outcome));`,
                 () => undefined,
                 (error: unknown) => error,
               )
-              .finally(() => process.kill(daemon, "SIGCONT"));
+              .finally(daemon.resume);
             const [pid = "", pane = ""] = (await readFile(file, "utf8")).trim().split(" ");
             const seen = await eventually(
               async () => ({
