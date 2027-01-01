@@ -453,12 +453,10 @@ launch.
 
 Every command after the creation names the pane by its ID, so a hook that
 splits or renames what was just made does not change which pane is the
-program's. The panes an `after-new-session` or `after-new-window` hook makes
-there are removed with the program's, as long as its session or window holds
-exactly the panes it was made with. Once a pane is added or gone, only the
-program's own is removed, and the hook's stay. So do the panes of a hook that
-tmux runs later, such as `session-created` or `window-linked`, and those a hook
-adds beside a split.
+program's. A pane or window that a hook of yours opens, joins or links beside
+the program is not the program's. It stays, and the session or window made for
+the program stays with it. A hook that should not do this can skip the names
+that start with `libtmux-program-`.
 
 If the reply to the creation is missing or cut short, libtmux looks the pane up
 by the run's mark, which the placeholder carries. It then goes on with the
@@ -697,8 +695,8 @@ differently.
   `/bin/sh` accepts: dash refuses `kill -NAME -- -PID`.
 - The same `if-shell` checks the run's mark, so a pane that holds another
   program gets no signal, and `kill()` then leaves that pane and its session.
-- `kill-pane` then removes the program's pane, after tmux has checked the mark
-  once more, with the panes [a hook made with it](#starting-the-program).
+- `kill-pane` then removes the program's pane and no other, after tmux has
+  checked the mark once more.
 - A signal or a check that tmux cut short does nothing and is sent again.
   `kill()` rejects if tmux has not answered for two seconds, because the program
   may still be running. Call it again; until then the lease stays armed and is
@@ -761,8 +759,7 @@ differently.
   set on the new pane alone, so the window's own options are untouched. A dead
   split closes at the next key pressed in it.
 - The program owns only its pane: `kill()` and the lease leave the session, and
-  every pane but the program's and [a hook's](#starting-the-program) in its new
-  window. Size and `historyLimit` belong to the session, so `from` refuses them.
+  every other pane in its window. Size and `historyLimit` belong to the session, so `from` refuses them.
 - `keep: true` leaves the pane, dead and showing the output, once the run
   returns or the program is killed; a person closes it.
 

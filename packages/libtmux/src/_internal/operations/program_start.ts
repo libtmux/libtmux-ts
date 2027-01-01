@@ -69,7 +69,6 @@ import {
   stopPane,
   waitProgram,
   watchExit,
-  type MadePanes,
   type ProgramPane,
   type ProgramState,
   type RunFiles,
@@ -263,7 +262,6 @@ interface CreatedPane {
   readonly exitUnattached: string;
   /** What the pane's session sets of {@link SHELL_VARIABLES}. */
   readonly inherited: Readonly<Record<string, string>>;
-  readonly made: MadePanes;
   readonly paneId: string;
 }
 
@@ -292,7 +290,6 @@ function markedLine(reply: readonly string[], mark: string, fields: number): str
 function creationReceipt(
   reply: readonly string[],
   mark: string,
-  scope: string,
   expected: DaemonIdentity | undefined,
 ): CreatedPane | undefined {
   const [paneId, pid = "", startTime = "", exitUnattached = "", ...values] =
@@ -307,7 +304,6 @@ function creationReceipt(
   }
   const daemon = Object.freeze({ pid, startTime });
   if (expected !== undefined && !sameDaemon(daemon, expected)) return undefined;
-  const [panes = ""] = markedLine(reply, mark, 2) ?? [];
   return {
     daemon,
     exitUnattached,
@@ -316,22 +312,8 @@ function creationReceipt(
         ([, value]) => value !== "",
       ),
     ),
-    made: { panes: panes.split(" ").includes(paneId) ? panes : "", scope },
     paneId,
   };
-}
-
-/** Finds the run's pane by its mark, among the panes `scope` has `list-panes` go through. */
-function listRun(mark: string, format: string, scope: readonly string[]): string[] {
-  return ["list-panes", ...scope, "-f", holdsRun(mark), "-F", format];
-}
-
-/**
- * Lists the panes there are in `scope` right after the creation, for a hook of the user's can add
- * some. Found by the mark in `session`, since the hook can have renamed the window.
- */
-function listMade(mark: string, scope: string, session: string): string[] {
-  return listRun(mark, [mark, scope, END_FORMAT].join("\t"), ["-s", "-t", session]);
 }
 
 /**
@@ -343,7 +325,6 @@ async function createProgramPane(
   runtime: RuntimeContext,
   mark: string,
   create: readonly (readonly string[])[],
-  scope: string,
   daemon?: DaemonIdentity,
 ): Promise<CreatedPane> {
   let failure: unknown;
@@ -356,12 +337,12 @@ async function createProgramPane(
     failure instanceof TmuxServerRestartedError ||
     (failure instanceof TmuxCommandError && !reply.some((line) => line.startsWith(mark))) ||
     (failure instanceof TmuxTransportError && failure.delivery === "not_started");
-  let created = creationReceipt(reply, mark, scope, daemon);
+  let created = creationReceipt(reply, mark, daemon);
   for (let tries = 0; created === undefined && !refused && tries < 3; tries += 1) {
-    const find = listRun(mark, receiptFormat(mark), ["-a"]);
+    const find = ["list-panes", "-a", "-f", holdsRun(mark), "-F", receiptFormat(mark)];
     // eslint-disable-next-line no-await-in-loop -- tmux can cut this reply short as well.
     const found = await runCommand(runtime, find, { daemon }).catch(() => []);
-    created = creationReceipt([...found, ...reply], mark, scope, daemon);
+    created = creationReceipt(found, mark, daemon);
   }
   if (created !== undefined) {
     if (failure === undefined || (failure instanceof TmuxCommandError && !refused)) return created;
@@ -378,34 +359,26 @@ async function createSession(
   { files, mark, probe }: ProgramSetup,
 ): Promise<CreatedPane> {
   await requireProgramRun(runtime, true, spawn.signal);
-  const scope = "#{W:#{P:#{pane_id} }}";
-  const target = `=${sessionName}:`;
   const observation = beginDaemonObservation(runtime);
-  const created = await createProgramPane(
-    runtime,
-    mark,
+  const created = await createProgramPane(runtime, mark, [
+    ...probe,
     [
-      ...probe,
-      [
-        "new-session",
-        "-d",
-        "-P",
-        "-F",
-        receiptFormat(mark),
-        "-s",
-        sessionName,
-        ...(spawn.width === undefined ? [] : ["-x", String(spawn.width)]),
-        ...(spawn.height === undefined ? [] : ["-y", String(spawn.height)]),
-        "--",
-        ...placeholder(mark, files),
-      ],
-      listMade(mark, scope, target),
-      // destroy-unattached removes an unattached session as soon as the client
-      // that made it exits, before the program could start in it.
-      ["set-option", "-t", target, "destroy-unattached", "off"],
+      "new-session",
+      "-d",
+      "-P",
+      "-F",
+      receiptFormat(mark),
+      "-s",
+      sessionName,
+      ...(spawn.width === undefined ? [] : ["-x", String(spawn.width)]),
+      ...(spawn.height === undefined ? [] : ["-y", String(spawn.height)]),
+      "--",
+      ...placeholder(mark, files),
     ],
-    scope,
-  );
+    // destroy-unattached removes an unattached session as soon as the client
+    // that made it exits, before the program could start in it.
+    ["set-option", "-t", `=${sessionName}:`, "destroy-unattached", "off"],
+  ]);
   recordDaemonIdentity(runtime, observation, created.daemon);
   return created;
 }
@@ -475,8 +448,6 @@ async function createBeside(
     { daemon },
   );
   const split = placement === "split";
-  // A split's window is not the run's, so a hook's panes in it are left as they are.
-  const scope = split ? "" : "#{P:#{pane_id} }";
   const name = `libtmux-program-${randomUUID().slice(0, 12)}`;
   const create = [
     ...(split
@@ -490,8 +461,8 @@ async function createBeside(
     "--",
     ...placeholder(mark, files),
   ];
-  const list = [...probe, create, ...(split ? [] : [listMade(mark, scope, `${sessionId}:`)])];
-  return { ...(await createProgramPane(runtime, mark, list, scope, daemon)), sessionName };
+  const created = await createProgramPane(runtime, mark, [...probe, create], daemon);
+  return { ...created, sessionName };
 }
 
 /** The wrapper with its arguments, and what tmux sets in its environment. */
@@ -816,13 +787,13 @@ async function startProgram(
     } else {
       daemon = originForHandle(spawn.from).daemon ?? (await server.daemonIdentity());
       const beside = placement === "split" ? "split" : "window";
-      const made = await createBeside(runtime, spawn.from, daemon, beside, setup);
-      created = made;
-      ({ sessionName } = made);
+      const besides = await createBeside(runtime, spawn.from, daemon, beside, setup);
+      created = besides;
+      ({ sessionName } = besides);
     }
     if (probe !== undefined) await requireShared(probe);
-    const { exitUnattached, made, paneId } = created;
-    const leased = { daemon, directory: files?.directory, keep, made, mark, paneId, runtime };
+    const { exitUnattached, paneId } = created;
+    const leased = { daemon, directory: files?.directory, keep, mark, paneId, runtime };
     if (lease !== undefined) startRenewal({ ...leased, watcher }, lease);
     const before = [
       ...paneOptions(paneId, placement, spawn),
@@ -851,7 +822,6 @@ async function startProgram(
       keep,
       killing: undefined,
       lease,
-      made,
       mark,
       paneId,
       program: argv[0] ?? "",
@@ -870,7 +840,7 @@ async function startProgram(
     clearInterval(lease?.timer);
     let reason = error;
     if (daemon !== undefined && created !== undefined) {
-      const pane = { daemon, made: created.made, mark, paneId: created.paneId, runtime };
+      const pane = { daemon, mark, paneId: created.paneId, runtime };
       if (error instanceof TmuxCommandError) reason = await closedEarly(pane, error);
       await stopPane(pane).catch(() => undefined);
       if (spawn.keep !== true) await removePane(pane).catch(() => undefined);

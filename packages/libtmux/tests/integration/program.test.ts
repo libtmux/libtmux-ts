@@ -123,8 +123,7 @@ async function armLease(
   without?: "first timer" | "second timer",
 ): Promise<void> {
   const mark = await runMark(server, paneId);
-  const made = { panes: paneId, scope: "" };
-  const lease = leaseTimer({ directory: undefined, keep, made, mark, paneId }, token, seconds);
+  const lease = leaseTimer({ directory: undefined, keep, mark, paneId }, token, seconds);
   if (without !== undefined) lease.splice(without === "first timer" ? 0 : 1, 1);
   // The token first: a timer queued with no delay fires before a later command.
   for (const [command = "", ...args] of lease.toReversed()) {
@@ -3440,21 +3439,22 @@ setInterval(() => undefined, 1000);`,
       ? ["select-layout tiled"]
       : [split, split.replace("-h", "-d -h"), `${split} ; rename-window theirs`]) {
       testProgram(
-        `a program in a ${placement} starts, and its pane closes, under ${hook} '${command}'`,
+        `a program in a ${placement} starts, and only its pane closes, under ${hook} '${command}'`,
         async () => {
           await withServer(async (server) => {
             const from = (await server.panes()).one();
             const options: SpawnOptions = placement === "session" ? {} : { from, placement };
-            const before = await panesBut(server, "");
             await server.cmd("set-hook", ["-g", hook, command]);
             const run = await server.run(["sh", "-c", "echo hi; exit 7"], options);
             expect(run).toMatchObject({ exitCode: 7, lostEnd: false, output: "hi" });
             const program = await server.spawn(["sleep", "30"], options);
             const pid = await panePid(server, program.pane.id);
+            // What the hook opened beside either program is the user's, and stays.
+            const others = await panesBut(server, program.pane.id);
+            expect(others).toHaveLength(hook === "after-split-window" ? 1 : 3);
             await program.kill();
             expect(processExists(pid)).toBe(false);
-            // What the hook made with the run's session or window went with them.
-            expect(await panesBut(server, "")).toEqual(before);
+            expect(await panesBut(server, "")).toEqual(others);
           });
         },
         40_000,
@@ -3462,28 +3462,56 @@ setInterval(() => undefined, 1000);`,
     }
   }
 
-  for (const placement of ["session", "window"] as const) {
+  for (const [hook, command] of [
+    ["after-new-session", "link-window -d -s theirs:logs"],
+    ["after-new-session", "join-pane -d -s theirs:logs.1"],
+    ["after-new-window", "join-pane -d -s theirs:logs.1"],
+  ] as const) {
     testProgram(
-      `a pane that joins a hook's in a program's ${placement} stays, and the hook's with it`,
+      `a window or pane that ${hook} '${command}' brings beside a program outlives it`,
       async () => {
         await withServer(async (server) => {
           const from = (await server.panes()).one();
-          const options: SpawnOptions = placement === "session" ? {} : { from, placement };
-          for (const hook of ["after-new-session", "after-new-window"]) {
-            // eslint-disable-next-line no-await-in-loop -- one tmux command at a time.
-            await server.cmd("set-hook", ["-g", hook, 'split-window "sleep 60"']);
-          }
-          const program = await server.spawn(["sleep", "30"], options);
-          await server.cmd("split-window", ["-d", "-t", program.pane.id, "sleep 60"]);
-          const others = await panesBut(server, program.pane.id);
-          expect(others).toHaveLength(3);
-          await program.kill();
-          expect(await panesBut(server, "")).toEqual(others);
+          await server.cmd("new-session", ["-d", "-s", "theirs", "sleep 60"]);
+          await server.cmd("new-window", ["-d", "-t", "theirs:", "-n", "logs", "sleep 60"]);
+          await server.cmd("split-window", ["-d", "-t", "theirs:logs", "sleep 60"]);
+          const before = await panesBut(server, "");
+          await server.cmd("set-hook", ["-g", hook, command]);
+          const options: SpawnOptions = hook === "after-new-session" ? {} : { from };
+          expect((await server.run(["echo", "hi"], options)).output).toBe("hi");
+          // A linked window's panes are listed once for each session that has it.
+          expect([...new Set(await panesBut(server, ""))]).toEqual(before);
         });
       },
       40_000,
     );
   }
+
+  testProgram(
+    "a pane another client adds while a hook holds up the start outlives the program",
+    async () => {
+      await withServer(async (server) => {
+        await server.cmd("set-hook", ["-g", "after-new-session", "run-shell 'sleep 1'"]);
+        const starting = server.spawn(["sleep", "30"]);
+        let made: string | undefined;
+        for (
+          const end = performance.now() + deadlineMs(10_000);
+          made === undefined && performance.now() < end;
+        ) {
+          // eslint-disable-next-line no-await-in-loop -- until the hook holds the start.
+          const names = await server.cmd("list-sessions", ["-F", "#{session_name}"]);
+          made = names.find((name) => name.startsWith("libtmux-program-"));
+        }
+        await server.cmd("split-window", ["-d", "-t", `=${made ?? ""}:`, "sleep 60"]);
+        const program = await starting;
+        const others = await panesBut(server, program.pane.id);
+        expect(others).toHaveLength(2);
+        await program.kill();
+        expect(await panesBut(server, "")).toEqual(others);
+      });
+    },
+    40_000,
+  );
 
   for (const [hook, placement] of [
     ["after-new-session", "session"],

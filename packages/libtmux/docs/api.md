@@ -4606,8 +4606,8 @@ kill(): Promise<void>
 
 End the program and remove its pane, unless kept.
 
-A window or session left empty closes with it, as do panes a tmux hook made
-along with it. A pane or window that another client added stays.
+A window or session left empty closes with it. A pane or window that
+another client or a tmux hook added there stays.
 
 Every call waits for the same end. A running program gets SIGTERM and, two
 seconds later, SIGKILL, sent to its process group on the tmux server's

@@ -33,7 +33,7 @@ export interface LeaseTarget extends ProgramPane {
  * timer fires twice, a second apart, since tmux can cut a condition short and so skip it once.
  */
 export function leaseTimer(
-  target: Pick<LeaseTarget, "directory" | "keep" | "made" | "mark" | "paneId">,
+  target: Pick<LeaseTarget, "directory" | "keep" | "mark" | "paneId">,
   token: number,
   seconds: number,
 ): string[][] {
@@ -45,7 +45,7 @@ export function leaseTimer(
   ];
   // The pane goes only once the script has signalled the program: one ignoring SIGHUP outlives it.
   // A `-t` naming a pane that is gone can read another, whose start command lacks this mark.
-  const kill = ["if-shell", "-t", paneId, signalScript(mark, "KILL"), keep ? "" : removal(target)];
+  const kill = ["if-shell", "-t", paneId, signalScript(mark, "KILL"), keep ? "" : removal(paneId)];
   const expire = quoteCommand([
     "if-shell",
     "-F",

@@ -66,7 +66,6 @@ export interface ProgramState {
   /** The daemon that created this pane. A replacement can reuse the pane id. */
   readonly daemon: DaemonGuard;
   readonly paneId: string;
-  readonly made: MadePanes;
   /** Aborts the `wait-for` client when the program is killed first. */
   readonly watcher: AbortController;
   /** Settles when tmux reports the exit, or the waiter is stopped; never rejects. */
@@ -172,15 +171,7 @@ export async function sleep(ms: number, wake?: AbortSignal): Promise<void> {
 }
 
 /** What finds a program's pane and tells it from one a respawn gave to something else. */
-export type ProgramPane = Pick<ProgramState, "daemon" | "made" | "mark" | "paneId" | "runtime">;
-
-/** The panes there were once tmux had made the program's: that one, and any from a user's hook. */
-export interface MadePanes {
-  /** A format listing the panes of the session or window that was made; empty for a split. */
-  readonly scope: string;
-  /** What `scope` gave right after the creation. */
-  readonly panes: string;
-}
+export type ProgramPane = Pick<ProgramState, "daemon" | "mark" | "paneId" | "runtime">;
 
 /**
  * A format that is 1 while a pane holds the run `mark` names: only the run's own commands carry
@@ -624,28 +615,17 @@ async function retireLease({ daemon, lease, paneId, runtime }: ProgramState): Pr
 }
 
 /**
- * The tmux command that removes a run's pane wherever it is now. tmux closes the window with
- * its last pane and the session with its last window. While these hold only the panes they were
- * made with, the ones a user's hook made go too; a pane that came later stays, and they with it.
+ * The tmux command that removes a run's pane wherever it is now, and nothing else: what is beside
+ * it can be another client's, or what a hook of the user's brought there. tmux closes the window
+ * with its last pane and the session with its last window.
  */
-export function removal({ made, paneId }: Pick<ProgramPane, "made" | "paneId">): string {
-  const kill = (id: string): string => quoteCommand(["kill-pane", "-t", id]);
-  const others = made.panes.split(" ").filter((id) => id !== "" && id !== paneId);
-  if (others.length === 0) return kill(paneId);
-  return quoteCommand([
-    "if-shell",
-    "-F",
-    "-t",
-    paneId,
-    `#{==:${made.scope},${made.panes}}`,
-    [paneId, ...others].map(kill).join(" ; "),
-    kill(paneId),
-  ]);
+export function removal(paneId: string): string {
+  return quoteCommand(["kill-pane", "-t", paneId]);
 }
 
 /** Remove the run's pane, if it still holds the run; see {@link removal}. */
 export async function removePane(pane: ProgramPane): Promise<void> {
-  const command = `display-message -p ${DONE} ; ${removal(pane)}`;
+  const command = `display-message -p ${DONE} ; ${removal(pane.paneId)}`;
   const act = ["if-shell", "-F", "-t", pane.paneId, holdsRun(pane.mark), command];
   await untilSettled(pane, async () => {
     if (await didRun(pane, act)) return true;

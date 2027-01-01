@@ -139,9 +139,8 @@ program's pane was the last in it. (#646)
   stayed as a dead pane. (#646)
 - `Server.run` and `Server.spawn` start their program beside a tmux hook that
   splits or renames the session or window they just made, waits on
-  `run-shell`, prints or exits with an error. Such a start failed, and could
-  leave its session. Panes a hook made with that session or window are removed
-  with it. (#646)
+  `run-shell`, prints or exits with an error. What the hook opens there stays
+  when the program ends. (#646)
 - A start whose pane closed before the program began raises an error that names
   a tmux hook as the likely reason, in place of tmux's "can't find pane". (#646)
 - A status reply that tmux cut short at its 100 ms limit for a format is read
