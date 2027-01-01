@@ -581,22 +581,31 @@ async function readScreen(
   };
 }
 
+/** A format that is 1 once tmux has reaped the pane's process, though the terminal may be open. */
+const REAPED = "#{!=:#{pane_dead_status}#{pane_dead_signal},}";
+/** A shell test for a process with the pane's pid. After {@link REAPED} it is another program's. */
+const HAS_PID = "kill -s 0 #{pane_pid} 2>/dev/null";
+
 /**
- * A shell script for tmux to expand and run, which signals the process group of a live run.
- * tmux reads the pane as it runs this, and gives no pid once the terminal has closed, so a pid
- * that names another process by then is spared. It fails for a pane that does not hold the run,
- * and does nothing at all if tmux cut it short: its last word is a format's, like
- * {@link END_FORMAT}, and a shell refuses an `if` without its `fi`.
+ * A shell script for tmux to expand and run, which signals a live run's process group, then each
+ * other group on its terminal: `timeout` and a shell's jobs have their own. A group keeps its
+ * number from being used again, so once the program has ended a process with its pid is a
+ * stranger, and spared. tmux reads the pane as it runs this, and gives no pid once the terminal
+ * has closed. It fails for a pane that does not hold the run, and does nothing at all if tmux cut
+ * it short: its last word is a format's, like {@link END_FORMAT}, and `if` needs its `fi`.
  */
 function signalScript(pane: Pick<ProgramPane, "holds" | "mark">, signal: "KILL" | "TERM"): string {
   // `-s NAME` is POSIX's form, and dash takes no other: it refuses `-NAME -- -PID`.
-  const kill = `#{?pane_pid,kill -s ${signal} -- -#{pane_pid} 2>/dev/null;,}`;
+  const each =
+    "for g in #{pane_pid} $(ps -t #{pane_tty} -o pgid=); do " +
+    `case "$s " in *" $g "*) ;; *) s="$s $g"; kill -s ${signal} -- "-$g" ;; esac; done 2>/dev/null;`;
+  const kill = `#{?pane_pid,s=; #{?${REAPED},${HAS_PID} ||,} ${each},}`;
   return `if [ "${holding(pane)}" = 1 ]; then ${kill} :; else false; #{l:fi}`;
 }
 
 /** A shell test that holds once no process is left in the group of a program that has ended. */
 function emptyGroupScript(pane: ProgramPane): string {
-  const empty = "! kill -s 0 -- -#{pane_pid} 2>/dev/null";
+  const empty = `${HAS_PID} || ! kill -s 0 -- -#{pane_pid} 2>/dev/null`;
   return `if [ "${holding(pane)}" = 1 ]; then ${empty}; else false; #{l:fi}`;
 }
 

@@ -173,8 +173,8 @@ export class Program implements AsyncDisposable {
    * another client or a tmux hook added there stays.
    *
    * Every call waits for the same end. A running program gets SIGTERM and, two
-   * seconds later, SIGKILL, sent to its process group on the tmux server's
-   * machine, so one that ignores SIGHUP still ends. {@link Program.wait} then
+   * seconds later, SIGKILL, sent to every process group on its terminal, so one
+   * that ignores SIGHUP still ends. {@link Program.wait} then
    * resolves with the exit tmux recorded. A pane respawned with another
    * command is left as it is, with what runs there.
    *

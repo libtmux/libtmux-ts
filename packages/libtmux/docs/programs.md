@@ -146,9 +146,9 @@ const service = await server.spawn(argv, {
 await service.kill();
 ```
 
-- `kill()` sends SIGTERM, then SIGKILL two seconds later, to the program's
-  process group, and resolves once tmux has reaped it. It then removes the
-  pane, unless `keep` is set, and the program's files.
+- `kill()` sends SIGTERM, then SIGKILL two seconds later, to every process group
+  on the program's terminal, and resolves once tmux has reaped the program. It
+  then removes the pane, unless `keep` is set, and the program's files.
 - Every call waits for the same end, so a second `kill()`, or `await using`
   after one, is safe. It rejects if tmux does not answer within the server's
   `timeoutMs`, or 30 seconds where that is `null`, because the program may still

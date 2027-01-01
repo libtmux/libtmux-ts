@@ -358,8 +358,9 @@ nothing into it.
 - A shell wrapper waits 50 ms after the program exits to give tmux time
   to read the last output. [Some captures](#the-end-race) still lacked lines
   with that delay.
-- `kill()` sends SIGTERM, then SIGKILL, to the process group, and returns once
-  tmux has reaped it or two seconds after the SIGKILL.
+- `kill()` sends SIGTERM, then SIGKILL, to every process group on the program's
+  terminal, and returns once tmux has reaped the program or two seconds after
+  the SIGKILL.
 - Every run and spawn holds a lease that the caller renews, unless
   `orphanAfterMs` is `null`. Should the caller die, tmux ends the program and
   removes its pane.
@@ -757,7 +758,9 @@ differently.
 - A program that has ended can leave a child that holds the terminal. `kill()`
   then sends the same signals for as long as its process group has a process,
   and does not wait for a child in another group. Once the terminal has closed,
-  nothing is signalled, because the pid can name another process by then.
+  nothing is signalled, because the pid can name another process by then. Nor
+  is it once the program has ended and a process has its pid: a group keeps its
+  number from being used again, so that process is another program.
 - A signal or a check that tmux cut short does nothing and is sent again. A
   signal that tmux did not confirm in time is not, because tmux may still send
   it. SIGKILL follows if the program goes on running.
@@ -785,8 +788,9 @@ differently.
   then moves the token on, so a renewal that stops between the two leaves the
   last token's timers standing. A renewal still in flight is not overtaken, so
   the tokens reach tmux in order. A renewal stops only once the pane is gone.
-- A timer whose token still stands when it fires SIGKILLs the program's process
-  group if the pane is alive and removes that pane unless `keep` is set. A
+- A timer whose token still stands when it fires SIGKILLs the process groups on
+  the program's terminal if the pane is alive and removes that pane unless
+  `keep` is set. A
   renewed timer does nothing, and one that fires on a pane someone respawned
   removes only the run's files. So does one whose pane is respawned between the
   SIGKILL and the removal.
@@ -817,8 +821,9 @@ differently.
 - A caller killed between creating the pane and starting the program leaves the
   placeholder. It ends by itself within a minute and removes the run's files,
   and its pane closes, unless the user's own `remain-on-exit` keeps it.
-- The kill and the lease signal the pane's process group. A process that
-  leaves it, through `setsid` or by daemonizing, is not followed; contain such
+- The kill and the lease signal the process groups on the pane's terminal. A
+  process that leaves it, through `setsid` or by daemonizing, is not followed;
+  contain such
   a program with a cgroup or a container.
 - Each renewal leaves its timers in the tmux server until they fire. A timer that
   fires on a pane already removed fails to find it and does nothing; tmux never
