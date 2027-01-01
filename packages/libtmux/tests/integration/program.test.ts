@@ -1389,6 +1389,87 @@ console.log(JSON.stringify(outcome));`,
   );
 
   testProgram(
+    "a wait that finds its pane respawned ends the exit watch",
+    async () => {
+      await withServer(async (owner, _directory, fixture) => {
+        let watches = 0;
+        const server = serverThrough(fixture, async (request, native) => {
+          const watching = request.commands.some(
+            ([name, ...args]) => name === "wait-for" && args.includes("-E"),
+          );
+          if (watching) watches += 1;
+          return native(request).finally(() => {
+            if (watching) watches -= 1;
+          });
+        });
+        const program = await server.spawn(["sleep", "30"]);
+        expect(watches).toBe(1);
+        await owner.cmd("respawn-pane", ["-k", "-t", program.pane.id, "exec sleep 60"]);
+        await rejects(program.wait({ timeoutMs: deadlineMs(10_000) }), ObjectNotFoundError);
+        // Its tmux client would otherwise wait for the other program, and hold this process.
+        expect(
+          await eventually(
+            () => Promise.resolve(watches),
+            (left) => left === 0,
+            2_000,
+          ),
+        ).toBe(0);
+        await program.kill();
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "a start that fails after its launch ends a program that ignores SIGHUP",
+    async () => {
+      await withServer(async (owner, directory, fixture) => {
+        const file = join(directory, "pid");
+        const failed = new Error("reply lost");
+        const server = serverThrough(fixture, async (request, native) => {
+          const confirms = request.commands.some(
+            ([name, channel]) =>
+              name === "wait-for" && channel?.startsWith("libtmux-program-started-") === true,
+          );
+          if (!confirms) return native(request);
+          // Once the program has said it ignores the signal.
+          expect(
+            await eventually(
+              () => gone(file),
+              (missing) => !missing,
+              10_000,
+            ),
+          ).toBe(false);
+          throw failed;
+        });
+        const script = `trap '' HUP; echo $$ > "$0.new"; mv "$0.new" "$0"; exec sleep 30`;
+        await rejects(server.spawn(["sh", "-c", script, file]), failed);
+        expect(processExists(Number(await readFile(file, "utf8")))).toBe(false);
+        expect(await programSessions(owner)).toBe(0);
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "a kept pane started again after kill outlives the old lease",
+    async () => {
+      await withServer(async (server) => {
+        const program = await server.spawn(["sleep", "30"], { keep: true, orphanAfterMs: 1000 });
+        const { id } = program.pane;
+        await program.kill();
+        // With no command tmux runs the pane's own again.
+        await server.cmd("respawn-pane", ["-k", "-t", id]);
+        const pid = await panePid(server, id);
+        await new Promise((resolve) => setTimeout(resolve, 3_000));
+        expect(processExists(pid)).toBe(true);
+        expect(await panePid(server, id)).toBe(pid);
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
     "each start asks the tmux there now for its version",
     async () => {
       await withServer(async (owner, _directory, fixture) => {
