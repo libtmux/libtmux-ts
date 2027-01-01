@@ -660,7 +660,7 @@ differently.
 - A respawn with no command keeps the start command, so it reads as the same
   run: tmux starts the same `sh` and program again.
 - `respawn-pane -E` empties the pane and keeps the start command as well. From
-  3.8a tmux [clears the pane's terminal name](https://github.com/tmux/tmux/blob/3.8b/spawn.c#L459-L466)
+  3.8a tmux [clears the pane's terminal name](https://github.com/tmux/tmux/blob/3.8b/spawn.c#L459-L467)
   and never reports how the program ended, so each of these reads also checks
   `#{pane_tty}`, and an emptied pane counts as respawned. tmux 3.8 leaves the
   name, so there the pane reads as the same run: `wait()` reports the hangup
