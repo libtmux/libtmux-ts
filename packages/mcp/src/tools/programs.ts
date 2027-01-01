@@ -215,14 +215,13 @@ export function registerPrograms(mcp: ToolRegistrar, context: ToolContext): Star
     }
   }
 
-  /** End the program and remove its pane; a stop also forgets the id, a lifetime keeps it readable. */
-  async function end(id: string, entry: Entry, by: EndedBy): Promise<void> {
-    if (by === "stopped") entries.delete(id);
+  /** End the program and remove its pane. Rejects if tmux did not say that it has ended. */
+  async function end(entry: Entry, by: EndedBy): Promise<void> {
     clearTimeout(entry.timer);
     entry.endedAt ||= performance.now();
     entry.endedBy ??= by;
     wake(entry);
-    await entry.program.kill().catch(() => undefined);
+    await entry.program.kill();
   }
 
   mcp.registerTool(
@@ -360,7 +359,11 @@ export function registerPrograms(mcp: ToolRegistrar, context: ToolContext): Star
         timer: undefined,
         wakers: new Set(),
       };
-      entry.timer = setTimeout(() => void end(id, entry, "lifetime"), lifetimeMs);
+      entry.timer = setTimeout(
+        // A kill that failed no longer renews the lease, so tmux ends the program.
+        () => void end(entry, "lifetime").catch(() => undefined),
+        lifetimeMs,
+      );
       entry.timer.unref();
       entries.set(id, entry);
       void pump(entry).then(trim);
@@ -575,7 +578,16 @@ export function registerPrograms(mcp: ToolRegistrar, context: ToolContext): Star
           reason: `No started program ${programId}.`,
         });
       }
-      await end(programId, entry, "stopped");
+      try {
+        await end(entry, "stopped");
+      } catch (error) {
+        return fail({
+          hint: "Call stop_program again with the same programId.",
+          reason: `${programId} may still be running: ${error instanceof Error ? error.message : String(error)}.`,
+        });
+      }
+      // Forgotten only now, so a stop that failed can be tried again.
+      entries.delete(programId);
       // The kill kept the exit it read; without one, the pane was no longer the program's.
       const gone = await entry.program.wait({ timeoutMs: 1000 }).then(
         () => false,
@@ -594,7 +606,7 @@ export function registerPrograms(mcp: ToolRegistrar, context: ToolContext): Star
     async close() {
       closing = true;
       await Promise.allSettled(inFlight);
-      await Promise.all([...entries].map(([id, entry]) => end(id, entry, "stopped")));
+      await Promise.allSettled([...entries.values()].map((entry) => end(entry, "stopped")));
     },
   };
 }

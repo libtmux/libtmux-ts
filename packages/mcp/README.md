@@ -662,7 +662,8 @@ try {
   `effectiveLifetimeMs`. When it runs out, this server ends the program and
   removes its pane. If this server dies, tmux does within 30 seconds.
 - At most sixteen programs run at once, and a start past that is refused. The
-  most recently ended stay readable until `stop_program` forgets one.
+  most recently ended stay readable until `stop_program` forgets one. A
+  `stop_program` that fails keeps the program's id, so call it again.
 - Only the program's process group ends; a process that daemonizes out of it is
   not followed.
 - [Details](docs/contracts.md#start_program-read_program-and-stop_program).
