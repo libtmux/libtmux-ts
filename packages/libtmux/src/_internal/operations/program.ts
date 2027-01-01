@@ -528,14 +528,14 @@ async function readScreen(
 
 /**
  * A shell script for tmux to expand and run, which signals the process group of a live run.
- * tmux reads the pane as it runs this, so a dead pane's reused pid is spared. It fails for a
- * pane that does not hold the run, and does nothing at all if tmux cut it short: its last
- * word is a format's, like {@link END_FORMAT}, and a shell refuses an `if` without its `fi`.
+ * tmux reads the pane as it runs this, and gives no pid once the terminal has closed, so a pid
+ * that names another process by then is spared. It fails for a pane that does not hold the run,
+ * and does nothing at all if tmux cut it short: its last word is a format's, like
+ * {@link END_FORMAT}, and a shell refuses an `if` without its `fi`.
  */
 function signalScript(mark: string, signal: "KILL" | "TERM"): string {
   // `-s NAME` is POSIX's form, and dash takes no other: it refuses `-NAME -- -PID`.
-  const live = "#{&&:#{!:#{pane_dead}},#{pane_pid}}";
-  const kill = `#{?${live},kill -s ${signal} -- -#{pane_pid} 2>/dev/null;,}`;
+  const kill = `#{?pane_pid,kill -s ${signal} -- -#{pane_pid} 2>/dev/null;,}`;
   return `if [ "${holdsRun(mark)}" = 1 ]; then ${kill} :; else false; #{l:fi}`;
 }
 

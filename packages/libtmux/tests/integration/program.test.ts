@@ -14,6 +14,7 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { endCommand } from "../../src/_internal/operations/program.js";
 import { leaseTimer } from "../../src/_internal/operations/program_lease.js";
 import {
   deadlineMs,
@@ -3185,6 +3186,36 @@ setInterval(() => undefined, 1000);`,
         } finally {
           if (processExists(child)) process.kill(child, "SIGKILL");
           await server.cmd("kill-session", ["-t", `=${program.sessionName}`]);
+        }
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "what ends a program signals its group only while its terminal is open",
+    async () => {
+      await withServer(async (server) => {
+        for (const [script, signals] of [
+          ["sleep 30", true],
+          ["exit 3", false],
+        ] as const) {
+          // eslint-disable-next-line no-await-in-loop -- one program at a time.
+          await using program = await server.spawn(["sh", "-c", script]);
+          const paneId = program.pane.id;
+          // eslint-disable-next-line no-await-in-loop -- as above.
+          const pid = await panePid(server, paneId);
+          // eslint-disable-next-line no-await-in-loop -- as above.
+          if (!signals) await program.wait({ timeoutMs: deadlineMs(10_000) });
+          // eslint-disable-next-line no-await-in-loop -- as above.
+          const mark = await runMark(server, paneId);
+          const [, , , , shell = ""] = endCommand({ keep: false, mark, paneId });
+          // What tmux would have its shell run, now that it has read the pane.
+          // eslint-disable-next-line no-await-in-loop -- as above.
+          const [run = ""] = await server.cmd("display-message", ["-p", "-t", paneId, shell]);
+          expect(run).toEndWith("fi");
+          if (signals) expect(run).toContain(`kill -s KILL -- -${String(pid)} `);
+          else expect(run).not.toContain("kill");
         }
       });
     },
