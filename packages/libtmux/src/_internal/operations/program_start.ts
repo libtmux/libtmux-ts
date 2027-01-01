@@ -378,6 +378,11 @@ function lateSignal(signal: AbortLike | undefined): [AbortSignal, () => void] {
   ];
 }
 
+/** The number in the pane's ID of a receipt; tmux counts up. */
+function paneNumber(receipt: string): number {
+  return Number(/\t%(\d+)\t/u.exec(receipt)?.[1]);
+}
+
 /** Ask tmux, for `CLEANUP_MS` at most, which pane carries `mark`; "unanswered" if it did not say. */
 async function findProgramPane(
   runtime: RuntimeContext,
@@ -393,7 +398,9 @@ async function findProgramPane(
     try {
       // eslint-disable-next-line no-await-in-loop -- tmux can cut this reply short as well.
       const found = await runCommand(runtime, find, { daemon, timeoutMs });
-      const created = creationReceipt(found, mark, daemon);
+      // A hook of the user's can have copied the command to a pane of its own, which is newer.
+      const oldest = [...found].sort((one, other) => paneNumber(one) - paneNumber(other));
+      const created = creationReceipt(oldest, mark, daemon);
       if (created !== undefined) return created;
       answer = "none";
     } catch (error) {

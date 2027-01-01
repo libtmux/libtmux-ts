@@ -3574,8 +3574,11 @@ setInterval(() => undefined, 1000);`,
                     return result;
                   const stdout = new TextDecoder().decode(result.stdout);
                   created = /%\d+/u.exec(stdout)?.[0] ?? "";
-                  // Another client can add to what tmux made before the start goes on or is undone.
-                  await owner.cmd("split-window", ["-d", "-t", created, "sleep 60"]);
+                  // Another client or a hook can add to what tmux made before the start goes on or
+                  // is undone, even a pane with the same words in its command, listed first.
+                  const mark = /libtmux-ran-[\da-f-]+/u.exec(JSON.stringify(request.commands))?.[0];
+                  const copy = `sleep 60; : ${mark ?? "no mark"}`;
+                  await owner.cmd("split-window", ["-d", "-b", "-t", created, copy]);
                   others = await panesBut(owner, created);
                   // tmux at its limit leaves out the rest of a format, from the next `#{` on.
                   if (reply === "cut") {
