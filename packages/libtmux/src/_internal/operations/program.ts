@@ -872,7 +872,8 @@ type TmuxBinary = { readonly connection: Pick<RuntimeContext["connection"], "exe
  * A shell command for a job of tmux's, which does a tmux `command` from a client of its own. tmux
  * puts what follows a `-b` job or a timer into the queue of an attached client: it waits there
  * while that client has a prompt, menu or popup open, and is lost with it. The job's parent is
- * the server, whose binary Linux names. This does nothing where the shell finds no tmux.
+ * the server, whose binary Linux names. `TMUX` has the socket, which can hold a comma itself, and
+ * two more fields. This does nothing where the shell finds no tmux.
  */
 export function fromOwnClient({ connection }: TmuxBinary, command: readonly string[]): string {
   const binaries = `/proc/$PPID/exe ${literalFormat(shellQuote(connection.executable))}`;

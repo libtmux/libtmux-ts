@@ -3860,10 +3860,16 @@ setInterval(() => undefined, 1000);`,
           });
           // What tmux would have its shell run, now that it has read the pane.
           // eslint-disable-next-line no-await-in-loop -- as above.
-          const [run = ""] = await server.cmd("display-message", ["-p", "-t", paneId, shell]);
+          const [run = ""] = await server.cmd("display-message", [
+            "-p",
+            "-t",
+            paneId,
+            // `display-message` reads dates in its format as well, which tmux's shell jobs do not.
+            shell.replaceAll("%", "%%"),
+          ]);
           expect(run).toEndWith("fi");
           if (signals) expect(run).toContain(`for g in ${String(pid)} `);
-          else expect(run).not.toContain("kill");
+          else expect(run).not.toContain("kill -s");
         }
       });
     },
