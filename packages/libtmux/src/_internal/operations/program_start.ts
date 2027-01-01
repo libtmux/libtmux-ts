@@ -179,6 +179,8 @@ const ERR = 'exec 2>"$1"; shift; ';
 const SETUP_MS = 10_000;
 /** How long a start that was cancelled or got no answer waits for what it takes to clean up. */
 const CLEANUP_MS = 1000;
+/** How long a run that is past its limit, or has its result, waits for each further answer. */
+const LATE_ANSWER_MS = 5000;
 /** How long tmux waits, after this process is gone, before ending the program. */
 const DEFAULT_ORPHAN_MS = 60_000;
 const MIN_ORPHAN_MS = 1000;
@@ -1311,21 +1313,22 @@ async function runSpawned(
   const { state } = await inTurn(runtime, options.signal, () =>
     startProgram(server, runtime, argv, options, placement),
   );
+  const { signal, timeoutMs } = options;
   let result: ProgramResult;
   try {
     let exit: ProgramExit = { exitCode: null, signalCode: null };
     let timedOut = false;
     try {
       exit = await waitProgram(state, {
-        ...(options.signal === undefined ? {} : { signal: options.signal }),
-        ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+        ...(signal === undefined ? {} : { signal }),
+        ...(timeoutMs === undefined ? {} : { timeoutMs }),
       });
     } catch (error) {
-      if (isAborted(options.signal)) {
-        throw cancelled(options.signal, "the run was cancelled", "written");
-      }
+      if (isAborted(signal)) throw cancelled(signal, "the run was cancelled", "written");
       if (!(error instanceof WaitTimeoutError)) throw error;
       timedOut = true;
+      // It has a cause where tmux did not answer the last read, and then it may be gone.
+      state.answerMs = error.cause === undefined ? LATE_ANSWER_MS : CLEANUP_MS;
     }
     const { lostEnd, lostStart, text } = await programOutput(state);
     const stderr = await programStderr(state, options.maxStderrBytes ?? DEFAULT_STDERR_BYTES);
@@ -1340,6 +1343,7 @@ async function runSpawned(
       timedOut,
     };
   } catch (error) {
+    state.answerMs = CLEANUP_MS;
     throw await endAfter(state, launchFailure(error, "replied"));
   }
   await killProgram(state).catch(async (error: unknown) => {

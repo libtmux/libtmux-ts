@@ -732,6 +732,15 @@ differently.
   without the marker is asked for again, twice, and then raises
   `TmuxTransportError` with a `kind` of `protocol`. It never counts as a respawn
   or as the program's end.
+- `timeoutMs` of a wait holds if tmux stops answering: the read in flight ends
+  half a second after it at the latest. `run` then ends the program, and allows
+  tmux five seconds for each answer on the way, or one if it did not answer
+  that read.
+- tmux keeps what the command of another client's `pipe-pane` has not read yet,
+  and drops it with the pane. `run` waits for that command before it removes the
+  pane, for 30 seconds or until its own `timeoutMs`. `kill()` does not wait, and
+  cuts that copy. A pane has one pipe, so such a `pipe-pane` also ends the copy
+  that `stream: true` reads, and the stream's ends that of another client.
 - If the exit watch's tmux client ends before the program does, as a lost
   connection ends it, that read each second is how a wait learns of the exit.
   During `kill()` a wait reads every 50 ms, until tmux has reaped the program.

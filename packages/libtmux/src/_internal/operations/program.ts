@@ -38,6 +38,8 @@ const NEAR_POLL_MS = 50;
 export const HEIGHT_OPTION = "@libtmux-height";
 /** How long output still in the terminal gets to reach tmux once tmux shows the exit. */
 export const SETTLE_MS = 500;
+/** How long past a wait's `timeoutMs` tmux may take to answer the read asked last. */
+export const LAST_READ_MS = 500;
 /** How often a kill tries again what tmux did not do or answer. */
 const RETRY_MS = 50;
 /** How long a killed program gets between SIGTERM and SIGKILL. */
@@ -86,7 +88,7 @@ export interface ProgramState {
   readonly mark: string;
   /** `argv[0]`, for the error a program that never ran raises. */
   readonly program: string;
-  /** The longest a kill waits for one answer about the pane, if less than it may otherwise. */
+  /** The longest the output or a kill waits for one answer, if less than it may otherwise. */
   answerMs?: number;
   /** Whether tmux reported the exit, whatever the pane shows by now. */
   died?: boolean;
@@ -384,6 +386,30 @@ function startError(state: ProgramState, path: string): ProgramStartError | unde
   return new ProgramStartError(START_FAILURES[failure](state.program), failure);
 }
 
+/** The error of a wait whose time is up, which says so if tmux had stopped answering. */
+function waitTimedOut(
+  what: string,
+  timeoutMs: number | undefined,
+  silence: TmuxTransportError | undefined,
+): WaitTimeoutError {
+  const after = `after ${String(timeoutMs)}ms`;
+  return silence === undefined
+    ? new WaitTimeoutError(`${what} was still running ${after}`)
+    : new WaitTimeoutError(`${what}: tmux did not say ${after} whether it had ended`, {
+        cause: silence,
+      });
+}
+
+/** The limit on one read of a wait, so that a tmux that stops answering cannot outlast it. */
+export function readLimit(
+  { timeoutMs }: RuntimeContext,
+  deadline: number,
+): { readonly timeoutMs?: number } {
+  if (deadline === Infinity) return {};
+  const left = Math.ceil(Math.max(0, deadline - performance.now())) + LAST_READ_MS;
+  return { timeoutMs: Math.min(left, timeoutMs ?? MAX_TIMER_MS, MAX_TIMER_MS) };
+}
+
 /** Resolve when the program exits. */
 export async function waitProgram(
   state: ProgramState,
@@ -391,12 +417,11 @@ export async function waitProgram(
 ): Promise<ProgramExit> {
   const known = keptExit(state);
   if (known !== undefined) return known;
+  const { runtime } = state;
   const { signal, timeoutMs } = options;
   requireCount("timeoutMs", timeoutMs, MAX_TIMER_MS);
   const deadline = timeoutMs === undefined ? Infinity : performance.now() + timeoutMs;
   const [aborted, stopListening] = onAbort(signal);
-  // An abort also stops a read already in flight.
-  const read = options.signal === undefined ? {} : { signal: options.signal };
   // Once the watcher has settled, waking on it again would spin, so only an abort wakes the wait.
   const wake = new AbortController();
   const gaveUp = new AbortController();
@@ -410,12 +435,19 @@ export async function waitProgram(
       // An abort wakes the loop; a read sent after it would be refused as unsent.
       if (isAborted(signal)) throw cancelled(signal);
       const watched = !state.settled;
+      let silence: TmuxTransportError | undefined;
+      // An abort also stops a read already in flight.
+      const read = { ...(signal === undefined ? {} : { signal }), ...readLimit(runtime, deadline) };
       // eslint-disable-next-line no-await-in-loop -- each read follows the last wake.
       const seen = await readState(state, read).catch((error: unknown) => {
         // A read the abort cut short leaves the program running, as any cancelled wait does.
         if (isAborted(signal)) throw cancelled(signal);
         // A kill keeps the exit it read before it removes the pane.
         if (state.exit !== undefined) return undefined;
+        if (isPassing(error) && performance.now() >= deadline) {
+          silence = error;
+          return undefined;
+        }
         // tmux fires no event for a pane removed from outside, so its exit watch would wait on.
         if (error instanceof TmuxObjectNotFoundError) state.watcher.abort();
         throw error;
@@ -431,11 +463,7 @@ export async function waitProgram(
       }
       // The exit's event came during the read, which can have answered before it.
       if (watched && state.settled) continue;
-      if (late) {
-        throw new WaitTimeoutError(
-          `the program in ${state.paneId} was still running after ${String(timeoutMs)}ms`,
-        );
-      }
+      if (late) throw waitTimedOut(`the program in ${state.paneId}`, timeoutMs, silence);
       // A watcher whose tmux client ended early leaves the program running, read each second.
       const near = typeof seen === "object" || (state.settled && state.killing !== undefined);
       // eslint-disable-next-line no-await-in-loop -- sleep until the exit, an abort, or the next read.
@@ -482,7 +510,8 @@ export async function programStderr(
 
 /** The pane's rendered text, and whether its start or end may be missing. */
 export async function programOutput(state: ProgramState): Promise<ProgramOutput> {
-  const { timeoutMs } = state.runtime;
+  const longest = Math.min(state.runtime.timeoutMs ?? Infinity, state.answerMs ?? Infinity);
+  const timeoutMs = longest === Infinity ? undefined : longest;
   const deadline = timeoutMs === undefined ? undefined : performance.now() + timeoutMs;
   const screen = await readScreen(state, timeoutMs);
   if (screen !== undefined) return screen;
@@ -622,7 +651,7 @@ function isPaneGone(error: unknown): boolean {
 }
 
 /** Whether tmux may do or answer the same thing if asked again. */
-function isPassing(error: unknown): error is TmuxTransportError {
+export function isPassing(error: unknown): error is TmuxTransportError {
   return (
     error instanceof TmuxTransportError && (error.kind === "timeout" || error.kind === "protocol")
   );
