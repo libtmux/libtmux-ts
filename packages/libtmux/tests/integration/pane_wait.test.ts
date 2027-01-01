@@ -30,6 +30,13 @@ import { waitForMarker } from "../support/converge.js";
 import { writeTmuxProxy } from "../support/fake_tmux.js";
 import { tmuxReaches } from "../support/tmux_release.js";
 
+/** Whether a command reads a pane's exit status, which an exit wait does once its waiters are armed. */
+function readsStatus(command: readonly string[]): boolean {
+  return (
+    command[0] === "display-message" && command.at(-1)?.includes("#{pane_dead_status}") === true
+  );
+}
+
 async function withServer(
   body: (server: Server, fixture: TestServer) => Promise<void>,
   onInvocation?: TmuxInvocationObserver,
@@ -453,13 +460,12 @@ describe("pane waits", () => {
           );
           await new Promise((resolve) => setTimeout(resolve, 500));
           await server.cmd("respawn-pane", ["-k", "-E", "-t", pane.id]);
-          if (wait === "waitForExit" && !tmuxReaches("3.8a")) {
-            expect(await settled).toEqual({ exitCode: null, signalCode: "SIGHUP" });
-          } else {
-            expect(await settled).toMatchObject({
-              message: expect.stringMatching(/has exited|holds no process/u),
-            });
-          }
+          const end = await settled;
+          // tmux 3.8 shows how the program ended once the pane is empty, which a read can find
+          // before the respawn's event comes.
+          if (wait === "waitForCommand" || tmuxReaches("3.8a") || end instanceof Error) {
+            expect(String(end)).toMatch(/has exited|holds no process|no longer holds the program/u);
+          } else expect(end).toEqual({ exitCode: null, signalCode: "SIGHUP" });
         });
       },
       40_000,
@@ -547,7 +553,7 @@ describe("pane waits", () => {
         const native = new NodeSpawnTransport();
         const waiters = new Set<AbortController>();
         let statusReads = 0;
-        const armed = Promise.withResolvers<void>();
+        let armed = Promise.withResolvers<void>();
         const server = new Server({
           engine: {
             async execute(request) {
@@ -584,12 +590,23 @@ describe("pane waits", () => {
         const pane = await paneRunning(server, "cut", "read -r go; exit 7");
         const waiting = pane.waitForExit({ timeoutMs: deadlineMs(10_000) });
         await armed.promise;
-        expect(waiters.size).toBe(2);
+        expect(waiters.size).toBe(3);
         for (const cut of waiters) cut.abort(new Error("the waiter's client ended"));
         // No event can answer now, so the status has to come from a read.
         await server.cmd("send-keys", ["-t", pane.id, "Enter"]);
         expect(await waiting).toEqual({ exitCode: 7, signalCode: null });
         expect(statusReads).toBeGreaterThanOrEqual(2);
+
+        // Nor can one tell of a respawn, which a read finds by the process number.
+        const other = await paneRunning(server, "cut-again", "sleep 30");
+        statusReads = 0;
+        armed = Promise.withResolvers<void>();
+        const replaced = other.waitForExit({ timeoutMs: deadlineMs(10_000) });
+        replaced.catch(() => undefined);
+        await armed.promise;
+        for (const cut of waiters) cut.abort(new Error("the waiter's client ended"));
+        await server.cmd("respawn-pane", ["-k", "-t", other.id, "sleep 30"]);
+        await rejects(replaced, /was respawned and no longer holds the program/u);
       });
     },
     40_000,
@@ -643,6 +660,60 @@ describe("pane waits", () => {
         // A dead pane will finish no command, so a command wait on it rejects.
         await rejects(pane.waitForCommand({ timeoutMs: 10_000 }), LibTmuxError);
       });
+    },
+    40_000,
+  );
+
+  for (const [respawn, args] of [
+    ["another program that ends at once", ["exit 42"]],
+    ["another program that runs on", ["sleep 30"]],
+    ["no program", ["-E"]],
+  ] as const) {
+    testWait(
+      `an exit wait on a pane that is given ${respawn} rejects`,
+      async () => {
+        const armed = Promise.withResolvers<void>();
+        await withServer(
+          async (server) => {
+            await server.setGlobalOption("window", "remain-on-exit", "on");
+            const pane = await paneRunning(server, "respawned", "sleep 30");
+            const waiting = pane
+              .waitForExit({ timeoutMs: deadlineMs(20_000) })
+              .catch((error: unknown) => error);
+            await armed.promise;
+            await server.cmd("respawn-pane", ["-k", "-t", pane.id, ...args]);
+            const error = await waiting;
+            expect(error).toBeInstanceOf(ObjectNotFoundError);
+            // From 3.8a on a read can find the pane empty before the event comes.
+            expect(String(error)).toMatch(/: the pane was (?:respawned|emptied) and /u);
+          },
+          ({ commands }) => {
+            if (commands.some(readsStatus)) armed.resolve();
+          },
+        );
+      },
+      40_000,
+    );
+  }
+
+  testWait(
+    "an exit wait keeps the exit of a program whose pane a hook empties at its end",
+    async () => {
+      const armed = Promise.withResolvers<void>();
+      await withServer(
+        async (server) => {
+          await server.setGlobalOption("window", "remain-on-exit", "on");
+          const pane = await paneRunning(server, "emptied", "read -r go; exit 3");
+          await server.cmd("set-hook", ["-p", "-t", pane.id, "pane-died", "respawn-pane -k -E"]);
+          const waiting = pane.waitForExit({ timeoutMs: deadlineMs(20_000) });
+          await armed.promise;
+          await server.cmd("send-keys", ["-t", pane.id, "Enter"]);
+          expect(await waiting).toEqual({ exitCode: 3, signalCode: null });
+        },
+        ({ commands }) => {
+          if (commands.some(readsStatus)) armed.resolve();
+        },
+      );
     },
     40_000,
   );

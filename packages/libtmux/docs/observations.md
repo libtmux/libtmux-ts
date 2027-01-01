@@ -218,6 +218,8 @@ const { exitCode } = await pane.waitForExit({ timeoutMs: 30_000 });
   `ObjectNotFoundError` within about two seconds of the kill. A read every
   second notices the pane gone, and the event a closing pane fires gets up to a
   second to arrive.
+- A pane respawned during the wait holds another program, or none, and raises
+  `ObjectNotFoundError` too. Call it again to wait for that program.
 - Requires tmux 3.8 or newer.
 
 ### [`waitForAnyPaneText` and `waitForAllPaneText`](contracts.md#waiting-across-panes): wait across panes

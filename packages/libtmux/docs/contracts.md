@@ -1028,6 +1028,12 @@ It reads the visible screen with `capture-pane -J` at once and then polls every
   closes ([`server_fire_pane_exit`](https://github.com/tmux/tmux/blob/3.8/server-fn.c#L35-L56)) and `pane-died` for one that
   `remain-on-exit` keeps. A wait listens for both, and reads a pane already
   dead from `pane_dead_status` and `pane_dead_signal`.
+- `waitForExit` is for the program the pane holds when it is called. It also
+  listens for `pane-created`, which tmux fires for each respawn, and compares
+  `#{pane_pid}` between its reads. Once another program is in the pane, or none,
+  it raises `ObjectNotFoundError`. An exit that came before the respawn counts.
+  If the waiters' tmux clients ended early, only the reads are left, and a
+  replacement that ends between two of them is taken for the program.
 - A pane that closes takes its status with it; the event's payload carries it,
   so the wait reads it from there.
 - `-v` prints the payload of every event the waiter checked, matching or not,
@@ -1043,7 +1049,11 @@ It reads the visible screen with `capture-pane -J` at once and then polls every
   output gets half a second to reach tmux before `waitForExit` returns.
 - From 3.8a tmux fires neither event for a pane emptied with `respawn-pane -E`,
   which has no terminal. The reads find that, and `waitForExit` and
-  `waitForCommand` raise `ObjectNotFoundError`.
+  `waitForCommand` raise `ObjectNotFoundError`. tmux 3.8 keeps the terminal's
+  name, so a pane that was emptied there after its program ended, and before the
+  call, reads as running: give the wait a `timeoutMs`.
+- `timeoutMs` holds if tmux stops answering: a wait ends half a second after it
+  at the latest.
 - Once the pane is gone, `waitForExit` and `waitForCommand` give the event a closing
   pane fires up to a second to arrive, then raise `ObjectNotFoundError`, within
   about two seconds of the kill; `waitForText` raises at that read.

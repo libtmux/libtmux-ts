@@ -8,6 +8,7 @@ import {
   TmuxCommandError,
   TmuxObjectNotFoundError,
   TmuxServerRestartedError,
+  TmuxTransportError,
   WaitTimeoutError,
 } from "../../errors.js";
 import type { Pane } from "../../pane.js";
@@ -35,15 +36,19 @@ import { parseTmuxVersion } from "../runtime/tmux_version.js";
 import { hasCapability } from "../support/capabilities.js";
 import { timerDuration } from "../timing.js";
 import { runCommands, type PinnedCommandOptions } from "./command.js";
-import { armNativeEvent, eventFields, requireEventCapability } from "./events.js";
+import { armNativeEvent, eventFields, isUnlocked, requireEventCapability } from "./events.js";
 import { capturePane, samplePaneScreen, sendKeys } from "./pane_io.js";
 import {
   BACKSTOP_MS,
   cancelled,
   type DaemonCommandOption,
   isAborted,
-  paneGone,
+  isPassing,
+  LAST_READ_MS,
   MAX_TIMER_MS,
+  paneGone,
+  paneReplaced,
+  readLimit,
   readPane,
   requireCount,
   SETTLE_MS,
@@ -70,6 +75,29 @@ function requirePaneWait(
   return requireEventCapability(runtime, id, "pane wait", signal);
 }
 
+/** An event a waiter got, and whether none of those it shares an {@link Order} with came before. */
+interface Fired {
+  readonly first: boolean;
+  readonly payload: Payload;
+}
+
+/** What an armed waiter gives: its event, or undefined if it ended without one. */
+interface Waiter {
+  readonly fired: Promise<Fired | undefined>;
+}
+
+/**
+ * Tells which of several events tmux handled first: each waiter unlocks `lock` once it has its
+ * event, and only the first finds it locked. tmux runs what follows two events of one pass of its
+ * loop in the order the clients came, so the one that can lead to the other is armed first.
+ */
+interface Order {
+  /** Held by the waiter that was armed first. */
+  lock?: string | undefined;
+  /** Whether that waiter ended without an event, which gives up the lock too. */
+  lost?: boolean;
+}
+
 /** Arm a native event filtered to this pane. Pane waits also check current state. */
 async function arm(
   runtime: RuntimeContext,
@@ -77,16 +105,30 @@ async function arm(
   paneId: string,
   event: string,
   signal: AbortSignal,
-): Promise<{ readonly fired: Promise<Payload | undefined> }> {
+  order?: Order,
+): Promise<Waiter> {
+  const options = { filter: `#{==:#{pane},${paneId}}`, signal };
+  const holds = order !== undefined && order.lock === undefined;
+  const after = order?.lock === undefined ? undefined : ["wait-for", "-U", order.lock];
+  const fired = (lines: readonly string[], first: boolean): Fired | undefined => {
+    const payload = eventFields(event, lines);
+    return payload === undefined ? undefined : { first, payload };
+  };
   try {
-    const { lines } = await armNativeEvent(runtime, daemon, event, {
-      filter: `#{==:#{pane},${paneId}}`,
-      signal,
-    });
+    const armed = await armNativeEvent(runtime, daemon, event, options, holds, after);
+    if (holds) order.lock = armed.lock;
     return {
-      fired: lines.then(
-        (payload) => eventFields(event, payload),
-        () => undefined,
+      fired: armed.lines.then(
+        (reply) => fired(reply, true),
+        (error: unknown) => {
+          if (order?.lock === undefined) return undefined;
+          const failure = holds && error instanceof LibTmuxError ? error.cause : error;
+          const passed =
+            failure instanceof TmuxCommandError && isUnlocked(failure.stderr, order.lock);
+          const late = passed ? fired(failure.stdout, !holds && order.lost === true) : undefined;
+          if (holds && late === undefined) order.lost = true;
+          return late;
+        },
       ),
     };
   } catch (error) {
@@ -106,14 +148,21 @@ function exitOf(payload: Payload): ProgramExit | undefined {
   };
 }
 
+/** How a pane wait reads: on its daemon, and no longer than the wait itself may take. */
+interface PaneReads {
+  readonly options: () => PinnedCommandOptions & { readonly daemon: DaemonGuard };
+  /** Waits for output to reach tmux. */
+  readonly settle: () => Promise<void>;
+}
+
 /** Read a pane that still has a terminal: from 3.8a an emptied one has none, and reports no exit. */
 async function readHeldPane(
   runtime: RuntimeContext,
   paneId: string,
   formats: readonly string[],
-  daemon: DaemonGuard,
+  { options }: PaneReads,
 ): Promise<string[]> {
-  const [tty, ...values] = await readPane(runtime, paneId, ["#{pane_tty}", ...formats], { daemon });
+  const [tty, ...values] = await readPane(runtime, paneId, ["#{pane_tty}", ...formats], options());
   if (tty !== "") return values;
   throw new TmuxObjectNotFoundError({
     message: `${paneId}: the pane was emptied and holds no process`,
@@ -122,46 +171,49 @@ async function readHeldPane(
   });
 }
 
-/** Waits, no longer than the pane wait itself may, for output to reach tmux. */
-type Settle = () => Promise<void>;
-
 /**
  * The exit tmux shows for the pane; undefined while its program runs. tmux shows it before the
  * pane is dead while a child holds the terminal, and fires no event until the child lets go.
+ * `program` keeps the pid first read, which tmux gives until the terminal closes.
  */
 async function shownExit(
   runtime: RuntimeContext,
   paneId: string,
-  daemon: DaemonGuard,
-  settle: Settle,
+  program: { pid: string },
+  reads: PaneReads,
   format = (name: string): string => `#{${name}}`,
 ): Promise<ProgramExit | undefined> {
-  const [dead, status = "", signal = ""] = await readHeldPane(
+  const [dead, status = "", signal = "", pid = ""] = await readHeldPane(
     runtime,
     paneId,
-    ["#{pane_dead}", format("pane_dead_status"), format("pane_dead_signal")],
-    daemon,
+    ["#{pane_dead}", format("pane_dead_status"), format("pane_dead_signal"), "#{pane_pid}"],
+    reads,
   );
+  if (program.pid === "") program.pid = pid;
+  else if (pid !== "" && pid !== program.pid) throw paneReplaced(paneId);
   if (status === "" && signal === "") return undefined;
-  if (dead !== "1") await settle();
+  if (dead !== "1") await reads.settle();
   return { exitCode: status === "" ? null : Number(status), signalCode: signalName(signal) };
 }
 
 /** What a pane wait listens for and how it reads its answer. */
 interface PaneWait<T> {
   readonly capability: PaneWaitCapability;
-  readonly events: readonly string[];
+  /** The first is the one that can lead to the others, as a hook on a pane's death can. */
+  readonly events: readonly [string, ...string[]];
   /** The answer a payload carries, if any. */
   readonly decide: (payload: Payload) => T | undefined;
-  /** Read the pane, on the wait's daemon, for an answer the events may have come before. */
-  readonly check: (daemon: DaemonGuard, settle: Settle) => Promise<T | undefined>;
+  /** Whether the answer is for the process the pane holds as the wait starts, and no later one. */
+  readonly ofProcess?: true;
+  /** Read the pane for an answer the events may have come before. */
+  readonly check: (reads: PaneReads) => Promise<T | undefined>;
   /**
    * Test that the pane is still there and not emptied, and read only an answer no event brings.
    * A wait that has one makes this its once-a-second read in place of `check`.
    */
-  readonly present?: (daemon: DaemonGuard, settle: Settle) => Promise<T | undefined>;
+  readonly present?: (reads: PaneReads) => Promise<T | undefined>;
   /** Run once the waiters are armed. */
-  readonly act?: (daemon: DaemonGuard) => Promise<void>;
+  readonly act?: (reads: PaneReads) => Promise<void>;
   /** What a timeout says was still awaited, and the likely reason. */
   readonly awaited: string;
 }
@@ -179,47 +231,99 @@ async function waitOnPane<T>(
   const { signal, timeoutMs } = options;
   requireCount("timeoutMs", timeoutMs, MAX_TIMER_MS);
   if (signal?.aborted === true) throw cancelled(signal);
-  const bound = await requirePaneWait(runtime, wait.capability, signal);
-  // A replacement daemon can give another pane this id, so every command names the handle's own.
-  const daemon = options.daemon ?? bound;
   const deadline = timeoutMs === undefined ? Infinity : performance.now() + timeoutMs;
   const stop = new AbortController();
   const onAbort = (): void => stop.abort();
+  // The cause tells a caller that tmux was silent, and not that the wait was in vain.
+  const silence = { delivery: "indeterminate", kind: "timeout" } as const;
+  const unanswered = (
+    cause: unknown = new TmuxTransportError("command timed out", silence),
+  ): WaitTimeoutError =>
+    new WaitTimeoutError(`${paneId}: tmux did not answer within ${String(timeoutMs)}ms`, { cause });
+  // A tmux that stops answering would hold up the steps before the reads too, and their cleanup.
+  const expired = Promise.withResolvers<never>();
+  const expiry =
+    timeoutMs === undefined
+      ? undefined
+      : setTimeout(
+          () => {
+            expired.reject(unanswered());
+            stop.abort();
+          },
+          Math.min(timeoutMs + LAST_READ_MS, MAX_TIMER_MS),
+        );
+  expired.promise.catch(() => undefined);
+  const inTime = <R>(step: Promise<R>): Promise<R> => Promise.race([step, expired.promise]);
   options.signal?.addEventListener("abort", onAbort, { once: true });
   try {
-    const waiters = await Promise.all(
-      wait.events.map((event) => arm(runtime, daemon, paneId, event, stop.signal)),
+    const bound = await inTime(requirePaneWait(runtime, wait.capability, stop.signal)).catch(
+      (error: unknown) => {
+        throw isAborted(signal) ? cancelled(signal) : error;
+      },
     );
+    // A replacement daemon can give another pane this id, so every command names the handle's own.
+    const daemon = options.daemon ?? bound;
+    const order: Order | undefined = wait.ofProcess === true ? {} : undefined;
+    const armed = (event: string): Promise<Waiter> =>
+      arm(runtime, daemon, paneId, event, stop.signal, order);
+    const [event, ...events] = wait.events;
+    const first = await inTime(armed(event));
+    const [respawn, ...others] = await inTime(
+      Promise.all([order === undefined ? undefined : armed("pane-created"), ...events.map(armed)]),
+    );
+    const waiters = [first, ...others];
     if (isAborted(signal)) throw cancelled(signal);
     let found: T | undefined;
+    let replaced: TmuxObjectNotFoundError | undefined;
     // A waiter that ended with no answer delivers none, so the reads must find it from then on.
-    let unanswered = false;
+    let ended = false;
     const wake = new AbortController();
     stop.signal.addEventListener("abort", () => wake.abort(), { once: true });
     for (const { fired } of waiters) {
-      void fired.then((payload) => {
-        const value = payload === undefined ? undefined : wait.decide(payload);
-        if (value === undefined) unanswered = true;
+      void fired.then((event) => {
+        if (event?.first === false) {
+          replaced ??= paneReplaced(paneId);
+          wake.abort();
+          return;
+        }
+        const value = event === undefined ? undefined : wait.decide(event.payload);
+        if (value === undefined) ended = true;
         else if (found === undefined) {
           found = value;
           wake.abort();
         }
       });
     }
-    const settle = (): Promise<void> =>
-      sleep(Math.min(SETTLE_MS, Math.max(1, deadline - performance.now())), wake.signal);
-    await wait.act?.(daemon);
+    void respawn?.fired.then((event) => {
+      // One that came after the exit says nothing about it.
+      if (event?.first !== true) return;
+      replaced = paneReplaced(paneId);
+      wake.abort();
+    });
+    const reads: PaneReads = {
+      options: () => ({
+        daemon,
+        ...(signal === undefined ? {} : { signal }),
+        ...readLimit(runtime, deadline),
+      }),
+      settle: () =>
+        sleep(Math.min(SETTLE_MS, Math.max(1, deadline - performance.now())), wake.signal),
+    };
+    await wait.act?.(reads);
     // An end before the waiters armed shows in the pane, which the first read checks.
-    let armed = true;
+    let unread = true;
     for (;;) {
       if (found !== undefined) return found;
+      if (replaced !== undefined) throw replaced;
       let seen: T | undefined;
       try {
-        const read = armed || unanswered ? wait.check : (wait.present ?? wait.check);
+        const read = unread || ended ? wait.check : (wait.present ?? wait.check);
         // eslint-disable-next-line no-await-in-loop -- a pane removed from outside fires no event.
-        seen = await read(daemon, settle);
-        armed = false;
+        seen = await read(reads);
+        unread = false;
       } catch (error) {
+        if (isAborted(signal)) throw cancelled(signal);
+        if (isPassing(error) && performance.now() >= deadline) throw unanswered(error);
         if (!(error instanceof TmuxObjectNotFoundError)) throw error;
         // A pane that closed fired its event as it went; the payload may still be on its way.
         // An answer ends the grace at once, as does every waiter having had its say.
@@ -234,7 +338,7 @@ async function waitOnPane<T>(
         ]);
         wake.signal.removeEventListener("abort", answered);
         if (found !== undefined) return found;
-        throw error;
+        throw replaced ?? error;
       }
       if (seen !== undefined) return seen;
       if (found !== undefined) return found;
@@ -246,26 +350,32 @@ async function waitOnPane<T>(
       await sleep(Math.min(BACKSTOP_MS, Math.max(1, deadline - performance.now())), wake.signal);
     }
   } finally {
+    clearTimeout(expiry);
     options.signal?.removeEventListener("abort", onAbort);
     stop.abort();
   }
 }
 
-/** Resolve with how the pane's program ended: `pane-exited` for a pane that closes, `pane-died` for one kept. */
+/**
+ * Resolve with how the program in the pane ended: `pane-exited` for a pane that closes,
+ * `pane-died` for one kept. Once the pane is respawned, what runs in it is another program.
+ */
 export async function waitForPaneExit(
   runtime: RuntimeContext,
   paneId: string,
   options: ProgramWaitOptions & DaemonCommandOption = {},
 ): Promise<ProgramExit> {
+  const program = { pid: "" };
   return waitOnPane(runtime, paneId, options, {
     awaited: "its program was still running",
     capability: "pane-exit-event",
-    check: (daemon, settle) => shownExit(runtime, paneId, daemon, settle),
+    check: (reads) => shownExit(runtime, paneId, program, reads),
     decide: exitOf,
-    events: ["pane-exited", "pane-died"],
+    events: ["pane-died", "pane-exited"],
+    ofProcess: true,
     // A dead pane's exit is the event's to bring.
-    present: (daemon, settle) =>
-      shownExit(runtime, paneId, daemon, settle, (name) => `#{?pane_dead,,#{${name}}}`),
+    present: (reads) =>
+      shownExit(runtime, paneId, program, reads, (name) => `#{?pane_dead,,#{${name}}}`),
   });
 }
 
@@ -276,18 +386,18 @@ export async function waitForPaneCommand(
   options: CommandWaitOptions & DaemonCommandOption = {},
 ): Promise<number> {
   return waitOnPane(runtime, paneId, options, {
-    act: async (daemon) => {
+    act: async (reads) => {
       if (options.send !== undefined) {
-        await sendKeys(runtime, paneId, options.send, { daemon, literal: true });
+        await sendKeys(runtime, paneId, options.send, { ...reads.options(), literal: true });
       }
     },
     awaited:
       "no command had finished; only a shell that marks each command's end with OSC 133 D " +
       "reports one",
     capability: "native-events",
-    check: async (daemon) => {
+    check: async (reads) => {
       // A gone pane fails the read; a dead or an emptied one will finish no command.
-      const [dead] = await readHeldPane(runtime, paneId, ["#{pane_dead}"], daemon);
+      const [dead] = await readHeldPane(runtime, paneId, ["#{pane_dead}"], reads);
       if (dead === "1") throw new LibTmuxError(`${paneId} has exited; no command will finish`);
       return undefined;
     },
@@ -364,7 +474,7 @@ export async function waitForPaneText(
       throw new TmuxServerRestartedError(`${paneId}: tmux restarted during the text wait`);
     }
   };
-  let fired: Promise<Payload | undefined> | undefined;
+  let fired: Waiter["fired"] | undefined;
   let wake = stop.signal;
   signal?.addEventListener("abort", onAbort, { once: true });
   if (isAborted(signal)) onAbort();

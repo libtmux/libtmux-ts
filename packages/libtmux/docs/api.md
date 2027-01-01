@@ -3522,11 +3522,12 @@ Resolve with how this pane's program ended, whoever started it.
 
 Returns immediately for a dead pane under `remain-on-exit`; otherwise
 waits for exit (`signalCode` with `exitCode: null` on signal death).
-Timeout throws `WaitTimeoutError`, abort throws
-`TmuxTransportError` (`cancelled`), and an external kill throws
-`ObjectNotFoundError` within about two seconds. An exit counts even
-if a child still holds the terminal. Leaving the wait leaves the program
-running. Requires tmux 3.8 or newer.
+Timeout throws `WaitTimeoutError` and abort throws
+`TmuxTransportError` (`cancelled`); either leaves the program running.
+`ObjectNotFoundError` means that someone killed the pane, or
+respawned it during the wait, so that it holds another program or none. An
+exit counts even if a child still holds the terminal. Requires tmux 3.8 or
+newer.
 
 ```ts
 const build = await window.split({ shellCommand: "sleep 1; exit 3" });
