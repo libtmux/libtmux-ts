@@ -151,7 +151,8 @@ await service.kill();
   pane, unless `keep` is set, and the program's files.
 - Every call waits for the same end, so a second `kill()`, or `await using`
   after one, is safe. It rejects if tmux does not answer within the server's
-  `timeoutMs`, because the program may still be running; call it again then.
+  `timeoutMs`, or 30 seconds where that is `null`, because the program may still
+  be running; call it again then.
 - `wait()` during or after `kill()` resolves with the exit tmux recorded: the
   signal that ended a program still running, or the exit of one that had
   finished.

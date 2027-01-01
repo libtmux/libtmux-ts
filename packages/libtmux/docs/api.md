@@ -4616,8 +4616,8 @@ machine, so one that ignores SIGHUP still ends. [`Program.wait`](#programwait) t
 resolves with the exit tmux recorded. A pane respawned with another
 command is left as it is, with what runs there.
 
-Rejects with a `TmuxTransportError` when tmux does not answer within
-the server's `timeoutMs`. Call it again then: the program may still run.
+Rejects with a `TmuxTransportError` without an answer from tmux within the
+server's `timeoutMs`, or 30 seconds if `null`; the program may still run, so call it again.
 
 ```ts
 const program = await server.spawn(["sleep", "30"]);

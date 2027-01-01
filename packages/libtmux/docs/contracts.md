@@ -540,6 +540,11 @@ Check the program's effects in either case.
   tmux session are kept from it the same way; a function that bash exported to
   the tmux server is not. With `SHELLOPTS=noexec` set there no such `sh` runs
   anything, so a start fails.
+- What tmux's own environment holds reaches the program through that `sh`, which
+  changes some of it. It resets `IFS` and `OPTIND` and sets `PPID`, and dash
+  drops a name that is no shell variable's, such as `a-b`, `1A` or
+  `spring.profiles.active`. An `OPTIND` there that is not a number stops dash,
+  and so every start. Each of these arrives unchanged through `environment`.
 - The program's `PATH` is this process's: tmux gives a pane the `PATH` of the
   unattached client that asked for it, over the session's and over one `-e`
   passed ([`spawn_pane`](https://github.com/tmux/tmux/blob/3.8/spawn.c#L413-L424)).
