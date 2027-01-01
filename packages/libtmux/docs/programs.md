@@ -153,7 +153,8 @@ await service.kill();
   someone else opened there stays.
 - A pane respawned with another command is no longer the program's: `wait()`
   and `output()` raise `ObjectNotFoundError`, and `kill()` leaves the pane and
-  what runs in it.
+  what runs in it. One emptied with `respawn-pane -E` still counts as the
+  program's, so `output()` can hold text that someone wrote there since.
 
 ### [`Pane.runCommand`](api.md#paneruncommand): use the pane's shell
 

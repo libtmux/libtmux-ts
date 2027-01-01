@@ -1389,6 +1389,21 @@ console.log(JSON.stringify(outcome));`,
   );
 
   testProgram(
+    "a pane emptied under a running program reports the hangup that ended it",
+    async () => {
+      await withServer(async (server) => {
+        const program = await server.spawn(["sleep", "30"]);
+        await server.cmd("respawn-pane", ["-k", "-E", "-t", program.pane.id]);
+        const ended = { exitCode: null, signalCode: "SIGHUP" };
+        expect(await program.wait({ timeoutMs: deadlineMs(10_000) })).toEqual(ended);
+        await program.kill();
+        expect(await programSessions(server)).toBe(0);
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
     "a wait that finds its pane respawned ends the exit watch",
     async () => {
       await withServer(async (owner, _directory, fixture) => {

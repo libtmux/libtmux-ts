@@ -185,7 +185,7 @@ export interface MadePanes {
 /**
  * A format that is 1 while a pane holds the run `mark` names: only the run's own commands carry
  * its mark, and tmux keeps a pane's command once it has ended. A respawn that gives no command
- * keeps it too, so a pane someone started again reads as the run's.
+ * keeps it too, so a pane someone started again, or emptied with `-E`, reads as the run's.
  */
 export function holdsRun(mark: string): string {
   return `#{m:*${mark}*,#{pane_start_command}}`;

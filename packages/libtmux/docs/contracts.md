@@ -655,8 +655,13 @@ differently.
   `sh` gets as an argument. Without it `output()` raises `ObjectNotFoundError`,
   as `wait()` and `stream()` do within about a second of the respawn, which
   killed the program and left tmux no status of it. The stream's pipe outlives
-  a respawn, so its last chunks can be the other program's. A respawn with no
-  command starts the same `sh` and program again, which reads as the same run.
+  a respawn, so its last chunks can be the other program's.
+- A respawn with no command keeps the start command, so it reads as the same
+  run. tmux starts the same `sh` and program again or, with
+  `respawn-pane -E`, empties the pane. `wait()` then reports the hangup that
+  ended the program, but anyone can write to an emptied pane: `output()` can
+  return their text, and `kill()` removes the pane. A pane emptied after the
+  program had ended reads as running unless its exit was read before.
 - tmux gives a format
   [100 ms](https://github.com/tmux/tmux/blob/3.8/format.c#L4749-L4765) and then leaves
   out the rest, with exit status 0. Every read of a program's pane therefore

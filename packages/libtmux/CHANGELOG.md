@@ -159,6 +159,9 @@ program's pane was the last in it. (#646)
   `sh` is bash, a locale it lacks, `SHELLOPTS` or `BASHOPTS` added bash's own
   messages to the output, and an exported function could replace a command of
   the wrapper. (#646)
+- The docs say that a pane emptied with `respawn-pane -E` still counts as the
+  program's: its exit is the hangup that ended the program, its text can be
+  somebody else's, and `Program.kill` removes it. (#646)
 - A program's pane no longer carries `@libtmux-files`. (#646)
 
 ## 0.1.9 (2026-12-18)
