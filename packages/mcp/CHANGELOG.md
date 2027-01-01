@@ -97,6 +97,9 @@ After: Call `wait_for_exit` again to wait for that program.
 - `run_program`, `stop_program` and the lifetime also end a program's children in
   process groups of their own on its terminal, as `timeout` and a shell's jobs
   make them. Those ran on. (#646)
+- After this server died, tmux ends its programs although a user has a prompt,
+  menu or popup open, or the client attached at the last renewal has gone. tmux
+  kept the command back until the prompt closed, or dropped it. (#646)
 - `run_program` and `wait_for_exit` keep to their timeout when tmux stops
   answering: `wait_for_exit` ends half a second after it and `run_program` within
   a few seconds. They took up to 44 seconds. (#646)

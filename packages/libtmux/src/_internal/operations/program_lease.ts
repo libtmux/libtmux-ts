@@ -7,7 +7,7 @@ import {
 import type { DaemonIdentity } from "../runtime/context.js";
 import { quoteCommand } from "../transport/lexer.js";
 import { literalFormat, runCommands } from "./command.js";
-import { endCommand, readPane, type PaneEnd, type ProgramPane } from "./program.js";
+import { endCommand, fromOwnClient, readPane, type PaneEnd, type ProgramPane } from "./program.js";
 import { shellQuote } from "./shell_quote.js";
 
 /** A lease tmux holds on the program; see {@link leaseTimer}. */
@@ -19,7 +19,7 @@ export interface Lease {
 }
 
 /** What a lease covers: the run's pane, and what its expiry removes. */
-export interface LeaseTarget extends PaneEnd, ProgramPane {
+export interface LeaseTarget extends Omit<PaneEnd, "runtime">, ProgramPane {
   /** The program's daemon: a renewal elsewhere would lease another server's pane of that id. */
   readonly daemon: DaemonIdentity;
   /** The run's private directory, if it has one. */
@@ -29,20 +29,21 @@ export interface LeaseTarget extends PaneEnd, ProgramPane {
 /**
  * tmux's side of a lease: in `seconds`, unless renewed past `token`, SIGKILL the program and
  * remove its pane and files. A pane someone respawned by then loses only the run's files. The
- * timer fires twice, a second apart, since tmux can cut a condition short and so skip it once.
+ * timer fires again a second later, since tmux can cut a condition short and so skip it once,
+ * and then also from a client of its own, as {@link fromOwnClient} has it.
  */
 export function leaseTimer(
   target: PaneEnd & Pick<LeaseTarget, "directory">,
   token: number,
   seconds: number,
 ): string[][] {
-  const { directory, paneId } = target;
+  const { directory, paneId, runtime } = target;
   // The stream's copy can still be writing, and tmux stops its own jobs as it exits.
   const clear = (path: string): string[] => [
     "run-shell",
     literalFormat(`(sleep 1; rm -rf -- ${shellQuote(path)}) >/dev/null 2>&1 &`),
   ];
-  const expire = quoteCommand([
+  const expire = [
     "if-shell",
     "-F",
     "-t",
@@ -51,22 +52,23 @@ export function leaseTimer(
     [...(directory === undefined ? [] : [clear(directory)]), endCommand(target)]
       .map(quoteCommand)
       .join(" ; "),
-  ]);
-  // tmux expands what `-C` takes as it sets the timer; the reads are for when it fires.
-  const timer = (delay: number): string[] => [
+  ];
+  const timer = (delay: number, ...what: string[]): string[] => [
     "run-shell",
     "-b",
     "-t",
     paneId,
     "-d",
     delay.toFixed(3),
-    "-C",
-    literalFormat(expire),
+    ...what,
   ];
+  // tmux expands what `-C` takes as it sets the timer; the reads are for when it fires.
+  const queued = ["-C", literalFormat(quoteCommand(expire))];
   // The timers first: a renewal that stops before the last leaves the last token's standing.
   return [
-    timer(seconds),
-    timer(seconds + 1),
+    timer(seconds, ...queued),
+    timer(seconds + 1, ...queued),
+    timer(seconds + 1, `${fromOwnClient(runtime, expire)} :`),
     ["set-option", "-p", "-t", paneId, "@libtmux-lease", String(token)],
   ];
 }

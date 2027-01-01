@@ -23,12 +23,14 @@ import { decodeFormatValue } from "../codec/format_values.js";
 import type { RuntimeContext } from "../runtime/context.js";
 import { quoteCommand } from "../transport/lexer.js";
 import {
+  literalFormat,
   runCommand,
   runCommands,
   stdoutAfterFailure,
   type PinnedCommandOptions,
 } from "./command.js";
 import type { Lease } from "./program_lease.js";
+import { shellQuote } from "./shell_quote.js";
 
 /** A killed pane fires no event, so a wait also reads the pane this often. */
 export const BACKSTOP_MS = 1000;
@@ -630,13 +632,17 @@ const HAS_PID = "kill -s 0 #{pane_pid} 2>/dev/null";
  * has closed. It fails for a pane that does not hold the run, and does nothing at all if tmux cut
  * it short: its last word is a format's, like {@link END_FORMAT}, and `if` needs its `fi`.
  */
-function signalScript(pane: Pick<ProgramPane, "holds" | "mark">, signal: "KILL" | "TERM"): string {
+function signalScript(
+  pane: Pick<ProgramPane, "holds" | "mark">,
+  signal: "KILL" | "TERM",
+  after = "",
+): string {
   // `-s NAME` is POSIX's form, and dash takes no other: it refuses `-NAME -- -PID`.
   const each =
     "for g in #{pane_pid} $(ps -t #{pane_tty} -o pgid=); do " +
     `case "$s " in *" $g "*) ;; *) s="$s $g"; kill -s ${signal} -- "-$g" ;; esac; done 2>/dev/null;`;
   const kill = `#{?pane_pid,s=; #{?${REAPED},${HAS_PID} ||,} ${each},}`;
-  return `if [ "${holding(pane)}" = 1 ]; then ${kill} :; else false; #{l:fi}`;
+  return `if [ "${holding(pane)}" = 1 ]; then ${kill} ${after} :; else false; #{l:fi}`;
 }
 
 /** A shell test that holds once no process is left in the group of a program that has ended. */
@@ -859,19 +865,40 @@ export async function removePane(pane: ProgramPane): Promise<void> {
   );
 }
 
+/** What names the tmux that this process runs. */
+type TmuxBinary = { readonly connection: Pick<RuntimeContext["connection"], "executable"> };
+
+/**
+ * A shell command for a job of tmux's, which does a tmux `command` from a client of its own. tmux
+ * puts what follows a `-b` job or a timer into the queue of an attached client: it waits there
+ * while that client has a prompt, menu or popup open, and is lost with it. The job's parent is
+ * the server, whose binary Linux names. This does nothing where the shell finds no tmux.
+ */
+export function fromOwnClient({ connection }: TmuxBinary, command: readonly string[]): string {
+  const binaries = `/proc/$PPID/exe ${literalFormat(shellQuote(connection.executable))}`;
+  const args = literalFormat(command.map(shellQuote).join(" "));
+  return (
+    `for t in ${binaries}; do command -v "$t" && { "$t" -S "\${TMUX%,*,*}" ${args}; break; }; ` +
+    "done </dev/null >/dev/null 2>&1;"
+  );
+}
+
 /**
  * The tmux command that ends a run with no one left to see to it: SIGKILL, and once that is sent,
  * the pane's removal unless `keep`. A hook of the user's can respawn the pane as the program ends,
  * so the removal checks for the run again. Once tmux has read it, it needs no client.
  */
 export function endCommand(pane: PaneEnd): string[] {
-  const remove = pane.keep ? "" : quoteCommand(removal(pane));
+  const { keep, paneId, runtime } = pane;
+  const remove = removal(pane);
+  const end = signalScript(pane, "KILL", keep ? "" : fromOwnClient(runtime, remove));
   // A `-t` naming a pane that is gone can read another, whose start command lacks this mark.
-  return ["if-shell", "-b", "-t", pane.paneId, signalScript(pane, "KILL"), remove];
+  return ["if-shell", "-b", "-t", paneId, end, keep ? "" : quoteCommand(remove)];
 }
 
 /** What {@link endCommand} needs to know of a run. */
-export type PaneEnd = Pick<ProgramState, "keep" | "mark" | "paneId"> & Pick<ProgramPane, "holds">;
+export type PaneEnd = Pick<ProgramState, "keep" | "mark" | "paneId"> &
+  Pick<ProgramPane, "holds"> & { readonly runtime: TmuxBinary };
 
 /**
  * The last try at a program that no caller holds, after `error` and a kill that failed too. tmux

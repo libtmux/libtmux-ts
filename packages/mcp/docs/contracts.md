@@ -372,9 +372,9 @@ No later call owns cleanup:
   ends the program, SIGTERM and then SIGKILL, and removes its pane, regardless
   of other calls.
 - The program holds a lease that this server renews. Should this server die,
-  tmux ends the program and removes its pane once the lease runs out, unless
-  [a tmux client it relied on](https://github.com/libtmux/libtmux-ts/blob/master/packages/libtmux/docs/contracts.md#when-the-caller-dies)
-  has gone as well.
+  tmux ends the program and removes its pane once the lease runs out, with
+  [one exception](https://github.com/libtmux/libtmux-ts/blob/master/packages/libtmux/docs/contracts.md#when-the-caller-dies)
+  off Linux.
 - Closing this server refuses new starts, waits for those in flight, and ends
   every program it started.
 - The number running at once is capped. A program that exits in a session of

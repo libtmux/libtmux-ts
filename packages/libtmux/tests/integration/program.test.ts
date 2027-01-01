@@ -128,7 +128,9 @@ async function armLease(
   held?: string,
 ): Promise<void> {
   const mark = held ?? (await runMark(server, paneId));
-  const lease = change(leaseTimer({ directory: undefined, keep, mark, paneId }, token, seconds));
+  const runtime = { connection: { executable: server.tmuxBin } };
+  const target = { directory: undefined, keep, mark, paneId, runtime };
+  const lease = change(leaseTimer(target, token, seconds));
   // The token first: a timer queued with no delay fires before a later command.
   for (const [command = "", ...args] of lease.toReversed()) {
     // eslint-disable-next-line no-await-in-loop -- the timer reads the lease the first sets.
@@ -3691,6 +3693,102 @@ setInterval(() => undefined, 1000);`,
     40_000,
   );
 
+  for (const [open, command] of [
+    ["prompt", ["command-prompt", "-p", "open"]],
+    ["popup", ["display-popup", "-E", "echo open; sleep 30"]],
+  ] as const) {
+    testProgram(
+      `a program without its caller ends, and its pane goes, while a user has a ${open} open`,
+      async () => {
+        await withServer(async (server, _directory, fixture) => {
+          await server.cmd("bind-key", ["-n", "F1", ...command]);
+          // The user's terminal is a pane of another server.
+          await Server.withPrivate(
+            async (terminals) => {
+              const attach = ["env", "-u", "TMUX", "-u", "TMUX_PANE", "TERM=screen"];
+              const tmux = [fixture.tmuxExecutable, "-S", fixture.socketPath, "attach"];
+              const shellCommand = quoteCommand([...attach, ...tmux]);
+              const session = await terminals.newSession({ name: "user", shellCommand });
+              const user = session.activePane;
+              if (user === undefined) throw new Error("a new session has a pane");
+              const clients = (): Promise<readonly string[]> => server.cmd("list-clients", []);
+              await eventually(clients, (seen) => seen.length === 1, 10_000);
+              await user.sendKeys("F1", { enter: false });
+              await user.waitForText("open", { timeoutMs: deadlineMs(10_000) });
+              for (const end of ["lease", "last try"] as const) {
+                /* eslint-disable no-await-in-loop -- one end after the other. */
+                const program = await server.spawn(["sleep", "30"], { orphanAfterMs: null });
+                const { id } = program.pane;
+                const pid = await panePid(server, id);
+                if (end === "lease") await armLease(server, id, false, 7, 0);
+                else {
+                  const mark = await runMark(server, id);
+                  const runtime = { connection: { executable: server.tmuxBin } };
+                  const [name = "", ...args] = endCommand({
+                    keep: false,
+                    mark,
+                    paneId: id,
+                    runtime,
+                  });
+                  await server.cmd(name, args);
+                }
+                const left = await eventually(
+                  async () => [
+                    processExists(pid),
+                    (await panesBut(server, "")).some((pane) => pane.startsWith(`${id} `)),
+                  ],
+                  ([running, pane]) => running === false && pane === false,
+                  10_000,
+                );
+                expect(left).toEqual([false, false]);
+                /* eslint-enable no-await-in-loop */
+              }
+              expect((await user.capture()).join("\n")).toContain("open");
+              // What tmux had kept back for the user's client finds no pane now, and says nothing.
+              await user.sendKeys("C-c", { enter: false });
+              await new Promise((resolve) => setTimeout(resolve, 1_000));
+              expect((await user.capture()).join("\n")).not.toMatch(/open|can't find/iu);
+            },
+            { tmuxBin: fixture.tmuxExecutable },
+          );
+        });
+      },
+      60_000,
+    );
+  }
+
+  testProgram(
+    "a lease ends its program though the client attached when it was set has gone",
+    async () => {
+      await withServer(async (server, _directory, fixture) => {
+        const client = spawn(fixture.tmuxExecutable, ["-S", fixture.socketPath, "-C", "attach"], {
+          env: fixture.controllerEnvironment,
+          stdio: ["pipe", "ignore", "ignore"],
+        });
+        const clients = (): Promise<readonly string[]> => server.cmd("list-clients", []);
+        try {
+          await eventually(clients, (seen) => seen.length === 1, 10_000);
+          const program = await server.spawn(["sleep", "30"], { orphanAfterMs: null });
+          const pid = await panePid(server, program.pane.id);
+          await armLease(server, program.pane.id, false, 7, 2);
+          client.kill();
+          await eventually(clients, (seen) => seen.length === 0, 10_000);
+          expect(processExists(pid)).toBe(true);
+          expect(
+            await eventually(
+              () => Promise.resolve(processExists(pid)),
+              (running) => !running,
+              10_000,
+            ),
+          ).toBe(false);
+        } finally {
+          client.kill();
+        }
+      });
+    },
+    40_000,
+  );
+
   testProgram(
     "a renewed lease leaves the program running",
     async () => {
@@ -3754,7 +3852,12 @@ setInterval(() => undefined, 1000);`,
           if (!signals) await program.wait({ timeoutMs: deadlineMs(10_000) });
           // eslint-disable-next-line no-await-in-loop -- as above.
           const mark = await runMark(server, paneId);
-          const [, , , , shell = ""] = endCommand({ keep: false, mark, paneId });
+          const [, , , , shell = ""] = endCommand({
+            keep: false,
+            mark,
+            paneId,
+            runtime: { connection: { executable: server.tmuxBin } },
+          });
           // What tmux would have its shell run, now that it has read the pane.
           // eslint-disable-next-line no-await-in-loop -- as above.
           const [run = ""] = await server.cmd("display-message", ["-p", "-t", paneId, shell]);

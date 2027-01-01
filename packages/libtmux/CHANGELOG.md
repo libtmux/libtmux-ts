@@ -177,6 +177,9 @@ returned the exit of the other program. (#646)
 - `Program.kill`, the limit of a `Server.run` and the lease also end a program's
   children in process groups of their own on its terminal, as `timeout` and a
   shell's jobs make them. Those ran on. (#646)
+- The lease ends the program of a caller that died although a user has a prompt,
+  menu or popup open, or the client attached at the last renewal has gone. tmux
+  kept the command back until the prompt closed, or dropped it. (#646)
 - `Program.kill` spares a process that has the program's number after the program
   ended. It sent that process's group its signals while a child still held the
   terminal. (#646)

@@ -791,8 +791,8 @@ differently.
 - Every run and spawn leases its program from tmux, a minute long unless
   `orphanAfterMs` says otherwise. The pane option `@libtmux-lease` holds a
   token, and `run-shell -b -d` queues timers the tmux server keeps after its
-  client is gone. Each token has two, a second apart, because tmux can cut a
-  timer's check short, which then does nothing.
+  client is gone. Each token has three, two of them a second later, because tmux
+  can cut a timer's check short, which then does nothing.
 - The list that starts the program arms the first lease, before the program.
 - The caller renews the lease every third of its length: it queues new timers,
   then moves the token on, so a renewal that stops between the two leaves the
@@ -800,15 +800,17 @@ differently.
   the tokens reach tmux in order. A renewal stops only once the pane is gone.
 - A timer whose token still stands when it fires SIGKILLs the process groups on
   the program's terminal if the pane is alive and removes that pane unless
-  `keep` is set. A
-  renewed timer does nothing, and one that fires on a pane someone respawned
+  `keep` is set. A renewed timer does nothing, and one that fires on a pane someone respawned
   removes only the run's files. So does one whose pane is respawned between the
   SIGKILL and the removal.
 - tmux [runs a timer's command](https://github.com/tmux/tmux/blob/3.8/cmd-run-shell.c#L235)
   in the queue of the client that was attached when the timer was set, if there
-  was one. Once that client has gone, tmux drops the command. If the caller and
-  that client end together, as when a connection closes, the lease does not fire
-  and the program runs on.
+  was one. The command waits there while a prompt, menu or popup is open, and
+  tmux drops it once that client has gone. So a third timer has a shell run a
+  tmux client of its own, a second after the lease runs out, and the removal
+  after the SIGKILL has such a client too. On Linux it is the server's own
+  binary. Elsewhere it is the caller's `tmuxBin`, and where the server's shell
+  does not find that, only the two queued timers are left.
 - The run's files go a second later, from a background shell: the pane's end
   also ends a stream's writer, whose last step would otherwise recreate a file
   inside the directory being removed. The shell is not tmux's job, so it still
