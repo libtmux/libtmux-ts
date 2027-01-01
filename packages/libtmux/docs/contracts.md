@@ -518,9 +518,10 @@ Check the program's effects in either case.
   names of its own. `env` gives them to the program, and each stays out of
   `#{pane_start_command}`, which anyone on the server can read. Where `sh` is
   bash, it would otherwise print about a locale it lacks or trace itself into
-  the output. `LC_ALL`, `SHELLOPTS` and `BASHOPTS` set for the tmux session are
-  kept from it the same way; a function that bash exported to the tmux server
-  is not.
+  the output. `LC_ALL`, `SHELLOPTS`, `BASHOPTS` and `BASH_COMPAT` set for the
+  tmux session are kept from it the same way; a function that bash exported to
+  the tmux server is not. With `SHELLOPTS=noexec` set there no such `sh` runs
+  anything, so a start fails.
 - The program's `PATH` is this process's: tmux gives a pane the `PATH` of the
   unattached client that asked for it, over the session's and over one `-e`
   passed ([`spawn_pane`](https://github.com/tmux/tmux/blob/3.8/spawn.c#L413-L424)).

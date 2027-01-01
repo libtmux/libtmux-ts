@@ -500,7 +500,7 @@ console.log(JSON.stringify(outcome));`,
                 if (captures > 1 && !twice) return result;
                 const reply = new TextDecoder().decode(result.stdout);
                 const end = reply.indexOf("\n");
-                if (damage === "missing") expect(reply).toMatch(/0\t1\t\t%\d+\nlast/u);
+                if (damage === "missing") expect(reply).toMatch(/0\t1\t1\t0\t\t%\d+\nlast/u);
                 else expect(reply).toContain("first\nlast");
                 let partial: string;
                 switch (damage) {
@@ -511,7 +511,7 @@ console.log(JSON.stringify(outcome));`,
                     partial = reply.slice(end + 1);
                     break;
                   case "screen":
-                    partial = reply.slice(0, reply.indexOf("last"));
+                    partial = reply.slice(0, reply.indexOf("last") + 2);
                     break;
                   case "history":
                     partial = `?\t${reply.slice(reply.indexOf("\t") + 1)}`;
@@ -524,10 +524,10 @@ console.log(JSON.stringify(outcome));`,
               },
             },
           });
-          // Ordinary output can look like a status row for this very pane.
+          // Output can look like a status row for this very pane, but for its last field.
           const script =
             damage === "missing"
-              ? 'printf "0\\t1\\t\\t%s\\nlast\\n" "$TMUX_PANE"; exit 7'
+              ? 'printf "0\\t1\\t1\\t0\\t\\t%s\\nlast\\n" "$TMUX_PANE"; exit 7'
               : "echo first; echo last; exit 7";
           const argv = ["sh", "-c", script];
           const read = async () => {
@@ -1725,6 +1725,7 @@ console.log(JSON.stringify(outcome));`,
     ["LC_ALL", "xx_YY.UTF-8"],
     ["SHELLOPTS", "xtrace"],
     ["BASHOPTS", "extdebug"],
+    ["BASH_COMPAT", "99"],
     ["BASH_FUNC_printf%%", "() { echo theirs; }"],
   ] as const) {
     testWithBash(
@@ -1930,7 +1931,6 @@ console.log(JSON.stringify(outcome));`,
     );
   }
 
-  testProgram(
   for (const hook of ["window-renamed", "pane-died", "window-layout-changed"]) {
     testProgram(
       `a replacement that has ended is not the program, beside a ${hook} hook that waits`,
@@ -1989,6 +1989,7 @@ console.log(JSON.stringify(outcome));`,
     );
   }
 
+  testProgram(
     "leaving a stream early stops it, and a killed program streams nothing",
     async () => {
       await withServer(async (server) => {

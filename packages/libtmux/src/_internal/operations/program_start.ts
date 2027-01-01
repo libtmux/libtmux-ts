@@ -250,7 +250,7 @@ function placeholder(mark: string, files: RunFiles | undefined): string[] {
 }
 
 /** Variables bash, which is sh on some systems, acts on or prints about as it starts. */
-const SHELL_VARIABLES = ["LC_ALL", "SHELLOPTS", "BASHOPTS"] as const;
+const SHELL_VARIABLES = ["LC_ALL", "SHELLOPTS", "BASHOPTS", "BASH_COMPAT"] as const;
 
 interface ProgramSetup {
   readonly files: RunFiles | undefined;
