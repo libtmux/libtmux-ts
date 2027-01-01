@@ -138,7 +138,7 @@ testProgram(
 );
 
 testProgram(
-  "run_program gives what it cut of a long stderr as a minimum",
+  "run_program counts all it cut of a long stderr",
   async () => {
     await withServer(async (fixture) => {
       await withClient(fixture, async (client) => {
@@ -155,13 +155,12 @@ testProgram(
         };
         const write = (bytes: number): string =>
           `head -c ${String(bytes)} /dev/zero | tr '\\0' x >&2`;
-        // The library keeps the last 1 MiB, so what is over that is not in the count.
+        // The library returns the last 1 MiB unless it is asked for more.
         const long = await run(write(3_000_000));
         expect(long.ran.outputComplete).toBe(false);
-        expect(long.notice).toBe("at least 798576 earlier bytes omitted");
-        const short = await run(write(1_000_000));
-        expect(short.ran.outputComplete).toBe(false);
-        expect(short.notice).toBe("750000 earlier bytes omitted");
+        expect(long.notice).toBe("2750000 earlier bytes omitted");
+        const lines = await run("seq 400000 >&2");
+        expect(lines.notice).toBe("399800 earlier lines omitted");
       });
     });
   },

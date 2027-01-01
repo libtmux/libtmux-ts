@@ -60,6 +60,8 @@ import { isFailure } from "../target_resolution.js";
 const INHERIT_TIMEOUT_MS = 10_000;
 /** The most stdin `run_program` takes, which it writes to a file rather than typing. */
 const MAX_INPUT_BYTES = 1_048_576;
+/** The most stderr the library returns. What is cut of a longer one is counted as a minimum. */
+const MAX_STDERR_BYTES = 268_435_456;
 
 /**
  * Run `command` in a pane's idle supported shell through the framing, holding the
@@ -876,8 +878,7 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
           .nullable()
           .describe(
             "The bounded tail of what the program wrote to stderr, with separateStderr; " +
-              "otherwise null, and stderr is in output. The text result says how much was cut, " +
-              "as a minimum past the last 1 MiB, which is all that is read.",
+              "otherwise null, and stderr is in output.",
           ),
       },
       title: "Run a program and wait",
@@ -943,7 +944,8 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
           ...(input === undefined ? {} : { input }),
           ...(keep === undefined ? {} : { keep }),
           ...(placement === undefined ? {} : { placement }),
-          ...(separateStderr === undefined ? {} : { separateStderr }),
+          // All of it, so that what the result leaves out is counted.
+          ...(separateStderr === true ? { maxStderrBytes: MAX_STDERR_BYTES, separateStderr } : {}),
           ...(startDirectory === undefined ? {} : { startDirectory }),
           ...(width === undefined ? {} : { width }),
           signal: extra.signal,
@@ -1026,7 +1028,7 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
             ? ""
             : `\n\n[stderr]\n${renderBoundedText(
                 stderr,
-                "raise maxLines within the server limit or send stderr to a file",
+                "raise maxLines within the server limit",
                 result.stderrLostStart,
               )}`)
         }`,
