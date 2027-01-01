@@ -313,7 +313,7 @@ async function endedOpen(server: Server, argv: string[], exit: ProgramExit): Pro
   throw new Error("tmux closed the terminal at each exit");
 }
 
-/** Stop and resume a server's process; one still stopped after 20 s, by a test that hangs, resumes. */
+/** Stop and resume a server's process; one still stopped after 30 s, by a test that hangs, resumes. */
 function pausable(daemon: number): { pause: () => void; resume: () => void } {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const resume = (): void => {
@@ -324,7 +324,7 @@ function pausable(daemon: number): { pause: () => void; resume: () => void } {
   return {
     pause: () => {
       process.kill(daemon, "SIGSTOP");
-      timer ??= setTimeout(resume, 20_000);
+      timer ??= setTimeout(resume, 30_000);
     },
     resume,
   };
