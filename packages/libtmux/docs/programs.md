@@ -266,7 +266,8 @@ const service = await server.spawn(argv, {
 
 - This process renews a lease on the program every third of `orphanAfterMs`.
   Should it exit or die without `kill()`, tmux ends the program and removes
-  its pane within that time.
+  its pane within that time. [One case is not covered](contracts.md#when-the-caller-dies):
+  a tmux client that was attached at the last renewal and has gone as well.
 - Every `run` and `spawn` holds one, a minute long unless set.
   `orphanAfterMs: null` takes none, for a program meant to outlive this
   process.

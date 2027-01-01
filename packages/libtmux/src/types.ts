@@ -878,7 +878,8 @@ export interface SpawnOptions {
    *
    * Renewed every third of this period; minimum 1000, default 60000, or `null`
    * to outlive this process. Removes the pane unless `keep` is set. An event
-   * loop stall longer than this ends the program too.
+   * loop stall longer than this ends the program too. tmux drops the lease if
+   * the client attached at the last renewal goes away with this process.
    */
   readonly orphanAfterMs?: number | null;
   /**

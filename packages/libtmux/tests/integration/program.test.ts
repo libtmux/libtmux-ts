@@ -120,11 +120,10 @@ async function armLease(
   keep: boolean,
   token: number,
   seconds: number,
-  without?: "first timer" | "second timer",
+  change: (lease: string[][]) => string[][] = (lease) => lease,
 ): Promise<void> {
   const mark = await runMark(server, paneId);
-  const lease = leaseTimer({ directory: undefined, keep, mark, paneId }, token, seconds);
-  if (without !== undefined) lease.splice(without === "first timer" ? 0 : 1, 1);
+  const lease = change(leaseTimer({ directory: undefined, keep, mark, paneId }, token, seconds));
   // The token first: a timer queued with no delay fires before a later command.
   for (const [command = "", ...args] of lease.toReversed()) {
     // eslint-disable-next-line no-await-in-loop -- the timer reads the lease the first sets.
@@ -1475,6 +1474,43 @@ console.log(JSON.stringify(outcome));`,
   );
 
   testProgram(
+    "a pane respawned beside its removal is either refused or kept",
+    async () => {
+      await withServer(async (owner, _directory, fixture) => {
+        let accepted: Promise<boolean> | undefined;
+        const server = serverThrough(fixture, (request, native) => {
+          const removes = request.commands.some(
+            ([name, flag, ...args]) =>
+              name === "if-shell" &&
+              flag === "-F" &&
+              args.some((arg) => /^'?kill-pane|; '?kill-pane/u.test(arg)),
+          );
+          if (!removes || accepted !== undefined) return native(request);
+          const removed = native(request);
+          // While the hook holds what follows a command of the removal.
+          accepted = new Promise((resolve) => setTimeout(resolve, 200)).then(() =>
+            owner.cmd("respawn-pane", ["-k", "-t", program.pane.id, "exec sleep 60"]).then(
+              () => true,
+              () => false,
+            ),
+          );
+          return removed;
+        });
+        const program = await server.spawn(["sh", "-c", "exit 3"]);
+        await program.wait({ timeoutMs: deadlineMs(10_000) });
+        await owner.cmd("set-hook", ["-g", "after-display-message", "run-shell 'sleep 0.5'"]);
+        await program.kill();
+        const kept = (await panesBut(owner, "")).some((pane) =>
+          pane.startsWith(`${program.pane.id} `),
+        );
+        expect(accepted).toBeDefined();
+        expect(kept).toBe((await accepted) === true);
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
     "a pane emptied under a running program is not waited on as if the program still ran",
     async () => {
       await withServer(async (server) => {
@@ -1559,6 +1595,56 @@ console.log(JSON.stringify(outcome));`,
     },
     40_000,
   );
+
+  for (const method of ["run", "spawn"] as const) {
+    for (const keep of [false, true]) {
+      testProgram(
+        `a ${keep ? "kept " : ""}${method} that tmux stops answering ends its program, and names its pane`,
+        async () => {
+          await withServer(async (owner, directory, fixture) => {
+            const file = join(directory, "pid");
+            const daemon = Number((await owner.cmd("display-message", ["-p", "#{pid}"]))[0]);
+            let started = false;
+            const server = serverThrough(
+              fixture,
+              async (request, native) => {
+                // From the first command after the start, tmux reads nothing.
+                if (started) process.kill(daemon, "SIGSTOP");
+                const reply = await native(request);
+                started ||= request.commands.some(
+                  ([name, channel]) =>
+                    name === "wait-for" && channel?.startsWith("libtmux-program-started-") === true,
+                );
+                return reply;
+              },
+              500,
+            );
+            const script = `trap '' HUP; echo "$$ $TMUX_PANE" > "$0"; exec sleep 30`;
+            const options = { keep, orphanAfterMs: null };
+            const failure = await server[method](["sh", "-c", script, file], options)
+              .then(
+                () => undefined,
+                (error: unknown) => error,
+              )
+              .finally(() => process.kill(daemon, "SIGCONT"));
+            const [pid = "", pane = ""] = (await readFile(file, "utf8")).trim().split(" ");
+            const seen = await eventually(
+              async () => ({
+                panes: (await panesBut(owner, "")).length,
+                running: processExists(Number(pid)),
+              }),
+              ({ panes, running }) => !running && panes === (keep ? 2 : 1),
+              5_000,
+            );
+            expect(seen).toEqual({ panes: keep ? 2 : 1, running: false });
+            expect(failure).toMatchObject({ kind: "timeout", name: "TmuxTransportError" });
+            expect(String(failure)).toContain(`did not confirm the end of the program in ${pane}`);
+          });
+        },
+        40_000,
+      );
+    }
+  }
 
   testProgram(
     "a kept pane started again after kill outlives the old lease",
@@ -2632,7 +2718,9 @@ console.log(JSON.stringify(outcome));`,
         await withServer(async (server) => {
           const program = await server.spawn(["sh", "-c", "trap '' HUP TERM; sleep 30"]);
           const pid = await panePid(server, program.pane.id);
-          await armLease(server, program.pane.id, false, 7, 0, without);
+          await armLease(server, program.pane.id, false, 7, 0, (lease) =>
+            lease.toSpliced(without === "first timer" ? 0 : 1, 1),
+          );
           expect(
             await eventually(
               async () => processExists(pid),
@@ -2712,6 +2800,36 @@ setInterval(() => undefined, 1000);`,
         ).toBe(true);
         expect(processExists(pid)).toBe(true);
         expect(await panePid(server, pane)).toBe(pid);
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "a lease leaves a pane that someone respawned between its signal and the removal",
+    async () => {
+      await withServer(async (server) => {
+        const program = await server.spawn(["sleep", "30"]);
+        const { id } = program.pane;
+        const pid = await panePid(server, id);
+        // The signal's shell stays for a second, and the removal comes after it.
+        await armLease(server, id, false, 7, 0, (lease) =>
+          lease.map((command) =>
+            command.map((arg) => arg.replaceAll("2>/dev/null;", "2>/dev/null; sleep 1;")),
+          ),
+        );
+        expect(
+          await eventually(
+            () => Promise.resolve(processExists(pid)),
+            (running) => !running,
+            5_000,
+          ),
+        ).toBe(false);
+        await server.cmd("respawn-pane", ["-k", "-t", id, "exec sleep 60"]);
+        const theirs = await panePid(server, id);
+        await new Promise((resolve) => setTimeout(resolve, 3_000));
+        expect(processExists(theirs)).toBe(true);
+        expect(await panePid(server, id)).toBe(theirs);
       });
     },
     40_000,
@@ -3072,7 +3190,10 @@ setInterval(() => undefined, 1000);`,
                 file,
               ]).catch((e: unknown) => e);
               expect(await readFile(file, "utf8")).toBe("x");
-              expect(error).toMatchObject({ delivery, message: failure.message });
+              // Every try at the removal is refused here, the last one too.
+              const left =
+                step === "kill-pane" ? "; tmux did not confirm the end of the program in %0" : "";
+              expect(error).toMatchObject({ delivery, message: `${failure.message}${left}` });
               expect(error).toBeInstanceOf(failure.constructor);
               expect(failure.delivery).toBe("not_started");
               if (failure instanceof TmuxTransportError) {

@@ -632,21 +632,54 @@ async function retireLease(state: ProgramState): Promise<void> {
 /**
  * The tmux command that removes a run's pane wherever it is now, and nothing else: what is beside
  * it can be another client's, or what a hook of the user's brought there. tmux closes the window
- * with its last pane and the session with its last window.
+ * with its last pane and the session with its last window. It checks the run's mark and removes
+ * the pane with nothing in between, then does `after`.
  */
-export function removal(paneId: string): string {
-  return quoteCommand(["kill-pane", "-t", paneId]);
+function removal(mark: string, paneId: string, after = ""): string[] {
+  const remove = quoteCommand(["kill-pane", "-t", paneId]);
+  return ["if-shell", "-F", "-t", paneId, holdsRun(mark), `${remove}${after}`];
 }
 
 /** Remove the run's pane, if it still holds the run; see {@link removal}. */
 export async function removePane(pane: ProgramPane): Promise<void> {
-  const command = `display-message -p ${DONE} ; ${removal(pane.paneId)}`;
-  const act = ["if-shell", "-F", "-t", pane.paneId, holdsRun(pane.mark), command];
+  const act = removal(pane.mark, pane.paneId, ` ; display-message -p ${DONE}`);
   await untilSettled(pane, async () => {
     if (await didRun(pane, act)) return true;
     // tmux can cut the condition short too, which reads as a pane that is not the run's.
-    return (await readState(pane)) === "replaced" ? true : undefined;
+    return (await readState(pane, answerLimit(pane))) === "replaced" ? true : undefined;
   });
+}
+
+/**
+ * The tmux command that ends a run with no one left to see to it: SIGKILL, and once that is sent,
+ * the pane's removal unless `keep`. A hook of the user's can respawn the pane as the program ends,
+ * so the removal checks for the run again. Once tmux has read it, it needs no client.
+ */
+export function endCommand({ keep, mark, paneId }: PaneEnd): string[] {
+  const remove = keep ? "" : quoteCommand(removal(mark, paneId));
+  // A `-t` naming a pane that is gone can read another, whose start command lacks this mark.
+  return ["if-shell", "-b", "-t", paneId, signalScript(mark, "KILL"), remove];
+}
+
+/** What {@link endCommand} needs to know of a run. */
+export type PaneEnd = Pick<ProgramState, "keep" | "mark" | "paneId">;
+
+/**
+ * The last try at a program that no caller holds, after `error` and a kill that failed too. tmux
+ * runs the command once it gets to it, this process gone or not. Without an answer the program
+ * may still run, so the error then names its pane.
+ */
+export async function endUnheld(pane: PaneEnd & ProgramPane, error: unknown): Promise<unknown> {
+  const { daemon, paneId, runtime } = pane;
+  const timeoutMs = Math.min(answerLimit(pane).timeoutMs, KILL_GRACE_MS);
+  try {
+    await runCommand(runtime, endCommand(pane), { daemon, timeoutMs });
+  } catch (failure) {
+    if (!isPaneGone(failure) && error instanceof LibTmuxError) {
+      error.message += `; tmux did not confirm the end of the program in ${paneId}`;
+    }
+  }
+  return error;
 }
 
 /** End the program, then remove its pane unless kept, and its files. Every call waits for the same end. */

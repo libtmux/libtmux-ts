@@ -54,6 +54,7 @@ import {
   DEFAULT_STDERR_BYTES,
   END,
   END_FORMAT,
+  endUnheld,
   exists,
   holdsRun,
   isAborted,
@@ -758,6 +759,7 @@ async function startProgram(
   let files: RunFiles | undefined;
   let lease: Lease | undefined;
   let created: CreatedPane | undefined;
+  const keep = spawn.keep === true;
   const mark = `libtmux-ran-${randomUUID()}`;
   try {
     files = await runFiles(spawn);
@@ -767,7 +769,6 @@ async function startProgram(
       orphanAfterMs === null
         ? undefined
         : { ms: orphanAfterMs, renewing: false, timer: undefined, token: 0 };
-    const keep = spawn.keep === true;
     const probe = files === undefined ? undefined : join(files.directory, "shared");
     const setup = { files, mark, probe: probe === undefined ? [] : [sharedProbe(probe)] };
     let sessionName: string;
@@ -840,10 +841,14 @@ async function startProgram(
     clearInterval(lease?.timer);
     let reason = error;
     if (daemon !== undefined && created !== undefined) {
-      const pane = { daemon, mark, paneId: created.paneId, runtime };
+      const pane = { daemon, keep, mark, paneId: created.paneId, runtime };
       if (error instanceof TmuxCommandError) reason = await closedEarly(pane, error);
-      await stopPane(pane).catch(() => undefined);
-      if (spawn.keep !== true) await removePane(pane).catch(() => undefined);
+      try {
+        await stopPane(pane);
+        if (!keep) await removePane(pane);
+      } catch {
+        reason = await endUnheld(pane, reason);
+      }
     }
     if (files !== undefined) {
       await rm(files.directory, { force: true, recursive: true }).catch(() => undefined);
@@ -879,9 +884,17 @@ export async function spawnProgram(
     registerProgram(program, state);
     return program;
   } catch (error) {
-    await killProgram(state).catch(() => undefined);
-    throw detachedServerError(exitUnattached, launchFailure(error, "replied"));
+    const failure = launchFailure(error, "replied");
+    throw detachedServerError(exitUnattached, await endAfter(state, failure));
   }
+}
+
+/** End a program whose caller gets `failure` and no handle. A failed kill does not hide it. */
+async function endAfter(state: ProgramState, failure: unknown): Promise<unknown> {
+  return killProgram(state).then(
+    () => failure,
+    () => endUnheld(state, failure),
+  );
 }
 
 /** Run `argv` to completion in a pane of its own and report what it printed. */
@@ -914,7 +927,7 @@ async function runSpawned(
   options: RunOptions,
 ): Promise<ProgramResult> {
   const { state } = await startProgram(server, runtime, argv, options);
-  let failed = true;
+  let result: ProgramResult;
   try {
     let exit: ProgramExit = { exitCode: null, signalCode: null };
     let timedOut = false;
@@ -932,9 +945,8 @@ async function runSpawned(
     }
     const { lostEnd, lostStart, text } = await programOutput(state);
     const stderr = await programStderr(state, options.maxStderrBytes ?? DEFAULT_STDERR_BYTES);
-    failed = false;
     // A timed-out run is read before its end, so no mark is due yet.
-    return {
+    result = {
       ...exit,
       lostEnd: lostEnd && !timedOut,
       lostStart,
@@ -944,11 +956,10 @@ async function runSpawned(
       timedOut,
     };
   } catch (error) {
-    throw launchFailure(error, "replied");
-  } finally {
-    // Ending it must not hide the error the run failed with, as `await using` would.
-    await killProgram(state).catch((error: unknown) => {
-      if (!failed) throw launchFailure(error, "replied");
-    });
+    throw await endAfter(state, launchFailure(error, "replied"));
   }
+  await killProgram(state).catch(async (error: unknown) => {
+    throw await endUnheld(state, launchFailure(error, "replied"));
+  });
+  return result;
 }

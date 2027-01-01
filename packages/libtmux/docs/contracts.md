@@ -404,7 +404,7 @@ What each outcome looks like to a caller:
 | tmux did not confirm the launch within ten seconds                 | `LibTmuxError`. The program may have run. The pane is removed unless `keep` is set.                                    |
 | The pane was killed from outside, its server with it or not        | `ObjectNotFoundError` from `wait()`, `output()` and `run`; the program is hung up, and one that ignores SIGHUP runs on |
 | Someone respawned the program's pane with another command          | `ObjectNotFoundError` from `wait()`, `output()`, `stream()` and `run`; `kill()` and the lease leave the pane alone     |
-| The caller died                                                    | tmux ends the program within `orphanAfterMs`                                                                           |
+| The caller died                                                    | tmux ends the program within `orphanAfterMs`, [but for one case](#when-the-caller-dies)                                |
 | `input`, `stream` or `separateStderr` with a tmux server elsewhere | `ServerNotLocalError`, before the program starts                                                                       |
 
 What a run does not do:
@@ -705,7 +705,10 @@ differently.
   With a limit below two seconds it asks again until two seconds have passed.
   Call it again; until then the lease stays armed and is no longer renewed, so
   tmux ends the program when it expires.
-- A spawn whose setup fails after the program started ends it the same way.
+- A `spawn` or `run` that fails after the program started ends it the same way.
+  If that fails too, one last command asks tmux for a SIGKILL and the pane's
+  removal. tmux carries it out once it reads it, even if the caller is gone by
+  then. Without an answer to that command, the error names the pane.
 
 ### When the caller dies
 
@@ -722,7 +725,13 @@ differently.
 - A timer whose token still stands when it fires SIGKILLs the program's process
   group if the pane is alive and removes that pane unless `keep` is set. A
   renewed timer does nothing, and one that fires on a pane someone respawned
-  removes only the run's files.
+  removes only the run's files. So does one whose pane is respawned between the
+  SIGKILL and the removal.
+- tmux [runs a timer's command](https://github.com/tmux/tmux/blob/3.8/cmd-run-shell.c#L235)
+  in the queue of the client that was attached when the timer was set, if there
+  was one. Once that client has gone, tmux drops the command. If the caller and
+  that client end together, as when a connection closes, the lease does not fire
+  and the program runs on.
 - The run's files go a second later, from a background shell: the pane's end
   also ends a stream's writer, whose last step would otherwise recreate a file
   inside the directory being removed. The shell is not tmux's job, so it still
