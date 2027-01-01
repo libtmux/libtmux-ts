@@ -470,7 +470,7 @@ describe("pane waits", () => {
           if (formats.some((format) => format.includes("#{pane_dead_status}"))) {
             statusReads += 1;
             armed.resolve();
-          } else if (formats.includes("#{pane_id}")) timerReads += 1;
+          } else if (formats.some((format) => format.startsWith("#{pane_id}"))) timerReads += 1;
           if (statusReads + timerReads >= 3) waited.resolve();
         },
       );

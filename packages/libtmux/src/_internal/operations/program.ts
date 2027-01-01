@@ -208,6 +208,16 @@ export function paneGone(paneId: string): TmuxObjectNotFoundError {
   });
 }
 
+/** What a complete reply ends with. */
+const END = "libtmux-end";
+/**
+ * From 3.7 tmux gives a format 100 ms, then leaves out the rest from the next `#{` on, and
+ * reports success. So this comes last: it is there only if all before it was expanded.
+ */
+const END_FORMAT = `#{l:${END}}`;
+/** How often a cut reply is asked for before the read fails. */
+const READ_TRIES = 3;
+
 /**
  * Read `formats` from a pane that must exist: `display-message` on a gone
  * target expands against nothing and succeeds. The last value keeps its tabs.
@@ -218,18 +228,33 @@ export async function readPane(
   formats: readonly string[],
   options: PinnedCommandOptions = {},
 ): Promise<string[]> {
-  const [line = ""] = await runCommand(
-    runtime,
-    ["display-message", "-p", "-t", paneId, ["#{pane_id}", ...formats].join("\t")],
-    options,
-  ).catch((error: unknown) => {
-    // A server that exited with its last session took the pane with it.
-    throw isServerGone(error) ? paneGone(paneId) : error;
-  });
-  const [id, ...values] = line.split("\t");
-  if (id !== paneId) throw paneGone(paneId);
-  const last = formats.length - 1;
-  return [...values.slice(0, last), values.slice(last).join("\t")];
+  const format = ["#{pane_id}", ...formats, END_FORMAT].join("\t");
+  for (let tries = 1; ; tries += 1) {
+    // eslint-disable-next-line no-await-in-loop -- only a cut reply is asked for again.
+    const lines = await runCommand(
+      runtime,
+      ["display-message", "-p", "-t", paneId, format],
+      options,
+    ).catch((error: unknown) => {
+      // A server that exited with its last session took the pane with it.
+      throw isServerGone(error) ? paneGone(paneId) : error;
+    });
+    const reply = lines.join("\n");
+    const end = reply.indexOf(`\t${END}`);
+    if (end !== -1) {
+      const [id, ...values] = reply.slice(0, end).split("\t");
+      if (id !== paneId) throw paneGone(paneId);
+      const last = Math.max(0, formats.length - 1);
+      return [...values.slice(0, last), values.slice(last).join("\t")];
+    }
+    if (tries === READ_TRIES) {
+      throw new TmuxTransportError(`tmux cut short ${String(READ_TRIES)} replies about ${paneId}`, {
+        delivery: "replied",
+        kind: "protocol",
+        subcommand: "display-message",
+      });
+    }
+  }
 }
 
 /** How a pane's program ended, with the pane path that names a start failure. */
@@ -428,7 +453,7 @@ async function readScreen(
         "-p",
         "-t",
         paneId,
-        `#{${historyCollectedField}}\t#{pane_dead}\t${holdsRun(mark)}\t#{pane_path}\t#{pane_id}\t${boundary}`,
+        `#{${historyCollectedField}}\t#{pane_dead}\t${holdsRun(mark)}\t#{pane_path}\t#{pane_id}\t#{l:${boundary}}`,
       ],
       ["capture-pane", "-p", "-J", "-S", "-", "-E", "-", "-t", paneId],
       ["display-message", "-p", "-t", paneId, boundary],

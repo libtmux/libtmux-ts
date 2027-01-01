@@ -638,6 +638,13 @@ differently.
   killed the program and left tmux no status of it. The stream's pipe outlives
   a respawn, so its last chunks can be the other program's. A respawn with no
   command starts the same `sh` and program again, which reads as the same run.
+- tmux gives a format
+  [100 ms](https://github.com/tmux/tmux/blob/3.8/format.c#L4749-L4765) and then leaves
+  out the rest, with exit status 0. Every read of a program's pane therefore
+  ends in a marker that tmux writes only after everything before it. A reply
+  without the marker is asked for again, twice, and then raises
+  `TmuxTransportError` with a `kind` of `protocol`. It never counts as a respawn
+  or as the program's end.
 - If the exit watch's tmux client ends before the program does, as a lost
   connection ends it, that read each second is how a wait learns of the exit.
   During `kill()` a wait reads every 50 ms, until tmux has reaped the program.

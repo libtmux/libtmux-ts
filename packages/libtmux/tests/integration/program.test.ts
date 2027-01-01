@@ -210,6 +210,34 @@ function cuttableServer(
   };
 }
 
+type EngineRequest = Parameters<NodeSpawnTransport["execute"]>[0];
+type EngineResult = Awaited<ReturnType<NodeSpawnTransport["execute"]>>;
+
+/** A server on the fixture's tmux whose commands pass through `execute`. */
+function serverThrough(
+  fixture: TestServer,
+  execute: (
+    request: EngineRequest,
+    native: (request: EngineRequest) => Promise<EngineResult>,
+  ) => Promise<EngineResult>,
+): Server {
+  const native = new NodeSpawnTransport();
+  return new Server({
+    engine: { execute: (request) => execute(request, (next) => native.execute(next)) },
+    environment: fixture.controllerEnvironment,
+    socketPath: fixture.socketPath,
+    tmuxBin: fixture.tmuxExecutable,
+  });
+}
+
+/** Whether a request reads how a program's pane stands. */
+function readsStatus({ commands }: EngineRequest): boolean {
+  return commands.some(
+    ([name, ...args]) =>
+      name === "display-message" && args.at(-1)?.includes("#{pane_dead_status}") === true,
+  );
+}
+
 /** Program runs need tmux 3.8, candidates refused; below it the first test checks the refusal. */
 const supported = tmuxReaches("3.8");
 const testProgram = supported ? test.concurrent : test.skip;
@@ -1203,6 +1231,29 @@ console.log(JSON.stringify(outcome));`,
         await program.kill();
         expect(early).toBe(false);
         expect(await program.wait()).toEqual({ exitCode: 3, signalCode: null });
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "a status reply that tmux cut short is read again, and never reads as a respawn",
+    async () => {
+      await withServer(async (_owner, _directory, fixture) => {
+        let cuts = 0;
+        const server = serverThrough(fixture, async (request, native) => {
+          const result = await native(request);
+          if (cuts === 0 || !readsStatus(request)) return result;
+          cuts -= 1;
+          // At its limit tmux gives 0 for the match it is in, then nothing from the next `#{` on.
+          const [id = ""] = Buffer.from(result.stdout).toString("utf8").split("\t");
+          return { ...result, stdout: Buffer.from(`${id}\t0\t\n`) };
+        });
+        const exits = await server.spawn(["sh", "-c", "sleep 1; exit 7"]);
+        cuts = 2;
+        expect(await exits.wait({ timeoutMs: deadlineMs(10_000) })).toMatchObject({ exitCode: 7 });
+        expect(cuts).toBe(0);
+        await exits.kill();
       });
     },
     40_000,
