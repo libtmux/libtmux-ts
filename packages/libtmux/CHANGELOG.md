@@ -158,6 +158,9 @@ program's pane was the last in it. (#646)
   resolved although the program could still be running. (#646)
 - When tmux does not confirm that a start which failed has ended its program,
   the error names the program's pane. (#646)
+- A snapshot, and so `Server.spawn`, is read once more when tmux printed a row of
+  it empty at its 100 ms limit for a format. It failed with
+  `FormatProtocolError`. (#646)
 - `Server.run` and `Server.spawn` keep `historyLimit` rows where the global
   `history-limit` is 0. They kept only the visible screen, with both loss flags
   false. With `from` a session whose `history-limit` is 0, `lostStart` is always

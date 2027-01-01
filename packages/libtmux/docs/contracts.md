@@ -41,8 +41,8 @@ fresh snapshot. To read several collections at the same instant, take one
 `snapshot()` and use its collections.
 
 Each attempt reads the daemon identity and four listings in one tmux invocation.
-If the daemon changes or tmux stops expanding a row between fields, the library
-can discard the attempt and repeat the whole read once.
+If the daemon changes, or tmux leaves a row empty or stops expanding it between
+fields, the library can discard the attempt and repeat the whole read once.
 
 A second interruption fails the call. The library never combines rows from
 different attempts.

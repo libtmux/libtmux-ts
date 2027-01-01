@@ -903,7 +903,7 @@ the returned value resolves locally, so traversal and filtering issue no
 commands and an earlier snapshot keeps reporting its own instant.
 `daemonIdentity` identifies the daemon captured with these collections.
 
-If tmux stops expanding a row between fields or the daemon changes
+If tmux does not expand a whole row or the daemon changes
 during acquisition, the server can discard the entire read and try
 once more. All rows in the result come from one invocation.
 

@@ -386,6 +386,7 @@ describe("server graph acquisition", () => {
   }
 
   for (const [fault, expectedCaptures] of [
+    ["empty", 2],
     ["first", 2],
     ["last", 2],
     ["repeated", 2],
@@ -419,7 +420,7 @@ describe("server graph acquisition", () => {
               const bytes = result.stdout;
               const start = bytes.indexOf(0x0a) + 1;
               const end = bytes.indexOf(0x0a, start);
-              const cut = bytes.indexOf(0x3b, start) + 1;
+              const cut = fault === "empty" ? start : bytes.indexOf(0x3b, start) + 1;
               const suffix = bytes.subarray(fault === "missing newline" ? end + 1 : end);
               const stdout = new Uint8Array(cut + suffix.length);
               stdout.set(bytes.subarray(0, cut));
@@ -427,7 +428,7 @@ describe("server graph acquisition", () => {
               if (fault === "corrupt") stdout[cut - 1] = 0x78;
               if (fault === "escaped") stdout[cut - 2] = 0x5c;
               if (fault === "aborted") controller.abort();
-              if (fault === "first" || fault === "last") {
+              if (fault === "empty" || fault === "first" || fault === "last") {
                 await live.newSession({ name: "later" });
               }
               return { ...result, stdout };
@@ -436,7 +437,7 @@ describe("server graph acquisition", () => {
         });
 
         const result = server.snapshot({ signal: controller.signal });
-        if (fault === "first" || fault === "last") {
+        if (fault === "empty" || fault === "first" || fault === "last") {
           const snapshot = await result;
           expect(snapshot.sessions.exists({ name: "later" })).toBe(true);
           const count = fault === "first" ? 3 : 2;
