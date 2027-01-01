@@ -21,6 +21,7 @@ import type { Program } from "../../program.js";
 import type { AbortLike, ProgramExit, ProgramOutput, ProgramWaitOptions } from "../../types.js";
 import { decodeFormatValue } from "../codec/format_values.js";
 import type { RuntimeContext } from "../runtime/context.js";
+import { quoteCommand } from "../transport/lexer.js";
 import {
   runCommand,
   runCommands,
@@ -33,11 +34,6 @@ import type { Lease } from "./program_lease.js";
 export const BACKSTOP_MS = 1000;
 /** How often a wait reads the pane during a kill, whose watcher is stopped first. */
 const KILL_POLL_MS = 50;
-/** The pane's first process: it exits at once and stays, so the pane id exists before the program. */
-export const PLACEHOLDER: readonly ["true", "libtmux-program-placeholder"] = [
-  "true",
-  "libtmux-program-placeholder",
-];
 /** How often a kill tries again what tmux did not do or answer. */
 const RETRY_MS = 50;
 /** How long a killed program gets between SIGTERM and SIGKILL. */
@@ -70,6 +66,7 @@ export interface ProgramState {
   /** The daemon that created this pane. A replacement can reuse the pane id. */
   readonly daemon: DaemonGuard;
   readonly paneId: string;
+  readonly made: MadePanes;
   /** Aborts the `wait-for` client when the program is killed first. */
   readonly watcher: AbortController;
   /** Settles when tmux reports the exit, or the waiter is stopped; never rejects. */
@@ -175,28 +172,23 @@ export async function sleep(ms: number, wake?: AbortSignal): Promise<void> {
 }
 
 /** What finds a program's pane and tells it from one a respawn gave to something else. */
-export type ProgramPane = Pick<ProgramState, "daemon" | "mark" | "paneId" | "runtime">;
+export type ProgramPane = Pick<ProgramState, "daemon" | "made" | "mark" | "paneId" | "runtime">;
 
-/**
- * A format that is 1 while a pane holds the program of the run `mark` names. A respawn keeps
- * the pane's id, but only the run's own start command carries its mark; tmux still has that
- * command once the program has ended, when it names no process. A respawn with no command
- * runs the program's again, which reads as the same run.
- */
-function holdsRun(mark: string): string {
-  return `#{m:*${mark}*,#{pane_start_command}}`;
+/** The panes there were once tmux had made the program's: that one, and any from a user's hook. */
+export interface MadePanes {
+  /** A format listing the panes of the session or window that was made; empty for a split. */
+  readonly scope: string;
+  /** What `scope` gave right after the creation. */
+  readonly panes: string;
 }
 
 /**
- * A format that is 1 while `paneId` holds the run's program, or still its placeholder, so the
- * run may remove it. It compares the id because a `-t` naming a pane that is gone reads another.
- * With `##` for `hash`, tmux reads the pane only when the command it is in runs.
+ * A format that is 1 while a pane holds the run `mark` names: only the run's own commands carry
+ * its mark, and tmux keeps a pane's command once it has ended. A respawn that gives no command
+ * keeps it too, so a pane someone started again reads as the run's.
  */
-export function isRunPane(paneId: string, mark: string, hash: "#" | "##" = "#"): string {
-  return (
-    `${hash}{&&:${hash}{==:${hash}{pane_id},${paneId}},` +
-    `${hash}{m/r:(${PLACEHOLDER[1]}|${mark}),${hash}{pane_start_command}}}`
-  );
+export function holdsRun(mark: string): string {
+  return `#{m:*${mark}*,#{pane_start_command}}`;
 }
 
 /** A respawned pane: how the program in it ended is not known. */
@@ -218,12 +210,12 @@ export function paneGone(paneId: string): TmuxObjectNotFoundError {
 }
 
 /** What a complete reply ends with. */
-const END = "libtmux-end";
+export const END = "libtmux-end";
 /**
  * From 3.7 tmux gives a format 100 ms, then leaves out the rest from the next `#{` on, and
  * reports success. So this comes last: it is there only if all before it was expanded.
  */
-const END_FORMAT = `#{l:${END}}`;
+export const END_FORMAT: string = `#{l:${END}}`;
 /** How often a cut reply is asked for before the read fails. */
 const READ_TRIES = 3;
 
@@ -507,7 +499,7 @@ async function readScreen(
  * pane that does not hold the run, and does nothing at all if tmux cut it short: its last
  * word is a format's, like {@link END_FORMAT}, and a shell refuses an `if` without its `fi`.
  */
-function signalScript(mark: string, signal: "KILL" | "TERM"): string {
+export function signalScript(mark: string, signal: "KILL" | "TERM"): string {
   // `-s NAME` is POSIX's form, and dash takes no other: it refuses `-NAME -- -PID`.
   const live = "#{&&:#{!:#{pane_dead}},#{pane_pid}}";
   const kill = `#{?${live},kill -s ${signal} -- -#{pane_pid} 2>/dev/null;,}`;
@@ -626,13 +618,29 @@ async function retireLease({ daemon, lease, paneId, runtime }: ProgramState): Pr
 }
 
 /**
- * Remove a program's pane wherever it is now. tmux closes the window with its last pane and
- * the session with its last window, so what anyone else put in them stays.
+ * The tmux command that removes a run's pane wherever it is now. tmux closes the window with
+ * its last pane and the session with its last window. While these hold only the panes they were
+ * made with, the ones a user's hook made go too; a pane that came later stays, and they with it.
  */
+export function removal({ made, paneId }: Pick<ProgramPane, "made" | "paneId">): string {
+  const kill = (id: string): string => quoteCommand(["kill-pane", "-t", id]);
+  const others = made.panes.split(" ").filter((id) => id !== "" && id !== paneId);
+  if (others.length === 0) return kill(paneId);
+  return quoteCommand([
+    "if-shell",
+    "-F",
+    "-t",
+    paneId,
+    `#{==:${made.scope},${made.panes}}`,
+    [paneId, ...others].map(kill).join(" ; "),
+    kill(paneId),
+  ]);
+}
+
+/** Remove the run's pane, if it still holds the run; see {@link removal}. */
 export async function removePane(pane: ProgramPane): Promise<void> {
-  const { mark, paneId } = pane;
-  const command = `display-message -p ${DONE} ; kill-pane -t '${paneId}'`;
-  const act = ["if-shell", "-F", "-t", paneId, isRunPane(paneId, mark), command];
+  const command = `display-message -p ${DONE} ; ${removal(pane)}`;
+  const act = ["if-shell", "-F", "-t", pane.paneId, holdsRun(pane.mark), command];
   await untilSettled(pane, async () => {
     if (await didRun(pane, act)) return true;
     // tmux can cut the condition short too, which reads as a pane that is not the run's.

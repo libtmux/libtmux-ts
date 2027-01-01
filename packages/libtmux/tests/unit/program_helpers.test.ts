@@ -142,8 +142,9 @@ describe("program lease renewal", () => {
     startRenewal(
       {
         daemon: { pid: "42", startTime: "1700000000" },
-        files: false,
+        directory: undefined,
         keep: false,
+        made: { panes: "%1", scope: "" },
         mark: "libtmux-ran-x",
         paneId: "%1",
         runtime,

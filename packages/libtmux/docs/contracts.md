@@ -450,12 +450,18 @@ with its last pane and a session with its last window, so those go too unless
 someone else's pane is in them. `Program.sessionName` records the name at
 launch.
 
-If a later command in the setup list fails, a complete reply still lets libtmux
-remove the pane it created. A missing or partial reply leaves ownership
-unknown. The caller sends no launch or cleanup command for it.
+Every command after the creation names the pane by its ID, so a hook that
+splits or renames what was just made does not change which pane is the
+program's. The panes an `after-new-session` or `after-new-window` hook makes
+there are removed with the program's, as long as its session or window holds
+exactly the panes it was made with. Once a pane is added or gone, only the
+program's own is removed, and the hook's stay. So do the panes of a hook that
+tmux runs later, such as `session-created` or `window-linked`, and those a hook
+adds beside a split.
 
-An armed lease can still expire. Check a fresh snapshot for a leftover
-placeholder, especially with `orphanAfterMs: null`.
+If the reply to the creation is missing or cut short, libtmux looks the pane up
+by the run's mark, which the placeholder carries. It then goes on with the
+start, or removes the pane if the creating command failed.
 
 A program can change a file before `run()` or `spawn()` throws. Check
 `delivery` on `TmuxTransportError`, `TmuxServerRestartedError` or
@@ -467,13 +473,18 @@ then refused a read or cleanup command, the error reports `"replied"`.
 
 Check the program's effects in either case.
 
-- The session's one pane starts with a placeholder that exits at once and stays
-  as a dead pane, so its id exists before the program does.
-- `remain-on-exit` is set in the list that creates the session: set by a second
-  invocation, it arrives after an instant program's pane is already gone. It is
-  set on the pane, so it stays with a pane that is moved to another window, and
-  a split someone adds to the program's window closes as usual.
-- `destroy-unattached` is turned off for that session in the same list. tmux
+- The pane starts with a placeholder, an `sh` that sleeps for a minute, so its
+  id exists before the program does. A hook that waits, as one with `run-shell`
+  does, delays the start and does not fail it, and neither does one that prints
+  or exits with an error. If the pane is gone before the program starts, the
+  error names a hook as the likely reason.
+- `remain-on-exit` is set in the list that starts the program, just before it:
+  set by a second invocation, it arrives after an instant program's pane is
+  already gone. It is set on the pane, so it stays with a pane that is moved to
+  another window, and a split someone adds to the program's window closes as
+  usual.
+- `destroy-unattached` is turned off for the program's own session in the list
+  that creates it. tmux
   [checks it](https://github.com/tmux/tmux/blob/3.8/server-fn.c#L530) as each
   client [goes](https://github.com/tmux/tmux/blob/3.8/server-client.c#L565), so
   under `destroy-unattached on` the client that made the session would take it
@@ -667,7 +678,7 @@ differently.
 - The same `if-shell` checks the run's mark, so a pane that holds another
   program gets no signal, and `kill()` then leaves that pane and its session.
 - `kill-pane` then removes the program's pane, after tmux has checked the mark
-  once more. Nothing else in its window or session is touched.
+  once more, with the panes [a hook made with it](#starting-the-program).
 - A signal or a check that tmux cut short does nothing and is sent again.
   `kill()` rejects if tmux has not answered for two seconds, because the program
   may still be running. Call it again; until then the lease stays armed and is
@@ -678,15 +689,13 @@ differently.
 
 - Every run and spawn leases its program from tmux, a minute long unless
   `orphanAfterMs` says otherwise. The pane option `@libtmux-lease` holds a
-  token, and `run-shell -b -d` queues a timer the tmux server keeps after its
-  client is gone.
-- The list that creates a session or window arms the first lease. tmux
-  resolves the pane's ID when it schedules the timer, so a rename before the
-  reply leaves the timer bound to that pane. A split gets its first lease in
-  the launch list.
-- The caller renews the lease every third of its length: it queues a new timer,
+  token, and `run-shell -b -d` queues timers the tmux server keeps after its
+  client is gone. Each token has two, a second apart, because tmux can cut a
+  timer's check short, which then does nothing.
+- The list that starts the program arms the first lease, before the program.
+- The caller renews the lease every third of its length: it queues new timers,
   then moves the token on, so a renewal that stops between the two leaves the
-  last token's timer standing. A renewal still in flight is not overtaken, so
+  last token's timers standing. A renewal still in flight is not overtaken, so
   the tokens reach tmux in order. A renewal stops only once the pane is gone.
 - A timer whose token still stands when it fires SIGKILLs the program's process
   group if the pane is alive and removes that pane unless `keep` is set. A
@@ -701,8 +710,7 @@ differently.
   under this process's temporary directory.
 - The timer reads the pane's state when it fires (`##` defers the format), so a
   pane already dead, whose pid may name another process by then, is never
-  signalled. The files' path is a pane option quoted with `#{q:}`, since a
-  temporary directory can hold any character.
+  signalled.
 - The renewal timer is unreferenced: a process with nothing else to do exits,
   and tmux then ends what it left running within the lease.
 - Renewals run on this process's event loop, every third of the lease, and each
@@ -712,12 +720,13 @@ differently.
 - `orphanAfterMs: null` takes no lease: the program outlives its caller, and
   keeps its pane, its files and its exit watch until something
   removes them.
-- A caller killed between creating a split and starting the program leaves its
-  dead placeholder, which closes at the next key pressed in it.
+- A caller killed between creating the pane and starting the program leaves the
+  placeholder. It ends by itself within a minute and removes the run's files,
+  and its pane closes, unless the user's own `remain-on-exit` keeps it.
 - The kill and the lease signal the pane's process group. A process that
   leaves it, through `setsid` or by daemonizing, is not followed; contain such
   a program with a cgroup or a container.
-- Each renewal leaves a timer in the tmux server until it fires. A timer that
+- Each renewal leaves its timers in the tmux server until they fire. A timer that
   fires on a pane already removed fails to find it and does nothing; tmux never
   reuses a pane id within a server's run.
 
@@ -725,18 +734,15 @@ differently.
 
 - With `from`, the placeholder is a new pane in that pane's session, starting
   in `#{pane_current_path}` with the session's tmux environment.
-- `placement: "window"`, the default, makes it a background window, created
-  `-d` so no client's view moves, by a unique name. The same list finds the
-  pane by that name to set `remain-on-exit` on it, which keeps even an instant
-  placeholder.
+- `placement: "window"`, the default, makes it a background window with a unique
+  name, created `-d` so no client's view moves.
 - `placement: "split"` splits the pane with `split-window -d`, so focus stays
-  where it was. `-m ''` sets `remain-on-exit key` and an empty
-  `remain-on-exit-format` on the new pane alone, as tmux creates it, so the
-  window's own options are untouched. A dead split closes at the next key
-  pressed in it.
-- The program owns only its pane: `kill()` and the lease remove that, never
-  another pane or the session. Size and `historyLimit` belong to the session,
-  so `from` refuses them.
+  where it was. `remain-on-exit key` and an empty `remain-on-exit-format` are
+  set on the new pane alone, so the window's own options are untouched. A dead
+  split closes at the next key pressed in it.
+- The program owns only its pane: `kill()` and the lease leave the session, and
+  every pane but the program's and [a hook's](#starting-the-program) in its new
+  window. Size and `historyLimit` belong to the session, so `from` refuses them.
 - `keep: true` leaves the pane, dead and showing the output, once the run
   returns or the program is killed; a person closes it.
 

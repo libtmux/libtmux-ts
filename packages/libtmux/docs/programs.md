@@ -147,9 +147,10 @@ await service.kill();
 - `wait()` during or after `kill()` resolves with the exit tmux recorded: the
   signal that ended a program still running, or the exit of one that had
   finished.
-- Only the program's pane is removed. tmux closes the window or session made for
-  it when that leaves them empty, and a pane or window someone else opened there
-  stays.
+- Only the program's pane is removed, with any that a tmux hook of yours
+  [made along with it](contracts.md#starting-the-program). tmux closes the window
+  or session made for it when that leaves them empty, and a pane or window
+  someone else opened there stays.
 - A pane respawned with another command is no longer the program's: `wait()`
   and `output()` raise `ObjectNotFoundError`, and `kill()` leaves the pane and
   what runs in it.

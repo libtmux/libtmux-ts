@@ -137,9 +137,17 @@ program's pane was the last in it. (#646)
   moved to another window; `Program.wait` raised `ObjectNotFoundError`. A split
   that someone adds to the program's window closes when its command ends; it
   stayed as a dead pane. (#646)
+- `Server.run` and `Server.spawn` start their program beside a tmux hook that
+  splits or renames the session or window they just made, waits on
+  `run-shell`, prints or exits with an error. Such a start failed, and could
+  leave its session. Panes a hook made with that session or window are removed
+  with it. (#646)
+- A start whose pane closed before the program began raises an error that names
+  a tmux hook as the likely reason, in place of tmux's "can't find pane". (#646)
 - A status reply that tmux cut short at its 100 ms limit for a format is read
-  again. It read as a respawned or removed pane, so `Program.wait`, `Server.run`
-  and `Pane.waitForExit` rejected. (#646)
+  again. It read as a respawned or removed pane: `Program.wait`, `Server.run`
+  and `Pane.waitForExit` rejected, and `Program.kill` and the lease left the
+  program running. (#646)
 - `Program.kill` rejects when tmux does not answer, and can be called again. It
   resolved as though the pane were gone, with the program still running. (#646)
 - Each `Server.run` and `Server.spawn` asks the tmux server that is there now
@@ -147,6 +155,7 @@ program's pane was the last in it. (#646)
   got a session, and then refused the program. (#646)
 - A version check whose tmux client exits without a reply is repeated once. It
   failed with "cannot reach tmux: it exited with status 1". (#646)
+- A program's pane no longer carries `@libtmux-files`. (#646)
 
 ## 0.1.9 (2026-12-18)
 

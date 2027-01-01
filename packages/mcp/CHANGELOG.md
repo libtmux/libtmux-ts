@@ -78,6 +78,10 @@ Before: `split_window` on the program's `paneId`, then `stop_program`, removed b
 
 After: Call `kill_pane` with the split's `paneId` as well.
 
+- `run_program` and `start_program` work beside a tmux hook that splits, waits
+  or fails as their session or window is made, and check the version of the tmux
+  server that is there at each start. (#646)
+
 ## 0.1.9 (2026-12-18)
 
 No entries for `@libtmux/mcp`.
