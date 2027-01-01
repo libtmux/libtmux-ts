@@ -1888,6 +1888,43 @@ console.log(JSON.stringify(outcome));`,
     40_000,
   );
 
+  for (const read of ["wait", "output"] as const) {
+    testProgram(
+      `${read} takes an answer from just before the program's end for no respawn`,
+      async () => {
+        await withServer(async (_owner, directory, fixture) => {
+          const go = join(directory, "go");
+          const ended = Promise.withResolvers<void>();
+          let pid = "";
+          const server = serverThrough(fixture, async (request, native) => {
+            const result = native(request);
+            if (request.commands.some(([name, ...args]) => name === "wait-for" && args[0] === "-E"))
+              void result.then(() => ended.resolve());
+            if (pid === "" || !readsStatus(request)) return result;
+            // tmux closes the terminal a moment before it has the status, and gives no pid then.
+            const answer = await result;
+            const text = Buffer.from(answer.stdout).toString("utf8");
+            expect(text).toContain(`\t${pid}\t`);
+            const stdout = Buffer.from(text.replace(`\t${pid}\t`, "\t\t"));
+            pid = "";
+            await writeFile(go, "");
+            await ended.promise;
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            return { ...answer, stdout };
+          });
+          const script = 'until [ -e "$0" ]; do sleep 0.05; done; exit 5';
+          await using program = await server.spawn(["sh", "-c", script, go]);
+          pid = String(await panePid(server, program.pane.id));
+          if (read === "output") expect((await program.output()).ended).toBe(false);
+          const exit = await program.wait({ timeoutMs: deadlineMs(10_000) });
+          expect(exit).toEqual({ exitCode: 5, signalCode: null });
+          expect(pid).toBe("");
+        });
+      },
+      40_000,
+    );
+  }
+
   testProgram(
     "a wait that finds its pane respawned ends the exit watch",
     async () => {

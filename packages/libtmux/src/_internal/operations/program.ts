@@ -225,8 +225,11 @@ function holding({ holds, mark }: Pick<ProgramPane, "holds" | "mark">): string {
   return holds ?? holdsRun(mark);
 }
 
-/** Whether a pane whose program tmux has reported as ended shows no exit and holds no process. */
-function isEmptied({ died }: Pick<ProgramPane, "died">, exit: string, pid: string): boolean {
+/**
+ * Whether a pane shows no exit and holds no process, though tmux had reported its program's end
+ * (`died`) before it was asked. Until then a closed terminal looks the same for a moment.
+ */
+function isEmptied(died: boolean | undefined, exit: string, pid: string): boolean {
   return died === true && exit === "" && pid === "";
 }
 
@@ -317,7 +320,7 @@ async function readState(
   pane: ProgramPane,
   options: Pick<PinnedCommandOptions, "signal" | "timeoutMs"> = {},
 ): Promise<PaneState> {
-  const { daemon, paneId, runtime } = pane;
+  const { daemon, died, paneId, runtime } = pane;
   const [held, dead, status = "", signal = "", path = "", pid = ""] = await readPane(
     runtime,
     paneId,
@@ -332,7 +335,7 @@ async function readState(
     { ...options, daemon },
   );
   const open = dead !== "1";
-  if (held !== "1" || (open && isEmptied(pane, status + signal, pid))) return "replaced";
+  if (held !== "1" || (open && isEmptied(died, status + signal, pid))) return "replaced";
   if (status === "" && signal === "") return open ? "running" : "ending";
   // The wrapper exits with `$?`, which is 128 plus the number of a signal that ended the
   // program; reported as that signal, as a child process's would be.
@@ -544,7 +547,7 @@ async function readScreen(
   state: ProgramState,
   timeoutMs: number | undefined,
 ): Promise<ProgramOutput | undefined> {
-  const { daemon, mark, paneId, runtime } = state;
+  const { daemon, died, mark, paneId, runtime } = state;
   const historyCollectedField = "history_collected";
   // A program can print a plausible status row when the real one is missing.
   const boundary = randomUUID();
@@ -595,8 +598,7 @@ async function readScreen(
     lines.length === 0
   )
     return undefined;
-  if (held !== "1" || (!dead && isEmptied(state, exit ?? "", pid ?? "")))
-    throw paneReplaced(paneId);
+  if (held !== "1" || (!dead && isEmptied(died, exit ?? "", pid ?? ""))) throw paneReplaced(paneId);
 
   // An exit a wait has reported stays one, even if the time its output had was cut short.
   const reported = state.exit !== undefined;
