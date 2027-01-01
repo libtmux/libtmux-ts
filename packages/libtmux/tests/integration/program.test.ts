@@ -4615,7 +4615,7 @@ setInterval(() => undefined, 1000);`,
       await withServer(async (server) => {
         // The last argument is a directory's name, which can hold all that tmux reads in a format.
         const argv = ["sh", "-c", "sleep 60", `a b'c"d\\e,f:g;h{i}j#{pane_id}#[k]%d%%$HOME\`üé~`];
-        const holds = async (command: string[]): Promise<string[]> => {
+        const holds = async (command: readonly string[]): Promise<readonly string[]> => {
           const [id = ""] = await server.cmd("new-window", [
             "-dPF",
             "#{pane_id}",
