@@ -954,7 +954,8 @@ export interface RunOptions extends Omit<SpawnOptions, "maxStreamBytes" | "strea
   readonly maxStderrBytes?: number;
   /**
    * Stop the program after this many milliseconds and report what it printed
-   * with `timedOut` set. A positive timer-safe integer; no limit by default.
+   * with `timedOut` set. Counted once the program has started. A positive
+   * timer-safe integer; no limit by default.
    */
   readonly timeoutMs?: number;
   /**

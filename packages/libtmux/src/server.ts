@@ -193,7 +193,8 @@ interface ServerOptionsBase {
    * Bounds client-process and descriptor pressure (tmux itself runs commands
    * on one thread). Waiting for a slot spends the request's deadline and fails
    * `not_started` if none opens. Waiting calls (`wait-for`, popups, prompts,
-   * and program runs) hold no slot.
+   * and program runs) hold no slot. No more programs than this start at once
+   * either, and the wait for a program's turn spends no deadline.
    */
   readonly maxInFlight?: number;
   /**
@@ -205,7 +206,8 @@ interface ServerOptionsBase {
    * override it either way. Commands that wait on a person — `display-popup`,
    * `display-menu`, `command-prompt`, `confirm-before`, `display-panes` and
    * `wait-for` — get no default, since bounding them would cut the person off;
-   * a deadline passed on the call itself still applies to them.
+   * a deadline passed on the call itself still applies to them. A program's
+   * start has one for all its steps, which begins with its turn.
    */
   readonly timeoutMs?: number | null;
   readonly tmuxBin?: string;

@@ -190,6 +190,11 @@ export class BoundedTransport implements CommandTransport {
     this.#observe = observe;
   }
 
+  /** How many invocations run at once. */
+  get limit(): number {
+    return this.#limit;
+  }
+
   /**
    * Hand one finished invocation to the caller's observer.
    *

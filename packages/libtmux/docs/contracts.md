@@ -403,7 +403,8 @@ What each outcome looks like to a caller:
 | The separate stderr was longer than `maxStderrBytes`               | `stderrLostStart`, with the last bytes in `stderr`                                                                     |
 | `argv[0]` cannot run, or `startDirectory` cannot be entered        | `ProgramStartError` from `run`, `wait()` and `stream()`, with `reason` and a shell's `exitCode`, 127 or 126            |
 | `signal` fired                                                     | `TmuxTransportError` of kind `cancelled`, whose `delivery` says whether it had started                                 |
-| tmux did not confirm the launch in ten seconds or `timeoutMs`      | `LibTmuxError`. The program may have run. The pane is removed unless `keep` is set.                                    |
+| tmux did not say in ten seconds or `timeoutMs` that it runs        | `TmuxTransportError` of kind `timeout`. The program may have run. The pane is removed unless `keep` is set.            |
+| The pane is not the one made for the program                       | `LibTmuxError`, which names it. Nothing is started or removed there.                                                   |
 | tmux stopped answering during the start                            | `TmuxTransportError`, and its message names [what may remain](#starting-the-program)                                   |
 | The pane was killed from outside, its server with it or not        | `ObjectNotFoundError` from `wait()`, `output()` and `run`; the program is hung up, and one that ignores SIGHUP runs on |
 | Someone respawned the program's pane with another command          | `ObjectNotFoundError` from `wait()`, `output()`, `stream()` and `run`; `kill()` and the lease leave the pane alone     |

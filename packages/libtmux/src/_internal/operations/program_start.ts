@@ -203,7 +203,11 @@ function requireCarried(name: string, value: string): void {
 }
 
 /** Where the program runs, refusing a placement its options do not fit. */
-function requireSpawn(argv: readonly string[], spawn: SpawnOptions): ProgramPlacement {
+function requireSpawn(
+  server: Server,
+  argv: readonly string[],
+  spawn: SpawnOptions,
+): ProgramPlacement {
   // A caller without types can pass anything.
   const kind = (value: unknown): string => (value === null ? "null" : typeof value);
   if (!Array.isArray(argv)) throw new TypeError("argv must be an array of strings");
@@ -265,6 +269,7 @@ function requireSpawn(argv: readonly string[], spawn: SpawnOptions): ProgramPlac
   if (typeof spawn.orphanAfterMs === "number" && spawn.orphanAfterMs < MIN_ORPHAN_MS) {
     throw new TypeError(`orphanAfterMs must be at least ${String(MIN_ORPHAN_MS)}`);
   }
+  if (spawn.from !== undefined) requireOnServer(spawn.from, server, "from");
   return placement;
 }
 
@@ -300,7 +305,54 @@ interface ProgramSetup {
   readonly probe: readonly string[][];
 }
 
-/** One deadline over all the steps of a start, which the server's `timeoutMs` sets. */
+/** The starts under way on a transport, and what gives each start that waits its turn. */
+interface Starts {
+  active: number;
+  readonly waiting: Set<() => void>;
+}
+
+const starts = new WeakMap<CommandTransport, Starts>();
+
+/**
+ * Do `start` in its turn: as many run at once as commands may, so that one start's limit is not
+ * spent waiting behind the commands of the others.
+ */
+async function inTurn<T>(
+  runtime: RuntimeContext,
+  signal: AbortLike | undefined,
+  start: () => Promise<T>,
+): Promise<T> {
+  const transport = runtime.endpointTransport;
+  const most = transport instanceof BoundedTransport ? transport.limit : DEFAULT_MAX_IN_FLIGHT;
+  const turns = starts.get(transport) ?? { active: 0, waiting: new Set() };
+  starts.set(transport, turns);
+  if (signal?.aborted === true) throw startCancelled(signal);
+  if (turns.active < most) {
+    turns.active += 1;
+  } else {
+    // The start that ends hands its turn on, so the count stays.
+    await new Promise<void>((resolve, reject) => {
+      const leave = (settle: () => void) => (): void => {
+        turns.waiting.delete(enter);
+        signal?.removeEventListener("abort", refuse);
+        settle();
+      };
+      const enter = leave(resolve);
+      const refuse = leave(() => reject(startCancelled(signal)));
+      turns.waiting.add(enter);
+      signal?.addEventListener("abort", refuse, { once: true });
+    });
+  }
+  try {
+    return await start();
+  } finally {
+    const [next] = turns.waiting;
+    if (next === undefined) turns.active -= 1;
+    else next();
+  }
+}
+
+/** One deadline over the steps of a start, which the server's `timeoutMs` sets. */
 interface StartLimit {
   readonly signal: AbortLike | undefined;
   /** What one step's tmux command may take: what is left, if there is a deadline. */
@@ -836,9 +888,22 @@ function paneOptions(paneId: string, placement: ProgramPlacement, spawn: SpawnOp
   ];
 }
 
+/** Whether tmux says that the program has taken its pane from the placeholder. */
+async function isLaunched(
+  runtime: RuntimeContext,
+  { daemon, mark, paneId }: CreatedPane,
+): Promise<boolean> {
+  const limit = { daemon, timeoutMs: CLEANUP_MS };
+  return readPane(runtime, paneId, [holdsRun(mark)], limit).then(
+    ([launched]) => launched === "1",
+    () => false,
+  );
+}
+
 /**
  * Wait until tmux has run the start list up to its `started` signal; a channel
- * signalled before its waiter arrives stays woken, so the order does not matter.
+ * signalled before its waiter arrives stays woken, so the order does not matter. A start whose
+ * time is up first looks at the pane: a program that is there has been launched.
  */
 async function confirmStarted(
   runtime: RuntimeContext,
@@ -858,13 +923,16 @@ async function confirmStarted(
     watcher.abort();
     void exited.then(() => stop.abort());
   };
-  const timer = setTimeout(
-    () => {
+  const launched = Promise.withResolvers<void>();
+  const look = async (): Promise<void> => {
+    if (await isLaunched(runtime, created)) {
+      launched.resolve();
+    } else {
       timedOut = true;
       giveUp();
-    },
-    Math.min(SETUP_MS, step().timeoutMs ?? SETUP_MS),
-  );
+    }
+  };
+  const timer = setTimeout(() => void look(), Math.min(SETUP_MS, step().timeoutMs ?? SETUP_MS));
   signal?.addEventListener("abort", giveUp, { once: true });
   // An abort during the creating list came before the listener.
   if (isAborted(signal)) giveUp();
@@ -872,11 +940,14 @@ async function confirmStarted(
     if (failure() !== undefined) stop.abort();
   });
   try {
-    await runCommand(runtime, ["wait-for", started], {
+    const signalled = runCommand(runtime, ["wait-for", started], {
       daemon,
       signal: stop.signal,
       timeoutMs: null,
     });
+    // One that is found launched leaves its waiter to end with the signal, which then is gone.
+    void signalled.catch(() => undefined);
+    await Promise.race([signalled, launched.promise]);
     if (isAborted(signal) || timedOut) {
       await exited;
       await clearWaitChannel(runtime, started, daemon);
@@ -898,7 +969,13 @@ async function confirmStarted(
   if (isAborted(signal)) {
     throw cancelled(signal, "the start was cancelled", "indeterminate");
   }
-  if (timedOut) throw new LibTmuxError(`tmux did not confirm the program launch in ${paneId}`);
+  if (timedOut) {
+    throw new TmuxTransportError(`tmux did not confirm the program launch in ${paneId}`, {
+      delivery: "indeterminate",
+      kind: "timeout",
+      subcommand: "respawn-pane",
+    });
+  }
 }
 
 /** Every claim that lists `Server.spawn` and `Server.run`; their refusal reads each one's release. */
@@ -979,7 +1056,6 @@ async function closedEarly(pane: ProgramPane, refusal: TmuxCommandError): Promis
 
 interface Started {
   readonly exitUnattached: string;
-  readonly limit: StartLimit;
   readonly sessionName: string;
   readonly state: ProgramState;
 }
@@ -1040,10 +1116,9 @@ async function startProgram(
   runtime: RuntimeContext,
   argv: readonly string[],
   spawn: SpawnOptions & Pick<RunOptions, "separateStderr">,
+  placement: ProgramPlacement,
 ): Promise<Started> {
   const { signal } = spawn;
-  const placement = requireSpawn(argv, spawn);
-  if (spawn.from !== undefined) requireOnServer(spawn.from, server, "from");
   const limit = startLimit(runtime, signal);
   if (isAborted(signal)) throw startCancelled(limit.signal);
   if (spawn.from !== undefined) await requireProgramRun(runtime, false, limit);
@@ -1120,7 +1195,7 @@ async function startProgram(
       watcher,
     };
     watchExit(state);
-    return { exitUnattached, limit, sessionName, state };
+    return { exitUnattached, sessionName, state };
   } catch (error) {
     // Nothing else would end a program whose setup failed, or remove what it ran in.
     watcher.abort();
@@ -1151,15 +1226,25 @@ export async function spawnProgram(
   argv: readonly string[],
   options: SpawnOptions = {},
 ): Promise<Program> {
-  const { exitUnattached, limit, sessionName, state } = await startProgram(
-    server,
-    runtime,
-    argv,
-    options,
+  const placement = requireSpawn(server, argv, options);
+  return inTurn(runtime, options.signal, async () =>
+    programHandle(
+      server,
+      runtime,
+      await startProgram(server, runtime, argv, options, placement),
+      options.signal,
+    ),
   );
-  const { signal } = limit;
+}
+
+async function programHandle(
+  server: Server,
+  runtime: RuntimeContext,
+  { exitUnattached, sessionName, state }: Started,
+  signal: AbortLike | undefined,
+): Promise<Program> {
   try {
-    const graph = await acquireServerGraph(runtime, signal, limit.step().timeoutMs);
+    const graph = await acquireServerGraph(runtime, signal);
     const { daemon } = graph.capture;
     if (daemon === undefined || !sameDaemon(daemon, state.daemon)) {
       throw programRestarted("replied");
@@ -1222,7 +1307,10 @@ async function runSpawned(
   argv: readonly string[],
   options: RunOptions,
 ): Promise<ProgramResult> {
-  const { state } = await startProgram(server, runtime, argv, options);
+  const placement = requireSpawn(server, argv, options);
+  const { state } = await inTurn(runtime, options.signal, () =>
+    startProgram(server, runtime, argv, options, placement),
+  );
   let result: ProgramResult;
   try {
     let exit: ProgramExit = { exitCode: null, signalCode: null };
