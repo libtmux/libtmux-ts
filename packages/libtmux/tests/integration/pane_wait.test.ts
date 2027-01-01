@@ -522,14 +522,13 @@ describe("pane waits", () => {
                   command[0] === "display-message" &&
                   command.at(-1)?.includes("#{pane_dead_status}") === true,
               );
-              if (status) {
-                statusReads += 1;
-                armed.resolve();
-              }
+              if (status) statusReads += 1;
               const waiter = request.commands.some(
                 (command) => command[0] === "wait-for" && command.includes("-E"),
               );
-              if (!waiter) return native.execute(request);
+              // Once the first read has its answer, only a later one can see the exit.
+              if (!waiter)
+                return native.execute(request).finally(status ? armed.resolve : undefined);
               // Each waiter's tmux client can be ended from here, as a lost connection ends it.
               const cut = new AbortController();
               const forward = (): void => cut.abort(request.signal?.reason);
