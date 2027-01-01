@@ -768,7 +768,7 @@ async function confirmStarted(
   daemon: DaemonIdentity,
   paneId: string,
   failure: () => unknown,
-  exited: Promise<void>,
+  exited: Promise<unknown>,
   { signal, step }: StartLimit,
   started: string,
   watcher: AbortController,
@@ -977,10 +977,11 @@ async function startProgram(
       signal: watcher.signal,
       timeoutMs: null,
     }).then(
-      () => undefined,
+      () => true,
       (error: unknown) => {
-        if (error instanceof TmuxTransportError && error.kind === "cancelled") return;
-        if (!stdoutAfterFailure(error).includes(started)) failure = error;
+        const stopped = error instanceof TmuxTransportError && error.kind === "cancelled";
+        if (!stopped && !stdoutAfterFailure(error).includes(started)) failure = error;
+        return false;
       },
     );
     await confirmStarted(runtime, daemon, paneId, () => failure, exited, limit, started, watcher);

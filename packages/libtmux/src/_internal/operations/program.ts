@@ -74,8 +74,8 @@ export interface ProgramState {
   readonly paneId: string;
   /** Aborts the `wait-for` client when the program is killed first. */
   readonly watcher: AbortController;
-  /** Settles when tmux reports the exit, or the waiter is stopped; never rejects. */
-  readonly exited: Promise<void>;
+  /** Settles when tmux reports the exit, then true, or the waiter is stopped; never rejects. */
+  readonly exited: Promise<boolean>;
   readonly files: RunFiles | undefined;
   /** Whether the pane keeps what scrolls off its screen, so that a loss is counted. */
   readonly history: boolean;
@@ -88,6 +88,8 @@ export interface ProgramState {
   readonly program: string;
   /** The longest a kill waits for one answer about the pane, if less than it may otherwise. */
   answerMs?: number;
+  /** Whether tmux reported the exit, whatever the pane shows by now. */
+  died?: boolean;
   exit: ProgramExit | undefined;
   /** Set with `exit`: something still held the terminal open, so its copy may never end. */
   open: boolean;
@@ -114,7 +116,8 @@ export function registerProgram(program: Program, state: ProgramState): void {
 /** Wake all current waits when the exit watcher ends. */
 export function watchExit(state: ProgramState): void {
   // One listener per program: one per wait would pile up on a long-lived exit.
-  void state.exited.then(() => {
+  void state.exited.then((died) => {
+    state.died = died;
     state.settled = true;
     for (const wake of state.wakes) wake.abort();
   });
@@ -185,16 +188,25 @@ export async function sleep(ms: number, wake?: AbortSignal): Promise<void> {
 }
 
 /** What finds a program's pane and tells it from one a respawn gave to something else. */
-export type ProgramPane = Pick<ProgramState, "answerMs" | "daemon" | "mark" | "paneId" | "runtime">;
+export type ProgramPane = Pick<
+  ProgramState,
+  "answerMs" | "daemon" | "died" | "mark" | "paneId" | "runtime"
+>;
 
 /**
  * A format that is 1 while a pane holds the run `mark` names: only the run's own commands carry
  * its mark, and tmux keeps a pane's command once it has ended. A respawn that gives no command
  * keeps it too, so a pane someone started again reads as the run's. One emptied with `-E` has no
- * terminal from 3.8a on, which a program that closed its own keeps; on 3.8 it reads as the run's.
+ * terminal from 3.8a on, which a program that closed its own keeps; on 3.8 it reads as the run's,
+ * and {@link isEmptied} tells once the program has ended.
  */
 export function holdsRun(mark: string): string {
   return `#{&&:#{pane_tty},#{m:*${mark}*,#{pane_start_command}}}`;
+}
+
+/** Whether a pane whose program tmux has reported as ended shows no exit and holds no process. */
+function isEmptied({ died }: Pick<ProgramPane, "died">, exit: string, pid: string): boolean {
+  return died === true && exit === "" && pid === "";
 }
 
 /** A respawned pane: how the program in it ended is not known. */
@@ -281,17 +293,25 @@ type PaneExit = ProgramExit & { readonly open: boolean; readonly path: string };
 type PaneState = PaneExit | "ending" | "replaced" | "running";
 
 async function readState(
-  { daemon, mark, paneId, runtime }: ProgramPane,
+  pane: ProgramPane,
   options: Pick<PinnedCommandOptions, "signal" | "timeoutMs"> = {},
 ): Promise<PaneState> {
-  const [held, dead, status = "", signal = "", path = ""] = await readPane(
+  const { daemon, mark, paneId, runtime } = pane;
+  const [held, dead, status = "", signal = "", path = "", pid = ""] = await readPane(
     runtime,
     paneId,
-    [holdsRun(mark), "#{pane_dead}", "#{pane_dead_status}", "#{pane_dead_signal}", "#{pane_path}"],
+    [
+      holdsRun(mark),
+      "#{pane_dead}",
+      "#{pane_dead_status}",
+      "#{pane_dead_signal}",
+      "#{pane_path}",
+      "#{pane_pid}",
+    ],
     { ...options, daemon },
   );
-  if (held !== "1") return "replaced";
   const open = dead !== "1";
+  if (held !== "1" || (open && isEmptied(pane, status + signal, pid))) return "replaced";
   if (status === "" && signal === "") return open ? "running" : "ending";
   // The wrapper exits with `$?`, which is 128 plus the number of a signal that ended the
   // program; reported as that signal, as a child process's would be.
@@ -485,7 +505,7 @@ async function readScreen(
         "-p",
         "-t",
         paneId,
-        `#{${historyCollectedField}}\t#{pane_dead}\t#{pane_dead_status}#{pane_dead_signal}\t${holdsRun(mark)}\t#{alternate_on}\t#{${HEIGHT_OPTION}}\t#{pane_height}\t#{pane_path}\t#{pane_id}\t#{l:${boundary}}`,
+        `#{${historyCollectedField}}\t#{pane_dead}\t#{pane_dead_status}#{pane_dead_signal}\t${holdsRun(mark)}\t#{alternate_on}\t#{${HEIGHT_OPTION}}\t#{pane_height}\t#{pane_pid}\t#{pane_path}\t#{pane_id}\t#{l:${boundary}}`,
       ],
       ["capture-pane", "-p", "-J", "-S", "-", "-E", "-", "-t", paneId],
       ["display-message", "-p", "-t", paneId, boundary],
@@ -498,8 +518,19 @@ async function readScreen(
     throw error;
   });
   const footer = lines.pop();
-  const [rawCollected = "", rawDead = "", exit, held, alternate, first, height, path, id, header] =
-    read.split("\t");
+  const [
+    rawCollected = "",
+    rawDead = "",
+    exit,
+    held,
+    alternate,
+    first,
+    height,
+    pid,
+    path,
+    id,
+    header,
+  ] = read.split("\t");
   const collected = decodeFormatValue(historyCollectedField, rawCollected);
   const dead = decodeFormatValue("pane_dead", rawDead);
   if (
@@ -513,7 +544,8 @@ async function readScreen(
     lines.length === 0
   )
     return undefined;
-  if (held !== "1") throw paneReplaced(paneId);
+  if (held !== "1" || (!dead && isEmptied(state, exit ?? "", pid ?? "")))
+    throw paneReplaced(paneId);
 
   // An exit a wait has reported stays one, even if the time its output had was cut short.
   const reported = state.exit !== undefined;

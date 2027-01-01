@@ -196,7 +196,8 @@ itself. (#646)
   `ObjectNotFoundError`, and `Program.kill` leaves the pane.
   `Pane.waitForExit` and `Pane.waitForCommand` raise it as well. Each wait ran
   to its time limit, since tmux reports no exit there. tmux 3.8 reports the
-  hangup that ended the program. (#646)
+  hangup that ended the program; there the pane is no longer the program's only
+  if it was emptied after the end, as by a `pane-died` hook. (#646)
 - A program's pane no longer carries `@libtmux-files`. (#646)
 
 ## 0.1.9 (2026-12-18)

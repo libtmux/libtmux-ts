@@ -700,8 +700,9 @@ differently.
   `#{pane_tty}`, and an emptied pane counts as respawned. tmux 3.8 leaves the
   name, so there the pane reads as the same run: `wait()` reports the hangup
   that ended the program, `output()` can return text that someone wrote to the
-  pane since, and `kill()` removes it. If the program had ended before,
-  the pane reads as running on 3.8 unless the exit was read first.
+  pane since, and `kill()` removes it. If the program had ended before, as with
+  a `pane-died` hook that empties the pane, it counts as respawned on 3.8 too,
+  unless the exit watch was lost first. Then it reads as running.
 - tmux gives a format
   [100 ms](https://github.com/tmux/tmux/blob/3.8/format.c#L4749-L4765) and then leaves
   out the rest, with exit status 0. Every read of a program's pane therefore

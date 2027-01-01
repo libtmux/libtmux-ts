@@ -1821,6 +1821,34 @@ console.log(JSON.stringify(outcome));`,
   );
 
   testProgram(
+    "a pane that a hook empties as the program ends counts as respawned",
+    async () => {
+      await withServer(async (server) => {
+        // Only once, as an emptied pane could end again.
+        await server.cmd("set-hook", [
+          "-g",
+          "pane-died",
+          "if-shell -F '#{!=:#{@once},1}' { set-option -p @once 1 ; respawn-pane -k -E }",
+        ]);
+        const argv = ["sh", "-c", "echo mine; exit 7"];
+        await rejects(server.run(argv, { timeoutMs: deadlineMs(10_000) }), ObjectNotFoundError);
+        const program = await server.spawn(argv, { stream: true });
+        const text: string[] = [];
+        const reading = (async () => {
+          for await (const chunk of program.stream()) text.push(chunk);
+        })();
+        await rejects(reading, ObjectNotFoundError);
+        expect(text.join("")).toBe("mine\r\n");
+        await rejects(program.output(), ObjectNotFoundError);
+        await program.kill();
+        // Both panes are the hook's now.
+        expect(await programSessions(server)).toBe(2);
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
     "a wait that finds its pane respawned ends the exit watch",
     async () => {
       await withServer(async (owner, _directory, fixture) => {

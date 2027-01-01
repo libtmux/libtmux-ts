@@ -386,9 +386,12 @@ No later call owns cleanup:
 program has ended, the call fails and keeps the id, so it can be made again. The
 lease is no longer renewed, so tmux ends the program when it runs out. Until
 then `read_program` calls it `running`, but keeps nothing it writes from there
-on. The same holds for a lifetime that tmux did not confirm. A program whose pane was respawned with another command, or emptied with
-`respawn-pane -E` from tmux 3.8a on, reads as `gone`, and
-`stop_program` leaves that pane and what runs in it. The `paneId`
+on. The same holds for a lifetime that tmux did not confirm.
+
+A program whose pane was respawned with another command, or emptied with
+`respawn-pane -E`, reads as `gone`, and `stop_program` leaves that pane and what
+runs in it. On tmux 3.8 an emptied pane does so only if the program had ended
+before. The `paneId`
 `start_program` returns is an ordinary pane, so `send_keys` reaches the program
 with the usual pane-input checks.
 
