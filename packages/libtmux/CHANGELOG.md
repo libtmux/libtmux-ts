@@ -137,6 +137,8 @@ program's pane was the last in it. (#646)
   moved to another window; `Program.wait` raised `ObjectNotFoundError`. A split
   that someone adds to the program's window closes when its command ends; it
   stayed as a dead pane. (#646)
+- A version check whose tmux client exits without a reply is repeated once. It
+  failed with "cannot reach tmux: it exited with status 1". (#646)
 
 ## 0.1.9 (2026-12-18)
 
