@@ -655,8 +655,11 @@ differently.
   screen also checks that `#{pane_start_command}` holds the run's mark, which
   `sh` gets as an argument. Without it `output()` raises `ObjectNotFoundError`,
   as `wait()` and `stream()` do within about a second of the respawn, which
-  killed the program and left tmux no status of it. The stream's pipe outlives
+  leaves tmux no status of the program. The stream's pipe outlives
   a respawn, so its last chunks can be the other program's.
+- A respawn with `-k` sends the program SIGHUP and nothing else. One that ignores
+  it runs on without a pane, and neither `kill()` nor the lease can reach it:
+  `kill()` resolves, since the pane is no longer the program's.
 - A respawn with no command keeps the start command, so it reads as the same
   run: tmux starts the same `sh` and program again.
 - `respawn-pane -E` empties the pane and keeps the start command as well. From
