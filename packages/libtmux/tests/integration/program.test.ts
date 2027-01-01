@@ -121,8 +121,9 @@ async function armLease(
   token: number,
   seconds: number,
   change: (lease: string[][]) => string[][] = (lease) => lease,
+  held?: string,
 ): Promise<void> {
-  const mark = await runMark(server, paneId);
+  const mark = held ?? (await runMark(server, paneId));
   const lease = change(leaseTimer({ directory: undefined, keep, mark, paneId }, token, seconds));
   // The token first: a timer queued with no delay fires before a later command.
   for (const [command = "", ...args] of lease.toReversed()) {
@@ -1930,6 +1931,64 @@ console.log(JSON.stringify(outcome));`,
   }
 
   testProgram(
+  for (const hook of ["window-renamed", "pane-died", "window-layout-changed"]) {
+    testProgram(
+      `a replacement that has ended is not the program, beside a ${hook} hook that waits`,
+      async () => {
+        await withServer(async (server) => {
+          await server.cmd("set-hook", ["-g", hook, "run-shell 'sleep 1'"]);
+          const theirs = async (pane: string): Promise<string | undefined> =>
+            (
+              await server.cmd("list-panes", [
+                "-a",
+                "-F",
+                "#{pane_dead} #{pane_dead_status} #{pane_start_command}",
+                "-f",
+                `#{==:#{pane_id},${pane}}`,
+              ])
+            )[0];
+          const replaced = '1 42 "echo theirs; exit 42"';
+          const running = server.run(["sh", "-c", "echo mine; exec sleep 30"], { keep: true });
+          const own = await server.spawn(["sleep", "30"]);
+          const leased = await server.spawn(["sleep", "30"]);
+          const ids = (await server.cmd("list-panes", ["-a", "-F", "#{pane_id} #{session_name}"]))
+            .filter((line) => line.includes(" libtmux-program-"))
+            .map((line) => line.split(" ", 1)[0] ?? "");
+          expect(ids).toHaveLength(3);
+          const ran = rejects(running, ObjectNotFoundError);
+          const waited = rejects(own.wait(), ObjectNotFoundError);
+          // The lease fires once the pane is someone else's, and is then out of date.
+          const mark = await runMark(server, leased.pane.id);
+          for (const id of ids) {
+            // eslint-disable-next-line no-await-in-loop -- one pane after the other.
+            await server.cmd("respawn-pane", ["-k", "-t", id, "echo theirs; exit 42"]);
+          }
+          for (const id of ids) {
+            // eslint-disable-next-line no-await-in-loop -- as above.
+            const seen = await eventually(
+              () => theirs(id),
+              (line) => line === replaced,
+              20_000,
+            );
+            expect(seen).toBe(replaced);
+          }
+          await armLease(server, leased.pane.id, false, 7, 0, (lease) => lease, mark);
+          await Promise.all([ran, waited]);
+          await rejects(own.output(), ObjectNotFoundError);
+          await own.kill();
+          await new Promise((resolve) => setTimeout(resolve, 2_500));
+          for (const id of ids) {
+            // eslint-disable-next-line no-await-in-loop -- as above.
+            expect(await theirs(id)).toBe(replaced);
+          }
+          await leased.kill();
+          expect(await theirs(leased.pane.id)).toBe(replaced);
+        });
+      },
+      60_000,
+    );
+  }
+
     "leaving a stream early stops it, and a killed program streams nothing",
     async () => {
       await withServer(async (server) => {
