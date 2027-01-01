@@ -446,8 +446,8 @@ testProgram(
     await withServer(async (fixture) => {
       await withClient(fixture, async (client) => {
         const call: Call = (request) => client.callTool(request);
-        // USR1 ends the wrapper before its end mark, as a pane tmux removed early would.
-        const argv = ["sh", "-c", "echo hi; kill -USR1 $PPID; sleep 1"];
+        // This ends the wrapper before its end mark, as a pane tmux removed early would.
+        const argv = ["sh", "-c", "echo hi; kill -KILL $PPID; sleep 1"];
         const started = structured<Started>(
           await call({ arguments: { argv }, name: "start_program" }),
         );
