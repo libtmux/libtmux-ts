@@ -261,12 +261,14 @@ function serverThrough(
     request: EngineRequest,
     native: (request: EngineRequest) => Promise<EngineResult>,
   ) => Promise<EngineResult>,
+  timeoutMs?: number | null,
 ): Server {
   const native = new NodeSpawnTransport();
   return new Server({
     engine: { execute: (request) => execute(request, (next) => native.execute(next)) },
     environment: fixture.controllerEnvironment,
     socketPath: fixture.socketPath,
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
     tmuxBin: fixture.tmuxExecutable,
   });
 }
@@ -1405,6 +1407,68 @@ console.log(JSON.stringify(outcome));`,
         await program.kill();
         expect(processExists(pid)).toBe(false);
         expect(await programSessions(owner)).toBe(0);
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "a kill waits once for an answer longer than its grace, and never without a limit",
+    async () => {
+      await withServer(async (owner, _directory, fixture) => {
+        const limits: (number | undefined)[] = [];
+        let silent = false;
+        const server = serverThrough(
+          fixture,
+          async (request, native) => {
+            if (!silent) return native(request);
+            limits.push(request.timeoutMs);
+            await new Promise((resolve) => setTimeout(resolve, 2_100));
+            throw new TmuxTransportError("command timed out", {
+              delivery: "indeterminate",
+              kind: "timeout",
+            });
+          },
+          null,
+        );
+        const program = await server.spawn(["sleep", "30"]);
+        silent = true;
+        await rejects(program.kill(), { kind: "timeout", name: "TmuxTransportError" });
+        expect(limits).toEqual([30_000]);
+        silent = false;
+        await program.kill();
+        expect(await programSessions(owner)).toBe(0);
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "a signal tmux did not confirm in time is not sent twice",
+    async () => {
+      await withServer(async (_owner, directory, fixture) => {
+        let lost = 0;
+        const server = serverThrough(fixture, async (request, native) => {
+          const reply = await native(request);
+          if (!request.commands.some((command) => command.some((arg) => arg.includes("-s TERM")))) {
+            return reply;
+          }
+          lost += 1;
+          throw new TmuxTransportError("command timed out", {
+            delivery: "indeterminate",
+            kind: "timeout",
+          });
+        });
+        // The program takes half a second to end after the signal, and counts each one.
+        const file = join(directory, "signals");
+        const script =
+          `trap 'echo T >> "$0"; n=0' TERM; i=0; while [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); ` +
+          `[ -z "$n" ] || n=$((n+1)); [ "\${n:-0}" -lt 5 ] || exit 3; done`;
+        const program = await server.spawn(["sh", "-c", script, file]);
+        await program.kill();
+        expect(lost).toBe(1);
+        expect(await readFile(file, "utf8")).toBe("T\n");
+        expect(await program.wait()).toEqual({ exitCode: 3, signalCode: null });
       });
     },
     40_000,

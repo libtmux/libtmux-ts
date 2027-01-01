@@ -697,10 +697,14 @@ differently.
   program gets no signal, and `kill()` then leaves that pane and its session.
 - `kill-pane` then removes the program's pane and no other, after tmux has
   checked the mark once more.
-- A signal or a check that tmux cut short does nothing and is sent again.
-  `kill()` rejects if tmux has not answered for two seconds, because the program
-  may still be running. Call it again; until then the lease stays armed and is
-  no longer renewed, so tmux ends the program when it expires.
+- A signal or a check that tmux cut short does nothing and is sent again. A
+  signal that tmux did not confirm in time is not, because tmux may still send
+  it. SIGKILL follows if the program goes on running.
+- `kill()` rejects if tmux does not answer within the server's `timeoutMs`, or
+  30 seconds where that is `null`, because the program may still be running.
+  With a limit below two seconds it asks again until two seconds have passed.
+  Call it again; until then the lease stays armed and is no longer renewed, so
+  tmux ends the program when it expires.
 - A spawn whose setup fails after the program started ends it the same way.
 
 ### When the caller dies

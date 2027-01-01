@@ -178,8 +178,9 @@ export class Program implements AsyncDisposable {
    * resolves with the exit tmux recorded. A pane respawned with another
    * command is left as it is, with what runs there.
    *
-   * Rejects with a {@link TmuxTransportError} when tmux does not answer. The
-   * program may still run then, so call it again.
+   * Rejects with a {@link TmuxTransportError} when tmux does not answer within
+   * the server's `timeoutMs`, or 30 seconds where that is `null`. The program
+   * may still run then, so call it again.
    *
    * ```ts
    * const program = await server.spawn(["sleep", "30"]);
