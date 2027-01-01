@@ -14,7 +14,7 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { endCommand } from "../../src/_internal/operations/program.js";
+import { endCommand, HEIGHT_OPTION, holdsCommand } from "../../src/_internal/operations/program.js";
 import { leaseTimer } from "../../src/_internal/operations/program_lease.js";
 import {
   deadlineMs,
@@ -24,6 +24,7 @@ import {
   TestServer,
   makeTestDirectory,
 } from "../../src/_internal/test/testkit.js";
+import { quoteCommand } from "../../src/_internal/transport/lexer.js";
 import { NodeSpawnTransport } from "../../src/_internal/transport/node_spawn_transport.js";
 import type { TmuxInvocationObserver } from "../../src/common.js";
 import {
@@ -257,6 +258,14 @@ function cuttableServer(
 type EngineRequest = Parameters<NodeSpawnTransport["execute"]>[0];
 type EngineResult = Awaited<ReturnType<NodeSpawnTransport["execute"]>>;
 
+/** Whether a request waits for the signal that a program has started. */
+function confirmsStart({ commands }: EngineRequest): boolean {
+  return commands.some(
+    ([name, channel]) =>
+      name === "wait-for" && channel?.startsWith("libtmux-program-started-") === true,
+  );
+}
+
 /** A server on the fixture's tmux whose commands pass through `execute`. */
 function serverThrough(
   fixture: TestServer,
@@ -278,7 +287,7 @@ function serverThrough(
 
 /**
  * Programs that print two rows and exit 4, leaving a child on the terminal. Each child ends by
- * itself. `timeout` gives its own a process group of its own, which a kill does not reach.
+ * itself. `timeout` gives its own a process group of its own.
  */
 const LEAVES_A_CHILD = {
   "is silent": "seq 2; (trap '' HUP; exec sleep 6) & exit 4",
@@ -827,6 +836,8 @@ console.log(JSON.stringify(outcome));`,
           ["same", 20, 15, false],
           ["higher", 30, 15, false],
           ["lower", 6, 6, true],
+          // Without the height it started with, a loss cannot be ruled out.
+          ["unknown", 20, 15, true],
         ] as const) {
           const file = join(directory, name);
           /* eslint-disable no-await-in-loop -- one pane after the other. */
@@ -837,6 +848,8 @@ console.log(JSON.stringify(outcome));`,
             10_000,
           );
           await owner.cmd("resize-window", ["-t", program.pane.id, "-y", String(rows)]);
+          if (name === "unknown")
+            await owner.cmd("set-option", ["-p", "-u", "-t", program.pane.id, HEIGHT_OPTION]);
           await writeFile(file, "");
           expect((await program.wait()).exitCode).toBe(4);
           const screen = await program.output();
@@ -2067,13 +2080,16 @@ console.log(JSON.stringify(outcome));`,
             first = false;
             // A version probe is stopped from outside.
             const probes = request.commands[0]?.[0] === "run-shell";
-            if (request.timeoutMs !== undefined && !probes) limits.push(request.timeoutMs);
+            // The reading that the handle is made of comes once the program runs.
+            const reads = request.commands.some(([name]) => name === "list-sessions");
+            if (request.timeoutMs !== undefined && !probes && !reads)
+              limits.push(request.timeoutMs);
             return native(request);
           },
           60_000,
         );
         const program = await server.spawn(["sleep", "30"]);
-        expect(limits.length).toBeGreaterThan(1);
+        expect(limits.length).toBeGreaterThan(0);
         expect(Math.max(...limits)).toBeLessThanOrEqual(58_000);
         await program.kill();
       });
@@ -2097,10 +2113,7 @@ console.log(JSON.stringify(outcome));`,
                 // From the first command after the start, tmux reads nothing.
                 if (started) daemon.pause();
                 const reply = await native(request);
-                started ||= request.commands.some(
-                  ([name, channel]) =>
-                    name === "wait-for" && channel?.startsWith("libtmux-program-started-") === true,
-                );
+                started ||= confirmsStart(request);
                 return reply;
               },
               deadlineMs(3_000),
@@ -2131,6 +2144,258 @@ console.log(JSON.stringify(outcome));`,
       );
     }
   }
+
+  testProgram(
+    "an aborted run does not wait out the server's limit for a silent tmux",
+    async () => {
+      await withServer(async (owner, _directory, fixture) => {
+        const pid = Number((await owner.cmd("display-message", ["-p", "#{pid}"]))[0]);
+        const daemon = pausable(pid);
+        const started = Promise.withResolvers<void>();
+        const server = serverThrough(fixture, async (request, native) => {
+          const reply = await native(request);
+          if (readsStatus(request)) started.resolve();
+          return reply;
+        });
+        const abort = new AbortController();
+        const running = server.run(["sleep", "30"], { signal: abort.signal });
+        await started.promise;
+        daemon.pause();
+        const aborted = performance.now();
+        abort.abort(new Error("enough"));
+        const failure = await running
+          .catch((error: unknown) => error)
+          .finally(() => {
+            daemon.resume();
+          });
+        // The server's own limit is 30 s.
+        expect(performance.now() - aborted).toBeLessThan(deadlineMs(10_000));
+        expect(failure).toMatchObject({ kind: "cancelled" });
+        expect(String(failure)).toMatch(/the run was cancelled; tmux did not confirm the end/u);
+      });
+    },
+    60_000,
+  );
+
+  testProgram(
+    "the timeoutMs of a wait and of a run hold while tmux is silent",
+    async () => {
+      await withServer(async (owner, _directory, fixture) => {
+        const pid = Number((await owner.cmd("display-message", ["-p", "#{pid}"]))[0]);
+        const daemon = pausable(pid);
+        const started = Promise.withResolvers<void>();
+        const server = serverThrough(fixture, async (request, native) => {
+          const reply = await native(request);
+          if (readsStatus(request)) started.resolve();
+          return reply;
+        });
+        const program = await server.spawn(["sleep", "60"]);
+        const ended = async (
+          limited: Promise<unknown>,
+        ): Promise<{ error: unknown; took: number }> => {
+          const error = await limited.then(
+            () => undefined,
+            (reason: unknown) => reason,
+          );
+          return { error, took: performance.now() - silent };
+        };
+        const run = server.run(["sleep", "60"], { timeoutMs: 1000 });
+        run.catch(() => undefined);
+        await started.promise;
+        daemon.pause();
+        const silent = performance.now();
+        const [waited, exited, ran] = await Promise.all([
+          ended(program.wait({ timeoutMs: 1000 })),
+          ended(program.pane.waitForExit({ timeoutMs: 1000 })),
+          ended(run),
+        ]).finally(() => {
+          daemon.resume();
+        });
+        expect(waited.error).toBeInstanceOf(WaitTimeoutError);
+        expect(exited.error).toBeInstanceOf(WaitTimeoutError);
+        expect(ran.error).toMatchObject({ kind: "timeout", name: "TmuxTransportError" });
+        for (const { took } of [waited, exited, ran]) expect(took).toBeLessThan(deadlineMs(10_000));
+      });
+    },
+    60_000,
+  );
+
+  testProgram(
+    "a start's limit begins once it is its turn, and a start that waits ends with its signal",
+    async () => {
+      await withServer(async (_owner, _directory, fixture) => {
+        const timeoutMs = deadlineMs(4_000);
+        const native = new NodeSpawnTransport();
+        let created = 0;
+        const first = Promise.withResolvers<void>();
+        const server = new Server({
+          engine: {
+            async execute(request) {
+              if (request.commands.some(([name]) => name === "new-session")) {
+                created += 1;
+                first.resolve();
+                await new Promise((resolve) => setTimeout(resolve, timeoutMs / 4));
+              }
+              return native.execute(request);
+            },
+          },
+          environment: fixture.controllerEnvironment,
+          maxInFlight: 1,
+          socketPath: fixture.socketPath,
+          timeoutMs,
+          tmuxBin: fixture.tmuxExecutable,
+        });
+        const runs = Array.from({ length: 6 }, (_, i) => server.run(["sh", "-c", `exit ${i}`]));
+        const abort = new AbortController();
+        const last = server
+          .run(["true"], { signal: abort.signal })
+          .catch((error: unknown) => error);
+        // One has its turn, and the others wait for theirs.
+        await first.promise;
+        abort.abort(new Error("enough"));
+        expect(await last).toMatchObject({ delivery: "not_started", kind: "cancelled" });
+        // It did not wait for the turn.
+        expect(created).toBeLessThan(6);
+        expect((await Promise.all(runs)).map(({ exitCode }) => exitCode)).toEqual([
+          0, 1, 2, 3, 4, 5,
+        ]);
+        expect(created).toBe(6);
+      });
+    },
+    90_000,
+  );
+
+  testProgram(
+    "a program that runs as the limit of its start ends keeps its result",
+    async () => {
+      await withServer(async (_owner, _directory, fixture) => {
+        const timeoutMs = deadlineMs(3_000);
+        const server = serverThrough(
+          fixture,
+          async (request, native) => {
+            if (confirmsStart(request))
+              await new Promise((resolve) => setTimeout(resolve, timeoutMs * 1.5));
+            return native(request);
+          },
+          timeoutMs,
+        );
+        expect(await server.run(["sh", "-c", "echo hi; exit 3"])).toMatchObject({
+          exitCode: 3,
+          output: "hi",
+        });
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "a run whose pane tmux does not remove keeps its result, unless its limit ended it",
+    async () => {
+      await withServer(async (_owner, _directory, fixture) => {
+        const server = serverThrough(fixture, async (request, native) => {
+          // The pane is removed inside a check that it is still the run's.
+          if (!request.commands.flat().some((word) => word.startsWith("'kill-pane'")))
+            return native(request);
+          throw new TmuxTransportError("client refused", {
+            delivery: "not_started",
+            kind: "spawn",
+          });
+        });
+        expect(await server.run(["sh", "-c", "echo hi; exit 3"])).toMatchObject({
+          exitCode: 3,
+          output: "hi",
+        });
+        await rejects(server.run(["sleep", "30"], { timeoutMs: 500 }), {
+          message: "client refused",
+        });
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "a run returns once another client's pipe has the whole output",
+    async () => {
+      await withServer(async (server, directory) => {
+        const log = join(directory, "log");
+        // tmux keeps for the pipe what its reader has not read yet, and drops that with the pane.
+        // This one ends by itself should the test fail.
+        const held = `i=0; until [ -e '${log}.go' ] || [ $i -ge 200 ]; do sleep 0.1; i=$((i+1)); done`;
+        const pipe = `${held}; cat >> '${log}'; echo >> '${log}.end'`;
+        const quoted = pipe.replaceAll("$", "\\$");
+        await server.cmd("set-hook", ["-g", "after-new-session", `pipe-pane "${quoted}"`]);
+        const running = server.run(["sh", "-c", "seq 1 100000; exit 7"]);
+        const exits = await eventually(
+          () => server.cmd("list-panes", ["-a", "-F", "#{pane_dead_status}"]),
+          (statuses) => statuses.includes("7"),
+          deadlineMs(10_000),
+        );
+        expect(exits).toContain("7");
+        // Long enough for a run that does not wait to remove the pane.
+        await new Promise((resolve) => setTimeout(resolve, 5000));
+        await writeFile(`${log}.go`, "");
+        expect(await running).toMatchObject({ exitCode: 7 });
+        const end = await eventually(
+          () => readFile(`${log}.end`, "utf8").catch(() => ""),
+          (text) => text !== "",
+          deadlineMs(10_000),
+        );
+        expect(end).toBe("\n");
+        expect((await readFile(log, "utf8")).match(/^\d+\r$/gmu)).toHaveLength(100_000);
+      });
+    },
+    60_000,
+  );
+
+  testProgram(
+    "a kill ends a child in a process group of its own",
+    async () => {
+      await withServer(async (server, directory) => {
+        const file = join(directory, "pid");
+        // `timeout` takes its child and itself out of the program's group.
+        const script = 'timeout 60 sh -c \'echo $$ > "$1"; exec sleep 50\' sh "$1"';
+        const program = await server.spawn(["sh", "-c", script, "sh", file]);
+        const text = await eventually(
+          () => readFile(file, "utf8").catch(() => ""),
+          (pid) => pid !== "",
+          deadlineMs(10_000),
+        );
+        expect(processExists(Number(text))).toBe(true);
+        await program.kill();
+        expect(processExists(Number(text))).toBe(false);
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "a kill once the program has ended spares a stranger with its process number",
+    async () => {
+      const stranger = spawn("sleep", ["60"], { detached: true, stdio: "ignore" });
+      try {
+        await withServer(async (_owner, _directory, fixture) => {
+          const pid = String(stranger.pid);
+          let killing = false;
+          const server = serverThrough(fixture, async (request, native) => {
+            if (!killing) return native(request);
+            const commands = request.commands.map((command) =>
+              command.map((word) => word.replaceAll("#{pane_pid}", pid)),
+            ) as unknown as EngineRequest["commands"];
+            return native({ ...request, commands });
+          });
+          // The child holds the terminal, so that tmux still gives the program's number.
+          const argv = ["sh", "-c", LEAVES_A_CHILD["writes without a pause"]];
+          const program = await endedOpen(server, argv, { exitCode: 4, signalCode: null });
+          killing = true;
+          await program.kill();
+          expect(processExists(stranger.pid ?? 0)).toBe(true);
+        });
+      } finally {
+        stranger.kill("SIGKILL");
+      }
+    },
+    60_000,
+  );
 
   testProgram(
     "a kept pane started again after kill outlives the old lease",
@@ -3436,7 +3701,7 @@ setInterval(() => undefined, 1000);`,
   );
 
   testProgram(
-    "what ends a program signals its group only while its terminal is open",
+    "what ends a program signals its groups only while its terminal is open",
     async () => {
       await withServer(async (server) => {
         for (const [script, signals] of [
@@ -3457,7 +3722,7 @@ setInterval(() => undefined, 1000);`,
           // eslint-disable-next-line no-await-in-loop -- as above.
           const [run = ""] = await server.cmd("display-message", ["-p", "-t", paneId, shell]);
           expect(run).toEndWith("fi");
-          if (signals) expect(run).toContain(`kill -s KILL -- -${String(pid)} `);
+          if (signals) expect(run).toContain(`for g in ${String(pid)} `);
           else expect(run).not.toContain("kill");
         }
       });
@@ -3709,7 +3974,6 @@ setInterval(() => undefined, 1000);`,
     ["spawn", "wait-for", "indeterminate"],
     ["run", "capture-pane", "replied"],
     ["spawn", "list-sessions", "replied"],
-    ["run", "kill-pane", "replied"],
   ] as const) {
     for (const kind of ["transport", "version"] as const) {
       testProgram(
@@ -3755,11 +4019,9 @@ setInterval(() => undefined, 1000);`,
                     }
                     if (
                       request.commands.some(
-                        ([name, arg, ...rest]) =>
-                          (name === step &&
-                            (step !== "wait-for" || arg?.startsWith("libtmux-program-started-"))) ||
-                          // The pane is removed inside a check that it is still the run's.
-                          rest.some((command) => command.includes(step)),
+                        ([name, arg]) =>
+                          name === step &&
+                          (step !== "wait-for" || arg?.startsWith("libtmux-program-started-")),
                       )
                     ) {
                       await finished.promise;
@@ -3777,10 +4039,7 @@ setInterval(() => undefined, 1000);`,
                 file,
               ]).catch((e: unknown) => e);
               expect(await readFile(file, "utf8")).toBe("x");
-              // Every try at the removal is refused here, the last one too.
-              const left =
-                step === "kill-pane" ? "; tmux did not confirm the end of the program in %0" : "";
-              expect(error).toMatchObject({ delivery, message: `${failure.message}${left}` });
+              expect(error).toMatchObject({ delivery, message: failure.message });
               expect(error).toBeInstanceOf(failure.constructor);
               expect(failure.delivery).toBe("not_started");
               if (failure instanceof TmuxTransportError) {
@@ -4039,18 +4298,58 @@ setInterval(() => undefined, 1000);`,
   );
 
   testProgram(
+    "a program outlives a signal it sends its own group and ignores, and none is ignored for it",
+    async () => {
+      await withServer(async (server) => {
+        for (const signal of ["USR1", "USR2", "ALRM", "PIPE", "TERM", "INT", "QUIT", "XCPU"]) {
+          const survives = `trap : ${signal}; echo before; kill -s ${signal} 0; echo after; exit 3`;
+          // eslint-disable-next-line no-await-in-loop -- one pane at a time is enough.
+          expect(await server.run(["sh", "-c", survives])).toMatchObject({
+            exitCode: 3,
+            lostEnd: false,
+            output: "before\nafter",
+          });
+          // eslint-disable-next-line no-await-in-loop -- as above.
+          expect(await server.run(["sh", "-c", `kill -s ${signal} $$; exit 3`])).toMatchObject({
+            exitCode: null,
+            signalCode: `SIG${signal}`,
+          });
+        }
+      });
+    },
+    60_000,
+  );
+
+  testProgram(
+    "a program whose output Ctrl-S stopped is reported as it exits",
+    async () => {
+      await withServer(async (server) => {
+        // Nothing can be written to the terminal from Ctrl-S on, the wrapper's own mark included.
+        const script = "stty ixon -ixany -echo; echo ready; read -r line; exit 5";
+        await using program = await server.spawn(["sh", "-c", script]);
+        await program.pane.waitForText("ready", { timeoutMs: deadlineMs(10_000) });
+        await program.pane.sendKeys("C-s", { enter: false });
+        await program.pane.sendKeys("Enter", { enter: false });
+        expect(await program.wait()).toEqual({ exitCode: 5, signalCode: null });
+        expect(await program.output()).toMatchObject({ ended: true, lostEnd: true, text: "ready" });
+      });
+    },
+    60_000,
+  );
+
+  testProgram(
     "a run or stream that ends without its mark says its end may be lost",
     async () => {
       await withServer(async (server) => {
-        // USR1 ends the wrapper before its mark, as a pane tmux removed early would read.
-        const cut = await server.run(["sh", "-c", "echo hi; kill -USR1 $PPID; sleep 1"]);
-        expect(cut).toMatchObject({ lostEnd: true, output: "hi", signalCode: "SIGUSR1" });
+        // This ends the wrapper before its mark, as a pane tmux removed early would read.
+        const cut = await server.run(["sh", "-c", "echo hi; kill -KILL $PPID; sleep 1"]);
+        expect(cut).toMatchObject({ lostEnd: true, output: "hi", signalCode: "SIGKILL" });
         // A SIGKILL to the group stops the wrapper before its mark too: the end is unproven.
         const killed = await server.run(["sh", "-c", "echo hi; kill -KILL 0"]);
         expect(killed).toMatchObject({ lostEnd: true, output: "hi", signalCode: "SIGKILL" });
         expect((await server.run(["echo", "whole"])).lostEnd).toBe(false);
         await using streamed = await server.spawn(
-          ["sh", "-c", "echo hi; kill -USR1 $PPID; sleep 1"],
+          ["sh", "-c", "echo hi; kill -KILL $PPID; sleep 1"],
           { stream: true },
         );
         let text = "";
@@ -4303,6 +4602,90 @@ setInterval(() => undefined, 1000);`,
             const run = await server.run(["sh", "-c", "echo hi; exit 7"], options);
             expect(run).toMatchObject({ exitCode: 7, lostEnd: false, output: "hi" });
             expect(await panesBut(server, "")).toEqual(before);
+          });
+        },
+        40_000,
+      );
+    }
+  }
+
+  testProgram(
+    "a pane is a start's own only while its command is the whole placeholder",
+    async () => {
+      await withServer(async (server) => {
+        // The last argument is a directory's name, which can hold all that tmux reads in a format.
+        const argv = ["sh", "-c", "sleep 60", `a b'c"d\\e,f:g;h{i}j#{pane_id}#[k]%d%%$HOME\`üé~`];
+        const holds = async (command: string[]): Promise<string[]> => {
+          const [id = ""] = await server.cmd("new-window", [
+            "-dPF",
+            "#{pane_id}",
+            "--",
+            ...command,
+          ]);
+          const check = ["-F", "-t", id, holdsCommand(argv), "display-message -p yes"];
+          return server.cmd("if-shell", check);
+        };
+        expect(await holds(argv)).toEqual(["yes"]);
+        expect(await holds([...argv, "more"])).toEqual([]);
+        expect(await holds(["sh", "-c", "sleep 60 # $*", "sh", quoteCommand(argv)])).toEqual([]);
+      });
+    },
+    40_000,
+  );
+
+  for (const [hook, placement] of [
+    ["after-new-session", "session"],
+    ["after-new-window", "window"],
+    ["after-split-window", "split"],
+  ] as const) {
+    // tmux can cut the program's own row short, and even leave out all of it.
+    for (const [row, alsoHook, failure] of [
+      ["cut short", undefined, undefined],
+      [
+        "cut short",
+        "after-list-panes",
+        /; tmux may still .* pane_start_command holds libtmux-ran-/u,
+      ],
+      [
+        "missing",
+        undefined,
+        /^LibTmuxError: %\d+ does not hold what the start put in its own pane/u,
+      ],
+    ] as const) {
+      const hooks = alsoHook === undefined ? hook : `${hook} and ${alsoHook}`;
+      testProgram(
+        `a user's pane whose row ${hooks} prints stays the user's, the program's row ${row}`,
+        async () => {
+          await withServer(async (owner, _directory, fixture) => {
+            await owner.cmd("new-session", ["-d", "-s", "theirs", "sleep 60"]);
+            const before = await panesBut(owner, "");
+            const rows: string[] = [];
+            const server = serverThrough(fixture, async (request, native) => {
+              const result = await native(request);
+              if (!request.commands.some(([name]) => name === hook.slice("after-".length)))
+                return result;
+              const [own = "", ...others] = new TextDecoder().decode(result.stdout).split("\n");
+              rows.push(...others.filter((line) => line.startsWith("libtmux-ran-")));
+              const kept = row === "missing" ? [] : [own.split("\t", 2).join("\t")];
+              return { ...result, stdout: Buffer.from([...kept, ...others].join("\n")) };
+            });
+            const [from] = (await server.panes()).toArray();
+            if (from === undefined) throw new Error("missing original pane");
+            const options: SpawnOptions = placement === "session" ? {} : { from, placement };
+            const copy = "display-message -p -t theirs: '#{E:hook_flag_F}'";
+            await owner.cmd("set-hook", ["-g", hook, copy]);
+            if (alsoHook !== undefined) await owner.cmd("set-hook", ["-g", alsoHook, copy]);
+            const run = await server
+              .run(["sh", "-c", "echo hi; exit 7"], options)
+              .catch((error: unknown) => error);
+            if (failure === undefined) expect(run).toMatchObject({ exitCode: 7, output: "hi" });
+            else expect(String(run)).toMatch(failure);
+            expect(rows).toHaveLength(1);
+            if (alsoHook !== undefined) await owner.cmd("set-hook", ["-gu", alsoHook]);
+            // What the start made for a program it did not run is left, and ends by itself.
+            const after = await panesBut(owner, "");
+            expect(after).toEqual(expect.arrayContaining(before));
+            expect(after).toHaveLength(before.length + (failure === undefined ? 0 : 1));
           });
         },
         40_000,

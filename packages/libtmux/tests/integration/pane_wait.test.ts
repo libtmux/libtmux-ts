@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { readFile, rm, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { setInterval as ticks } from "node:timers/promises";
+import { SETTLE_MS } from "../../src/_internal/operations/program.js";
 import {
   CONTROL_REGISTRATION_DEADLINE_MS,
   deadlineMs,
@@ -519,28 +520,44 @@ describe("pane waits", () => {
     testWait(
       `an exit wait reports an exit while a child writes on, with remain-on-exit ${remain}`,
       async () => {
-        await withServer(async (server) => {
-          await server.setGlobalOption("window", "remain-on-exit", remain);
-          // tmux fires no event until the child, which ends by itself, lets the terminal go. It
-          // closes the terminal at the exit if it finds nothing unread there, so try again then.
-          const command = "timeout -s KILL 30 yes bg & sleep 1; exit 4";
-          let open = false;
-          for (let tries = 0; !open && tries < 10; tries += 1) {
-            // eslint-disable-next-line no-await-in-loop -- only until the terminal stays open.
-            const pane = await paneRunning(server, `writer-${String(tries)}`, command);
-            // eslint-disable-next-line no-await-in-loop -- as above.
-            expect(await pane.waitForExit({ timeoutMs: deadlineMs(10_000) })).toEqual({
-              exitCode: 4,
-              signalCode: null,
-            });
-            const shown = ["-p", "-t", pane.id, "#{pane_dead}|#{pane_dead_status}"];
-            // eslint-disable-next-line no-await-in-loop -- as above.
-            open = (await server.cmd("display-message", shown))[0] === "0|4";
-            // eslint-disable-next-line no-await-in-loop -- as above.
-            await pane.kill().catch(() => undefined);
-          }
-          expect(open).toBe(true);
-        });
+        let lastRead = 0;
+        await withServer(
+          async (server) => {
+            await server.setGlobalOption("window", "remain-on-exit", remain);
+            // tmux fires no event until the child, which ends by itself, lets the terminal go. It
+            // closes the terminal at the exit if it finds nothing unread there, so try again then.
+            const command = "timeout -s KILL 30 yes bg & sleep 1; exit 4";
+            let open = false;
+            for (let tries = 0; !open && tries < 10; tries += 1) {
+              // eslint-disable-next-line no-await-in-loop -- only until the terminal stays open.
+              const pane = await paneRunning(server, `writer-${String(tries)}`, command);
+              // eslint-disable-next-line no-await-in-loop -- as above.
+              expect(await pane.waitForExit({ timeoutMs: deadlineMs(10_000) })).toEqual({
+                exitCode: 4,
+                signalCode: null,
+              });
+              const shown = ["-p", "-t", pane.id, "#{pane_dead}|#{pane_dead_status}"];
+              const isOpen = async (): Promise<boolean> =>
+                (await server.cmd("display-message", shown))[0] === "0|4";
+              // eslint-disable-next-line no-await-in-loop -- as above.
+              if (await isOpen()) {
+                // eslint-disable-next-line no-await-in-loop -- as above.
+                await pane.waitForExit({ timeoutMs: deadlineMs(10_000) });
+                const since = performance.now() - lastRead;
+                // eslint-disable-next-line no-await-in-loop -- as above.
+                open = await isOpen();
+                // What the program wrote last gets its time to reach tmux, though the exit shows.
+                if (open) expect(since).toBeGreaterThan(SETTLE_MS - 20);
+              }
+              // eslint-disable-next-line no-await-in-loop -- as above.
+              await pane.kill().catch(() => undefined);
+            }
+            expect(open).toBe(true);
+          },
+          ({ commands }) => {
+            if (commands.some(readsStatus)) lastRead = performance.now();
+          },
+        );
       },
       90_000,
     );

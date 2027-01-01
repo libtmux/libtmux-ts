@@ -115,12 +115,21 @@ program's pane was the last in it. (#646)
 **Before:** `await program.pane.split(); await program.kill();` also removed the split.
 **After:** the split stays; keep the pane `split()` returned and call `kill()` on it too.
 
-**Breaking.** The server's `timeoutMs` is one limit for a whole `Server.run` or
-`Server.spawn` start. Each tmux command of the start had that limit for
-itself. (#646)
+**Breaking.** The server's `timeoutMs`, 30 seconds by default, is one limit for
+all the steps of a `Server.run` or `Server.spawn` start. Each tmux command of the
+start had that limit for itself. At most `maxInFlight` programs start at once;
+the wait for a turn is not counted, and a program that runs at the limit keeps
+its result. (#646)
 
 **Before:** with `timeoutMs: 500`, a start could take half a second for each of its commands.
 **After:** the whole start has half a second; raise `timeoutMs` where tmux is slow or a hook waits.
+
+**Breaking.** `Pane.waitForExit` waits for the program that the pane holds when it
+is called. Once the pane is respawned, it raises `ObjectNotFoundError`. It
+returned the exit of the other program. (#646)
+
+**Before:** `const exit = pane.waitForExit(); await pane.respawn("make", { kill: true }); await exit;` gave the exit of `make`.
+**After:** call `pane.waitForExit()` after the `respawn` to wait for `make`.
 
 ### Operations and runtime
 
@@ -154,6 +163,11 @@ itself. (#646)
   renames the session or window they just made, opens a window in it, waits on
   `run-shell`, prints or exits with an error. Each of these made the start
   fail. What a hook opens there stays when the program ends. (#646)
+- A start touches no pane but its own. A hook that prints what the creating
+  command prints could name a pane of yours, and tmux can cut the program's own
+  reply short; the start then ended what ran in your pane and removed it. (#646)
+- A start that tmux does not confirm in time raises `TmuxTransportError` of kind
+  `timeout`; it raised `LibTmuxError`. (#646)
 - A start whose pane closed before the program began raises an error that names
   a tmux hook as the likely reason, in place of tmux's own message. (#646)
 - A status reply that tmux cut short at its 100 ms limit for a format is read
@@ -163,6 +177,27 @@ itself. (#646)
 - `Program.kill` rejects when tmux does not answer within the server's
   `timeoutMs`, or 30 seconds where that is `null`, and can be called again. It
   resolved although the program could still be running. (#646)
+- `Program.kill`, the limit of a `Server.run` and the lease also end a program's
+  children in process groups of their own on its terminal, as `timeout` and a
+  shell's jobs make them. Those ran on. (#646)
+- `Program.kill` spares a process that has the program's number after the program
+  ended. It sent that process's group its signals while a child still held the
+  terminal. (#646)
+- A program that sends its own process group a signal and survives it, such as
+  SIGUSR1 or SIGALRM, is reported with its own exit and output. It was reported
+  as ended by that signal, without the output. SIGHUP still is. (#646)
+- The exit of a program whose terminal output is suspended, as Ctrl-S does it, is
+  reported after about 15 seconds, with `lostEnd` true. The wait had no
+  end. (#646)
+- `timeoutMs` of `Program.wait`, `Pane.waitForExit` and `Server.run` holds when
+  tmux stops answering. The waits took up to 30 seconds and the run 44. They now
+  raise `WaitTimeoutError` half a second after it, and the run rejects within a
+  few seconds. (#646)
+- `Server.run` returns the result of a program that ended by itself even if tmux
+  then refuses to remove its pane. It rejected. (#646)
+- `Server.run` waits until the command of a `pipe-pane` on the program's pane has
+  read the output, for at most 30 seconds and not past `timeoutMs`. Removing the
+  pane cut that copy. (#646)
 - `signal` ends every step of a `Server.run` or `Server.spawn` start. An abort
   went unheard while tmux made the pane. (#646)
 - When tmux does not answer as a start fails, the error names the pane that may
