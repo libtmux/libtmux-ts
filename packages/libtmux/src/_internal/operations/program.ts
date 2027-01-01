@@ -501,7 +501,7 @@ async function readScreen(
  * pane that does not hold the run, and does nothing at all if tmux cut it short: its last
  * word is a format's, like {@link END_FORMAT}, and a shell refuses an `if` without its `fi`.
  */
-export function signalScript(mark: string, signal: "KILL" | "TERM"): string {
+function signalScript(mark: string, signal: "KILL" | "TERM"): string {
   // `-s NAME` is POSIX's form, and dash takes no other: it refuses `-NAME -- -PID`.
   const live = "#{&&:#{!:#{pane_dead}},#{pane_pid}}";
   const kill = `#{?${live},kill -s ${signal} -- -#{pane_pid} 2>/dev/null;,}`;
