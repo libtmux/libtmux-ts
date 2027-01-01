@@ -163,9 +163,6 @@ returned the exit of the other program. (#646)
   renames the session or window they just made, opens a window in it, waits on
   `run-shell`, prints or exits with an error. Each of these made the start
   fail. What a hook opens there stays when the program ends. (#646)
-- A start touches no pane but its own. A hook that prints what the creating
-  command prints could name a pane of yours, and tmux can cut the program's own
-  reply short; the start then ended what ran in your pane and removed it. (#646)
 - A start that tmux does not confirm in time raises `TmuxTransportError` of kind
   `timeout`; it raised `LibTmuxError`. (#646)
 - A start whose pane closed before the program began raises an error that names
