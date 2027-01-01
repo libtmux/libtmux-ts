@@ -142,8 +142,13 @@ async function runDirectory(directory: string): Promise<string> {
 const SERVER_MODULE = builtModuleUrl("server");
 const CAPABILITIES_MODULE = builtModuleUrl("_internal/support/capabilities");
 
+/** Where PATH has a program, or an empty string. Node runs these tests too, so not `Bun.which`. */
+function whereIs(name: string): string {
+  return spawnSync("sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).stdout.trim();
+}
+
 function onPath(name: string): boolean {
-  return spawnSync("sh", ["-c", `command -v ${name}`]).status === 0;
+  return whereIs(name) !== "";
 }
 
 /** Stop the caller before checking what tmux removes after its death. */
@@ -1537,7 +1542,7 @@ console.log(JSON.stringify(outcome));`,
         await withServer(async (_owner, directory, fixture) => {
           const bin = join(directory, "bin");
           await mkdir(bin);
-          await symlink(Bun.which("bash")!, join(bin, "sh"));
+          await symlink(whereIs("bash"), join(bin, "sh"));
           const environment = { ...fixture.controllerEnvironment };
           environment.PATH = `${bin}:${environment.PATH ?? ""}`;
           const server = new Server({
