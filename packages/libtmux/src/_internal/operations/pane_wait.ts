@@ -105,9 +105,15 @@ function exitOf(payload: Payload): ProgramExit | undefined {
   };
 }
 
-/** Fail for a pane someone emptied: from 3.8a tmux takes its terminal and reports no exit. */
-function requireProcess(paneId: string, tty: string | undefined): void {
-  if (tty !== "") return;
+/** Read a pane that still has a terminal: from 3.8a an emptied one has none, and reports no exit. */
+async function readHeldPane(
+  runtime: RuntimeContext,
+  paneId: string,
+  formats: readonly string[],
+  daemon: DaemonGuard,
+): Promise<string[]> {
+  const [tty, ...values] = await readPane(runtime, paneId, ["#{pane_tty}", ...formats], { daemon });
+  if (tty !== "") return values;
   throw new TmuxObjectNotFoundError({
     message: `${paneId}: the pane was emptied and holds no process`,
     obj_id: paneId,
@@ -121,13 +127,12 @@ async function deadExit(
   paneId: string,
   daemon: DaemonGuard,
 ): Promise<ProgramExit | undefined> {
-  const [dead, status = "", signal = "", tty] = await readPane(
+  const [dead, status = "", signal = ""] = await readHeldPane(
     runtime,
     paneId,
-    ["#{pane_dead}", "#{pane_dead_status}", "#{pane_dead_signal}", "#{pane_tty}"],
-    { daemon },
+    ["#{pane_dead}", "#{pane_dead_status}", "#{pane_dead_signal}"],
+    daemon,
   );
-  requireProcess(paneId, tty);
   if (dead !== "1" || (status === "" && signal === "")) return undefined;
   return { exitCode: status === "" ? null : Number(status), signalCode: signalName(signal) };
 }
@@ -251,8 +256,7 @@ export async function waitForPaneExit(
     decide: exitOf,
     events: ["pane-exited", "pane-died"],
     present: async (daemon) => {
-      const [tty] = await readPane(runtime, paneId, ["#{pane_tty}"], { daemon });
-      requireProcess(paneId, tty);
+      await readHeldPane(runtime, paneId, [], daemon);
     },
   });
 }
@@ -275,10 +279,8 @@ export async function waitForPaneCommand(
     capability: "native-events",
     check: async (daemon) => {
       // A gone pane fails the read; a dead or an emptied one will finish no command.
-      const formats = ["#{pane_dead}", "#{pane_tty}"];
-      const [dead, tty] = await readPane(runtime, paneId, formats, { daemon });
+      const [dead] = await readHeldPane(runtime, paneId, ["#{pane_dead}"], daemon);
       if (dead === "1") throw new LibTmuxError(`${paneId} has exited; no command will finish`);
-      requireProcess(paneId, tty);
       return undefined;
     },
     decide: (payload) => {
