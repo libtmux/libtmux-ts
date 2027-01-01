@@ -32,6 +32,7 @@ import {
   ProgramStartError,
   ServerNotLocalError,
   StreamLimitError,
+  TmuxCommandError,
   TmuxServerRestartedError,
   TmuxTransportError,
   VersionTooLowError,
@@ -3526,6 +3527,26 @@ setInterval(() => undefined, 1000);`,
         });
         expect(await server.run(["sh", "-c", "exit 3"])).toMatchObject({ exitCode: 3 });
         expect(late).toBe(1);
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "a failing after-display-message hook leaves no program behind and does not stop a kill",
+    async () => {
+      await withServer(async (server) => {
+        const before = await panesBut(server, "");
+        const ended = await server.spawn(["sh", "-c", "sleep 1; exit 3"]);
+        const live = await server.spawn(["sleep", "30"]);
+        await server.cmd("set-hook", ["-g", "after-display-message", "run-shell 'exit 1'"]);
+        expect(await ended.wait({ timeoutMs: deadlineMs(10_000) })).toMatchObject({ exitCode: 3 });
+        await ended.kill();
+        await live.kill();
+        // tmux prints the hook's text into the screen and the objects that these read.
+        await rejects(server.run(["true"]), TmuxCommandError);
+        await rejects(server.spawn(["sleep", "30"]), LibTmuxError);
+        expect(await panesBut(server, "")).toEqual(before);
       });
     },
     40_000,

@@ -239,7 +239,11 @@ export async function readPane(
       options,
     ).catch((error: unknown) => {
       // A server that exited with its last session took the pane with it.
-      throw isServerGone(error) ? paneGone(paneId) : error;
+      if (isServerGone(error)) throw paneGone(paneId);
+      // A hook of the user's can fail a read that tmux has answered to the end.
+      const answer = error instanceof TmuxCommandError ? stdoutAfterFailure(error) : [];
+      if (answer.some((line) => line.includes(`\t${END}`))) return answer;
+      throw error;
     });
     const reply = lines.join("\n");
     const end = reply.indexOf(`\t${END}`);

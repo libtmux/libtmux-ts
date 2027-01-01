@@ -788,6 +788,11 @@ differently.
   `TmuxTransportError` with `kind` of `protocol` and `delivery` of
   `replied`. Check the program's effects before running it again.
   These checks cannot detect missing lines between intact markers.
+- tmux prints what a hook's `run-shell` writes, or that it failed, into the
+  reply to the command it follows. `run()`, `spawn()` and `output()` raise with
+  such a hook on `after-display-message`, and the first two end the program and
+  remove its pane. Text from one on `after-capture-pane` counts as the end of the
+  program's output. `wait()` and `kill()` depend on neither.
 - The result's `text` and `Server.run`'s `output` include scrollback and
   join wrapped lines. tmux keeps tabs and trailing spaces and applies
   colors and cursor movement. The capture drops blank lines at the end
