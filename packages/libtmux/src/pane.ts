@@ -638,8 +638,9 @@ export class Pane {
    * waits for exit (`signalCode` with `exitCode: null` on signal death).
    * Timeout throws {@link WaitTimeoutError}, abort throws
    * {@link TmuxTransportError} (`cancelled`), and an external kill throws
-   * {@link ObjectNotFoundError} within about two seconds. Leaving the wait
-   * leaves the program running. Requires tmux 3.8 or newer.
+   * {@link ObjectNotFoundError} within about two seconds. An exit counts even
+   * if a child still holds the terminal. Leaving the wait leaves the program
+   * running. Requires tmux 3.8 or newer.
    *
    * ```ts
    * const build = await window.split({ shellCommand: "sleep 1; exit 3" });

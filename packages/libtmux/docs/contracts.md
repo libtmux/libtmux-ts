@@ -646,6 +646,16 @@ differently.
   arrives stays woken, so the wait cannot miss the start.
 - A death counts only once tmux has the exit status: `pane_dead` turns 1 when
   the pty closes, which can come first.
+- The status can also come long before that. tmux has it once the program is
+  reaped
+  ([`server_child_exited`](https://github.com/tmux/tmux/blob/3.8/server.c#L491-L511)),
+  but leaves the terminal open if it holds unread bytes just then, and a child
+  of the program can keep it open. tmux then fires no event. The status is the
+  program's exit all the same, and the read each second finds it.
+- `wait()` and `run` return that exit at once if tmux has read the run's mark,
+  after which only the child writes. Without the mark the output gets half a
+  second to arrive, and a missing one sets `lostEnd`. `stream()` ends at the
+  mark too, or with `OutputLostError` within about a second of the exit.
 - The wait still reads the pane every second, because tmux fires no event for a
   pane killed from outside, so it raises `ObjectNotFoundError` within about a
   second
@@ -698,6 +708,10 @@ differently.
   program gets no signal, and `kill()` then leaves that pane and its session.
 - `kill-pane` then removes the program's pane and no other, after tmux has
   checked the mark once more.
+- A program that has ended can leave a child that holds the terminal. `kill()`
+  then sends the same signals for as long as its process group has a process,
+  and does not wait for a child in another group. Once the terminal has closed,
+  nothing is signalled, because the pid can name another process by then.
 - A signal or a check that tmux cut short does nothing and is sent again. A
   signal that tmux did not confirm in time is not, because tmux may still send
   it. SIGKILL follows if the program goes on running.
@@ -791,9 +805,10 @@ differently.
 ### Output and streams
 
 - `Program.output()` reads the screen and its status in one tmux command
-  list. `ended` is false while the pane is live. Once it ends, `lostEnd`
+  list. `ended` is false while the program runs. Once it ends, `lostEnd`
   reports a missing end mark even if the last visible line looks complete, or
-  an alternate screen that still hides the main one's last rows.
+  an alternate screen that still hides the main one's last rows. A child that
+  outlives the program can add to the screen after `ended` is true.
   Use `wait()` for the exit status.
 - `Program.output()` and `Server.run()` check the status fields and the
   markers around each screen. If a field is invalid or the reply ends
@@ -955,10 +970,13 @@ It reads the visible screen with `capture-pane -J` at once and then polls every
   each as its keys in sorted order, so a key that does not sort after the one
   before it starts the next event, and the match is the last.
 - `kill-pane` fires neither event, so the waits read the pane every second.
-  `waitForExit` reads `pane_dead_status` once, when its waiters are registered,
-  and its read each second tests only that the pane is still there, so the
-  status comes from the event. If a waiter's tmux client ends without an event,
-  that read takes the status too, until the pane has one.
+  `waitForExit` reads `pane_dead_status` once, when its waiters are registered.
+  After that a dead pane's status comes from the event, and the read each second
+  leaves it out. If a waiter's tmux client ends without an event, that read
+  takes the status too, until the pane has one.
+- While a child holds the terminal open, tmux shows the status of a program that
+  has exited and fires no event, so the read each second takes it then. The
+  output gets half a second to reach tmux before `waitForExit` returns.
 - From 3.8a tmux fires neither event for a pane emptied with `respawn-pane -E`,
   which has no terminal. The reads find that, and `waitForExit` and
   `waitForCommand` raise `ObjectNotFoundError`.

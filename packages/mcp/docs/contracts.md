@@ -399,6 +399,8 @@ with the usual pane-input checks.
 and `pane-died`, the two exclusive exit events, before it reads the pane, so an
 exit between the two still wakes it, and a pane already dead answers at once. A pane that
 closes takes its status with it, and the event's payload carries that status.
+A child that holds the terminal open keeps both events back, so the read each
+second then takes the exit from the pane.
 `kill-pane` fires no event; the pane is read every second, and a removed one
 answers `gone` within about two seconds of the kill, up to one to notice and up to one
 for the event a closing pane fires to arrive. It needs tmux 3.8 or newer.

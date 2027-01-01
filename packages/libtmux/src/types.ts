@@ -1009,13 +1009,13 @@ export interface ProgramExit {
 export interface ProgramOutput {
   /** What tmux rendered, with wrapped lines joined. */
   readonly text: string;
-  /** Whether the program's pane had stopped when tmux read the screen. */
+  /** Whether the program had ended when tmux read the screen; a child of it can still write. */
   readonly ended: boolean;
   /** Whether the first lines scrolled past the history limit; always true with a limit of 0. */
   readonly lostStart: boolean;
   /**
-   * Whether the pane ended without its end mark or on the alternate screen, which hides
-   * the main screen's last rows. Always false on a live pane.
+   * Whether the program ended without its end mark or on the alternate screen, which hides
+   * the main screen's last rows. Always false while it runs.
    */
   readonly lostEnd: boolean;
 }

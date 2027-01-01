@@ -120,10 +120,17 @@ program's pane was the last in it. (#646)
 - `program-argv`: new capability for starting a program from an executable
   and literal arguments that no shell reads. Only `Server.spawn` and
   `Server.run` take such an argv, so it requires tmux 3.8 as they do. (#646)
-- `Pane.waitForExit` takes a kept pane's exit from tmux's event. It reads
+- `Program.wait`, `Server.run`, `Program.stream`, `Program.kill` and
+  `Pane.waitForExit` report a program's exit while a child of it still writes to
+  the terminal. Each ran until its time limit or until the child ended, because
+  tmux marks the pane dead only then, although it already showed the exit
+  status. `Program.stream` leaves out what the child writes after the program
+  has ended. (#646)
+- `Pane.waitForExit` takes a dead pane's exit from tmux's event. It reads
   `pane_dead_status` once, when its waiters are registered, and the read each
-  second only checks that the pane exists; that read took the status too. The
-  status read resumes if a waiter's tmux client ends without an event. (#646)
+  second takes it only while the terminal is still open; that read took a dead
+  pane's status too. That resumes if a waiter's tmux client ends without an
+  event. (#646)
 - `Pane.waitForExit` and `Pane.waitForCommand` pin every read and key send to
   the pane's own daemon. After a restart during the wait they raise
   `TmuxServerRestartedError` or `ObjectNotFoundError`; a read could answer

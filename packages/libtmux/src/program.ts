@@ -60,11 +60,11 @@ export class Program implements AsyncDisposable {
   }
 
   /**
-   * Resolve with how the program ended, once it has. The pane stays, for
-   * {@link Program.output}, until {@link Program.kill} or `await using`. A
-   * program that never ran, because `argv[0]` was not found or is not
-   * executable, or `startDirectory` could not be entered, rejects every wait
-   * with {@link ProgramStartError}, and its stream ends with it.
+   * Resolve with how the program ended, once it has, even if a child of it still
+   * holds the terminal. The pane stays, for {@link Program.output}, until
+   * {@link Program.kill} or `await using`. A program that never ran, because
+   * `argv[0]` was not found or is not executable, or `startDirectory` could not
+   * be entered, rejects every wait with {@link ProgramStartError}.
    *
    * Giving up leaves the program running: a timeout throws
    * {@link WaitTimeoutError} and an abort throws {@link TmuxTransportError}
@@ -114,7 +114,7 @@ export class Program implements AsyncDisposable {
 
   /**
    * Everything the program writes, as UTF-8 text in the order it was written,
-   * until it exits and its last write has arrived.
+   * until it exits and its last write has arrived. What a child writes later is left out.
    *
    * Needs `stream: true` at spawn. The text is the terminal's: line ends are
    * `\r\n`, escape sequences are left in, and bytes that are not UTF-8 become

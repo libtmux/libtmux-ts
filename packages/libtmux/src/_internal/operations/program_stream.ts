@@ -14,6 +14,7 @@ import {
   cancelled,
   exists,
   isAborted,
+  SETTLE_MS,
   sleep,
   stateOf,
   waitProgram,
@@ -40,8 +41,9 @@ export function markSequences(mark: string): readonly Buffer[] {
 const EMPTY = Buffer.alloc(0);
 
 /**
- * Drops the first of `marks` from bytes that arrive in pieces, holding back
- * only a tail that could start one, so a prompt passes at once.
+ * Passes bytes that arrive in pieces up to the first of `marks`, holding back only a tail that
+ * could start one, so a prompt passes at once. What follows is not the program's: a child of it
+ * that outlives the program can write on.
  */
 export class MarkFilter {
   #held: Buffer = EMPTY;
@@ -60,14 +62,14 @@ export class MarkFilter {
   }
 
   push(bytes: Buffer): Buffer {
-    if (this.#seen) return bytes;
+    if (this.#seen) return EMPTY;
     const pending = this.#held.length === 0 ? bytes : Buffer.concat([this.#held, bytes]);
     this.#held = EMPTY;
     for (const mark of this.#marks) {
       const at = pending.indexOf(mark);
       if (at !== -1) {
         this.#seen = true;
-        return Buffer.concat([pending.subarray(0, at), pending.subarray(at + mark.length)]);
+        return pending.subarray(0, at);
       }
     }
     for (let length = Math.min(this.#longest - 1, pending.length); length > 0; length -= 1) {
@@ -172,23 +174,23 @@ async function* readStream<Chunk>(
   signal?.addEventListener("abort", onAbort, { once: true });
   if (isAborted(signal)) stop.abort();
   let ended = false;
+  let drainUntil = Infinity;
+  const end = (): void => {
+    ended = true;
+    drainUntil = performance.now() + (program.open ? SETTLE_MS : COPY_DRAIN_MS);
+  };
   let lost: unknown;
-  const exitWait = waitProgram(program, { signal: stop.signal }).then(
-    () => {
-      ended = true;
-    },
-    (error: unknown) => {
-      ended = true;
-      if (
-        stop.signal.aborted &&
-        error instanceof TmuxTransportError &&
-        error.kind === "cancelled" &&
-        error.cause === stop.signal.reason
-      )
-        return;
-      lost = error;
-    },
-  );
+  const exitWait = waitProgram(program, { signal: stop.signal }).then(end, (error: unknown) => {
+    end();
+    if (
+      stop.signal.aborted &&
+      error instanceof TmuxTransportError &&
+      error.kind === "cancelled" &&
+      error.cause === stop.signal.reason
+    )
+      return;
+    lost = error;
+  });
   const marks = new MarkFilter(markSequences(program.mark));
   // The limit counts the program's bytes, with the mark already taken out.
   let allowance = files.limit ?? Infinity;
@@ -199,16 +201,24 @@ async function* readStream<Chunk>(
   try {
     const buffer = Buffer.alloc(64 * 1024);
     let offset = 0;
-    let drainUntil = Infinity;
+    // How much of the copy is still read, once no more of it is waited for.
+    let arrived = Infinity;
     while (!stop.signal.aborted) {
-      // Wait until the pane dies and `cat` exits, bounded by COPY_DRAIN_MS. A respawned pane
-      // keeps its pipe, which then copies the other program, so nothing more is waited for.
+      // Wait for the mark, or until `cat` exits with the pane, for as long as that may take. A
+      // respawned pane keeps its pipe, which then copies the other program: nothing is waited for.
       const complete =
         ended &&
-        // eslint-disable-next-line no-await-in-loop -- decided before the read that may be the last.
-        (program.replaced || (await exists(files.done)) || performance.now() >= drainUntil);
+        (marks.seen ||
+          program.replaced ||
+          performance.now() >= drainUntil ||
+          // eslint-disable-next-line no-await-in-loop -- decided before the read that may be the last.
+          (await exists(files.done)));
       let read: number;
       do {
+        if (arrived === Infinity && (complete || performance.now() >= drainUntil)) {
+          // eslint-disable-next-line no-await-in-loop -- once.
+          arrived = (await handle.stat()).size;
+        }
         // eslint-disable-next-line no-await-in-loop -- read what has arrived, in order.
         ({ bytesRead: read } = await handle.read(buffer, 0, buffer.length, offset));
         if (stop.signal.aborted) break;
@@ -221,12 +231,11 @@ async function* readStream<Chunk>(
           if (chunk !== undefined) yield chunk;
           if (kept.byteLength < bytes.byteLength) throw limited();
         }
-      } while (read > 0 && !stop.signal.aborted);
+      } while (read > 0 && offset < arrived && !stop.signal.aborted);
       if (program.killing !== undefined) {
         throw new LibTmuxError("the program was killed while its output streamed");
       }
-      if (complete || stop.signal.aborted) break;
-      if (ended && drainUntil === Infinity) drainUntil = performance.now() + COPY_DRAIN_MS;
+      if (complete || offset >= arrived || stop.signal.aborted) break;
       // Not raced with the exit wait, which would gain a reaction every poll.
       // eslint-disable-next-line no-await-in-loop -- wait for more output or the exit.
       await sleep(ended ? 5 : STREAM_POLL_MS, stop.signal);

@@ -3,6 +3,7 @@ import { rejects } from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import {
   access,
+  appendFile,
   mkdir,
   readdir,
   readFile,
@@ -39,8 +40,9 @@ import {
   WaitTimeoutError,
 } from "../../src/errors.js";
 import type { Pane } from "../../src/pane.js";
+import type { Program } from "../../src/program.js";
 import { Server } from "../../src/server.js";
-import type { SpawnOptions } from "../../src/types.js";
+import type { ProgramExit, SpawnOptions } from "../../src/types.js";
 import { processExists } from "../support/converge.js";
 import { writeElsewhere, writeTmuxProxy } from "../support/fake_tmux.js";
 import { builtModuleUrl, moduleArguments } from "../support/runtime_build.js";
@@ -271,6 +273,43 @@ function serverThrough(
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
     tmuxBin: fixture.tmuxExecutable,
   });
+}
+
+/**
+ * Programs that print two rows and exit 4, leaving a child on the terminal. Each child ends by
+ * itself. `timeout` gives its own a process group of its own, which a kill does not reach.
+ */
+const LEAVES_A_CHILD = {
+  "is silent": "seq 2; (trap '' HUP; exec sleep 6) & exit 4",
+  "writes again and again":
+    "seq 2; (trap '' HUP; i=0; while [ $i -lt 200 ]; do echo bg; sleep 0.1; i=$((i+1)); done) & exit 4",
+  "writes without a pause": "seq 2; timeout -s KILL 30 yes bg & exit 4",
+  "wrote without a pause before the exit": "seq 2; timeout -s KILL 30 yes bg & sleep 0.3; exit 4",
+} as const;
+
+/** What tmux shows of a pane: whether it is dead, its exit status and the signal that ended it. */
+async function deathOf(server: Server, pane: Pane): Promise<string | undefined> {
+  const format = "#{pane_dead}|#{pane_dead_status}|#{pane_dead_signal}";
+  return (await server.cmd("display-message", ["-p", "-t", pane.id, format]))[0];
+}
+
+/**
+ * A program that ended with `exit` while its child holds the terminal. tmux closes the terminal
+ * at the exit if it finds nothing unread there just then, so this tries again.
+ */
+async function endedOpen(server: Server, argv: string[], exit: ProgramExit): Promise<Program> {
+  for (let tries = 0; tries < 10; tries += 1) {
+    // eslint-disable-next-line no-await-in-loop -- only until the terminal stays open.
+    const program = await server.spawn(argv);
+    // eslint-disable-next-line no-await-in-loop -- as above.
+    expect(await program.wait({ timeoutMs: deadlineMs(10_000) })).toEqual(exit);
+    // eslint-disable-next-line no-await-in-loop -- as above.
+    const shown = await deathOf(server, program.pane);
+    if (shown === `0|${String(exit.exitCode)}|`) return program;
+    // eslint-disable-next-line no-await-in-loop -- as above.
+    await program.kill();
+  }
+  throw new Error("tmux closed the terminal at each exit");
 }
 
 /** Whether a request reads how a program's pane stands. */
@@ -1213,6 +1252,143 @@ console.log(JSON.stringify(outcome));`,
       });
     },
     40_000,
+  );
+
+  for (const [child, script] of Object.entries(LEAVES_A_CHILD)) {
+    testProgram(
+      `reports the exit of a program whose child holds the terminal and ${child}`,
+      async () => {
+        await withServer(async (server) => {
+          const argv = ["sh", "-c", script];
+          const exit = { exitCode: 4, signalCode: null };
+          const started = performance.now();
+          const limited = await server.run(argv, { timeoutMs: deadlineMs(10_000) });
+          expect(limited).toMatchObject({ ...exit, lostEnd: false, timedOut: false });
+          expect(await server.run(argv)).toMatchObject({ ...exit, lostEnd: false });
+          const program = await server.spawn(argv, { stream: true });
+          expect(await program.wait({ timeoutMs: deadlineMs(10_000) })).toEqual(exit);
+          expect(await program.output()).toMatchObject({ ended: true, lostEnd: false });
+          // Ends at the program's own last write, which its child's do not delay.
+          let first = "";
+          for await (const chunk of program.stream()) first ||= chunk;
+          expect(first).toStartWith("1\r\n2\r\n");
+          await program.kill();
+          expect(await programSessions(server)).toBe(0);
+          // Each child that writes for so long would hold back an exit read from a dead pane only.
+          expect(performance.now() - started).toBeLessThan(deadlineMs(25_000));
+        });
+      },
+      90_000,
+    );
+  }
+
+  testProgram(
+    "an exit counts while the terminal is open, and a kill ends what is left of the group",
+    async () => {
+      await withServer(async (server, directory) => {
+        const exit = { exitCode: 4, signalCode: null };
+        // `timeout` takes its child out of the group, so a kill finds nothing to wait for.
+        const elsewhere = LEAVES_A_CHILD["wrote without a pause before the exit"];
+        const program = await endedOpen(server, ["sh", "-c", elsewhere], exit);
+        const started = performance.now();
+        await program.kill();
+        expect(performance.now() - started).toBeLessThan(deadlineMs(1_900));
+
+        // This child stays in the group, and only SIGKILL ends it before it is done.
+        const file = join(directory, "child");
+        const child =
+          "trap '' HUP TERM; echo $$ > \"$1\"; i=0; " +
+          "while [ $i -lt 300000 ]; do echo bg; i=$((i+1)); done; exec sleep 20";
+        const beside = `sh -c "$0" sh "$1" & sleep 0.3; exit 4`;
+        const other = await endedOpen(server, ["sh", "-c", beside, child, file], exit);
+        const pid = Number(await readFile(file, "utf8"));
+        expect(processExists(pid)).toBe(true);
+        await other.kill();
+        expect(processExists(pid)).toBe(false);
+        expect(await programSessions(server)).toBe(0);
+      });
+    },
+    90_000,
+  );
+
+  testProgram(
+    "a program whose end is unproven is reported while its child writes on",
+    async () => {
+      await withServer(async (server) => {
+        // SIGKILL to the group ends the wrapper before its mark; the child is in another group.
+        const script = "echo hi; timeout -s KILL 30 yes bg & sleep 0.3; kill -s KILL 0";
+        const exit = { exitCode: null, signalCode: "SIGKILL" };
+        const started = performance.now();
+        const result = await server.run(["sh", "-c", script]);
+        expect(result).toMatchObject({ ...exit, lostEnd: true, timedOut: false });
+        await using program = await server.spawn(["sh", "-c", script], { stream: true });
+        let first = "";
+        const reading = (async () => {
+          for await (const chunk of program.stream()) first ||= chunk;
+        })();
+        await rejects(reading, OutputLostError);
+        expect(first).toStartWith("hi\r\n");
+        expect(await program.wait({ timeoutMs: deadlineMs(10_000) })).toEqual(exit);
+        expect(await program.output()).toMatchObject({ ended: true, lostEnd: true });
+        // Neither the run nor the stream waited for a child to end.
+        expect(performance.now() - started).toBeLessThan(25_000);
+      });
+    },
+    60_000,
+  );
+
+  testProgram(
+    "a copy that grows as fast as it is read does not hold its stream open",
+    async () => {
+      let copy = "";
+      await withServer(
+        async (server) => {
+          // No mark ends this copy, and each piece read is followed by one more.
+          const argv = ["sh", "-c", "echo hi; kill -s KILL 0"];
+          await using program = await server.spawn(argv, { stream: true });
+          let pieces = 0;
+          const reading = (async () => {
+            for await (const _ of program.stream()) {
+              pieces += 1;
+              await appendFile(copy, "more\r\n");
+            }
+          })();
+          await rejects(reading, OutputLostError);
+          expect(pieces).toBeGreaterThan(1);
+        },
+        ({ commands }) => {
+          const pipe = commands.find(([name]) => name === "pipe-pane")?.at(-1);
+          copy ||= /cat >> '([^']+)'/u.exec(pipe ?? "")?.[1] ?? "";
+        },
+      );
+    },
+    40_000,
+  );
+
+  testProgram(
+    "a wait whose time ends before the output settled still reports the exit tmux shows",
+    async () => {
+      await withServer(async (server) => {
+        const script = "timeout -s KILL 30 yes bg & sleep 0.3; kill -s KILL 0";
+        let shown: string | undefined;
+        for (let tries = 0; shown !== "0||9" && tries < 10; tries += 1) {
+          // eslint-disable-next-line no-await-in-loop -- only until the terminal stays open.
+          await using program = await server.spawn(["sh", "-c", script]);
+          // eslint-disable-next-line no-await-in-loop -- as above.
+          shown = await eventually(
+            () => deathOf(server, program.pane),
+            (seen) => seen !== "0||",
+            10_000,
+          );
+          // Without the run's mark, output has half a second to arrive. This wait has less.
+          const exit = { exitCode: null, signalCode: "SIGKILL" };
+          // eslint-disable-next-line no-await-in-loop -- as above.
+          expect(await program.wait({ timeoutMs: 50 })).toEqual(exit);
+        }
+        expect(shown).toBe("0||9");
+      });
+    },
+    60_000,
   );
 
   testProgram(

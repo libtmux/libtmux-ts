@@ -227,6 +227,42 @@ testProgram(
 );
 
 testProgram(
+  "run_program, read_program and wait_for_exit report an exit while a child writes on",
+  async () => {
+    await withServer(async (fixture) => {
+      await withClient(fixture, async (client) => {
+        const call: Call = (request) => client.callTool(request);
+        // tmux keeps the pane alive until the child, which ends by itself, lets the terminal go.
+        const argv = ["sh", "-c", "echo up; timeout -s KILL 30 yes bg & sleep 1; exit 4"];
+        const exited = { exitStatus: 4, outcome: "completed", signal: null };
+        const ran = await call({ arguments: { argv, timeoutMs: 15_000 }, name: "run_program" });
+        expect(structured(ran)).toMatchObject(exited);
+        const { paneId, programId } = structured<Started>(
+          await call({ arguments: { argv }, name: "start_program" }),
+        );
+        const waited = await call({
+          arguments: { paneId, timeoutMs: 15_000 },
+          name: "wait_for_exit",
+        });
+        expect(structured(waited)).toMatchObject(exited);
+        // The child's text can pass the copy's limit, and reading it all is not the point here.
+        let standing: Read | undefined;
+        await until(async () => {
+          standing = structured<Read>(
+            await call({ arguments: { programId, timeoutMs: 1_000 }, name: "read_program" }),
+          );
+          return standing.outcome !== "running";
+        }, 15_000);
+        expect(standing).toMatchObject(exited);
+        await call({ arguments: { programId }, name: "stop_program" });
+        expect(await programSessions(call)).toEqual([]);
+      });
+    });
+  },
+  60_000,
+);
+
+testProgram(
   "stop_program removes the program's pane and leaves a split of it",
   async () => {
     await withServer(async (fixture) => {

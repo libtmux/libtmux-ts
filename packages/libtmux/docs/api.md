@@ -3524,8 +3524,9 @@ Returns immediately for a dead pane under `remain-on-exit`; otherwise
 waits for exit (`signalCode` with `exitCode: null` on signal death).
 Timeout throws `WaitTimeoutError`, abort throws
 `TmuxTransportError` (`cancelled`), and an external kill throws
-`ObjectNotFoundError` within about two seconds. Leaving the wait
-leaves the program running. Requires tmux 3.8 or newer.
+`ObjectNotFoundError` within about two seconds. An exit counts even
+if a child still holds the terminal. Leaving the wait leaves the program
+running. Requires tmux 3.8 or newer.
 
 ```ts
 const build = await window.split({ shellCommand: "sleep 1; exit 3" });
@@ -4495,11 +4496,11 @@ program.sessionName.startsWith("libtmux-program-"); // true
 wait(options?: ProgramWaitOptions): Promise<ProgramExit>
 ```
 
-Resolve with how the program ended, once it has. The pane stays, for
-[`Program.output`](#programoutput), until [`Program.kill`](#programkill) or `await using`. A
-program that never ran, because `argv[0]` was not found or is not
-executable, or `startDirectory` could not be entered, rejects every wait
-with `ProgramStartError`, and its stream ends with it.
+Resolve with how the program ended, once it has, even if a child of it still
+holds the terminal. The pane stays, for [`Program.output`](#programoutput), until
+[`Program.kill`](#programkill) or `await using`. A program that never ran, because
+`argv[0]` was not found or is not executable, or `startDirectory` could not
+be entered, rejects every wait with `ProgramStartError`.
 
 Giving up leaves the program running: a timeout throws
 `WaitTimeoutError` and an abort throws `TmuxTransportError`
@@ -4549,7 +4550,7 @@ stream(options?: ProgramStreamOptions): AsyncGenerator<string, void, undefined>
 ```
 
 Everything the program writes, as UTF-8 text in the order it was written,
-until it exits and its last write has arrived.
+until it exits and its last write has arrived. What a child writes later is left out.
 
 Needs `stream: true` at spawn. The text is the terminal's: line ends are
 `\r\n`, escape sequences are left in, and bytes that are not UTF-8 become

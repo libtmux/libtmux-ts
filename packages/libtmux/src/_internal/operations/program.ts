@@ -32,8 +32,10 @@ import type { Lease } from "./program_lease.js";
 
 /** A killed pane fires no event, so a wait also reads the pane this often. */
 export const BACKSTOP_MS = 1000;
-/** How often a wait reads the pane during a kill, whose watcher is stopped first. */
-const KILL_POLL_MS = 50;
+/** How often a wait reads the pane when its answer is near: during a kill, or as output settles. */
+const NEAR_POLL_MS = 50;
+/** How long output still in the terminal gets to reach tmux once tmux shows the exit. */
+export const SETTLE_MS = 500;
 /** How often a kill tries again what tmux did not do or answer. */
 const RETRY_MS = 50;
 /** How long a killed program gets between SIGTERM and SIGKILL. */
@@ -83,6 +85,10 @@ export interface ProgramState {
   /** `argv[0]`, for the error a program that never ran raises. */
   readonly program: string;
   exit: ProgramExit | undefined;
+  /** Set with `exit`: something still held the terminal open, so its copy may never end. */
+  open: boolean;
+  /** When an exit tmux shows is reported though the run's mark is missing; set as it first shows. */
+  settleBy: number | undefined;
   /** Set with `exit` when the wrapper's mark said the program never ran. */
   startError: ProgramStartError | undefined;
   killing: Promise<void> | undefined;
@@ -258,8 +264,11 @@ export async function readPane(
   }
 }
 
-/** How a pane's program ended, with the pane path that names a start failure. */
-type PaneExit = ProgramExit & { readonly path: string };
+/**
+ * How a pane's program ended, with the pane path that names a start failure. tmux shows it as it
+ * reaps the program, and `open` is true until the terminal closes: a child can keep writing there.
+ */
+type PaneExit = ProgramExit & { readonly open: boolean; readonly path: string };
 
 /**
  * How a program's pane stands: running, ended, or respawned by someone.
@@ -278,17 +287,31 @@ async function readState(
     { ...options, daemon },
   );
   if (held !== "1") return "replaced";
-  if (dead !== "1") return "running";
-  if (status === "" && signal === "") return "ending";
+  const open = dead !== "1";
+  if (status === "" && signal === "") return open ? "running" : "ending";
   // The wrapper exits with `$?`, which is 128 plus the number of a signal that ended the
   // program; reported as that signal, as a child process's would be.
   const killedBy = status === "" ? undefined : signalOf(Number(status) - 128);
-  if (killedBy !== undefined) return { exitCode: null, path, signalCode: killedBy };
-  return { exitCode: status === "" ? null : Number(status), path, signalCode: signalName(signal) };
+  if (killedBy !== undefined) return { exitCode: null, open, path, signalCode: killedBy };
+  const exitCode = status === "" ? null : Number(status);
+  return { exitCode, open, path, signalCode: signalName(signal) };
+}
+
+/** Whether tmux has read a run's output to its end, which the wrapper marks with the pane's path. */
+function isMarked(mark: string, path: string): boolean {
+  return path === mark || path.startsWith(`${mark}:`);
+}
+
+/** Whether an exit that tmux shows can be reported: its output was read, or had its time. */
+function isSettled(state: ProgramState, { open, path }: Pick<PaneExit, "open" | "path">): boolean {
+  if (!open || isMarked(state.mark, path)) return true;
+  state.settleBy ??= performance.now() + SETTLE_MS;
+  return performance.now() >= state.settleBy;
 }
 
 /** Keep the first exit read of a program, and the start failure its pane path names. */
 function keepExit(state: ProgramState, exit: PaneExit): void {
+  if (state.exit === undefined) state.open = exit.open;
   state.exit ??= { exitCode: exit.exitCode, signalCode: exit.signalCode };
   state.startError ??= startError(state, exit.path);
 }
@@ -355,7 +378,8 @@ export async function waitProgram(
         if (error instanceof TmuxObjectNotFoundError) state.watcher.abort();
         throw error;
       });
-      if (typeof seen === "object") keepExit(state, seen);
+      const late = performance.now() >= deadline;
+      if (typeof seen === "object" && (isSettled(state, seen) || late)) keepExit(state, seen);
       const kept = keptExit(state);
       if (kept !== undefined) return kept;
       if (seen === "replaced") {
@@ -363,16 +387,16 @@ export async function waitProgram(
         state.watcher.abort();
         throw paneReplaced(state.paneId);
       }
-      if (performance.now() >= deadline) {
+      if (late) {
         throw new WaitTimeoutError(
           `the program in ${state.paneId} was still running after ${String(timeoutMs)}ms`,
         );
       }
       // A watcher whose tmux client ended early leaves the program running, read each second.
-      const killing = state.settled && state.killing !== undefined;
+      const near = typeof seen === "object" || (state.settled && state.killing !== undefined);
       // eslint-disable-next-line no-await-in-loop -- sleep until the exit, an abort, or the next read.
       await sleep(
-        Math.min(killing ? KILL_POLL_MS : BACKSTOP_MS, Math.max(1, deadline - performance.now())),
+        Math.min(near ? NEAR_POLL_MS : BACKSTOP_MS, Math.max(1, deadline - performance.now())),
         state.settled ? gaveUp.signal : wake.signal,
       );
     }
@@ -454,7 +478,7 @@ async function readScreen(
         "-p",
         "-t",
         paneId,
-        `#{${historyCollectedField}}\t#{pane_dead}\t${holdsRun(mark)}\t#{alternate_on}\t#{pane_path}\t#{pane_id}\t#{l:${boundary}}`,
+        `#{${historyCollectedField}}\t#{pane_dead}\t#{pane_dead_status}#{pane_dead_signal}\t${holdsRun(mark)}\t#{alternate_on}\t#{pane_path}\t#{pane_id}\t#{l:${boundary}}`,
       ],
       ["capture-pane", "-p", "-J", "-S", "-", "-E", "-", "-t", paneId],
       ["display-message", "-p", "-t", paneId, boundary],
@@ -467,28 +491,32 @@ async function readScreen(
     throw error;
   });
   const footer = lines.pop();
-  const [rawCollected = "", dead = "", held, alternate, path, id, header] = read.split("\t");
+  const [rawCollected = "", rawDead = "", exit, held, alternate, path, id, header] =
+    read.split("\t");
   const collected = decodeFormatValue(historyCollectedField, rawCollected);
-  const ended = decodeFormatValue("pane_dead", dead);
+  const dead = decodeFormatValue("pane_dead", rawDead);
   if (
     id !== paneId ||
     header !== boundary ||
     path === undefined ||
     typeof collected !== "number" ||
     collected < 0 ||
-    typeof ended !== "boolean" ||
+    typeof dead !== "boolean" ||
     footer !== boundary ||
     lines.length === 0
   )
     return undefined;
   if (held !== "1") throw paneReplaced(paneId);
 
+  // An exit a wait has reported stays one, even if the time its output had was cut short.
+  const reported = state.exit !== undefined;
+  const ended = dead || (exit !== "" && (reported || isSettled(state, { open: true, path })));
   let end = lines.length;
   while (end > 0 && lines[end - 1] === "") end -= 1;
   return {
     ended,
     // A capture shows the alternate screen in place of the main one's last rows.
-    lostEnd: ended && (alternate === "1" || (path !== mark && !path.startsWith(`${mark}:`))),
+    lostEnd: ended && (alternate === "1" || !isMarked(mark, path)),
     // Without a history tmux counts nothing that scrolls off, so a loss cannot be ruled out.
     lostStart: !state.history || collected > 0,
     text: lines.slice(0, end).join("\n"),
@@ -506,6 +534,12 @@ function signalScript(mark: string, signal: "KILL" | "TERM"): string {
   const live = "#{&&:#{!:#{pane_dead}},#{pane_pid}}";
   const kill = `#{?${live},kill -s ${signal} -- -#{pane_pid} 2>/dev/null;,}`;
   return `if [ "${holdsRun(mark)}" = 1 ]; then ${kill} :; else false; #{l:fi}`;
+}
+
+/** A shell test that holds once no process is left in the group of a program that has ended. */
+function emptyGroupScript(mark: string): string {
+  const empty = "! kill -s 0 -- -#{pane_pid} 2>/dev/null";
+  return `if [ "${holdsRun(mark)}" = 1 ]; then ${empty}; else false; #{l:fi}`;
 }
 
 /** What tmux prints once it has done what a kill asked for. */
@@ -568,37 +602,57 @@ async function untilSettled<T>(
   }
 }
 
+/** The pane's state for a kill: an exit is `open` only while the program's group has a process. */
+async function readGroup(pane: ProgramPane): Promise<PaneState> {
+  const seen = await readState(pane, answerLimit(pane));
+  if (typeof seen !== "object" || !seen.open) return seen;
+  const test = [
+    "if-shell",
+    "-t",
+    pane.paneId,
+    emptyGroupScript(pane.mark),
+    `display-message -p ${DONE}`,
+  ];
+  return (await didRun(pane, test)) ? { ...seen, open: false } : seen;
+}
+
+/** Whether a kill has something left to signal. */
+function isLive(seen: PaneState | "gone"): boolean {
+  return seen === "running" || (typeof seen === "object" && seen.open);
+}
+
 /**
  * End the program in a pane: SIGTERM, then SIGKILL after the grace, back once
  * tmux has reaped it, with the exit it then records. A program ignoring SIGHUP
- * outlives its pane's removal. A pane that was respawned is left alone.
+ * outlives its pane's removal. A pane that was respawned is left alone. If the program
+ * has ended and a child of it holds the terminal, the signals are for what its group has left.
  */
 export async function stopPane(pane: ProgramPane): Promise<PaneState | "gone"> {
-  const limit = answerLimit(pane);
+  let seen: PaneState | "gone" = "running";
   for (const signal of ["TERM", "KILL"] as const) {
     const script = signalScript(pane.mark, signal);
     const act = ["if-shell", "-t", pane.paneId, script, `display-message -p ${DONE}`];
     // eslint-disable-next-line no-await-in-loop -- SIGKILL only once SIGTERM did not do.
     const signalled = await untilSettled(pane, async () => {
-      const seen = await readState(pane, limit);
-      if (seen !== "running") return seen;
+      const found = await readGroup(pane);
+      if (!isLive(found)) return found;
       // Without an answer tmux may still send the signal, and a program can act on a second one.
       const sent = await didRun(pane, act).catch((error: unknown) => {
         if (isPassing(error) && error.delivery !== "not_started") return true;
         throw error;
       });
-      return sent ? seen : undefined;
+      return sent ? found : undefined;
     });
-    if (signalled !== "running" && signalled !== "ending") return signalled;
+    if (!isLive(signalled) && signalled !== "ending") return signalled;
     // A program that ended before the kill needs no signal; its status can be a moment behind.
     // eslint-disable-next-line no-await-in-loop -- as above.
-    const seen = await untilSettled(pane, async (last) => {
-      const state = await readState(pane, limit);
-      return (state === "running" || state === "ending") && !last ? undefined : state;
+    seen = await untilSettled(pane, async (last) => {
+      const found = await readGroup(pane);
+      return (isLive(found) || found === "ending") && !last ? undefined : found;
     });
-    if (seen !== "running") return seen;
+    if (!isLive(seen)) return seen;
   }
-  return "running";
+  return seen;
 }
 
 async function endProgram(state: ProgramState): Promise<void> {

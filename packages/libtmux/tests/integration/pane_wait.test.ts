@@ -467,7 +467,7 @@ describe("pane waits", () => {
   }
 
   testWait(
-    "an exit wait takes a kept pane's exit from tmux's event and never reads its status on a timer",
+    "an exit wait takes a dead pane's exit from tmux's event and never reads it on a timer",
     async () => {
       let statusReads = 0;
       let timerReads = 0;
@@ -495,16 +495,50 @@ describe("pane waits", () => {
           const formats = commands
             .filter(([name]) => name === "display-message")
             .map((command) => command.at(-1) ?? "");
-          if (formats.some((format) => format.includes("#{pane_dead_status}"))) {
+          // The timer's read leaves out the status of a pane that is dead.
+          if (formats.some((format) => format.includes("#{?pane_dead,,#{pane_dead_status}}"))) {
+            timerReads += 1;
+          } else if (formats.some((format) => format.includes("#{pane_dead_status}"))) {
             statusReads += 1;
             armed.resolve();
-          } else if (formats.some((format) => format.startsWith("#{pane_id}"))) timerReads += 1;
+          }
           if (statusReads + timerReads >= 3) waited.resolve();
         },
       );
     },
     40_000,
   );
+
+  for (const remain of ["on", "off"] as const) {
+    testWait(
+      `an exit wait reports an exit while a child writes on, with remain-on-exit ${remain}`,
+      async () => {
+        await withServer(async (server) => {
+          await server.setGlobalOption("window", "remain-on-exit", remain);
+          // tmux fires no event until the child, which ends by itself, lets the terminal go. It
+          // closes the terminal at the exit if it finds nothing unread there, so try again then.
+          const command = "timeout -s KILL 30 yes bg & sleep 1; exit 4";
+          let open = false;
+          for (let tries = 0; !open && tries < 10; tries += 1) {
+            // eslint-disable-next-line no-await-in-loop -- only until the terminal stays open.
+            const pane = await paneRunning(server, `writer-${String(tries)}`, command);
+            // eslint-disable-next-line no-await-in-loop -- as above.
+            expect(await pane.waitForExit({ timeoutMs: deadlineMs(10_000) })).toEqual({
+              exitCode: 4,
+              signalCode: null,
+            });
+            const shown = ["-p", "-t", pane.id, "#{pane_dead}|#{pane_dead_status}"];
+            // eslint-disable-next-line no-await-in-loop -- as above.
+            open = (await server.cmd("display-message", shown))[0] === "0|4";
+            // eslint-disable-next-line no-await-in-loop -- as above.
+            await pane.kill().catch(() => undefined);
+          }
+          expect(open).toBe(true);
+        });
+      },
+      90_000,
+    );
+  }
 
   testWait(
     "an exit wait whose waiters ended early reads the pane's status until it has one",

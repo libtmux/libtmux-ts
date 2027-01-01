@@ -80,6 +80,9 @@ const { exitCode } = await vim.wait({ timeoutMs: 10_000 });
   Without it, call [`kill()`][ref-program-kill] in a `finally`.
 - A `wait` that gives up throws `WaitTimeoutError` and leaves the program
   running, where `run` ends it and reports `timedOut`.
+- An exit is reported even if a child of the program still writes to the
+  terminal, about a second later than otherwise. `run` and `kill()` then also
+  end what is left in the program's process group.
 - With `{ stream: true }`, [`program.stream()`][ref-program-stream] yields what
   the program writes until it exits. `maxStreamBytes` caps the copy, and the
   stream then throws [`StreamLimitError`][ref-streamlimiterror]. If tmux closes
@@ -123,7 +126,7 @@ if (screen.lostStart || screen.lostEnd) {
 - `screen.text` includes scrollback and joins wrapped lines. `lostStart`
   means tmux dropped older lines. `lostEnd` means the end mark is missing,
   or the alternate screen hides the main screen's last rows.
-- Before `wait()`, check `screen.ended`. A live pane can produce more
+- Before `wait()`, check `screen.ended`. A running program can produce more
   output even when both loss flags are false.
 - After `kill()` or `await using` removes the pane, `output()` raises
   `ObjectNotFoundError`.

@@ -101,6 +101,16 @@ describe("end marks", () => {
     }
   });
 
+  test("end what is passed on, so a child that writes on adds nothing", () => {
+    for (const mark of marks) {
+      const filter = new MarkFilter(marks);
+      const whole = Buffer.concat([Buffer.from("last\r\n"), mark, Buffer.from("from a child")]);
+      expect(filter.push(whole).toString()).toBe("last\r\n");
+      expect(filter.push(Buffer.from("more"))).toHaveLength(0);
+      expect(filter.end()).toHaveLength(0);
+    }
+  });
+
   test("hold back only what could start a mark", () => {
     const filter = new MarkFilter(marks);
     expect(filter.push(Buffer.from("Password: ")).toString()).toBe("Password: ");

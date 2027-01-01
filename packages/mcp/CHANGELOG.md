@@ -89,6 +89,9 @@ After: Call `kill_pane` with the split's `paneId` as well.
 - `run_program` and `start_program` work beside a tmux hook that renames, waits,
   prints or fails as their session or window is made, and check the version of
   the tmux server that is there at each start. (#646)
+- `run_program`, `read_program` and `wait_for_exit` report a program's exit
+  while a child of it still writes to the terminal. Each called it running until
+  the child ended. (#646)
 - `stop_program` fails when tmux does not say that the program has ended, and
   can be called again. It reported the program as stopped and forgot its id.
   (#646)

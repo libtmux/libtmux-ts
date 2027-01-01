@@ -46,6 +46,7 @@ import {
   MAX_TIMER_MS,
   readPane,
   requireCount,
+  SETTLE_MS,
   signalName,
   sleep,
 } from "./program.js";
@@ -121,19 +122,28 @@ async function readHeldPane(
   });
 }
 
-/** The pane's exit, if it is a dead one tmux kept; undefined while it runs. */
-async function deadExit(
+/** Waits, no longer than the pane wait itself may, for output to reach tmux. */
+type Settle = () => Promise<void>;
+
+/**
+ * The exit tmux shows for the pane; undefined while its program runs. tmux shows it before the
+ * pane is dead while a child holds the terminal, and fires no event until the child lets go.
+ */
+async function shownExit(
   runtime: RuntimeContext,
   paneId: string,
   daemon: DaemonGuard,
+  settle: Settle,
+  format = (name: string): string => `#{${name}}`,
 ): Promise<ProgramExit | undefined> {
   const [dead, status = "", signal = ""] = await readHeldPane(
     runtime,
     paneId,
-    ["#{pane_dead}", "#{pane_dead_status}", "#{pane_dead_signal}"],
+    ["#{pane_dead}", format("pane_dead_status"), format("pane_dead_signal")],
     daemon,
   );
-  if (dead !== "1" || (status === "" && signal === "")) return undefined;
+  if (status === "" && signal === "") return undefined;
+  if (dead !== "1") await settle();
   return { exitCode: status === "" ? null : Number(status), signalCode: signalName(signal) };
 }
 
@@ -144,12 +154,12 @@ interface PaneWait<T> {
   /** The answer a payload carries, if any. */
   readonly decide: (payload: Payload) => T | undefined;
   /** Read the pane, on the wait's daemon, for an answer the events may have come before. */
-  readonly check: (daemon: DaemonGuard) => Promise<T | undefined>;
+  readonly check: (daemon: DaemonGuard, settle: Settle) => Promise<T | undefined>;
   /**
-   * Test only that the pane is still there and not emptied. A wait whose events carry
-   * every answer has one, and its once-a-second read is this in place of `check`.
+   * Test that the pane is still there and not emptied, and read only an answer no event brings.
+   * A wait that has one makes this its once-a-second read in place of `check`.
    */
-  readonly present?: (daemon: DaemonGuard) => Promise<void>;
+  readonly present?: (daemon: DaemonGuard, settle: Settle) => Promise<T | undefined>;
   /** Run once the waiters are armed. */
   readonly act?: (daemon: DaemonGuard) => Promise<void>;
   /** What a timeout says was still awaited, and the likely reason. */
@@ -196,6 +206,8 @@ async function waitOnPane<T>(
         }
       });
     }
+    const settle = (): Promise<void> =>
+      sleep(Math.min(SETTLE_MS, Math.max(1, deadline - performance.now())), wake.signal);
     await wait.act?.(daemon);
     // An end before the waiters armed shows in the pane, which the first read checks.
     let armed = true;
@@ -203,13 +215,9 @@ async function waitOnPane<T>(
       if (found !== undefined) return found;
       let seen: T | undefined;
       try {
-        if (armed || unanswered || wait.present === undefined) {
-          // eslint-disable-next-line no-await-in-loop -- each read follows the last wake.
-          seen = await wait.check(daemon);
-        } else {
-          // eslint-disable-next-line no-await-in-loop -- a pane removed from outside fires no event.
-          await wait.present(daemon);
-        }
+        const read = armed || unanswered ? wait.check : (wait.present ?? wait.check);
+        // eslint-disable-next-line no-await-in-loop -- a pane removed from outside fires no event.
+        seen = await read(daemon, settle);
         armed = false;
       } catch (error) {
         if (!(error instanceof TmuxObjectNotFoundError)) throw error;
@@ -252,12 +260,12 @@ export async function waitForPaneExit(
   return waitOnPane(runtime, paneId, options, {
     awaited: "its program was still running",
     capability: "pane-exit-event",
-    check: (daemon) => deadExit(runtime, paneId, daemon),
+    check: (daemon, settle) => shownExit(runtime, paneId, daemon, settle),
     decide: exitOf,
     events: ["pane-exited", "pane-died"],
-    present: async (daemon) => {
-      await readHeldPane(runtime, paneId, [], daemon);
-    },
+    // A dead pane's exit is the event's to bring.
+    present: (daemon, settle) =>
+      shownExit(runtime, paneId, daemon, settle, (name) => `#{?pane_dead,,#{${name}}}`),
   });
 }
 
