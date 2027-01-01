@@ -1848,6 +1848,147 @@ console.log(JSON.stringify(outcome));`,
     40_000,
   );
 
+  for (const place of ["a session", "a session without a history", "a window"] as const) {
+    testProgram(
+      `an abort ends a start in ${place} at any step that tmux does not answer`,
+      async () => {
+        await withServer(async (owner, _directory, fixture) => {
+          const daemon = Number((await owner.cmd("display-message", ["-p", "#{pid}"]))[0]);
+          if (place === "a session without a history") {
+            await owner.setGlobalOption("session", "history-limit", "0");
+          }
+          let step = 0;
+          let stopAt = 0;
+          let silence = (): void => undefined;
+          const server = serverThrough(
+            fixture,
+            (request, native) => {
+              step += 1;
+              if (step === stopAt) silence();
+              return native(request);
+            },
+            null,
+          );
+          const from = (await server.panes()).toArray()[0];
+          const options = {
+            orphanAfterMs: null,
+            ...(place === "a window" && from !== undefined ? { from } : {}),
+          };
+          step = 0;
+          const whole = await server.spawn(["sleep", "30"], options);
+          const steps = step;
+          await whole.kill();
+          expect(steps).toBeGreaterThan(3);
+          const reason = new Error("enough");
+          for (stopAt = 1; stopAt <= steps; stopAt += 1) {
+            step = 0;
+            const abort = new AbortController();
+            let aborted = 0;
+            silence = () => {
+              process.kill(daemon, "SIGSTOP");
+              setTimeout(() => {
+                aborted = performance.now();
+                abort.abort(reason);
+              }, 100);
+            };
+            // eslint-disable-next-line no-await-in-loop -- one start after the other.
+            const failure = await server
+              .spawn(["sleep", "30"], { ...options, signal: abort.signal })
+              .then(
+                () => undefined,
+                (error: unknown) => error,
+              )
+              .finally(() => process.kill(daemon, "SIGCONT"));
+            expect(failure).toMatchObject({ cause: reason, kind: "cancelled" });
+            expect(performance.now() - aborted).toBeLessThan(8_000);
+          }
+          // tmux still does what it was sent, and no program outlives that.
+          const command = "#{pane_current_command}";
+          const running = await eventually(
+            () => owner.cmd("list-panes", ["-a", "-f", `#{==:${command},sleep}`, "-F", command]),
+            (panes) => panes.length === 0,
+            10_000,
+          );
+          expect(running).toEqual([]);
+        });
+      },
+      90_000,
+    );
+  }
+
+  testProgram(
+    "a start that tmux does not answer takes one limit, and names what may remain",
+    async () => {
+      await withServer(async (owner, _directory, fixture) => {
+        const daemon = Number((await owner.cmd("display-message", ["-p", "#{pid}"]))[0]);
+        let stopped = 0;
+        const server = serverThrough(
+          fixture,
+          (request, native) => {
+            if (stopped === 0 && request.commands.some(([name]) => name === "new-session")) {
+              stopped = performance.now();
+              process.kill(daemon, "SIGSTOP");
+            }
+            return native(request);
+          },
+          4_000,
+        );
+        const failure = await server
+          .spawn(["sleep", "30"])
+          .then(
+            () => undefined,
+            (error: unknown) => error,
+          )
+          .finally(() => process.kill(daemon, "SIGCONT"));
+        // One limit and a second to look for the pane; each step once had a limit of its own.
+        expect(performance.now() - stopped).toBeLessThan(7_500);
+        expect(failure).toMatchObject({ kind: "timeout" });
+        const mark = /pane_start_command holds (libtmux-ran-\S+)$/u.exec(String(failure))?.[1];
+        const find = [
+          "-a",
+          "-f",
+          `#{m:*${mark ?? "?"}*,#{pane_start_command}}`,
+          "-F",
+          "#{pane_id}",
+        ];
+        const left = await eventually(
+          () => owner.cmd("list-panes", find),
+          (panes) => panes.length === 1,
+          5_000,
+        );
+        expect(left).toHaveLength(1);
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "the steps of a start share the server's limit",
+    async () => {
+      await withServer(async (_owner, _directory, fixture) => {
+        const limits: number[] = [];
+        let first = true;
+        const server = serverThrough(
+          fixture,
+          async (request, native) => {
+            if (first) await new Promise((resolve) => setTimeout(resolve, 2_000));
+            first = false;
+            // A version probe is stopped from outside.
+            const probes = request.commands[0]?.[0] === "run-shell";
+            if (request.timeoutMs !== undefined && !probes) limits.push(request.timeoutMs);
+            return native(request);
+          },
+          60_000,
+        );
+        const program = await server.spawn(["sleep", "30"]);
+        expect(limits.length).toBeGreaterThan(1);
+        expect(Math.max(...limits)).toBeLessThanOrEqual(58_000);
+        await program.kill();
+      });
+    },
+    40_000,
+  );
+
   for (const method of ["run", "spawn"] as const) {
     for (const keep of [false, true]) {
       testProgram(
@@ -1869,7 +2010,7 @@ console.log(JSON.stringify(outcome));`,
                 );
                 return reply;
               },
-              500,
+              deadlineMs(3_000),
             );
             const script = `trap '' HUP; echo "$$ $TMUX_PANE" > "$0"; exec sleep 30`;
             const options = { keep, orphanAfterMs: null };
@@ -2591,7 +2732,7 @@ console.log(JSON.stringify(outcome));`,
   );
 
   testProgram(
-    "a cancelled spawn distinguishes the version check from creating its pane",
+    "a cancelled spawn says whether its program may have started",
     async () => {
       await withServer(async (server, _directory, fixture) => {
         const early = new AbortController();
@@ -2612,23 +2753,32 @@ console.log(JSON.stringify(outcome));`,
         });
         expect(await programSessions(server)).toBe(0);
 
-        const late = new AbortController();
+        // The pane holds only a placeholder until `respawn-pane`, so nothing started before that.
         let channel: string | undefined;
-        const observed = new Server({
-          environment: fixture.controllerEnvironment,
-          onInvocation: ({ commands }) => {
-            if (commands[0]?.[0] === "new-session") late.abort(new Error("session created"));
-            channel ??= commands.find(([name, flag]) => name === "wait-for" && flag === "-S")?.[2];
-          },
-          socketPath: fixture.socketPath,
-          tmuxBin: fixture.tmuxExecutable,
-        });
-        const starting = observed.spawn(["sleep", "30"], { signal: late.signal });
-        expect(await starting.catch((error: unknown) => error)).toMatchObject({
-          delivery: "indeterminate",
-          kind: "cancelled",
-        });
-        expect(late.signal.aborted).toBe(true);
+        for (const [at, delivery] of [
+          ["new-session", "not_started"],
+          ["respawn-pane", "indeterminate"],
+        ] as const) {
+          const late = new AbortController();
+          const observed = serverThrough(fixture, (request, native) => {
+            channel ??= request.commands.find(
+              ([name, flag]) => name === "wait-for" && flag === "-S",
+            )?.[2];
+            const reply = native(request);
+            if (request.commands.some(([name]) => name === at)) late.abort(new Error(at));
+            return reply;
+          });
+          const starting = observed.spawn(["sleep", "30"], { signal: late.signal });
+          // eslint-disable-next-line no-await-in-loop -- one start after the other.
+          expect(await starting.catch((error: unknown) => error)).toMatchObject({
+            cause: late.signal.reason,
+            delivery,
+            kind: "cancelled",
+          });
+          expect(late.signal.aborted).toBe(true);
+          // eslint-disable-next-line no-await-in-loop -- as above.
+          expect(await programSessions(server)).toBe(0);
+        }
         if (channel === undefined) throw new Error("missing startup channel");
         expect(await server.cmd("wait-for", ["-l", channel])).toEqual([]);
         expect(await programSessions(server)).toBe(0);

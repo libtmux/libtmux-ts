@@ -402,6 +402,7 @@ What each outcome looks like to a caller:
 | `argv[0]` cannot run, or `startDirectory` cannot be entered        | `ProgramStartError` from `run`, `wait()` and `stream()`, with `reason` and a shell's `exitCode`, 127 or 126            |
 | `signal` fired                                                     | `TmuxTransportError` of kind `cancelled`, whose `delivery` says whether it had started                                 |
 | tmux did not confirm the launch within ten seconds                 | `LibTmuxError`. The program may have run. The pane is removed unless `keep` is set.                                    |
+| tmux stopped answering during the start                            | `TmuxTransportError`, and its message names [what may remain](#starting-the-program)                                   |
 | The pane was killed from outside, its server with it or not        | `ObjectNotFoundError` from `wait()`, `output()` and `run`; the program is hung up, and one that ignores SIGHUP runs on |
 | Someone respawned the program's pane with another command          | `ObjectNotFoundError` from `wait()`, `output()`, `stream()` and `run`; `kill()` and the lease leave the pane alone     |
 | The caller died                                                    | tmux ends the program within `orphanAfterMs`, [but for one case](#when-the-caller-dies)                                |
@@ -461,6 +462,16 @@ that start with `libtmux-program-`.
 If the reply to the creation is missing or cut short, libtmux looks the pane up
 by the run's mark, which the placeholder carries. It then goes on with the
 start, or removes the pane if the creating command failed.
+
+The server's `timeoutMs` is one limit for all the steps of a start, and `signal`
+ends each of them. Afterwards libtmux gives tmux a second for each thing it has
+to clean up. A tmux that stays silent for that long still carries out what it
+was sent once it goes on, so the error says what may remain:
+
+- the mark, if tmux did not say whether it made the pane. `list-panes -a` shows
+  the mark in `#{pane_start_command}`. Such a pane holds only the
+  placeholder, which [ends by itself](#when-the-caller-dies).
+- the pane's ID, if tmux did not confirm that it ended what runs there.
 
 A program can change a file before `run()` or `spawn()` throws. Check
 `delivery` on `TmuxTransportError`, `TmuxServerRestartedError` or

@@ -915,9 +915,10 @@ export interface SpawnOptions {
   /**
    * Stops program setup before it starts.
    *
-   * Removes the pane and rejects with {@link TmuxTransportError} (`cancelled`,
-   * `delivery: "not_started"` or `"indeterminate"`). Once {@link Server.spawn}
-   * returns, the caller owns stopping the program.
+   * Removes the pane and rejects with {@link TmuxTransportError} (`cancelled`),
+   * whose `delivery` is `"not_started"`, `"indeterminate"`, or `"replied"` if the
+   * program had started. Its message names a pane that may remain. Once
+   * {@link Server.spawn} returns, the caller owns stopping the program.
    */
   readonly signal?: AbortLike;
   /**

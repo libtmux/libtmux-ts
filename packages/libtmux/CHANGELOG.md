@@ -156,8 +156,11 @@ program's pane was the last in it. (#646)
 - `Program.kill` rejects when tmux does not answer within the server's
   `timeoutMs`, or 30 seconds where that is `null`, and can be called again. It
   resolved although the program could still be running. (#646)
-- When tmux does not confirm that a start which failed has ended its program,
-  the error names the program's pane. (#646)
+- The server's `timeoutMs` is one limit for a whole `Server.run` or
+  `Server.spawn` start; each tmux command had a limit of its own. `signal` ends
+  every step of it: an abort went unheard while tmux made the pane. (#646)
+- When tmux does not answer as a start fails, the error names the pane that may
+  remain, or the mark that finds it. (#646)
 - A snapshot, and so `Server.spawn`, is read once more when tmux printed a row of
   it empty at its 100 ms limit for a format. It failed with
   `FormatProtocolError`. (#646)

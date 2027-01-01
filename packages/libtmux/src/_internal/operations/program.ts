@@ -84,6 +84,8 @@ export interface ProgramState {
   readonly mark: string;
   /** `argv[0]`, for the error a program that never ran raises. */
   readonly program: string;
+  /** The longest a kill waits for one answer about the pane, if less than it may otherwise. */
+  answerMs?: number;
   exit: ProgramExit | undefined;
   /** Set with `exit`: something still held the terminal open, so its copy may never end. */
   open: boolean;
@@ -148,11 +150,11 @@ export function isAborted(signal: AbortLike | undefined): signal is AbortLike {
 
 /** `delivery` says how far the program got: a wait leaves it as it was. */
 export function cancelled(
-  signal: AbortLike,
+  signal: AbortLike | undefined,
   message = "the wait for the program was cancelled",
   delivery: DeliveryStatus = "replied",
 ): TmuxTransportError {
-  return new TmuxTransportError(message, { cause: signal.reason, delivery, kind: "cancelled" });
+  return new TmuxTransportError(message, { cause: signal?.reason, delivery, kind: "cancelled" });
 }
 
 /** Resolve when `signal` fires; the returned function stops listening. */
@@ -181,7 +183,7 @@ export async function sleep(ms: number, wake?: AbortSignal): Promise<void> {
 }
 
 /** What finds a program's pane and tells it from one a respawn gave to something else. */
-export type ProgramPane = Pick<ProgramState, "daemon" | "mark" | "paneId" | "runtime">;
+export type ProgramPane = Pick<ProgramState, "answerMs" | "daemon" | "mark" | "paneId" | "runtime">;
 
 /**
  * A format that is 1 while a pane holds the run `mark` names: only the run's own commands carry
@@ -565,8 +567,8 @@ function isPassing(error: unknown): error is TmuxTransportError {
 }
 
 /** The limit on one answer to a kill, so that a server without one is not waited on for ever. */
-function answerLimit({ runtime }: ProgramPane): { readonly timeoutMs: number } {
-  return { timeoutMs: runtime.timeoutMs ?? KILL_ANSWER_MS };
+function answerLimit({ answerMs, runtime }: ProgramPane): { readonly timeoutMs: number } {
+  return { timeoutMs: Math.min(answerMs ?? Infinity, runtime.timeoutMs ?? KILL_ANSWER_MS) };
 }
 
 /** Whether tmux ran `command` to its `DONE`. A refusal means no; the pane's state says why. */
@@ -587,8 +589,9 @@ async function didRun(pane: ProgramPane, command: string[]): Promise<boolean> {
 async function untilSettled<T>(
   { paneId }: ProgramPane,
   step: (last: boolean) => Promise<T | undefined>,
+  withinMs = KILL_GRACE_MS,
 ): Promise<T | "gone"> {
-  const deadline = performance.now() + KILL_GRACE_MS;
+  const deadline = performance.now() + withinMs;
   for (;;) {
     const last = performance.now() >= deadline;
     try {
@@ -636,16 +639,20 @@ export async function stopPane(pane: ProgramPane): Promise<PaneState | "gone"> {
     const script = signalScript(pane.mark, signal);
     const act = ["if-shell", "-t", pane.paneId, script, `display-message -p ${DONE}`];
     // eslint-disable-next-line no-await-in-loop -- SIGKILL only once SIGTERM did not do.
-    const signalled = await untilSettled(pane, async () => {
-      const found = await readGroup(pane);
-      if (!isLive(found)) return found;
-      // Without an answer tmux may still send the signal, and a program can act on a second one.
-      const sent = await didRun(pane, act).catch((error: unknown) => {
-        if (isPassing(error) && error.delivery !== "not_started") return true;
-        throw error;
-      });
-      return sent ? found : undefined;
-    });
+    const signalled = await untilSettled(
+      pane,
+      async () => {
+        const found = await readGroup(pane);
+        if (!isLive(found)) return found;
+        // Without an answer tmux may still send the signal, and a program can act on a second one.
+        const sent = await didRun(pane, act).catch((error: unknown) => {
+          if (isPassing(error) && error.delivery !== "not_started") return true;
+          throw error;
+        });
+        return sent ? found : undefined;
+      },
+      pane.answerMs,
+    );
     if (!isLive(signalled) && signalled !== "ending") return signalled;
     // A program that ended before the kill needs no signal; its status can be a moment behind.
     // eslint-disable-next-line no-await-in-loop -- as above.
@@ -703,11 +710,15 @@ function removal(mark: string, paneId: string, after = ""): string[] {
 /** Remove the run's pane, if it still holds the run; see {@link removal}. */
 export async function removePane(pane: ProgramPane): Promise<void> {
   const act = removal(pane.mark, pane.paneId, ` ; display-message -p ${DONE}`);
-  await untilSettled(pane, async () => {
-    if (await didRun(pane, act)) return true;
-    // tmux can cut the condition short too, which reads as a pane that is not the run's.
-    return (await readState(pane, answerLimit(pane))) === "replaced" ? true : undefined;
-  });
+  await untilSettled(
+    pane,
+    async () => {
+      if (await didRun(pane, act)) return true;
+      // tmux can cut the condition short too, which reads as a pane that is not the run's.
+      return (await readState(pane, answerLimit(pane))) === "replaced" ? true : undefined;
+    },
+    pane.answerMs,
+  );
 }
 
 /**
