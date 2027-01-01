@@ -78,17 +78,22 @@ Before: `split_window` on the program's `paneId`, then `stop_program`, removed b
 
 After: Call `kill_pane` with the split's `paneId` as well.
 
-- `run_program` with `separateStderr` says how much of a stderr over 1 MiB it
-  cut as a minimum, "at least N earlier bytes omitted". It gave a count that
-  left out everything before the last 1 MiB. (#646)
+- `run_program` with `separateStderr` reads at most the last 256 MiB of stderr.
+  Past that, it gives what it cut as a minimum, "at least N earlier bytes
+  omitted". (#646)
 - `run_program` sets `lostEnd`, and `outputComplete` to false, when a program ends
   on the alternate screen, which hides the last rows printed before it. (#646)
-- `run_program` and `start_program` work beside a tmux hook that splits, waits
-  or fails as their session or window is made, and check the version of the tmux
-  server that is there at each start. (#646)
+- `run_program` returns its output where the global `history-limit` is 0. It
+  returned only the last screen, with `lostStart` false. With `fromPaneId` in a
+  session whose `history-limit` is 0, `lostStart` is always true. (#646)
+- `run_program` and `start_program` work beside a tmux hook that renames, waits,
+  prints or fails as their session or window is made, and check the version of
+  the tmux server that is there at each start. (#646)
 - `stop_program` fails when tmux does not say that the program has ended, and
   can be called again. It reported the program as stopped and forgot its id.
   (#646)
+- `read_program` reports a program as running until tmux says that it has
+  ended, also after its lifetime. (#646)
 
 ## 0.1.9 (2026-12-18)
 

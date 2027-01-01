@@ -90,9 +90,8 @@ session existed, and a lone surrogate reached the program as U+FFFD. (#646)
 
 **Breaking.** `Program.wait` during or after `Program.kill` resolves with the
 exit tmux recorded: the signal that ended a running program, or the exit of
-one that had finished. After a kill it rejected with `ObjectNotFoundError`,
-because `kill()` had removed the pane, and during one it did so whenever the
-kill read the exit first. A program that never ran still rejects with
+one that had finished. Both waits rejected with `ObjectNotFoundError`, because
+`kill()` had removed the pane. A program that never ran still rejects with
 `ProgramStartError`. (#646)
 
 **Before:** `await program.kill(); await program.wait();` rejected with `ObjectNotFoundError`.
@@ -138,26 +137,33 @@ program's pane was the last in it. (#646)
   that someone adds to the program's window closes when its command ends; it
   stayed as a dead pane. (#646)
 - `Server.run` and `Server.spawn` start their program beside a tmux hook that
-  splits or renames the session or window they just made, waits on
-  `run-shell`, prints or exits with an error. What the hook opens there stays
-  when the program ends. (#646)
+  renames the session or window they just made, opens a window in it, waits on
+  `run-shell`, prints or exits with an error. Each of these made the start
+  fail. What a hook opens there stays when the program ends. (#646)
 - A start whose pane closed before the program began raises an error that names
-  a tmux hook as the likely reason, in place of tmux's "can't find pane". (#646)
+  a tmux hook as the likely reason, in place of tmux's own message. (#646)
 - A status reply that tmux cut short at its 100 ms limit for a format is read
-  again. It read as a respawned or removed pane: `Program.wait`, `Server.run`
-  and `Pane.waitForExit` rejected, and `Program.kill` and the lease left the
-  program running. (#646)
-- `Program.kill` rejects when tmux does not answer, and can be called again. It
-  resolved as though the pane were gone, with the program still running. (#646)
+  again. An empty one read as a removed pane: `Program.wait`, `Server.run` and
+  `Pane.waitForExit` rejected with `ObjectNotFoundError`, and `Program.kill`
+  sent no signal before it removed the pane. (#646)
+- `Program.kill` rejects when tmux does not answer within the server's
+  `timeoutMs`, or 30 seconds where that is `null`, and can be called again. It
+  resolved although the program could still be running. (#646)
+- When tmux does not confirm that a start which failed has ended its program,
+  the error names the program's pane. (#646)
+- `Server.run` and `Server.spawn` keep `historyLimit` rows where the global
+  `history-limit` is 0. They kept only the visible screen, with both loss flags
+  false. With `from` a session whose `history-limit` is 0, `lostStart` is always
+  true. (#646)
 - Each `Server.run` and `Server.spawn` asks the tmux server that is there now
   for its version. An older one that had taken the socket since the last call
   got a session, and then refused the program. (#646)
 - A version check whose tmux client exits without a reply is repeated once. It
   failed with "cannot reach tmux: it exited with status 1". (#646)
 - `environment` reaches only the program, not the `sh` that starts it. Where
-  `sh` is bash, a locale it lacks, `SHELLOPTS` or `BASHOPTS` added bash's own
-  messages to the output, and an exported function could replace a command of
-  the wrapper. (#646)
+  `sh` is bash, a locale it lacks, `SHELLOPTS`, `BASHOPTS` or `BASH_COMPAT` added
+  bash's own messages to the output, and an exported function could replace a
+  command of the wrapper. (#646)
 - `Server.run` and `Program.output` set `lostEnd` when a program ends on the
   alternate screen. tmux then leaves the main screen's last rows out of the
   capture, and both flags were false. (#646)
