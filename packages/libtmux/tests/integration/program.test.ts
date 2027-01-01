@@ -1,7 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { rejects } from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { access, mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import {
+  access,
+  mkdir,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { leaseTimer } from "../../src/_internal/operations/program_lease.js";
@@ -270,6 +279,7 @@ const supported = tmuxReaches("3.8");
 const testProgram = supported ? test.concurrent : test.skip;
 const testProgramSerial = supported ? test : test.skip;
 const testWithVim = supported && onPath("vim") ? test.concurrent : test.skip;
+const testWithBash = supported && onPath("bash") ? test.concurrent : test.skip;
 /** The refusal has nothing to refuse from 3.8, so there it is reported as skipped. */
 const testRefusal = supported ? test.skip : test.concurrent;
 
@@ -1068,11 +1078,20 @@ console.log(JSON.stringify(outcome));`,
   testProgram(
     "an argv[0] with = in it is a program name, not an assignment",
     async () => {
-      await withServer(async (server) => {
-        expect(await server.run(["FOO=bar"]).catch((error: unknown) => error)).toMatchObject({
-          code: "ProgramStartError",
-          reason: "not-found",
+      await withServer(async (server, directory) => {
+        const path = { PATH: `${directory}:${process.env.PATH ?? ""}` };
+        for (const environment of [{}, { ...path, X: "1" }]) {
+          // eslint-disable-next-line no-await-in-loop -- one run at a time.
+          await rejects(server.run(["FOO=bar"], { environment }), {
+            code: "ProgramStartError",
+            reason: "not-found",
+          });
+        }
+        await writeFile(join(directory, "FOO=bar"), '#!/bin/sh\necho "$X$1 ${FOO-unset}"\n', {
+          mode: 0o700,
         });
+        const ran = await server.run(["FOO=bar", "a b"], { environment: { ...path, X: "1" } });
+        expect(ran.output).toBe("1a b unset");
       });
     },
     40_000,
@@ -1395,6 +1414,69 @@ console.log(JSON.stringify(outcome));`,
         }
         expect(created).toBe(1);
         expect(await programSessions(owner)).toBe(0);
+      });
+    },
+    40_000,
+  );
+
+  // bash is sh on some systems: it prints about a locale it lacks, its trace and its debugger,
+  // and runs the functions it finds in its environment.
+  for (const [name, value] of [
+    ["LC_ALL", "xx_YY.UTF-8"],
+    ["SHELLOPTS", "xtrace"],
+    ["BASHOPTS", "extdebug"],
+    ["BASH_FUNC_printf%%", "() { echo theirs; }"],
+  ] as const) {
+    testWithBash(
+      `${name} reaches the program and not the sh that runs it`,
+      async () => {
+        await withServer(async (_owner, directory, fixture) => {
+          const bin = join(directory, "bin");
+          await mkdir(bin);
+          await symlink(Bun.which("bash")!, join(bin, "sh"));
+          const environment = { ...fixture.controllerEnvironment };
+          environment.PATH = `${bin}:${environment.PATH ?? ""}`;
+          const server = new Server({
+            environment,
+            socketPath: fixture.socketPath,
+            tmuxBin: fixture.tmuxExecutable,
+          });
+          const given = { environment: { [name]: value } };
+          const expected = { exitCode: 0, lostEnd: false, output: value };
+          expect(await server.run(["printenv", name], given)).toMatchObject(expected);
+          expect(
+            await server.run(["printenv", name], { ...given, separateStderr: true }),
+          ).toMatchObject({ ...expected, stderr: "" });
+          // tmux shows a pane's command to anyone on the server, so no value may be in it.
+          await using program = await server.spawn(["sleep", "30"], given);
+          const [shown = ""] = await server.cmd("display-message", [
+            "-p",
+            "-t",
+            program.pane.id,
+            "#{pane_start_command}",
+          ]);
+          expect(shown).toContain(name);
+          expect(shown).not.toContain(value);
+          if (name.startsWith("BASH_FUNC")) return;
+          // The same, set for the whole server.
+          await server.cmd("set-environment", ["-g", name, value]);
+          expect(await server.run(["printenv", name])).toMatchObject(expected);
+        });
+      },
+      40_000,
+    );
+  }
+
+  testProgram(
+    "the program gets no locale but its own",
+    async () => {
+      await withServer(async (server) => {
+        const shown = await server.run(["sh", "-c", 'echo "${LC_ALL-unset} ${ltx_v0-unset}"']);
+        expect(shown.output).toBe("unset unset");
+        const environment = { "A.b": "1", LC_ALL: "C" };
+        // printenv alone: some shells drop a variable whose name they could not set.
+        expect((await server.run(["printenv", "A.b"], { environment })).output).toBe("1");
+        expect((await server.run(["printenv", "LC_ALL"], { environment })).output).toBe("C");
       });
     },
     40_000,

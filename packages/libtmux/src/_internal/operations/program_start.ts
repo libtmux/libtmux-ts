@@ -104,17 +104,40 @@ export const LINGER = "command -p sleep 0.05 2>/dev/null || command -p sleep 1; 
 /**
  * Runs argv unparsed, writes ST and the run's OSC 7 mark, lingers, and exits
  * with its status. Only a pane whose path is the mark was read to the end; a
- * program that never ran adds `:` and the reason to it.
+ * program that never ran adds `:` and the reason to it. `environment` names
+ * the variables of the program's own, which the wrapper holds under other names.
  */
-export const RUN: string =
-  "trap : INT QUIT TERM; exec 3>&2 2>/dev/null; " +
-  FIND +
-  '([ -z "$ltx_e" ] || exit "$ltx_e"; exec "$0" "$@" 2>&3 3>&-); ltx_s=$?; ' +
-  "printf '\\033\\\\\\033]7;%s\\007' \"$ltx_m${ltx_r:+:$ltx_r}\"; " +
-  LINGER +
-  'exit "$ltx_s"';
+export function wrapper(environment: readonly string[] = [], program = ""): string {
+  return (
+    "trap : INT QUIT TERM; exec 3>&2 2>/dev/null; " +
+    FIND +
+    `([ -z "$ltx_e" ] || exit "$ltx_e"; unset LC_ALL; ${launch(environment, program)} ` +
+    "2>&3 3>&-); ltx_s=$?; " +
+    "printf '\\033\\\\\\033]7;%s\\007' \"$ltx_m${ltx_r:+:$ltx_r}\"; " +
+    LINGER +
+    'exit "$ltx_s"'
+  );
+}
+
+/** The name the wrapper holds the program's variable `index` under. */
+const held = (index: number): string => `ltx_v${String(index)}`;
+
 /**
- * Steps before `RUN`, each shifting its argument off `$1`. tmux's `-c` falls
+ * Replaces the wrapper with the program, in its own environment. `env` sets that: a shell
+ * refuses some names, and would act on others itself. It reads a program's name holding `=`
+ * as one more variable, so a second shell runs those.
+ */
+function launch(environment: readonly string[], program: string): string {
+  if (environment.length === 0) return 'exec "$0" "$@"';
+  const values = environment.map((name, index) => `${shellQuote(`${name}=`)}"$${held(index)}"`);
+  const direct = program.includes("=") ? ` /bin/sh -c 'exec "$0" "$@"'` : "";
+  return (
+    `set -- ${values.join(" ")}${direct} "$0" "$@"; ` +
+    `unset ${values.map((_, index) => held(index)).join(" ")}; exec "$ltx_x" -- "$@"`
+  );
+}
+/**
+ * Steps before the wrapper, each shifting its argument off `$1`. tmux's `-c` falls
  * back to `$HOME` for a directory it cannot enter, where this exits 126.
  */
 export const MARK = "ltx_m=$1; ltx_e=; ltx_r=; shift; ";
@@ -123,6 +146,8 @@ const ENTER = 'cd -- "$1" || { ltx_e=126 ltx_r=start-directory; }; shift; ';
 const READ = 'exec <"$1"; shift; ';
 // tmux gives a pane its client's PATH over the one `-e` passed, so a PATH asked for is set here.
 const SETPATH = "PATH=$1; export PATH; shift; ";
+// Looked up before the program's PATH is set.
+const FINDENV = "ltx_x=$(command -v env) || ltx_x=/usr/bin/env; ";
 const ERR = 'exec 2>"$1"; shift; ';
 /** How long setup waits for tmux to start the program. */
 const SETUP_MS = 10_000;
@@ -224,6 +249,9 @@ function placeholder(mark: string, files: RunFiles | undefined): string[] {
   return ["sh", "-c", script, mark, files?.directory ?? ""];
 }
 
+/** Variables bash, which is sh on some systems, acts on or prints about as it starts. */
+const SHELL_VARIABLES = ["LC_ALL", "SHELLOPTS", "BASHOPTS"] as const;
+
 interface ProgramSetup {
   readonly files: RunFiles | undefined;
   readonly mark: string;
@@ -233,15 +261,24 @@ interface ProgramSetup {
 interface CreatedPane {
   readonly daemon: DaemonIdentity;
   readonly exitUnattached: string;
+  /** What the pane's session sets of {@link SHELL_VARIABLES}. */
+  readonly inherited: Readonly<Record<string, string>>;
   readonly made: MadePanes;
   readonly paneId: string;
 }
 
 /** What a creation reports. A hook of the user's can print too, so each line carries the mark. */
 function receiptFormat(mark: string): string {
-  return [mark, "#{pane_id}", "#{pid}", "#{start_time}", EXIT_UNATTACHED_FORMAT, END_FORMAT].join(
-    "\t",
-  );
+  const variables = SHELL_VARIABLES.map((name) => `#{${name}}`);
+  return [
+    mark,
+    "#{pane_id}",
+    "#{pid}",
+    "#{start_time}",
+    EXIT_UNATTACHED_FORMAT,
+    ...variables,
+    END_FORMAT,
+  ].join("\t");
 }
 
 /** The fields of the line in `reply` that starts with `mark`, if tmux finished it. */
@@ -258,7 +295,8 @@ function creationReceipt(
   scope: string,
   expected: DaemonIdentity | undefined,
 ): CreatedPane | undefined {
-  const [paneId, pid = "", startTime = "", exitUnattached = ""] = markedLine(reply, mark, 5) ?? [];
+  const [paneId, pid = "", startTime = "", exitUnattached = "", ...values] =
+    markedLine(reply, mark, SHELL_VARIABLES.length + 5) ?? [];
   if (
     !isPaneId(paneId) ||
     !/^[1-9]\d*$/u.test(pid) ||
@@ -273,6 +311,11 @@ function creationReceipt(
   return {
     daemon,
     exitUnattached,
+    inherited: Object.fromEntries(
+      SHELL_VARIABLES.map((name, index) => [name, values[index] ?? ""] as const).filter(
+        ([, value]) => value !== "",
+      ),
+    ),
     made: { panes: panes.split(" ").includes(paneId) ? panes : "", scope },
     paneId,
   };
@@ -451,29 +494,48 @@ async function createBeside(
   return { ...(await createProgramPane(runtime, mark, list, scope, daemon)), sessionName };
 }
 
-/** The wrapper and its arguments: argv stays `$0 "$@"`, after what the steps take. */
+/** The wrapper with its arguments, and what tmux sets in its environment. */
+interface Wrapped {
+  readonly command: readonly string[];
+  readonly environment: readonly string[];
+}
+
+/** argv stays `$0 "$@"`, after what the steps take. */
 function wrapped(
   argv: readonly string[],
   spawn: SpawnOptions,
   mark: string,
   files: RunFiles | undefined,
-): string[] {
+  inherited: Readonly<Record<string, string>>,
+): Wrapped {
   const [program = "", ...rest] = argv;
-  const steps: [string, string][] = [[MARK, mark]];
+  const variables = Object.entries({ ...inherited, ...spawn.environment });
+  const steps: [string, string][] = [[MARK + (variables.length === 0 ? "" : FINDENV), mark]];
   const path = spawn.environment?.PATH;
   if (path !== undefined) steps.push([SETPATH, path]);
   // Before the directory, so a start directory the sh cannot enter says so there too.
   if (files?.stderr !== undefined) steps.push([ERR, files.stderr]);
   if (spawn.startDirectory !== undefined) steps.push([ENTER, spawn.startDirectory]);
   if (files?.input !== undefined) steps.push([READ, files.input]);
-  return [
-    "sh",
-    "-c",
-    `${steps.map(([step]) => step).join("")}${RUN}`,
+  const script = wrapper(
+    variables.map(([name]) => name),
     program,
-    ...steps.map(([, value]) => value),
-    ...rest,
-  ];
+  );
+  return {
+    command: [
+      "sh",
+      "-c",
+      `${steps.map(([step]) => step).join("")}${script}`,
+      program,
+      ...steps.map(([, value]) => value),
+      ...rest,
+    ],
+    environment: [
+      ...Object.keys(inherited).map((name) => `${name}=`),
+      "LC_ALL=C",
+      ...variables.map(([, value], index) => `${held(index)}=${value}`),
+    ],
+  };
 }
 
 /**
@@ -512,7 +574,7 @@ function startList(
   spawn: SpawnOptions,
   { before, created, files, mark, started }: Start,
 ): string[][] {
-  const { paneId } = created;
+  const { inherited, paneId } = created;
   const stream = files?.stream;
   // One byte past the limit and the longest mark, so a cut copy can be told from one that fit.
   const room =
@@ -526,6 +588,7 @@ function startList(
       : `if command -v stdbuf >/dev/null 2>&1; then ` +
         `TMPDIR=${shellQuote(files.directory)} stdbuf -o0 head -c ${String(room)}; ` +
         `else head -c ${String(room)}; fi`;
+  const { command, environment } = wrapped(argv, spawn, mark, files, inherited);
   return [
     ...before,
     [
@@ -533,12 +596,9 @@ function startList(
       "-k",
       "-t",
       paneId,
-      ...Object.entries(spawn.environment ?? {}).flatMap(([name, value]) => [
-        "-e",
-        `${name}=${value}`,
-      ]),
+      ...environment.flatMap((variable) => ["-e", variable]),
       "--",
-      ...wrapped(argv, spawn, mark, files),
+      ...command,
     ],
     ...(stream === undefined
       ? []

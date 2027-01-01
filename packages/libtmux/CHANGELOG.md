@@ -155,6 +155,10 @@ program's pane was the last in it. (#646)
   got a session, and then refused the program. (#646)
 - A version check whose tmux client exits without a reply is repeated once. It
   failed with "cannot reach tmux: it exited with status 1". (#646)
+- `environment` reaches only the program, not the `sh` that starts it. Where
+  `sh` is bash, a locale it lacks, `SHELLOPTS` or `BASHOPTS` added bash's own
+  messages to the output, and an exported function could replace a command of
+  the wrapper. (#646)
 - A program's pane no longer carries `@libtmux-files`. (#646)
 
 ## 0.1.9 (2026-12-18)

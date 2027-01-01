@@ -515,6 +515,13 @@ Check the program's effects in either case.
   128 that names no signal stays an exit status.
 - A start directory is entered by that `sh`, not by tmux's `-c`, which falls
   back to `$HOME` for one it cannot enter, and its `#` is never expanded.
+- That `sh` runs with `LC_ALL=C`, and holds the variables in `environment` under
+  names of its own. `env` gives them to the program, and each stays out of
+  `#{pane_start_command}`, which anyone on the server can read. Where `sh` is
+  bash, it would otherwise print about a locale it lacks or trace itself into
+  the output. `LC_ALL`, `SHELLOPTS` and `BASHOPTS` set for the tmux session are
+  kept from it the same way; a function that bash exported to the tmux server
+  is not.
 - The program's `PATH` is this process's: tmux gives a pane the `PATH` of the
   unattached client that asked for it, over the session's and over one `-e`
   passed ([`spawn_pane`](https://github.com/tmux/tmux/blob/3.8/spawn.c#L413-L424)).
