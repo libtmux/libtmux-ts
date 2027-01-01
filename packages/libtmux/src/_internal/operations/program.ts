@@ -185,16 +185,17 @@ export interface MadePanes {
 /**
  * A format that is 1 while a pane holds the run `mark` names: only the run's own commands carry
  * its mark, and tmux keeps a pane's command once it has ended. A respawn that gives no command
- * keeps it too, so a pane someone started again, or emptied with `-E`, reads as the run's.
+ * keeps it too, so a pane someone started again reads as the run's. One emptied with `-E` has no
+ * terminal from 3.8a on, which a program that closed its own keeps; on 3.8 it reads as the run's.
  */
 export function holdsRun(mark: string): string {
-  return `#{m:*${mark}*,#{pane_start_command}}`;
+  return `#{&&:#{pane_tty},#{m:*${mark}*,#{pane_start_command}}}`;
 }
 
 /** A respawned pane: how the program in it ended is not known. */
 function paneReplaced(paneId: string): TmuxObjectNotFoundError {
   return new TmuxObjectNotFoundError({
-    message: `${paneId}: the pane was respawned and holds another program`,
+    message: `${paneId}: the pane was respawned and no longer holds the program`,
     obj_id: paneId,
     obj_key: "pane_id",
   });

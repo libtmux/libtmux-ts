@@ -1330,7 +1330,7 @@ console.log(JSON.stringify(outcome));`,
           // Stopped as it checks the run's mark, then as it reads the pid.
           (script: string) => script.split("#{", 1)[0]!,
           (script: string) => {
-            const [head = "", rest = ""] = script.split(/#\{m:.*?\}\}/u);
+            const [head = "", rest = ""] = script.split(/#\{&&:#\{pane_tty\},.*?\}\}\}/u);
             return `${head}1${rest.split("#{", 1)[0]!}${/ :; else[^#]*/u.exec(rest)![0]}`;
           },
         ];
@@ -1389,15 +1389,23 @@ console.log(JSON.stringify(outcome));`,
   );
 
   testProgram(
-    "a pane emptied under a running program reports the hangup that ended it",
+    "a pane emptied under a running program is not waited on as if the program still ran",
     async () => {
       await withServer(async (server) => {
         const program = await server.spawn(["sleep", "30"]);
         await server.cmd("respawn-pane", ["-k", "-E", "-t", program.pane.id]);
-        const ended = { exitCode: null, signalCode: "SIGHUP" };
-        expect(await program.wait({ timeoutMs: deadlineMs(10_000) })).toEqual(ended);
-        await program.kill();
-        expect(await programSessions(server)).toBe(0);
+        const waited = program.wait({ timeoutMs: deadlineMs(10_000) });
+        if (tmuxReaches("3.8a")) {
+          // tmux reports no end for the program, and an empty pane is someone else's.
+          await rejects(waited, ObjectNotFoundError);
+          await rejects(program.output(), ObjectNotFoundError);
+          await program.kill();
+          expect(await programSessions(server)).toBe(1);
+        } else {
+          expect(await waited).toEqual({ exitCode: null, signalCode: "SIGHUP" });
+          await program.kill();
+          expect(await programSessions(server)).toBe(0);
+        }
       });
     },
     40_000,
@@ -1676,7 +1684,7 @@ console.log(JSON.stringify(outcome));`,
               .cmd("display-message", ["-p", "-t", pane.id, "#{pane_dead_status}"])
               .then(([line]) => line);
           const lost = (pane: Pane): { message: string; name: string } => ({
-            message: `${pane.id}: the pane was respawned and holds another program`,
+            message: `${pane.id}: the pane was respawned and no longer holds the program`,
             name: "TmuxObjectNotFoundError",
           });
           // tmux names no process for a pane whose program has ended, so a pid could not tell.

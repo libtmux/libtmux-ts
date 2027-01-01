@@ -657,11 +657,15 @@ differently.
   killed the program and left tmux no status of it. The stream's pipe outlives
   a respawn, so its last chunks can be the other program's.
 - A respawn with no command keeps the start command, so it reads as the same
-  run. tmux starts the same `sh` and program again or, with
-  `respawn-pane -E`, empties the pane. `wait()` then reports the hangup that
-  ended the program, but anyone can write to an emptied pane: `output()` can
-  return their text, and `kill()` removes the pane. A pane emptied after the
-  program had ended reads as running unless its exit was read before.
+  run: tmux starts the same `sh` and program again.
+- `respawn-pane -E` empties the pane and keeps the start command as well. From
+  3.8a tmux [clears the pane's terminal name](https://github.com/tmux/tmux/blob/3.8b/spawn.c#L459-L466)
+  and never reports how the program ended, so each of these reads also checks
+  `#{pane_tty}`, and an emptied pane counts as respawned. tmux 3.8 leaves the
+  name, so there the pane reads as the same run: `wait()` reports the hangup
+  that ended the program, `output()` can return text that someone wrote to the
+  pane since, and `kill()` removes it. If the program had ended before,
+  the pane reads as running on 3.8 unless the exit was read first.
 - tmux gives a format
   [100 ms](https://github.com/tmux/tmux/blob/3.8/format.c#L4749-L4765) and then leaves
   out the rest, with exit status 0. Every read of a program's pane therefore
@@ -929,7 +933,10 @@ It reads the visible screen with `capture-pane -J` at once and then polls every
   and its read each second tests only that the pane is still there, so the
   status comes from the event. If a waiter's tmux client ends without an event,
   that read takes the status too, until the pane has one.
-  Once it is gone, `waitForExit` and `waitForCommand` give the event a closing
+- From 3.8a tmux fires neither event for a pane emptied with `respawn-pane -E`,
+  which has no terminal. The reads find that, and `waitForExit` and
+  `waitForCommand` raise `ObjectNotFoundError`.
+- Once the pane is gone, `waitForExit` and `waitForCommand` give the event a closing
   pane fires up to a second to arrive, then raise `ObjectNotFoundError`, within
   about two seconds of the kill; `waitForText` raises at that read.
 - A command's end is `pane-command-finished`, which tmux fires on an OSC 133 `D`

@@ -159,9 +159,12 @@ program's pane was the last in it. (#646)
   `sh` is bash, a locale it lacks, `SHELLOPTS` or `BASHOPTS` added bash's own
   messages to the output, and an exported function could replace a command of
   the wrapper. (#646)
-- The docs say that a pane emptied with `respawn-pane -E` still counts as the
-  program's: its exit is the hangup that ended the program, its text can be
-  somebody else's, and `Program.kill` removes it. (#646)
+- On tmux 3.8a and newer a pane emptied with `respawn-pane -E` no longer counts as
+  the program's: `Program.wait` and `Program.output` raise
+  `ObjectNotFoundError`, and `Program.kill` leaves the pane.
+  `Pane.waitForExit` and `Pane.waitForCommand` raise it as well. Each wait ran
+  to its time limit, since tmux reports no exit there. tmux 3.8 reports the
+  hangup that ended the program. (#646)
 - A program's pane no longer carries `@libtmux-files`. (#646)
 
 ## 0.1.9 (2026-12-18)
