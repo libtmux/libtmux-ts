@@ -576,7 +576,8 @@ const ran = await callTool<CommandResult>(client, "run_program", {
 - `input` is the program's stdin, read from a private file the pane never shows.
   Without it, a program that prompts waits until the timeout.
 - `separateStderr: true` returns stderr as `stderr`, so `output` is stdout
-  alone.
+  alone. The text result says how much of it was cut. Only the last 1 MiB is
+  read, so past that the count is a minimum.
   Like `input`, it needs the tmux server on this machine.
 - The program finds commands on this server's `PATH` and gets `PAGER=cat` and
   `GIT_PAGER=cat`. One not found or not executable, or a `startDirectory` it

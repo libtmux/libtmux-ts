@@ -138,6 +138,37 @@ testProgram(
 );
 
 testProgram(
+  "run_program gives what it cut of a long stderr as a minimum",
+  async () => {
+    await withServer(async (fixture) => {
+      await withClient(fixture, async (client) => {
+        const run = async (script: string): Promise<{ notice: string; ran: Ran }> => {
+          const result = await client.callTool({
+            arguments: { argv: ["sh", "-c", script], separateStderr: true },
+            name: "run_program",
+          });
+          const [{ text = "" } = {}] = result.content as { text?: string }[];
+          return {
+            notice: /\[stderr\]\n\[([^;]*)/u.exec(text)?.[1] ?? "",
+            ran: structured<Ran>(result),
+          };
+        };
+        const write = (bytes: number): string =>
+          `head -c ${String(bytes)} /dev/zero | tr '\\0' x >&2`;
+        // The library keeps the last 1 MiB, so what is over that is not in the count.
+        const long = await run(write(3_000_000));
+        expect(long.ran.outputComplete).toBe(false);
+        expect(long.notice).toBe("at least 798576 earlier bytes omitted");
+        const short = await run(write(1_000_000));
+        expect(short.ran.outputComplete).toBe(false);
+        expect(short.notice).toBe("750000 earlier bytes omitted");
+      });
+    });
+  },
+  40_000,
+);
+
+testProgram(
   "run_program fromPaneId starts in that pane's directory and session",
   async () => {
     await withServer(async (fixture) => {

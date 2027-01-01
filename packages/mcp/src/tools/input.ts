@@ -875,7 +875,8 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
           .nullable()
           .describe(
             "The bounded tail of what the program wrote to stderr, with separateStderr; " +
-              "otherwise null, and stderr is in output.",
+              "otherwise null, and stderr is in output. The text result says how much was cut, " +
+              "as a minimum past the last 1 MiB, which is all that is read.",
           ),
       },
       title: "Run a program and wait",
@@ -1022,7 +1023,11 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
             : "") +
           (stderr === undefined
             ? ""
-            : `\n\n[stderr]\n${renderBoundedText(stderr, "raise maxLines within the server limit")}`)
+            : `\n\n[stderr]\n${renderBoundedText(
+                stderr,
+                "raise maxLines within the server limit or send stderr to a file",
+                result.stderrLostStart,
+              )}`)
         }`,
       );
     },
