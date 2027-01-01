@@ -368,6 +368,7 @@ export async function waitProgram(
     for (;;) {
       // An abort wakes the loop; a read sent after it would be refused as unsent.
       if (isAborted(signal)) throw cancelled(signal);
+      const watched = !state.settled;
       // eslint-disable-next-line no-await-in-loop -- each read follows the last wake.
       const seen = await readState(state, read).catch((error: unknown) => {
         // A read the abort cut short leaves the program running, as any cancelled wait does.
@@ -387,6 +388,8 @@ export async function waitProgram(
         state.watcher.abort();
         throw paneReplaced(state.paneId);
       }
+      // The exit's event came during the read, which can have answered before it.
+      if (watched && state.settled) continue;
       if (late) {
         throw new WaitTimeoutError(
           `the program in ${state.paneId} was still running after ${String(timeoutMs)}ms`,

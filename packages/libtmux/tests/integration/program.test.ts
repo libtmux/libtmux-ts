@@ -1445,6 +1445,55 @@ console.log(JSON.stringify(outcome));`,
   );
 
   testProgram(
+    "an exit whose event comes while the status is read is read again at once",
+    async () => {
+      await withServer(async (owner, directory, fixture) => {
+        const ended = Promise.withResolvers<void>();
+        const reading = Promise.withResolvers<void>();
+        const answered = Promise.withResolvers<void>();
+        let released = 0;
+        let holding = true;
+        let next = 0;
+        const server = serverThrough(fixture, async (request, native) => {
+          if (request.commands.some(([name, ...args]) => name === "wait-for" && args[0] === "-E")) {
+            return native(request).finally(ended.resolve);
+          }
+          if (!readsStatus(request)) return native(request);
+          if (!holding) {
+            next ||= performance.now();
+            return native(request);
+          }
+          holding = false;
+          // tmux answers that the program runs, and the answer arrives after the exit's event.
+          const result = await native(request);
+          reading.resolve();
+          await answered.promise;
+          released = performance.now();
+          return result;
+        });
+        const file = join(directory, "go");
+        const program = await server.spawn([
+          "sh",
+          "-c",
+          'until [ -e "$0" ]; do sleep 0.05; done; exit 7',
+          file,
+        ]);
+        const waiting = program.wait({ timeoutMs: deadlineMs(20_000) });
+        await reading.promise;
+        await writeFile(file, "");
+        await ended.promise;
+        expect(await deathOf(owner, program.pane)).toBe("1|7|");
+        answered.resolve();
+        expect(await waiting).toEqual({ exitCode: 7, signalCode: null });
+        // The read each second would come that much later.
+        expect(next - released).toBeLessThan(900);
+        await program.kill();
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
     "a wait that sleeps through a kill resolves with the exit the kill read",
     async () => {
       await withServer(async (_owner, _directory, fixture) => {
