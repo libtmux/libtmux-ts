@@ -191,17 +191,34 @@ export async function sleep(ms: number, wake?: AbortSignal): Promise<void> {
 export type ProgramPane = Pick<
   ProgramState,
   "answerMs" | "daemon" | "died" | "mark" | "paneId" | "runtime"
->;
+> & {
+  /** The format that is 1 while the pane is the run's, if not {@link holdsRun}'s. */
+  readonly holds?: string;
+};
 
 /**
- * A format that is 1 while a pane holds the run `mark` names: only the run's own commands carry
- * its mark, and tmux keeps a pane's command once it has ended. A respawn that gives no command
- * keeps it too, so a pane someone started again reads as the run's. One emptied with `-E` has no
- * terminal from 3.8a on, which a program that closed its own keeps; on 3.8 it reads as the run's,
- * and {@link isEmptied} tells once the program has ended.
+ * A format that is 1 while a pane holds the run `mark` names: only the run's wrapper sets `ltx_m`
+ * and takes that mark, and tmux keeps a pane's command once it has ended. A respawn that gives no
+ * command keeps it too, so a pane someone started again reads as the run's. One emptied with `-E`
+ * has no terminal from 3.8a on, which a program that closed its own keeps; on 3.8 it reads as the
+ * run's, and {@link isEmptied} tells once the program has ended.
  */
 export function holdsRun(mark: string): string {
-  return `#{&&:#{pane_tty},#{m:*${mark}*,#{pane_start_command}}}`;
+  return `#{&&:#{pane_tty},#{m:*ltx_m=*${mark}*,#{pane_start_command}}}`;
+}
+
+/**
+ * A format that is 1 while a pane's command is `argv`, all of it: a hook of the user's can quote a
+ * part in a command of its own. tmux quotes each argument there as {@link quoteCommand} does.
+ */
+export function holdsCommand(argv: readonly string[]): string {
+  const command = quoteCommand(argv).replaceAll(/[#,}]/gu, "#$&");
+  return `#{==:#{pane_start_command_list},#{l:${command}}}`;
+}
+
+/** The format that is 1 while `pane` is the run's. */
+function holding({ holds, mark }: Pick<ProgramPane, "holds" | "mark">): string {
+  return holds ?? holdsRun(mark);
 }
 
 /** Whether a pane whose program tmux has reported as ended shows no exit and holds no process. */
@@ -210,7 +227,7 @@ function isEmptied({ died }: Pick<ProgramPane, "died">, exit: string, pid: strin
 }
 
 /** A respawned pane: how the program in it ended is not known. */
-function paneReplaced(paneId: string): TmuxObjectNotFoundError {
+export function paneReplaced(paneId: string): TmuxObjectNotFoundError {
   return new TmuxObjectNotFoundError({
     message: `${paneId}: the pane was respawned and no longer holds the program`,
     obj_id: paneId,
@@ -296,12 +313,12 @@ async function readState(
   pane: ProgramPane,
   options: Pick<PinnedCommandOptions, "signal" | "timeoutMs"> = {},
 ): Promise<PaneState> {
-  const { daemon, mark, paneId, runtime } = pane;
+  const { daemon, paneId, runtime } = pane;
   const [held, dead, status = "", signal = "", path = "", pid = ""] = await readPane(
     runtime,
     paneId,
     [
-      holdsRun(mark),
+      holding(pane),
       "#{pane_dead}",
       "#{pane_dead_status}",
       "#{pane_dead_signal}",
@@ -571,16 +588,16 @@ async function readScreen(
  * and does nothing at all if tmux cut it short: its last word is a format's, like
  * {@link END_FORMAT}, and a shell refuses an `if` without its `fi`.
  */
-function signalScript(mark: string, signal: "KILL" | "TERM"): string {
+function signalScript(pane: Pick<ProgramPane, "holds" | "mark">, signal: "KILL" | "TERM"): string {
   // `-s NAME` is POSIX's form, and dash takes no other: it refuses `-NAME -- -PID`.
   const kill = `#{?pane_pid,kill -s ${signal} -- -#{pane_pid} 2>/dev/null;,}`;
-  return `if [ "${holdsRun(mark)}" = 1 ]; then ${kill} :; else false; #{l:fi}`;
+  return `if [ "${holding(pane)}" = 1 ]; then ${kill} :; else false; #{l:fi}`;
 }
 
 /** A shell test that holds once no process is left in the group of a program that has ended. */
-function emptyGroupScript(mark: string): string {
+function emptyGroupScript(pane: ProgramPane): string {
   const empty = "! kill -s 0 -- -#{pane_pid} 2>/dev/null";
-  return `if [ "${holdsRun(mark)}" = 1 ]; then ${empty}; else false; #{l:fi}`;
+  return `if [ "${holding(pane)}" = 1 ]; then ${empty}; else false; #{l:fi}`;
 }
 
 /** What tmux prints once it has done what a kill asked for. */
@@ -652,7 +669,7 @@ async function readGroup(pane: ProgramPane): Promise<PaneState> {
     "if-shell",
     "-t",
     pane.paneId,
-    emptyGroupScript(pane.mark),
+    emptyGroupScript(pane),
     `display-message -p ${DONE}`,
   ];
   return (await didRun(pane, test)) ? { ...seen, open: false } : seen;
@@ -672,7 +689,7 @@ function isLive(seen: PaneState | "gone"): boolean {
 export async function stopPane(pane: ProgramPane): Promise<PaneState | "gone"> {
   let seen: PaneState | "gone" = "running";
   for (const signal of ["TERM", "KILL"] as const) {
-    const script = signalScript(pane.mark, signal);
+    const script = signalScript(pane, signal);
     const act = ["if-shell", "-t", pane.paneId, script, `display-message -p ${DONE}`];
     // eslint-disable-next-line no-await-in-loop -- SIGKILL only once SIGTERM did not do.
     const signalled = await untilSettled(
@@ -735,17 +752,18 @@ async function retireLease(state: ProgramState): Promise<void> {
 /**
  * The tmux command that removes a run's pane wherever it is now, and nothing else: what is beside
  * it can be another client's, or what a hook of the user's brought there. tmux closes the window
- * with its last pane and the session with its last window. It checks the run's mark and removes
- * the pane with nothing in between, then does `after`.
+ * with its last pane and the session with its last window. It checks that the pane is the run's
+ * and removes it with nothing in between, then does `after`.
  */
-function removal(mark: string, paneId: string, after = ""): string[] {
+function removal(pane: Pick<ProgramPane, "holds" | "mark" | "paneId">, after = ""): string[] {
+  const { paneId } = pane;
   const remove = quoteCommand(["kill-pane", "-t", paneId]);
-  return ["if-shell", "-F", "-t", paneId, holdsRun(mark), `${remove}${after}`];
+  return ["if-shell", "-F", "-t", paneId, holding(pane), `${remove}${after}`];
 }
 
 /** Remove the run's pane, if it still holds the run; see {@link removal}. */
 export async function removePane(pane: ProgramPane): Promise<void> {
-  const act = removal(pane.mark, pane.paneId, ` ; display-message -p ${DONE}`);
+  const act = removal(pane, ` ; display-message -p ${DONE}`);
   await untilSettled(
     pane,
     async () => {
@@ -762,14 +780,14 @@ export async function removePane(pane: ProgramPane): Promise<void> {
  * the pane's removal unless `keep`. A hook of the user's can respawn the pane as the program ends,
  * so the removal checks for the run again. Once tmux has read it, it needs no client.
  */
-export function endCommand({ keep, mark, paneId }: PaneEnd): string[] {
-  const remove = keep ? "" : quoteCommand(removal(mark, paneId));
+export function endCommand(pane: PaneEnd): string[] {
+  const remove = pane.keep ? "" : quoteCommand(removal(pane));
   // A `-t` naming a pane that is gone can read another, whose start command lacks this mark.
-  return ["if-shell", "-b", "-t", paneId, signalScript(mark, "KILL"), remove];
+  return ["if-shell", "-b", "-t", pane.paneId, signalScript(pane, "KILL"), remove];
 }
 
 /** What {@link endCommand} needs to know of a run. */
-export type PaneEnd = Pick<ProgramState, "keep" | "mark" | "paneId">;
+export type PaneEnd = Pick<ProgramState, "keep" | "mark" | "paneId"> & Pick<ProgramPane, "holds">;
 
 /**
  * The last try at a program that no caller holds, after `error` and a kill that failed too. tmux

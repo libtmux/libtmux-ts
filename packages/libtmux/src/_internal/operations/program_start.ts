@@ -39,6 +39,9 @@ import { originForHandle, requireOnServer } from "../runtime/live_handle.js";
 import { tmuxVersionAtLeast } from "../runtime/tmux_version.js";
 import { capabilitySince, hasCapability } from "../support/capabilities.js";
 import { serverUpgradeRemedy } from "../support/versions.js";
+import { BoundedTransport, DEFAULT_MAX_IN_FLIGHT } from "../transport/bounded_transport.js";
+import { uniqueUnknownCommand } from "../transport/refusal.js";
+import type { CommandTransport } from "../transport/types.js";
 import { acquireServerGraph } from "./acquire.js";
 import {
   probeVersion,
@@ -57,6 +60,7 @@ import {
   endUnheld,
   exists,
   HEIGHT_OPTION,
+  holdsCommand,
   holdsRun,
   isAborted,
   killProgram,
@@ -260,6 +264,14 @@ function newMark(): string {
   return `libtmux-ran-${randomUUID()}`;
 }
 
+/** What can end a start before the program runs in the pane, and leaves the pane alone. */
+function notHeld(paneId: string, mark: string, cause: unknown): LibTmuxError {
+  return new LibTmuxError(
+    `${paneId} does not hold what the start put in its own pane, so nothing was started or removed there; a tmux hook may have printed another pane's ID, or replaced the command. A pane made for the program may remain, whose pane_start_command holds ${mark}`,
+    { cause },
+  );
+}
+
 interface ProgramSetup {
   readonly files: RunFiles | undefined;
   readonly limit: StartLimit;
@@ -282,7 +294,7 @@ function startLimit(runtime: RuntimeContext, signal: AbortLike | undefined): Sta
 }
 
 /** The error of a start whose signal fired before tmux was asked to run the program. */
-function startCancelled({ signal }: StartLimit): TmuxTransportError {
+function startCancelled(signal: AbortLike | undefined): TmuxTransportError {
   return cancelled(signal, "the start was cancelled", "not_started");
 }
 
@@ -296,6 +308,8 @@ interface CreatedPane {
   /** What finds the pane, in its placeholder's command and then in the program's. */
   readonly mark: string;
   readonly paneId: string;
+  /** The placeholder's command. */
+  readonly placeholder: readonly string[];
   readonly sessionId: string;
 }
 
@@ -315,17 +329,25 @@ function receiptFormat(mark: string): string {
   ].join("\t");
 }
 
-/** The fields of the line in `reply` that starts with `mark`, if tmux finished it. */
+/**
+ * The fields of the lines in `reply` that start with `mark`. A hook of the user's can print the
+ * same format for a pane of its own, so none counts if tmux cut one of them short, which can be
+ * the run's, or if two name different panes.
+ */
 function markedLine(reply: readonly string[], mark: string, fields: number): string[] | undefined {
-  return reply
-    .map((line) => line.split("\t"))
-    .find(([first, ...rest]) => first === mark && rest.length === fields && rest.at(-1) === END)
-    ?.slice(1, -1);
+  const lines = reply.filter((line) => line.startsWith(mark)).map((line) => line.split("\t"));
+  const [line] = lines;
+  const agree = lines.every(
+    ([first, paneId, ...rest]) =>
+      first === mark && paneId === line?.[1] && rest.length === fields - 1 && rest.at(-1) === END,
+  );
+  return agree ? line?.slice(1, -1) : undefined;
 }
 
 function creationReceipt(
   reply: readonly string[],
   mark: string,
+  placeholder: readonly string[],
   expected: DaemonIdentity | undefined,
 ): CreatedPane | undefined {
   const [
@@ -358,6 +380,7 @@ function creationReceipt(
     ),
     mark,
     paneId,
+    placeholder,
     sessionId,
   };
 }
@@ -379,19 +402,15 @@ function lateSignal(signal: AbortLike | undefined): [AbortSignal, () => void] {
   ];
 }
 
-/** The number in the pane's ID of a receipt; tmux counts up. */
-function paneNumber(receipt: string): number {
-  return Number(/\t%(\d+)\t/u.exec(receipt)?.[1]);
-}
-
-/** Ask tmux, for `CLEANUP_MS` at most, which pane carries `mark`; "unanswered" if it did not say. */
+/** Ask tmux, for `CLEANUP_MS` at most, which pane holds `placeholder`; "unanswered" if it did not say. */
 async function findProgramPane(
   runtime: RuntimeContext,
   mark: string,
+  placeholder: readonly string[],
   daemon: DaemonIdentity | undefined,
 ): Promise<CreatedPane | "none" | "unanswered"> {
-  const until = performance.now() + Math.min(CLEANUP_MS, runtime.timeoutMs ?? CLEANUP_MS);
-  const find = ["list-panes", "-a", "-f", holdsRun(mark), "-F", receiptFormat(mark)];
+  const until = performance.now() + CLEANUP_MS;
+  const find = ["list-panes", "-a", "-f", holdsCommand(placeholder), "-F", receiptFormat(mark)];
   let answer: "none" | "unanswered" = "unanswered";
   for (let tries = 0; tries < 3; tries += 1) {
     const timeoutMs = Math.ceil(until - performance.now());
@@ -399,11 +418,9 @@ async function findProgramPane(
     try {
       // eslint-disable-next-line no-await-in-loop -- tmux can cut this reply short as well.
       const found = await runCommand(runtime, find, { daemon, timeoutMs });
-      // A hook of the user's can have copied the command to a pane of its own, which is newer.
-      const oldest = [...found].sort((one, other) => paneNumber(one) - paneNumber(other));
-      const created = creationReceipt(oldest, mark, daemon);
+      const created = creationReceipt(found, mark, placeholder, daemon);
       if (created !== undefined) return created;
-      answer = "none";
+      answer = found.some((line) => line.startsWith(mark)) ? "unanswered" : "none";
     } catch (error) {
       if (isServerGone(error) || error instanceof TmuxServerRestartedError) return "none";
     }
@@ -420,12 +437,13 @@ async function findProgramPane(
 async function createProgramPane(
   runtime: RuntimeContext,
   mark: string,
+  placeholder: readonly string[],
   create: readonly (readonly string[])[],
   limit: StartLimit,
   daemon?: DaemonIdentity,
 ): Promise<CreatedPane> {
   const stopped = (): boolean => isAborted(limit.signal);
-  if (stopped()) throw startCancelled(limit);
+  if (stopped()) throw startCancelled(limit.signal);
   let failure: unknown;
   const [late, forget] = lateSignal(limit.signal);
   const reply = await runCommands(runtime, create, { daemon, ...limit.step(), signal: late })
@@ -437,16 +455,17 @@ async function createProgramPane(
   const refused =
     isServerGone(failure) ||
     failure instanceof TmuxServerRestartedError ||
-    (failure instanceof TmuxCommandError && !reply.some((line) => line.startsWith(mark))) ||
     (failure instanceof TmuxTransportError && failure.delivery === "not_started");
   const created =
-    creationReceipt(reply, mark, daemon) ??
-    (refused ? "none" : await findProgramPane(runtime, mark, daemon));
+    creationReceipt(reply, mark, placeholder, daemon) ??
+    (refused ? "none" : await findProgramPane(runtime, mark, placeholder, daemon));
   const found = typeof created === "object";
-  const usable = failure === undefined || (failure instanceof TmuxCommandError && !refused);
+  const usable =
+    failure === undefined ||
+    (failure instanceof TmuxCommandError && reply.some((line) => line.startsWith(mark)));
   let error = failure;
   if (stopped()) {
-    error = startCancelled(limit);
+    error = startCancelled(limit.signal);
   } else if (found && usable) {
     return created;
   }
@@ -458,13 +477,22 @@ async function createProgramPane(
   throw error;
 }
 
+/** A pane for as long as it holds its placeholder, as a command to clean it up needs it. */
+function emptyPane(
+  runtime: RuntimeContext,
+  { daemon, mark, paneId, placeholder }: CreatedPane,
+): ProgramPane {
+  const holds = holdsCommand(placeholder);
+  return { answerMs: CLEANUP_MS, daemon, holds, mark, paneId, runtime };
+}
+
 /** Remove a pane that holds no program yet, and give `error`, naming the pane if it may remain. */
 async function discardPane(
   runtime: RuntimeContext,
-  { daemon, mark, paneId }: CreatedPane,
+  created: CreatedPane,
   error: unknown,
 ): Promise<unknown> {
-  const pane = { answerMs: CLEANUP_MS, daemon, keep: false, mark, paneId, runtime };
+  const pane = { ...emptyPane(runtime, created), keep: false };
   return removePane(pane).then(
     () => error,
     () => endUnheld(pane, error),
@@ -480,6 +508,7 @@ async function createSession(
 ): Promise<CreatedPane> {
   await requireProgramRun(runtime, true, limit);
   const observation = beginDaemonObservation(runtime);
+  const holder = placeholder(mark, files);
   const create = [
     ...probe,
     [
@@ -493,13 +522,13 @@ async function createSession(
       ...(spawn.width === undefined ? [] : ["-x", String(spawn.width)]),
       ...(spawn.height === undefined ? [] : ["-y", String(spawn.height)]),
       "--",
-      ...placeholder(mark, files),
+      ...holder,
     ],
     // destroy-unattached removes an unattached session as soon as the client
     // that made it exits, before the program could start in it.
     ["set-option", "-t", `=${sessionName}:`, "destroy-unattached", "off"],
   ];
-  const created = await createProgramPane(runtime, mark, create, limit);
+  const created = await createProgramPane(runtime, mark, holder, create, limit);
   recordDaemonIdentity(runtime, observation, created.daemon);
   return created.history ? created : createWithHistory(runtime, created, spawn, limit);
 }
@@ -518,17 +547,37 @@ async function createWithHistory(
   // A mark of its own, so that a search for this pane never finds the first.
   const mark = newMark();
   const window = ["new-window", "-d", "-P", "-F", receiptFormat(mark), "-t", `${sessionId}:`];
-  const create = [historyOption(paneId, spawn), [...window, "--", ...placeholder(mark, undefined)]];
+  const holder = placeholder(mark, undefined);
+  const check = requireHeld(first);
+  const create = [check.command, historyOption(paneId, spawn), [...window, "--", ...holder]];
   let created: CreatedPane | undefined;
   try {
-    created = await createProgramPane(runtime, mark, create, limit, daemon);
-    await removePane({ ...first, answerMs: CLEANUP_MS, runtime });
+    created = await createProgramPane(runtime, mark, holder, create, limit, daemon);
+    await removePane(emptyPane(runtime, first));
     return created;
   } catch (error) {
-    const cause = isAborted(limit.signal) ? startCancelled(limit) : error;
+    const reason = check.failed(error) ? notHeld(paneId, first.mark, error) : error;
+    const cause = isAborted(limit.signal) ? startCancelled(limit.signal) : reason;
     const failure = await discardPane(runtime, first, cause);
     throw created === undefined ? failure : await discardPane(runtime, created, failure);
   }
+}
+
+/**
+ * A command that ends the list it is in unless the pane still holds its placeholder, for before
+ * what acts on the pane: a creation's reply can name a pane that a hook of the user's printed.
+ */
+function requireHeld({ paneId, placeholder }: CreatedPane): {
+  readonly command: string[];
+  /** Whether `error` is this command's refusal. */
+  readonly failed: (error: unknown) => boolean;
+} {
+  const refusal = uniqueUnknownCommand("pane-not-held");
+  return {
+    command: ["if-shell", "-F", "-t", paneId, holdsCommand(placeholder), "", refusal],
+    failed: (error) =>
+      error instanceof TmuxCommandError && error.stderr.includes(`unknown command: ${refusal}`),
+  };
 }
 
 /** Sets how many rows the panes of the run's own session keep. */
@@ -602,6 +651,7 @@ async function createBeside(
     { daemon, ...limit.step(), ...(limit.signal === undefined ? {} : { signal: limit.signal }) },
   );
   const split = placement === "split";
+  const holder = placeholder(mark, files);
   const name = `libtmux-program-${randomUUID().slice(0, 12)}`;
   const create = [
     ...(split
@@ -613,9 +663,10 @@ async function createBeside(
     receiptFormat(mark),
     ...(path === "" ? [] : ["-c", literalFormat(path)]),
     "--",
-    ...placeholder(mark, files),
+    ...holder,
   ];
-  const created = await createProgramPane(runtime, mark, [...probe, create], limit, daemon);
+  const list = [...probe, create];
+  const created = await createProgramPane(runtime, mark, holder, list, limit, daemon);
   return { ...created, sessionName };
 }
 
@@ -684,6 +735,8 @@ async function requireShared(probe: string): Promise<void> {
 interface Start {
   /** The pane's options and its first lease, set before the program can end. */
   readonly before: readonly string[][];
+  /** Ends the list unless the pane is still the run's; see {@link requireHeld}. */
+  readonly check: readonly string[];
   readonly created: CreatedPane;
   readonly files: RunFiles | undefined;
   readonly mark: string;
@@ -697,7 +750,7 @@ interface Start {
 function startList(
   argv: readonly string[],
   spawn: SpawnOptions,
-  { before, created, files, mark, started }: Start,
+  { before, check, created, files, mark, started }: Start,
 ): string[][] {
   const { inherited, paneId } = created;
   const stream = files?.stream;
@@ -715,7 +768,10 @@ function startList(
         `else head -c ${String(room)}; fi`;
   const { command, environment } = wrapped(argv, spawn, mark, files, inherited);
   return [
+    [...check],
     ...before,
+    // A hook on one of those can have changed the pane.
+    [...check],
     [
       "respawn-pane",
       "-k",
@@ -765,14 +821,14 @@ function paneOptions(paneId: string, placement: ProgramPlacement, spawn: SpawnOp
  */
 async function confirmStarted(
   runtime: RuntimeContext,
-  daemon: DaemonIdentity,
-  paneId: string,
+  created: CreatedPane,
   failure: () => unknown,
   exited: Promise<unknown>,
   { signal, step }: StartLimit,
   started: string,
   watcher: AbortController,
 ): Promise<void> {
+  const { daemon, paneId } = created;
   // The waiter stops only once the list can no longer signal: a waiter stopped
   // first could miss a signal, which would then stay woken in tmux.
   const stop = new AbortController();
@@ -805,8 +861,8 @@ async function confirmStarted(
       await clearWaitChannel(runtime, started, daemon);
     }
   } catch (error) {
-    // Launch refusal proves the program never ran; for other failures, stop the client before clearing its signal.
-    if (!(error instanceof TmuxServerRestartedError)) watcher.abort();
+    // A list that failed has ended; for other failures, stop its client before clearing its signal.
+    if (failure() === undefined && !(error instanceof TmuxServerRestartedError)) watcher.abort();
     await exited;
     await clearWaitChannel(runtime, started, daemon);
     const failed = failure();
@@ -907,6 +963,56 @@ interface Started {
   readonly state: ProgramState;
 }
 
+/** How often a start asks again whether the pane is its own, where tmux cut the check short. */
+const CHECK_TRIES = 3;
+
+/**
+ * Put the program into its pane, and give what settles at its exit, as {@link ProgramState}'s does.
+ * tmux starts nothing in a pane that no longer holds the placeholder.
+ */
+async function launchProgram(
+  runtime: RuntimeContext,
+  argv: readonly string[],
+  spawn: SpawnOptions,
+  start: Omit<Start, "check" | "started">,
+  limit: StartLimit,
+  watcher: AbortController,
+): Promise<{ readonly exited: Promise<boolean> }> {
+  const { created, mark } = start;
+  const { daemon, paneId, placeholder: holder } = created;
+  const check = requireHeld(created);
+  for (let tries = 1; ; tries += 1) {
+    let failure: unknown;
+    const started = `libtmux-program-started-${randomUUID()}`;
+    const list = startList(argv, spawn, { ...start, check: check.command, started });
+    const watch = { daemon, signal: watcher.signal, timeoutMs: null };
+    const exited = runCommands(runtime, list, watch).then(
+      () => true,
+      (error: unknown) => {
+        const stopped = error instanceof TmuxTransportError && error.kind === "cancelled";
+        if (!stopped && !stdoutAfterFailure(error).includes(started)) failure = error;
+        return false;
+      },
+    );
+    try {
+      // eslint-disable-next-line no-await-in-loop -- again only after a check that tmux cut short.
+      await confirmStarted(runtime, created, () => failure, exited, limit, started, watcher);
+      return { exited };
+    } catch (error) {
+      if (!check.failed(error)) throw error;
+      // eslint-disable-next-line no-await-in-loop -- as above.
+      const [held] = await readPane(runtime, paneId, [holdsCommand(holder)], {
+        daemon,
+        timeoutMs: CLEANUP_MS,
+      }).catch(() => {
+        throw error;
+      });
+      if (held !== "1") throw notHeld(paneId, mark, error);
+      if (tries === CHECK_TRIES) throw error;
+    }
+  }
+}
+
 /** Start the program and track its exit. Only spawn needs a public pane handle. */
 async function startProgram(
   server: Server,
@@ -918,7 +1024,7 @@ async function startProgram(
   const placement = requireSpawn(argv, spawn);
   if (spawn.from !== undefined) requireOnServer(spawn.from, server, "from");
   const limit = startLimit(runtime, signal);
-  if (isAborted(signal)) throw startCancelled(limit);
+  if (isAborted(signal)) throw startCancelled(limit.signal);
   if (spawn.from !== undefined) await requireProgramRun(runtime, false, limit);
   let daemon: DaemonIdentity | undefined;
   const watcher = new AbortController();
@@ -961,7 +1067,7 @@ async function startProgram(
       ({ sessionName } = besides);
     }
     if (probe !== undefined) await requireShared(probe);
-    if (isAborted(signal)) throw startCancelled(limit);
+    if (isAborted(signal)) throw startCancelled(limit.signal);
     const { exitUnattached, mark, paneId } = created;
     const leased = { daemon, directory: files?.directory, keep, mark, paneId, runtime };
     if (lease !== undefined) startRenewal({ ...leased, watcher }, lease);
@@ -969,22 +1075,8 @@ async function startProgram(
       ...paneOptions(paneId, placement, spawn),
       ...(lease === undefined ? [] : leaseTimer(leased, 0, lease.ms / 1000)),
     ];
-    let failure: unknown;
-    const started = `libtmux-program-started-${randomUUID()}`;
-    const list = startList(argv, spawn, { before, created, files, mark, started });
-    const exited = runCommands(runtime, list, {
-      daemon,
-      signal: watcher.signal,
-      timeoutMs: null,
-    }).then(
-      () => true,
-      (error: unknown) => {
-        const stopped = error instanceof TmuxTransportError && error.kind === "cancelled";
-        if (!stopped && !stdoutAfterFailure(error).includes(started)) failure = error;
-        return false;
-      },
-    );
-    await confirmStarted(runtime, daemon, paneId, () => failure, exited, limit, started, watcher);
+    const ready = { before, created, files, mark };
+    const { exited } = await launchProgram(runtime, argv, spawn, ready, limit, watcher);
     const state: ProgramState = {
       daemon,
       exit: undefined,
@@ -1014,8 +1106,8 @@ async function startProgram(
     clearInterval(lease?.timer);
     let reason = error;
     if (daemon !== undefined && created !== undefined) {
-      const { mark, paneId } = created;
-      const pane = { answerMs: CLEANUP_MS, daemon, keep, mark, paneId, runtime };
+      const holds = `#{||:${holdsCommand(created.placeholder)},${holdsRun(created.mark)}}`;
+      const pane = { ...emptyPane(runtime, created), holds, keep };
       if (error instanceof TmuxCommandError) reason = await closedEarly(pane, error);
       try {
         await stopPane(pane);

@@ -431,7 +431,8 @@ What a run does not do:
   as a smaller client, a split or `resize-pane` can cause. It does not say
   whether they held output, so `lostEnd` is true in any pane that is lower than
   when its program started. A pane made lower and then higher again before the
-  read has lost the same rows, and no flag says so.
+  read has lost the same rows, and no flag says so. Nor does one say so for the
+  rows that a `clear-history` from another client or a hook removed.
 - `argv` and `environment` go to tmux in one command, which tmux caps at about
   16 KiB, and a longer one is refused before the program starts; data that size
   belongs in `input`.
@@ -466,13 +467,24 @@ the program is not the program's. It stays, and the session or window made for
 the program stays with it. A hook that should not do this can skip the names
 that start with `libtmux-program-`.
 
-If the reply to the creation is missing or cut short, libtmux looks the pane up
-by the run's mark, which the placeholder carries. It then goes on with the
-start, or removes the pane if the creating command failed.
+A hook can print what the creating command prints, for a pane of yours. So
+libtmux takes a reply only if every row in it is whole and names the same pane.
+Otherwise it looks the pane up by the whole command of its placeholder, and
+then goes on with the start, or removes the pane if the creating command
+failed. It gives up if that reply names two panes as well. tmux checks for the
+placeholder's whole command once more in the list that starts the program, just
+before it does. Without it nothing is started or removed, and the error names
+the pane.
 
-The server's `timeoutMs` is one limit for all the steps of a start, and `signal`
-ends each of them. Afterwards libtmux gives tmux a second for each thing it has
-to clean up. A tmux that stays silent for that long still carries out what it
+At most `maxInFlight` programs of a server start at once, and the others wait
+for their turn. `timeoutMs` of the server is one limit for all the steps of a
+start, from its turn until the program runs, and `signal` ends the wait for a
+turn and each step. At the limit, libtmux looks at the pane first: a program
+that runs there, or has run, keeps its result. The reading that `spawn` makes
+its handle from has the limit to itself.
+
+After a start that failed, libtmux gives tmux a second for each thing it has to
+clean up. A tmux that stays silent for that long still carries out what it
 was sent once it goes on, so the error says what may remain:
 
 - the mark, if tmux did not say whether it made the pane. `list-panes -a` shows
@@ -684,8 +696,9 @@ differently.
   second
   of such a kill.
 - A pane someone respawned keeps its id, so each read of the status or the
-  screen also checks that `#{pane_start_command}` holds the run's mark, which
-  `sh` gets as an argument. Without it `output()` raises `ObjectNotFoundError`,
+  screen also checks that `#{pane_start_command}` is the wrapper's with the
+  run's mark, which `sh` gets as an argument. Without it `output()` raises
+  `ObjectNotFoundError`,
   as `wait()` and `stream()` do within about a second of the respawn, which
   leaves tmux no status of the program. The stream's pipe outlives
   a respawn, so its last chunks can be the other program's.
@@ -721,10 +734,12 @@ differently.
 
 ### Ending it
 
-- `kill()`, and the end of a run's timeout, send the program's process group
-  SIGTERM and, two seconds later, SIGKILL, then return once tmux has reaped it,
-  or two seconds after the SIGKILL. Removing the pane only closes the pty, which
-  a program ignoring SIGHUP outlives.
+- `kill()`, and the end of a run's timeout, send every process group on the
+  program's terminal SIGTERM and, two seconds later, SIGKILL, then return once
+  tmux has reaped the program, or two seconds after the SIGKILL. `timeout` and a
+  shell's jobs have groups of their own, which `ps` lists; without `ps` only the
+  program's own group is signalled. Removing the pane only closes the pty,
+  which a program ignoring SIGHUP outlives.
 - The signal goes through `if-shell` on the tmux server's own machine, where
   the pane's pid names that process. `kill -s NAME -- -PID` is the form every
   `/bin/sh` accepts: dash refuses `kill -NAME -- -PID`.
@@ -744,6 +759,8 @@ differently.
   With a limit below two seconds it asks again until two seconds have passed.
   Call it again; until then the lease stays armed and is no longer renewed, so
   tmux ends the program when it expires.
+- A `run` whose program ended by itself returns its result even if tmux then
+  refuses to remove the pane.
 - A `spawn` or `run` that fails after the program started ends it the same way.
   If that fails too, one last command asks tmux for a SIGKILL and the pane's
   removal. tmux carries it out once it reads it, even if the caller is gone by
