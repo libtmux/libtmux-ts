@@ -283,7 +283,7 @@ holds the sessions you already have.
 | `LIBTMUX_TOOLS`                  | none                  | Comma-separated tools to add                                                     | [`tools`][mcpref-mcp-policy-policy-tools]                         |
 | `LIBTMUX_EXCLUDE_TOOLS`          | none                  | Comma-separated tools to remove last                                             | [`excludeTools`][mcpref-mcp-policy-policy-excludetools]           |
 | `LIBTMUX_MCP_WAIT_MAX_MS`        | 30000                 | Ceiling on a wait that blocks the caller                                         | [`blockingWaitMaxMs`][mcpref-mcp-policy-policy-blockingwaitmaxms] |
-| `LIBTMUX_MCP_COMMAND_TIMEOUT_MS` | 30000                 | Deadline for each internal tmux request                                          | [`commandTimeoutMs`][mcpref-mcp-policy-policy-commandtimeoutms]   |
+| `LIBTMUX_MCP_COMMAND_TIMEOUT_MS` | 30000                 | Deadline per tmux request and per `run_program` / `start_program` start          | [`commandTimeoutMs`][mcpref-mcp-policy-policy-commandtimeoutms]   |
 | `LIBTMUX_MCP_MAX_RESULT_LINES`   | 200                   | Lines a result may carry before it trims and links; `read_program` pages by size | [`maxResultLines`][mcpref-mcp-policy-policy-maxresultlines]       |
 | `LIBTMUX_MCP_LIVE`               | on                    | Set to `0` to forbid control-mode connections                                    | [`liveEnabled`][mcpref-mcp-policy-policy-liveenabled]             |
 
