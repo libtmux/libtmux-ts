@@ -5454,4 +5454,53 @@ setInterval(() => undefined, 1000);`,
     },
     40_000,
   );
+
+  testProgram(
+    "VT and Unicode fidelity across argv, output, stream, streamBytes and stderr",
+    async () => {
+      await withServer(async (server) => {
+        const utf8Arg = await server.run(["printf", "%s", "héllo 日本語 e\u0301"]);
+        expect(utf8Arg).toMatchObject({ exitCode: 0, lostEnd: false, output: "héllo 日本語 e\u0301" });
+
+        await using program = await server.spawn(
+          [
+            "sh",
+            "-c",
+            "printf 'old\\rnew\\t\\033[31mred\\033[0m\\n\\033]0;title\\007\\033P1$r\\033\\\\日本語 e\\314\\201\\n\\377'",
+          ],
+          { stream: true },
+        );
+        const chunks: Uint8Array[] = [];
+        let streamed = "";
+        for await (const raw of program.streamBytes()) chunks.push(raw);
+        for await (const text of program.stream()) streamed += text;
+        const rawBytes = Buffer.concat(chunks);
+        const screen = await program.output();
+        expect(await program.wait()).toEqual({ exitCode: 0, signalCode: null });
+
+        expect(screen.lostEnd).toBe(false);
+        expect(screen.text).toContain("new\tred");
+        expect(screen.text).not.toContain("old");
+        expect(screen.text).not.toContain("\x1b[31m");
+        expect(screen.text).not.toContain("title");
+        expect(screen.text).toContain("日本語 e\u0301");
+
+        expect(rawBytes.includes(0xff)).toBe(true);
+        expect(rawBytes.toString("latin1")).toContain("\x1b[31mred\x1b[0m");
+        expect(rawBytes.toString("latin1")).toContain("\x1b]0;title\x07");
+        expect(rawBytes.toString("latin1")).toContain("\x1bP1$r\x1b\\");
+        expect(streamed).toContain("\ufffd");
+        expect(streamed).toContain("\x1b[31mred\x1b[0m");
+        expect(streamed).toContain("日本語 e\u0301");
+
+        // Cutting stderr mid-character drops the stray continuation byte instead of emitting U+FFFD.
+        const cut = await server.run(["sh", "-c", "printf 'a\\303\\251' >&2"], {
+          maxStderrBytes: 1,
+          separateStderr: true,
+        });
+        expect(cut).toMatchObject({ exitCode: 0, stderr: "", stderrLostStart: true });
+      });
+    },
+    40_000,
+  );
 });

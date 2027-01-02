@@ -334,6 +334,32 @@ await Server.withPrivate(async (server) => {
   [`capabilities.json`](https://github.com/libtmux/libtmux-ts/blob/master/capabilities.json),
   with the tmux commands each one concerns.
 
+## Defaults, bounds, and host requirements
+
+| Setting or internal limit   | Default          | Bound or behavior                                        |
+| --------------------------- | ---------------- | -------------------------------------------------------- |
+| `maxInFlight` (on `Server`) | `16`             | Concurrent starts; queued waits do not count in timeout  |
+| `timeoutMs` (on `Server`)   | `30_000` ms      | One deadline across a start; `null` removes the cap      |
+| `orphanAfterMs`             | `60_000` ms      | Minimum `1_000` ms; `null` disables the lease            |
+| `historyLimit`              | `100_000` rows   | Up to `2_147_483_647`; no byte cap on `output`           |
+| `maxStderrBytes`            | `1_048_576` B    | Up to `268_435_456` B (256 MiB); keeps the trailing tail |
+| `maxStreamBytes`            | Unbounded        | Opt-in byte cap excluding the wrapper's end mark         |
+| `pipe-pane` drain on exit   | `30_000` ms      | Bounded by `run`'s `timeoutMs` when set                  |
+| `kill()` SIGTERM → SIGKILL  | `2_000` ms       | Also bounds post-SIGKILL wait                            |
+| Exit backstop read          | `1_000` ms       | Also used when the exit-watch client ends early          |
+| End-mark settle window      | `500` ms         | Wait for trailing output after status is visible         |
+| Suspended-output mark limit | `15_000` ms      | Returns exit with `lostEnd: true` when output is stopped |
+
+Platform and host tools:
+
+- **Linux (including WSL):** primary CI target for program runs.
+- **macOS:** best-effort; CI has no macOS program-run job.
+- **Windows / ConPTY:** unsupported, because tmux runs on POSIX PTYs.
+- **POSIX tools on the tmux host:** the wrapper uses `sh`, `env`, `printf`,
+  `sleep`, `cd`, `rm`, and `kill`. It uses `ps` when present to signal
+  non-leader process groups on the terminal, and `head` (with `stdbuf` when
+  present) for bounded `stream: true`.
+
 [ref-pane-sendkeys]: https://libtmux.org/ts/reference/pane-pane-sendkeys/
 [ref-pane-waitfortext]: https://libtmux.org/ts/reference/pane-pane-waitfortext/
 [ref-program]: https://libtmux.org/ts/reference/program-program/
