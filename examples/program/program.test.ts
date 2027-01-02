@@ -242,7 +242,7 @@ describe("program", () => {
     60_000,
   );
 
-  test("checks the shared capability IDs before running a program", async () => {
+  test("checks capability IDs before running a program", async () => {
     await withServer(async (fixture) => {
       const server = new Server({
         environment: fixture.controllerEnvironment,
