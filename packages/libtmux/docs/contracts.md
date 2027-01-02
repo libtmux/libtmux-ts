@@ -386,30 +386,31 @@ and its `server_destroy_pane`
 whatever `remain-on-exit` says. tmux 3.7
 [applies a changed `history-limit` to existing panes](https://github.com/tmux/tmux/blob/3.8/CHANGES#L491-L492).
 
-A measured `remain-on-exit` fallback on tmux 3.4 (polling `pane_dead`, then
-capturing from `"-"`) lost trailing output in 98 of 120 concurrent
-`seq 1 1500; exit 5` runs (4 at a time), so the 3.8 refusal stays.
+In one local run (no checked-in reproducer), a `remain-on-exit` fallback on
+tmux 3.4 (polling `pane_dead`, then capturing from `"-"`) lost trailing output
+in 98 of 120 concurrent `seq 1 1500; exit 5` runs (4 at a time), so the 3.8
+refusal stays.
 
 What each outcome looks like to a caller:
 
-| What happened                                                      | What the caller sees                                                                                                   |
-| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| The program ended                                                  | `exitCode`, or `signalCode` with `exitCode` null when a signal ended it                                                |
-| Its output's start scrolled past `historyLimit`                    | `lostStart`, always true in a pane that [keeps no history](#output-and-streams)                                        |
-| tmux missed the end mark                                           | `lostEnd`; `stream()` ends with `OutputLostError`                                                                      |
-| The pane is lower than when the program started                    | `lostEnd`; `stream()` loses nothing                                                                                    |
-| The stream copy reached `maxStreamBytes`                           | `stream()` ends with `StreamLimitError`; the program runs on                                                           |
-| `run`'s `timeoutMs` passed                                         | `timedOut`, with the output so far                                                                                     |
-| The separate stderr was longer than `maxStderrBytes`               | `stderrLostStart`, with the last bytes in `stderr`                                                                     |
-| `argv[0]` cannot run, or `startDirectory` cannot be entered        | `ProgramStartError` from `run`, `wait()` and `stream()`, with `reason` and a shell's `exitCode`, 127 or 126            |
-| `signal` fired                                                     | `TmuxTransportError` of kind `cancelled`, whose `delivery` says whether it had started                                 |
-| tmux did not say in ten seconds or `timeoutMs` that it runs        | `TmuxTransportError` of kind `timeout`. The program may have run. The pane is removed unless `keep` is set.            |
-| The pane is not the one made for the program                       | `LibTmuxError`, which names it. Nothing is started or removed there.                                                   |
-| tmux stopped answering during the start                            | `TmuxTransportError`, and its message names [what may remain](#starting-the-program)                                   |
-| The pane was killed from outside, its server with it or not        | `ObjectNotFoundError` from `wait()`, `output()` and `run`; the program is hung up, and one that ignores SIGHUP runs on |
-| Someone respawned the program's pane with another command          | `ObjectNotFoundError` from `wait()`, `output()`, `stream()` and `run`; `kill()` and the lease leave the pane alone     |
-| The caller died                                                    | tmux ends the program within `orphanAfterMs`, [but for one case](#when-the-caller-dies)                                |
-| `input`, `stream` or `separateStderr` with a tmux server elsewhere | `ServerNotLocalError`, before the program starts                                                                       |
+| What happened                                                      | What the caller sees                                                                                                                |
+| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| The program ended                                                  | `exitCode`, or `signalCode` with `exitCode` null when a signal ended it                                                             |
+| Its output's start scrolled past `historyLimit`                    | `lostStart`, always true in a pane that [keeps no history](#output-and-streams)                                                     |
+| tmux missed the end mark                                           | `lostEnd`; `stream()` ends with `OutputLostError`                                                                                   |
+| The pane is lower than when the program started                    | `lostEnd`; `stream()` loses nothing                                                                                                 |
+| The stream copy reached `maxStreamBytes`                           | `stream()` ends with `StreamLimitError`; the program runs on                                                                        |
+| `run`'s `timeoutMs` passed                                         | `timedOut`, with the output so far                                                                                                  |
+| The separate stderr was longer than `maxStderrBytes`               | `stderrLostStart`, with the last bytes in `stderr`                                                                                  |
+| `argv[0]` cannot run, or `startDirectory` cannot be entered        | `ProgramStartError` from `run`, `wait()` and `stream()`, with `reason` and a shell's `exitCode`, 127 or 126                         |
+| `signal` fired                                                     | `TmuxTransportError` of kind `cancelled`, whose `delivery` says whether it had started                                              |
+| tmux did not say in ten seconds or `timeoutMs` that it runs        | `TmuxTransportError` of kind `timeout`. The program may have run. The pane is removed unless `keep` is set.                         |
+| The pane is not the one made for the program                       | `LibTmuxError`, which names it. Nothing is started or removed there.                                                                |
+| tmux stopped answering during the start                            | `TmuxTransportError`, and its message names [what may remain](#starting-the-program)                                                |
+| The pane was killed from outside, its server with it or not        | `ObjectNotFoundError` from `wait()`, `output()` and `run`; the program is hung up, and one that ignores SIGHUP runs on              |
+| Someone respawned the program's pane with another command          | `ObjectNotFoundError` from `wait()`, `output()`, `stream()`, `streamBytes()` and `run`; `kill()` and the lease leave the pane alone |
+| The caller died                                                    | tmux ends the program within `orphanAfterMs`, [but for one case](#when-the-caller-dies)                                             |
+| `input`, `stream` or `separateStderr` with a tmux server elsewhere | `ServerNotLocalError`, before the program starts                                                                                    |
 
 What a run does not do:
 
@@ -471,12 +472,15 @@ that start with `libtmux-program-`.
 
 A hook can print what the creating command prints, for a pane of yours, even
 when tmux refused to make one. So tmux compares the pane's whole command with
-the placeholder's in each row it prints, and libtmux takes no other pane. If
-tmux cut the start's own row short, libtmux looks the pane up by that command.
-Then it goes on with the start, or removes the pane if the creating command
-failed. tmux compares the command once more in the list that starts the program,
-just before it does. If someone replaced it by then, nothing is started or
-removed, and the error names the pane.
+the placeholder's in each row it prints, and libtmux takes no other pane. If a
+`command-error` hook also exits 0 (for example with a trailing
+`run-shell true`), tmux masks the refusal's exit status; libtmux still names
+and touches no foreign pane, and fails with `FormatProtocolError` instead of
+`TmuxCommandError`. If tmux cut the start's own row short, libtmux looks the
+pane up by that command. Then it goes on with the start, or removes the pane if
+the creating command failed. tmux compares the command once more in the list
+that starts the program, just before it does. If someone replaced it by then,
+nothing is started or removed, and the error names the pane.
 
 At most `maxInFlight` programs of a server start at once, and the others wait
 for their turn. `timeoutMs` of the server is one limit for all the steps of a
@@ -875,7 +879,9 @@ differently.
   status with the other program's screen. If the pane's status or geometry
   changes across the capture, it reads again. Once any call on a `Program`
   handle reports that its pane was replaced, later `wait()`, `output()`,
-  `stream()` and `kill()` calls keep that answer. `ended` is false while the
+  `stream()`, `streamBytes()` and `kill()` calls keep that answer. `wait()`
+  after `kill()` also rejects with `ObjectNotFoundError` when the pane was
+  replaced or removed before its exit was recorded. `ended` is false while the
   program runs. Once it ends, `lostEnd` reports a missing end mark even if the
   last visible line looks complete, an alternate screen that still hides the
   main one's last rows, or a pane that is lower than at the start. A child that
@@ -888,11 +894,12 @@ differently.
   `TmuxTransportError` with `kind` of `protocol` and `delivery` of
   `replied`. Check the program's effects before running it again.
   These checks cannot detect missing lines between intact markers.
-- tmux prints what a hook's `run-shell` writes, or that it failed, into the
-  reply to the command it follows. `run()`, `spawn()` and `output()` raise with
-  such a hook on `after-display-message`, and the first two end the program and
-  remove its pane. Text from one on `after-capture-pane` counts as the end of the
-  program's output. `wait()` and `kill()` depend on neither.
+- tmux prints what a hook's `run-shell` or `display-message -p` writes, or that
+  it failed, into the reply to the command it follows. `run()`, `spawn()` and
+  `output()` raise with such a hook on `after-display-message`, and the first
+  two end the program and remove its pane. Text from one on `after-capture-pane`
+  counts as the end of the program's output. `wait()` and `kill()` depend on
+  neither.
 - The result's `text` and `Server.run`'s `output` include scrollback and
   join wrapped lines. tmux keeps tabs and trailing spaces and applies
   colors and cursor movement. The capture drops blank lines at the end

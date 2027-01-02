@@ -165,14 +165,15 @@ await service.kill();
   be running; call it again then.
 - `wait()` during or after `kill()` resolves with the exit tmux recorded: the
   signal that ended a program still running, or the exit of one that had
-  finished.
+  finished. It rejects with `ObjectNotFoundError` when the pane was replaced or
+  removed before its exit was recorded.
 - Only the program's pane is removed. tmux closes the window or session made for
   it when that leaves them empty. A pane or window that someone else or
   [a tmux hook of yours](contracts.md#starting-the-program) opened there stays.
-- A pane respawned with another command is no longer the program's: `wait()`
-  and `output()` raise `ObjectNotFoundError`, and `kill()` leaves the pane and
-  what runs in it. So is one emptied with `respawn-pane -E`, on tmux 3.8 only if
-  the program had ended before.
+- A pane respawned with another command is no longer the program's: `wait()`,
+  `output()`, `stream()`, and `streamBytes()` raise `ObjectNotFoundError`, and
+  `kill()` leaves the pane and what runs in it. So is one emptied with
+  `respawn-pane -E`, on tmux 3.8 only if the program had ended before.
   tmux 3.8 cannot tell it apart, so there `output()` can hold text that someone
   wrote to the pane since. Either respawn only hangs the program up: one that
   ignores SIGHUP runs on, and `kill()` no longer reaches it.

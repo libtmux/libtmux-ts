@@ -554,6 +554,20 @@ try {
   if (hasCapability("program-owned", await programs.version())) {
     const ran = await programs.run(["sh", "-c", "echo out; exit 3"], { timeoutMs: 10_000 });
     assert.deepEqual([ran.output, ran.exitCode, ran.lostEnd], ["out", 3, false]);
+    const literal = await programs.run(["printf", "%s", "$HOME 'a" + '"' + "b'"], {
+      timeoutMs: 10_000,
+    });
+    assert.deepEqual([literal.output, literal.exitCode], ["$HOME 'a" + '"' + "b'", 0]);
+    const cutStderr = await programs.run(["sh", "-c", "printf 'a\\\\303\\\\251' >&2"], {
+      maxStderrBytes: 1,
+      separateStderr: true,
+      timeoutMs: 10_000,
+    });
+    assert.deepEqual([cutStderr.stderr, cutStderr.stderrLostStart], ["", true]);
+    const exiting = await programs.spawn(["sh", "-c", "sleep 0.1; exit 5"]);
+    const paneExit = await exiting.pane.waitForExit({ timeoutMs: 10_000 });
+    assert.deepEqual(paneExit, { exitCode: 5, signalCode: null });
+    await exiting.kill();
     assert.equal((await programs.run(["sleep", "30"], { timeoutMs: 300 })).timedOut, true);
     const sleeper = await programs.spawn(["sleep", "30"]);
     await assert.rejects(

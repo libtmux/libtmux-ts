@@ -4452,9 +4452,10 @@ A program started by [`Server.spawn`](#serverspawn), running in a pane of its ow
 Drive it with [`Pane.sendKeys`](#panesendkeys) and read it with [`Pane.capture`](#panecapture).
 [`Program.kill`](#programkill), `await using`, or lease expiry ends the program and
 removes the pane unless spawned with `keep` or `orphanAfterMs: null`.
-After `kill`, `output` rejects with `ObjectNotFoundError`, `stream`
-rejects with `LibTmuxError`, and `wait` returns the observed exit or
-rejects with `ObjectNotFoundError`. Requires tmux 3.8 or newer.
+After `kill`, `output` rejects with `ObjectNotFoundError`, `stream` and
+`streamBytes` reject with `LibTmuxError`, and `wait` returns the
+observed exit or rejects with `ObjectNotFoundError` if the pane was
+replaced or removed before its exit was recorded. Requires tmux 3.8 or newer.
 
 [`pane`](#programpane) · [`sessionName`](#programsessionname) · [`wait`](#programwait) · [`output`](#programoutput) · [`stream`](#programstream) · [`streamBytes`](#programstreambytes) · [`kill`](#programkill) · [`[Symbol.asyncDispose]`](#programsymbolasyncdispose)
 

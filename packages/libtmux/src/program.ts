@@ -25,9 +25,10 @@ import type {
  * Drive it with {@link Pane.sendKeys} and read it with {@link Pane.capture}.
  * {@link Program.kill}, `await using`, or lease expiry ends the program and
  * removes the pane unless spawned with `keep` or `orphanAfterMs: null`.
- * After `kill`, `output` rejects with {@link ObjectNotFoundError}, `stream`
- * rejects with {@link LibTmuxError}, and `wait` returns the observed exit or
- * rejects with {@link ObjectNotFoundError}. Requires tmux 3.8 or newer.
+ * After `kill`, `output` rejects with {@link ObjectNotFoundError}, `stream` and
+ * `streamBytes` reject with {@link LibTmuxError}, and `wait` returns the
+ * observed exit or rejects with {@link ObjectNotFoundError} if the pane was
+ * replaced or removed before its exit was recorded. Requires tmux 3.8 or newer.
  */
 export class Program implements AsyncDisposable {
   // oxlint-disable-next-line no-unused-private-class-members -- type-level nominal brand.
