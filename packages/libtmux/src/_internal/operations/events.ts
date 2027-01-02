@@ -74,6 +74,8 @@ export function eventFields(
 }
 
 interface NativeEventWait {
+  /** The channel the wait keeps locked until its event, if it checks for a shutdown. */
+  readonly lock: string | undefined;
   readonly lines: Promise<readonly string[]>;
   readonly close: () => Promise<void>;
 }
@@ -99,6 +101,11 @@ function channelLock(channel: string) {
   } as const;
 }
 
+/** Whether tmux refused to unlock `channel` because nothing held it. */
+export function isUnlocked(stderr: readonly string[], channel: string): boolean {
+  return stderr.includes(`channel ${channel} not locked`);
+}
+
 /** Once both clients stop, discard any pending signal on their private channel. */
 export async function clearWaitChannel(
   runtime: RuntimeContext,
@@ -111,13 +118,17 @@ export async function clearWaitChannel(
   );
 }
 
-/** A command list signals the latch and installs its waiter in the same native queue turn. */
+/**
+ * A command list signals the latch and installs its waiter in the same native queue turn.
+ * Once the event came, tmux runs `after` before it handles another.
+ */
 export async function armNativeEvent(
   runtime: RuntimeContext,
   daemon: DaemonGuard,
   name: string,
   options: EventWaitOptions,
   checkShutdown = false,
+  after?: readonly string[],
 ): Promise<NativeEventWait> {
   const channel = `libtmux-event-${randomUUID()}`;
   const { filter, timeoutMs } = options;
@@ -129,7 +140,7 @@ export async function armNativeEvent(
   const received = (stderr: readonly string[]): boolean =>
     receipt !== undefined && stderr.includes(`unknown command: ${receipt}`);
   const flushed = (stderr: readonly string[]): boolean =>
-    lifetime !== undefined && stderr.includes(`channel ${lifetime} not locked`);
+    lifetime !== undefined && isUnlocked(stderr, lifetime);
   const stop = new AbortController();
   const stopArming = new AbortController();
   const cancel = (): void => {
@@ -146,6 +157,7 @@ export async function armNativeEvent(
       ["wait-for", "-S", channel],
       ["wait-for", "-E", "-v", ...(filter === undefined ? [] : ["-F", filter]), "--", name],
       ...(unlock === undefined ? [] : [unlock]),
+      ...(after === undefined ? [] : [after]),
       ...(receipt === undefined ? [] : [["run-shell", "-C", receipt]]),
     ],
     { daemon, signal: stop.signal, timeoutMs: timeoutMs ?? null },
@@ -189,7 +201,7 @@ export async function armNativeEvent(
     await clearWaitChannel(runtime, channel, daemon);
     throw firstError;
   }
-  return { lines, close };
+  return { close, lines, lock: lifetime };
 }
 
 export async function armEvent(

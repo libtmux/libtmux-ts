@@ -1,9 +1,13 @@
 import { expect, test } from "bun:test";
+import { rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 /* eslint-disable no-await-in-loop -- tests poll and read sequentially */
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
+import { makeTestDirectory, type TestServer } from "../../libtmux/src/_internal/test/testkit.js";
+import { processExists } from "../../libtmux/tests/support/converge.js";
 import { tmuxReaches } from "../../libtmux/tests/support/tmux_release.js";
 import { MAX_RESULT_BYTES } from "../src/policy.js";
 import { readable } from "../src/tools/programs.js";
@@ -68,6 +72,31 @@ async function readAll(
   throw new Error("program never reported its exit");
 }
 
+/**
+ * A tmux client that runs `act` before a command whose arguments hold `when`. `cut` is a path of
+ * its own; by default status replies come back cut, as past tmux's limit, while it exists.
+ */
+async function withCutTmux(
+  fixture: TestServer,
+  body: (tmux: string, cut: string) => Promise<void>,
+  when = "pane_dead_status",
+  act = (cut: string): string => `[ ! -e '${cut}' ] || exit 0`,
+): Promise<void> {
+  const directory = await makeTestDirectory("ltx-mcp-cut-");
+  const cut = join(directory, "cut");
+  const tmux = join(directory, "tmux");
+  await writeFile(
+    tmux,
+    `#!/bin/sh\ncase "$*" in *${when}*) ${act(cut)} ;; esac\nexec '${fixture.tmuxExecutable}' "$@"\n`,
+    { mode: 0o700 },
+  );
+  try {
+    await body(tmux, cut);
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+}
+
 test("a read never splits a character, wherever the limit falls", () => {
   // Three-byte characters, held in chunks split mid-character.
   const whole = Buffer.from("€€€€", "utf8");
@@ -84,6 +113,214 @@ test("a read never splits a character, wherever the limit falls", () => {
     expect(text).toBe("€€€€");
   }
 });
+
+testProgram(
+  "read_program calls a respawned pane gone, and stop_program leaves it",
+  async () => {
+    await withServer(async (fixture) => {
+      await withClient(fixture, async (client) => {
+        const call: Call = (request) => client.callTool(request);
+        const server = serverFor(fixture);
+        // The second is stopped before any read could find the respawn.
+        for (const reads of [true, false]) {
+          const { paneId, programId } = structured<Started>(
+            await call({ arguments: { argv: ["sleep", "30"] }, name: "start_program" }),
+          );
+          await server.cmd("respawn-pane", ["-k", "-t", paneId, "exec sleep 60"]);
+          const pid = (): Promise<readonly string[]> =>
+            server.cmd("display-message", ["-p", "-t", paneId, "#{pane_dead} #{pane_pid}"]);
+          const before = await pid();
+          if (reads) {
+            expect((await readAll(call, programId, 5000)).at(-1)).toMatchObject({
+              ended: true,
+              exitStatus: null,
+              outcome: "gone",
+              signal: null,
+            });
+          }
+          expect(
+            JSON.stringify(await call({ arguments: { programId }, name: "stop_program" })),
+          ).toContain("had been removed or respawned");
+          expect(await pid()).toEqual(before);
+        }
+      });
+    });
+  },
+  40_000,
+);
+
+testProgram(
+  "stop_program fails while tmux does not say how the program stands, and can be tried again",
+  async () => {
+    await withServer(async (fixture) => {
+      await withCutTmux(fixture, async (tmux, cut) => {
+        await withClient(
+          fixture,
+          async (client) => {
+            const call: Call = (request) => client.callTool(request);
+            const { paneId, programId } = structured<Started>(
+              await call({ arguments: { argv: ["sleep", "60"] }, name: "start_program" }),
+            );
+            const server = serverFor(fixture);
+            const pid = Number(
+              (await server.cmd("display-message", ["-p", "-t", paneId, "#{pane_pid}"]))[0],
+            );
+            await writeFile(cut, "");
+            const failed = await call({ arguments: { programId }, name: "stop_program" });
+            expect(failed.isError).toBe(true);
+            expect(JSON.stringify(failed.content)).toContain("may still be running");
+            const standing = async (): Promise<Read> =>
+              structured<Read>(
+                await call({ arguments: { programId, timeoutMs: 2_000 }, name: "read_program" }),
+              );
+            expect(await standing()).toMatchObject({ ended: false, outcome: "running" });
+            expect(processExists(pid)).toBe(true);
+            await rm(cut);
+            expect(await standing()).toMatchObject({ ended: false, outcome: "running" });
+            const stopped = await call({ arguments: { programId }, name: "stop_program" });
+            expect(JSON.stringify(stopped.content)).toContain("its pane is removed");
+            expect(processExists(pid)).toBe(false);
+            expect(await programSessions(call)).toEqual([]);
+          },
+          { LIBTMUX_TMUX_BIN: tmux },
+        );
+      });
+    });
+  },
+  40_000,
+);
+
+testProgram(
+  "read_program calls a program running that its lifetime could not end",
+  async () => {
+    await withServer(async (fixture) => {
+      await withCutTmux(fixture, async (tmux, cut) => {
+        await withClient(
+          fixture,
+          async (client) => {
+            const call: Call = (request) => client.callTool(request);
+            const { paneId, programId } = structured<Started>(
+              await call({
+                arguments: { argv: ["sleep", "60"], lifetimeMs: 2_000 },
+                name: "start_program",
+              }),
+            );
+            await writeFile(cut, "");
+            const pid = Number(
+              (
+                await serverFor(fixture).cmd("display-message", ["-p", "-t", paneId, "#{pane_pid}"])
+              )[0],
+            );
+            // Past the lifetime and the two seconds in which the kill asks again.
+            await new Promise((resolve) => setTimeout(resolve, 5_000));
+            const read = await call({
+              arguments: { programId, timeoutMs: 0 },
+              name: "read_program",
+            });
+            expect(structured<Read>(read)).toMatchObject({ ended: false, outcome: "running" });
+            expect(processExists(pid)).toBe(true);
+            await rm(cut);
+            await call({ arguments: { programId }, name: "stop_program" });
+            expect(processExists(pid)).toBe(false);
+          },
+          { LIBTMUX_TMUX_BIN: tmux },
+        );
+      });
+    });
+  },
+  40_000,
+);
+
+testProgram(
+  "read_program calls a program expired even if its exit is read before its pane is removed",
+  async () => {
+    await withServer(async (fixture) => {
+      // Each command that can remove a pane is late, so the program's exit is known well before.
+      await withCutTmux(
+        fixture,
+        async (tmux) => {
+          await withClient(
+            fixture,
+            async (client) => {
+              const call: Call = (request) => client.callTool(request);
+              const argv = ["sh", "-c", "trap 'exit 5' TERM; echo up; while :; do sleep 0.1; done"];
+              const { programId } = structured<Started>(
+                await call({ arguments: { argv, lifetimeMs: 3_000 }, name: "start_program" }),
+              );
+              expect((await readAll(call, programId, 5_000)).at(-1)).toMatchObject({
+                ended: true,
+                exitStatus: null,
+                outcome: "expired",
+              });
+            },
+            { LIBTMUX_TMUX_BIN: tmux },
+          );
+        },
+        "kill-pane",
+        () => "sleep 1",
+      );
+    });
+  },
+  40_000,
+);
+
+testProgram(
+  "run_program, read_program and wait_for_exit report an exit while a child writes on",
+  async () => {
+    await withServer(async (fixture) => {
+      await withClient(fixture, async (client) => {
+        const call: Call = (request) => client.callTool(request);
+        // tmux keeps the pane alive until the child, which ends by itself, lets the terminal go.
+        const argv = ["sh", "-c", "echo up; timeout -s KILL 30 yes bg & sleep 1; exit 4"];
+        const exited = { exitStatus: 4, outcome: "completed", signal: null };
+        const ran = await call({ arguments: { argv, timeoutMs: 15_000 }, name: "run_program" });
+        expect(structured(ran)).toMatchObject(exited);
+        const { paneId, programId } = structured<Started>(
+          await call({ arguments: { argv }, name: "start_program" }),
+        );
+        const waited = await call({
+          arguments: { paneId, timeoutMs: 15_000 },
+          name: "wait_for_exit",
+        });
+        expect(structured(waited)).toMatchObject(exited);
+        // The child's text can pass the copy's limit, and reading it all is not the point here.
+        let standing: Read | undefined;
+        await until(async () => {
+          standing = structured<Read>(
+            await call({ arguments: { programId, timeoutMs: 1_000 }, name: "read_program" }),
+          );
+          return standing.outcome !== "running";
+        }, 15_000);
+        expect(standing).toMatchObject(exited);
+        await call({ arguments: { programId }, name: "stop_program" });
+        expect(await programSessions(call)).toEqual([]);
+      });
+    });
+  },
+  60_000,
+);
+
+testProgram(
+  "stop_program removes the program's pane and leaves a split of it",
+  async () => {
+    await withServer(async (fixture) => {
+      await withClient(fixture, async (client) => {
+        const call: Call = (request) => client.callTool(request);
+        const { paneId, programId } = structured<Started>(
+          await call({ arguments: { argv: ["sleep", "30"] }, name: "start_program" }),
+        );
+        const { pane } = structured<{ pane: { id: string } }>(
+          await call({ arguments: { paneId }, name: "split_window" }),
+        );
+        await call({ arguments: { programId }, name: "stop_program" });
+        const left = await serverFor(fixture).cmd("list-panes", ["-a", "-F", "#{pane_id}"]);
+        expect(left).toContain(pane.id);
+        expect(left).not.toContain(paneId);
+      });
+    });
+  },
+  40_000,
+);
 
 const FIVE_LINES = ["sh", "-c", "for i in 1 2 3 4 5; do echo line$i; sleep 1; done; exit 0"];
 
@@ -209,8 +446,8 @@ testProgram(
     await withServer(async (fixture) => {
       await withClient(fixture, async (client) => {
         const call: Call = (request) => client.callTool(request);
-        // USR1 ends the wrapper before its end mark, as a pane tmux removed early would.
-        const argv = ["sh", "-c", "echo hi; kill -USR1 $PPID; sleep 1"];
+        // This ends the wrapper before its end mark, as a pane tmux removed early would.
+        const argv = ["sh", "-c", "echo hi; kill -KILL $PPID; sleep 1"];
         const started = structured<Started>(
           await call({ arguments: { argv }, name: "start_program" }),
         );

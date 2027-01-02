@@ -206,8 +206,8 @@ constant surface. Each model is also its own subpath:
 - **Unsettled API.** Any `0.1.N` release may break exports; pin a version.
 - **No runtime npm dependencies.** tmux must be installed (use `tmuxBin` to pick
   another binary).
-- **tmux 3.3a+**, **Node.js 22+ or Bun 1.3.14+**, **Linux** (including WSL):
-  see [tmux versions](docs/options.md#tmux-versions).
+- **tmux 3.3a+**, **Node 22+ or Bun 1.3.14+**, **Linux/WSL** (macOS best-effort,
+  no Windows/ConPTY): [versions](docs/options.md#tmux-versions), [host tools](docs/programs.md#defaults-bounds-and-host-requirements).
 
 ## License
 

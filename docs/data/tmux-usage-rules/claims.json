@@ -2043,7 +2043,7 @@
       {
         "at": "packages/libtmux/src/_internal/operations/pane_wait.ts",
         "has": [
-          "hasCapability(\"pane-wait\", bound.tmuxVersion)"
+          "hasCapability(\"native-events\", bound.tmuxVersion)"
         ],
         "within": "waitForPaneText"
       },

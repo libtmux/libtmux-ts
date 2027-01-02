@@ -381,7 +381,12 @@ export function demultiplexGuardedOutput(
   let previous = 0;
   while (offset < bytes.length) {
     const index = starts.findIndex((guard) => bytesAt(bytes, guard, offset));
-    if (index < 0) throw new FormatProtocolError("grouped listing output has unframed bytes");
+    if (index < 0) {
+      // tmux prints an empty row when its time limit passes before the first word of a format.
+      throw new FormatProtocolError("grouped listing output has unframed bytes", {
+        incompleteRow: bytes[offset] === 0x0a,
+      });
+    }
     if (index < previous) throw new FormatProtocolError("grouped listing output is out of order");
     previous = index;
     const endGuard = bytesFor(requests[index]!.guards.recordEnd);

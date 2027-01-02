@@ -138,6 +138,36 @@ testProgram(
 );
 
 testProgram(
+  "run_program counts all it cut of a long stderr",
+  async () => {
+    await withServer(async (fixture) => {
+      await withClient(fixture, async (client) => {
+        const run = async (script: string): Promise<{ notice: string; ran: Ran }> => {
+          const result = await client.callTool({
+            arguments: { argv: ["sh", "-c", script], separateStderr: true },
+            name: "run_program",
+          });
+          const [{ text = "" } = {}] = result.content as { text?: string }[];
+          return {
+            notice: /\[stderr\]\n\[([^;]*)/u.exec(text)?.[1] ?? "",
+            ran: structured<Ran>(result),
+          };
+        };
+        const write = (bytes: number): string =>
+          `head -c ${String(bytes)} /dev/zero | tr '\\0' x >&2`;
+        // The library returns the last 1 MiB unless it is asked for more.
+        const long = await run(write(3_000_000));
+        expect(long.ran.outputComplete).toBe(false);
+        expect(long.notice).toBe("2750000 earlier bytes omitted");
+        const lines = await run("seq 400000 >&2");
+        expect(lines.notice).toBe("399800 earlier lines omitted");
+      });
+    });
+  },
+  40_000,
+);
+
+testProgram(
   "run_program fromPaneId starts in that pane's directory and session",
   async () => {
     await withServer(async (fixture) => {
@@ -324,7 +354,7 @@ testProgram(
 );
 
 testProgram(
-  "wait_for_exit reports a pane's exit and a pane that was killed",
+  "wait_for_exit reports a pane's exit, and a pane that was killed or respawned",
   async () => {
     await withServer(async (fixture) => {
       await withClient(fixture, async (client) => {
@@ -342,7 +372,7 @@ testProgram(
               command,
             ])
           ).stdout[0] ?? "";
-        const created = { paneId: await started("build", "sleep 1; exit 5") };
+        const created = { paneId: await started("build", "sleep 3; exit 5") };
         const exited = structured<{ exitStatus: number | null; outcome: string }>(
           await client.callTool({ arguments: { paneId: created.paneId }, name: "wait_for_exit" }),
         );
@@ -362,6 +392,15 @@ testProgram(
         await new Promise((resolve) => setTimeout(resolve, 300));
         await fixture.executeText(["kill-pane", "-t", slow.paneId]);
         expect(structured<{ outcome: string }>(await waiting).outcome).toBe("gone");
+
+        const replaced = { paneId: await started("replaced", "sleep 30") };
+        const other = client.callTool({
+          arguments: { paneId: replaced.paneId, timeoutMs: 20_000 },
+          name: "wait_for_exit",
+        });
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        await fixture.executeText(["respawn-pane", "-k", "-t", replaced.paneId, "sleep 1; exit 5"]);
+        expect(structured<{ outcome: string }>(await other).outcome).toBe("gone");
       });
     });
   },

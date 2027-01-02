@@ -774,7 +774,7 @@
           "packages/libtmux/src/_internal/operations/pane_io.ts:111",
           "packages/libtmux/src/_internal/operations/pane_io.ts:79",
           "packages/libtmux/src/_internal/operations/pane_io.ts:102",
-          "packages/libtmux/src/_internal/operations/pane_wait.ts:619",
+          "packages/libtmux/src/_internal/operations/pane_wait.ts:628",
           "packages/libtmux/src/pane.ts:540"
         ],
         "reviewed": true,
@@ -786,9 +786,9 @@
         "command": "wait-for",
         "evidence": [
           "packages/libtmux/src/_internal/operations/events.ts:181",
-          "packages/libtmux/src/_internal/operations/pane_wait.ts:75",
-          "packages/libtmux/src/_internal/operations/pane_wait.ts:146",
-          "packages/libtmux/src/_internal/operations/pane_wait.ts:221",
+          "packages/libtmux/src/_internal/operations/pane_wait.ts:81",
+          "packages/libtmux/src/_internal/operations/pane_wait.ts:153",
+          "packages/libtmux/src/_internal/operations/pane_wait.ts:229",
           "packages/libtmux/src/pane.ts:702"
         ],
         "reviewed": true,
@@ -800,9 +800,9 @@
         "command": "wait-for",
         "evidence": [
           "packages/libtmux/src/_internal/operations/events.ts:181",
-          "packages/libtmux/src/_internal/operations/pane_wait.ts:75",
-          "packages/libtmux/src/_internal/operations/pane_wait.ts:146",
-          "packages/libtmux/src/_internal/operations/pane_wait.ts:207",
+          "packages/libtmux/src/_internal/operations/pane_wait.ts:81",
+          "packages/libtmux/src/_internal/operations/pane_wait.ts:153",
+          "packages/libtmux/src/_internal/operations/pane_wait.ts:214",
           "packages/libtmux/src/pane.ts:652"
         ],
         "reviewed": true,
@@ -813,9 +813,9 @@
       {
         "command": "capture-pane",
         "evidence": [
-          "packages/libtmux/src/_internal/operations/pane_wait.ts:254",
-          "packages/libtmux/src/_internal/operations/pane_wait.ts:250",
-          "packages/libtmux/src/_internal/operations/pane_wait.ts:335",
+          "packages/libtmux/src/_internal/operations/pane_wait.ts:263",
+          "packages/libtmux/src/_internal/operations/pane_wait.ts:259",
+          "packages/libtmux/src/_internal/operations/pane_wait.ts:344",
           "packages/libtmux/src/pane.ts:731"
         ],
         "reviewed": true,
@@ -824,9 +824,9 @@
       {
         "command": "display-message",
         "evidence": [
-          "packages/libtmux/src/_internal/operations/pane_wait.ts:253",
-          "packages/libtmux/src/_internal/operations/pane_wait.ts:250",
-          "packages/libtmux/src/_internal/operations/pane_wait.ts:335",
+          "packages/libtmux/src/_internal/operations/pane_wait.ts:262",
+          "packages/libtmux/src/_internal/operations/pane_wait.ts:259",
+          "packages/libtmux/src/_internal/operations/pane_wait.ts:344",
           "packages/libtmux/src/pane.ts:731"
         ],
         "reviewed": true,
@@ -836,9 +836,9 @@
         "command": "wait-for",
         "evidence": [
           "packages/libtmux/src/_internal/operations/events.ts:181",
-          "packages/libtmux/src/_internal/operations/pane_wait.ts:75",
-          "packages/libtmux/src/_internal/operations/pane_wait.ts:321",
-          "packages/libtmux/src/_internal/operations/pane_wait.ts:315",
+          "packages/libtmux/src/_internal/operations/pane_wait.ts:81",
+          "packages/libtmux/src/_internal/operations/pane_wait.ts:330",
+          "packages/libtmux/src/_internal/operations/pane_wait.ts:324",
           "packages/libtmux/src/pane.ts:731"
         ],
         "reviewed": true,

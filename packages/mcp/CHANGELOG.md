@@ -53,6 +53,78 @@ are in the [root changelog](../../CHANGELOG.md).
 - A malformed request can get a shorter error: the MCP SDK 1.32.3 stops a list or
   record after ten validation issues.
 
+**Breaking.** `get_server_info` names program runs `program-owned` and pane
+exit waits `pane-exit-event`, in `libraryFeatures` and in its text. It also
+lists the new `program-argv`. The IDs are the library's. (#646)
+
+Before: Match `program-run` or `pane-wait` in `libraryFeatures[].id`.
+
+After: Match `program-owned` or `pane-exit-event`. `pane.Pane.waitForCommand`
+is now under `native-events`.
+
+**Breaking.** A `start_program` pane that was respawned with another command
+is no longer that program's. `read_program` reports `gone`, and `stop_program`
+and the lifetime leave the pane and what runs in it. (#646)
+
+Before: `stop_program` ended what the pane had been respawned with and removed the pane.
+
+After: Call `kill_pane` with the `paneId` to remove it.
+
+**Breaking.** `run_program`, `stop_program` and the lifetime remove the
+program's own pane and nothing else. A pane or window opened beside it stays,
+with the window or session made for the program. (#646)
+
+Before: `split_window` on the program's `paneId`, then `stop_program`, removed both panes.
+
+After: Call `kill_pane` with the split's `paneId` as well.
+
+**Breaking.** `LIBTMUX_MCP_COMMAND_TIMEOUT_MS`, 30 seconds by default, is one
+limit for a whole start of `run_program` or `start_program`. Each tmux request
+of the start had that limit for itself. A start that waits for its turn beside
+others does not spend it. (#646)
+
+Before: With `LIBTMUX_MCP_COMMAND_TIMEOUT_MS=5000`, a start could take five seconds for each of its requests.
+
+After: The whole start has five seconds. Raise the variable where tmux is slow or a tmux hook waits.
+
+**Breaking.** `wait_for_exit` waits for the program that the pane holds when it
+is called, and answers `gone` once the pane is respawned. (#646)
+
+Before: It answered `completed` with the exit of the program that the pane was respawned with.
+
+After: Call `wait_for_exit` again to wait for that program.
+
+- `run_program`, `stop_program` and the lifetime also end a program's children in
+  process groups of their own on its terminal, as `timeout` and a shell's jobs
+  make them. Those ran on. (#646)
+- After this server died, tmux ends its programs although a user has a prompt,
+  menu or popup open, or the client attached at the last renewal has gone. tmux
+  kept the command back until the prompt closed, or dropped it. (#646)
+- `run_program` and `wait_for_exit` keep to their timeout when tmux stops
+  answering: `wait_for_exit` ends half a second after it and `run_program` within
+  a few seconds. They took up to 44 seconds. (#646)
+- `run_program` with `separateStderr` reads at most the last 256 MiB of stderr.
+  Past that, it gives what it cut as a minimum, "at least N earlier bytes
+  omitted". (#646)
+- `run_program` sets `lostEnd`, and `outputComplete` to false, when a program ends
+  on the alternate screen, which hides the last rows printed before it, or when
+  its pane was made lower, for which tmux deletes the rows below the
+  cursor. (#646)
+- `run_program` returns its output where the global `history-limit` is 0. It
+  returned only the last screen, with `lostStart` false. With `fromPaneId` in a
+  session whose `history-limit` is 0, `lostStart` is always true. (#646)
+- `run_program` and `start_program` work beside a tmux hook that renames, waits,
+  prints or fails as their session or window is made, and check the version of
+  the tmux server that is there at each start. (#646)
+- `run_program`, `read_program` and `wait_for_exit` report a program's exit
+  while a child of it still writes to the terminal. Each called it running until
+  the child ended. (#646)
+- `stop_program` fails when tmux does not say that the program has ended, and
+  can be called again. It reported the program as stopped and forgot its id.
+  (#646)
+- `read_program` reports a program as running until tmux says that it has
+  ended, also after its lifetime. (#646)
+
 ## 0.1.9 (2026-12-18)
 
 No entries for `@libtmux/mcp`.

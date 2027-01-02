@@ -41,8 +41,8 @@ fresh snapshot. To read several collections at the same instant, take one
 `snapshot()` and use its collections.
 
 Each attempt reads the daemon identity and four listings in one tmux invocation.
-If the daemon changes or tmux stops expanding a row between fields, the library
-can discard the attempt and repeat the whole read once.
+If the daemon changes, or tmux leaves a row empty or stops expanding it between
+fields, the library can discard the attempt and repeat the whole read once.
 
 A second interruption fails the call. The library never combines rows from
 different attempts.
@@ -358,8 +358,9 @@ nothing into it.
 - A shell wrapper waits 50 ms after the program exits to give tmux time
   to read the last output. [Some captures](#the-end-race) still lacked lines
   with that delay.
-- `kill()` sends SIGTERM, then SIGKILL, to the process group, and returns once
-  tmux has reaped it or two seconds after the SIGKILL.
+- `kill()` sends SIGTERM, then SIGKILL, to every process group on the program's
+  terminal, and returns once tmux has reaped the program or two seconds after
+  the SIGKILL.
 - Every run and spawn holds a lease that the caller renews, unless
   `orphanAfterMs` is `null`. Should the caller die, tmux ends the program and
   removes its pane.
@@ -373,6 +374,11 @@ nothing into it.
 | 3.7 to 3.7c   | `VersionTooLowError` | No `wait-for -E`; a remain-on-exit pane never closes its pipe      |
 | 3.3a to 3.6b  | `VersionTooLowError` | Also: `history-limit` does not reach an existing pane              |
 
+`Server.capabilities` reports these rows as `program-argv` and `program-owned`,
+and `Pane.waitForExit` as `pane-exit-event`;
+[Running programs](programs.md#servercapabilities-check-what-this-tmux-supports)
+maps each ID to its APIs.
+
 tmux 3.8
 [added `wait-for -E`](https://github.com/tmux/tmux/blob/3.8/CHANGES#L82-L83),
 and its `server_destroy_pane`
@@ -380,25 +386,31 @@ and its `server_destroy_pane`
 whatever `remain-on-exit` says. tmux 3.7
 [applies a changed `history-limit` to existing panes](https://github.com/tmux/tmux/blob/3.8/CHANGES#L491-L492).
 
-A measured `remain-on-exit` fallback on tmux 3.4 (polling `pane_dead`, then
-capturing from `"-"`) lost trailing output in 98 of 120 concurrent
-`seq 1 1500; exit 5` runs (4 at a time), so the 3.8 refusal stays.
+In one local run (no checked-in reproducer), a `remain-on-exit` fallback on
+tmux 3.4 (polling `pane_dead`, then capturing from `"-"`) lost trailing output
+in 98 of 120 concurrent `seq 1 1500; exit 5` runs (4 at a time), so the 3.8
+refusal stays.
 
 What each outcome looks like to a caller:
 
-| What happened                                                      | What the caller sees                                                                                                   |
-| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| The program ended                                                  | `exitCode`, or `signalCode` with `exitCode` null when a signal ended it                                                |
-| Its output's start scrolled past `historyLimit`                    | `lostStart`                                                                                                            |
-| tmux missed the end mark                                           | `lostEnd`; `stream()` ends with `OutputLostError`                                                                      |
-| The stream copy reached `maxStreamBytes`                           | `stream()` ends with `StreamLimitError`; the program runs on                                                           |
-| `run`'s `timeoutMs` passed                                         | `timedOut`, with the output so far                                                                                     |
-| `argv[0]` cannot run, or `startDirectory` cannot be entered        | `ProgramStartError` from `run`, `wait()` and `stream()`, with `reason` and a shell's `exitCode`, 127 or 126            |
-| `signal` fired                                                     | `TmuxTransportError` of kind `cancelled`, whose `delivery` says whether it had started                                 |
-| tmux did not confirm the launch within ten seconds                 | `LibTmuxError`. The program may have run. The pane is removed unless `keep` is set.                                    |
-| The pane was killed from outside, its server with it or not        | `ObjectNotFoundError` from `wait()`, `output()` and `run`; the program is hung up, and one that ignores SIGHUP runs on |
-| The caller died                                                    | tmux ends the program within `orphanAfterMs`                                                                           |
-| `input`, `stream` or `separateStderr` with a tmux server elsewhere | `ServerNotLocalError`, before the program starts                                                                       |
+| What happened                                                      | What the caller sees                                                                                                                |
+| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| The program ended                                                  | `exitCode`, or `signalCode` with `exitCode` null when a signal ended it                                                             |
+| Its output's start scrolled past `historyLimit`                    | `lostStart`, always true in a pane that [keeps no history](#output-and-streams)                                                     |
+| tmux missed the end mark                                           | `lostEnd`; `stream()` ends with `OutputLostError`                                                                                   |
+| The pane is lower than when the program started                    | `lostEnd`; `stream()` loses nothing                                                                                                 |
+| The stream copy reached `maxStreamBytes`                           | `stream()` ends with `StreamLimitError`; the program runs on                                                                        |
+| `run`'s `timeoutMs` passed                                         | `timedOut`, with the output so far                                                                                                  |
+| The separate stderr was longer than `maxStderrBytes`               | `stderrLostStart`, with the last bytes in `stderr`                                                                                  |
+| `argv[0]` cannot run, or `startDirectory` cannot be entered        | `ProgramStartError` from `run`, `wait()` and `stream()`, with `reason` and a shell's `exitCode`, 127 or 126                         |
+| `signal` fired                                                     | `TmuxTransportError` of kind `cancelled`, whose `delivery` says whether it had started                                              |
+| tmux did not say in ten seconds or `timeoutMs` that it runs        | `TmuxTransportError` of kind `timeout`. The program may have run. The pane is removed unless `keep` is set.                         |
+| The pane is not the one made for the program                       | `LibTmuxError`, which names it. Nothing is started or removed there.                                                                |
+| tmux stopped answering during the start                            | `TmuxTransportError`, and its message names [what may remain](#starting-the-program)                                                |
+| The pane was killed from outside, its server with it or not        | `ObjectNotFoundError` from `wait()`, `output()` and `run`; the program is hung up, and one that ignores SIGHUP runs on              |
+| Someone respawned the program's pane with another command          | `ObjectNotFoundError` from `wait()`, `output()`, `stream()`, `streamBytes()` and `run`; `kill()` and the lease leave the pane alone |
+| The caller died                                                    | tmux ends the program within `orphanAfterMs`, [but for one case](#when-the-caller-dies)                                             |
+| `input`, `stream` or `separateStderr` with a tmux server elsewhere | `ServerNotLocalError`, before the program starts                                                                                    |
 
 What a run does not do:
 
@@ -406,17 +418,30 @@ What a run does not do:
   control bytes are dropped, and wrapped lines are joined. `spawn` with
   `stream: true` yields what the program wrote, escapes included.
 - stderr shares the terminal unless `separateStderr` keeps it apart, which needs
-  the tmux server on this machine and leaves stderr no terminal.
+  the tmux server on this machine and leaves stderr no terminal. `stderr` is
+  then the last `maxStderrBytes` bytes of it at most, 1 MiB by default, and
+  `stderrLostStart` reports a cut.
 - A successful exit and complete output are separate checks. Inspect
   `lostStart` and `lostEnd` before relying on the capture. If every line
   matters, have the program write to a file. Repeat a command only if its
   effects are safe to repeat.
 - A program a signal ended reads `signalCode`, with `exitCode` null.
 - A program's alternate screen is gone once it leaves it, as in a terminal, so
-  `output` holds only what the main screen kept.
+  `output` holds only what the main screen kept. A program that ends without
+  leaving it hides the main screen's last rows, and `lostEnd` is true.
+- tmux makes a pane lower by deleting the rows below the cursor
+  ([`screen_resize_y`](https://github.com/tmux/tmux/blob/3.8/screen.c#L430-L444)),
+  as a smaller client, a split or `resize-pane` can cause. It does not say
+  whether they held output, so `lostEnd` is true in any pane that is lower than
+  when its program started. A pane made lower and then higher again before the
+  read has lost the same rows, and no flag says so. Nor does one say so for the
+  rows that a `clear-history` from another client or a hook removed.
 - `argv` and `environment` go to tmux in one command, which tmux caps at about
   16 KiB, and a longer one is refused before the program starts; data that size
   belongs in `input`.
+- A NUL or a lone surrogate in `argv`, `environment` or `startDirectory` is a
+  `TypeError` before tmux is asked anything. A tmux argument ends at a NUL, and
+  a lone surrogate has no UTF-8 form, so the program would get U+FFFD.
 - A run costs a few tmux round trips and the 50 ms linger: `true` took about
   71 ms a run one after another, and sixteen side by side about 0.5 s in all,
   under half what they take in turn. [Benchmarks](benchmarks.md#running-a-program)
@@ -428,18 +453,50 @@ What a run does not do:
 `Server.spawn` also takes a snapshot to return a `Program.pane` with its session
 and window.
 
-Both keep the creating daemon's identity for launch, lease renewal and cleanup.
+Each start asks the tmux server that is there for its version, and then keeps
+that daemon's identity for launch, lease renewal and cleanup.
 
-A program owns the session, window or split identified by tmux's creation
-reply. Cleanup uses its ID even if someone renames it. `Program.sessionName`
-records the name at launch.
+A program owns one pane, the one tmux's creation reply identifies, and not the
+session or window made for it. Cleanup removes that pane by its ID, even if
+someone renamed its session or moved it to another window. tmux closes a window
+with its last pane and a session with its last window, so those go too unless
+someone else's pane is in them. `Program.sessionName` records the name at
+launch.
 
-If a later command in the setup list fails, a complete reply still lets libtmux
-remove the resource it created. A missing or partial reply leaves ownership
-unknown. The caller sends no launch or cleanup command for it.
+Every command after the creation names the pane by its ID, so a hook that
+splits or renames what was just made does not change which pane is the
+program's. A pane or window that a hook of yours opens, joins or links beside
+the program is not the program's. It stays, and the session or window made for
+the program stays with it. A hook that should not do this can skip the names
+that start with `libtmux-program-`.
 
-An armed lease can still expire. Check a fresh snapshot for a leftover
-placeholder, especially with `orphanAfterMs: null`.
+A hook can print what the creating command prints, for a pane of yours, even
+when tmux refused to make one. So tmux compares the pane's whole command with
+the placeholder's in each row it prints, and libtmux takes no other pane. If a
+`command-error` hook also exits 0 (for example with a trailing
+`run-shell true`), tmux masks the refusal's exit status; libtmux still names
+and touches no foreign pane, and fails with `FormatProtocolError` instead of
+`TmuxCommandError`. If tmux cut the start's own row short, libtmux looks the
+pane up by that command. Then it goes on with the start, or removes the pane if
+the creating command failed. tmux compares the command once more in the list
+that starts the program, just before it does. If someone replaced it by then,
+nothing is started or removed, and the error names the pane.
+
+At most `maxInFlight` programs of a server start at once, and the others wait
+for their turn. `timeoutMs` of the server is one limit for all the steps of a
+start, from its turn until the program runs, and `signal` ends the wait for a
+turn and each step. At the limit, libtmux looks at the pane first: a program
+that runs there, or has run, keeps its result. The reading that `spawn` makes
+its handle from has the limit to itself.
+
+After a start that failed, libtmux gives tmux a second for each thing it has to
+clean up. A tmux that stays silent for that long still carries out what it
+was sent once it goes on, so the error says what may remain:
+
+- the mark, if tmux did not say whether it made the pane. `list-panes -a` shows
+  the mark in `#{pane_start_command}`. Such a pane holds only the
+  placeholder, which [ends by itself](#when-the-caller-dies).
+- the pane's ID, if tmux did not confirm that it ended what runs there.
 
 A program can change a file before `run()` or `spawn()` throws. Check
 `delivery` on `TmuxTransportError`, `TmuxServerRestartedError` or
@@ -451,11 +508,18 @@ then refused a read or cleanup command, the error reports `"replied"`.
 
 Check the program's effects in either case.
 
-- The session's one pane starts with a placeholder that exits at once and stays
-  as a dead pane, so its id exists before the program does.
-- `remain-on-exit` is set in the list that creates the session: set by a second
-  invocation, it arrives after an instant program's pane is already gone.
-- `destroy-unattached` is turned off for that session in the same list. tmux
+- The pane starts with a placeholder, an `sh` that sleeps for a minute, so its
+  id exists before the program does. A hook that waits, as one with `run-shell`
+  does, delays the start and does not fail it, and neither does one that prints
+  or exits with an error. If the pane is gone before the program starts, the
+  error names a hook as the likely reason.
+- `remain-on-exit` is set in the list that starts the program, just before it:
+  set by a second invocation, it arrives after an instant program's pane is
+  already gone. It is set on the pane, so it stays with a pane that is moved to
+  another window, and a split someone adds to the program's window closes as
+  usual.
+- `destroy-unattached` is turned off for the program's own session in the list
+  that creates it. tmux
   [checks it](https://github.com/tmux/tmux/blob/3.8/server-fn.c#L530) as each
   client [goes](https://github.com/tmux/tmux/blob/3.8/server-client.c#L565), so
   under `destroy-unattached on` the client that made the session would take it
@@ -468,17 +532,24 @@ Check the program's effects in either case.
   `sleep` takes no fraction, it lingers a second instead. 50 ms is the one
   linger measured; shorter ones were not tried.
   `pane_pid` is that `sh`, and `pane_current_command` names it.
-- Before the linger, the `sh` writes ST and then an OSC 7 path naming the run,
-  which tmux applies to `#{pane_path}` with no option gating it and renders as
-  nothing. tmux reads a pane's bytes in order, so a pane whose path is the run's
+- Before the linger, a child of the `sh` writes ST and then an OSC 7 path naming
+  the run, which tmux applies to `#{pane_path}` with no option gating it and
+  renders as nothing. tmux reads a pane's bytes in order, so a pane whose path is the run's
   mark was read to the end. `lostEnd` and `stream()` report a missing mark, as
   `OutputLostError` for a stream. A SIGKILL to the process group ends the `sh`
   before its mark too, which leaves the end unproven, so it counts as missing.
-- The wrapper catches INT, QUIT and TERM with an empty handler, which `exec`
-  resets, so the program keeps the default dispositions and the wrapper
-  outlives it to report. It leaves HUP
+- A terminal whose output is suspended, as Ctrl-S does it, takes no mark. The
+  child that writes it is ended after 15 seconds, so the exit is reported
+  then, with `lostEnd` true.
+- The wrapper catches every signal a process can catch, but for HUP, with an
+  empty handler, which `exec` resets. So the program keeps the default
+  dispositions, and the wrapper outlives a signal that the program sends to its
+  own group. It leaves HUP
   alone: a pane closed from outside hangs up the `sh`, and the kernel then
-  hangs up the program, as it would a shell's. The `sh` exits with the status it
+  hangs up the program, as it would a shell's. A program that sends HUP to its
+  own group and survives it is therefore reported as ended by SIGHUP. A program
+  that stops itself stays stopped until something sends SIGCONT, where tmux
+  would resume one it runs directly. The `sh` exits with the status it
   saw, and the library reads 128 plus a signal's number as that signal. POSIX
   `sh` cannot tell a program's `exit 130` from a SIGINT death, so the first
   reads
@@ -486,6 +557,19 @@ Check the program's effects in either case.
   128 that names no signal stays an exit status.
 - A start directory is entered by that `sh`, not by tmux's `-c`, which falls
   back to `$HOME` for one it cannot enter, and its `#` is never expanded.
+- That `sh` runs with `LC_ALL=C`, and holds the variables in `environment` under
+  names of its own. `env` gives them to the program, and each stays out of
+  `#{pane_start_command}`, which anyone on the server can read. Where `sh` is
+  bash, it would otherwise print about a locale it lacks or trace itself into
+  the output. `LC_ALL`, `SHELLOPTS`, `BASHOPTS` and `BASH_COMPAT` set for the
+  tmux session are kept from it the same way; a function that bash exported to
+  the tmux server is not. With `SHELLOPTS=noexec` set there no such `sh` runs
+  anything, so a start fails.
+- What tmux's own environment holds reaches the program through that `sh`, which
+  changes some of it. It resets `IFS` and `OPTIND` and sets `PPID`, and dash
+  drops a name that is no shell variable's, such as `a-b`, `1A` or
+  `spring.profiles.active`. An `OPTIND` there that is not a number stops dash,
+  and so every start. Each of these arrives unchanged through `environment`.
 - The program's `PATH` is this process's: tmux gives a pane the `PATH` of the
   unattached client that asked for it, over the session's and over one `-e`
   passed ([`spawn_pane`](https://github.com/tmux/tmux/blob/3.8/spawn.c#L413-L424)).
@@ -610,10 +694,60 @@ differently.
   arrives stays woken, so the wait cannot miss the start.
 - A death counts only once tmux has the exit status: `pane_dead` turns 1 when
   the pty closes, which can come first.
+- The status can also come long before that. tmux has it once the program is
+  reaped
+  ([`server_child_exited`](https://github.com/tmux/tmux/blob/3.8/server.c#L491-L511)),
+  but leaves the terminal open if it holds unread bytes just then, and a child
+  of the program can keep it open. tmux then fires no event. The status is the
+  program's exit all the same, and the read each second finds it.
+- `wait()` and `run` return that exit at once if tmux has read the run's mark,
+  after which only the child writes. Without the mark the output gets half a
+  second to arrive, and a missing one sets `lostEnd`. `stream()` ends at the
+  mark too, or with `OutputLostError` within about a second of the exit.
 - The wait still reads the pane every second, because tmux fires no event for a
   pane killed from outside, so it raises `ObjectNotFoundError` within about a
   second
   of such a kill.
+- A pane someone respawned keeps its id, so each read of the status or the
+  screen also checks that `#{pane_start_command}` is the wrapper's with the
+  run's mark, which `sh` gets as an argument. Without it `output()` raises
+  `ObjectNotFoundError`,
+  as `wait()` and `stream()` do within about a second of the respawn, which
+  leaves tmux no status of the program. The stream's pipe outlives
+  a respawn, so its last chunks can be the other program's.
+- A respawn with `-k` sends the program SIGHUP and nothing else. One that ignores
+  it runs on without a pane, and neither `kill()` nor the lease can reach it:
+  `kill()` resolves, since the pane is no longer the program's.
+- A respawn with no command keeps the start command, so it reads as the same
+  run: tmux starts the same `sh` and program again.
+- `respawn-pane -E` empties the pane and keeps the start command as well. From
+  3.8a tmux [clears the pane's terminal name](https://github.com/tmux/tmux/blob/3.8b/spawn.c#L459-L467)
+  and never reports how the program ended, so each of these reads also checks
+  `#{pane_tty}`, and an emptied pane counts as respawned. tmux 3.8 leaves the
+  name, so there the pane reads as the same run: `wait()` reports the hangup
+  that ended the program, `output()` can return text that someone wrote to the
+  pane since, and `kill()` removes it. If the program had ended before, as with
+  a `pane-died` hook that empties the pane, it counts as respawned on 3.8 too,
+  unless the exit watch was lost first. Then it reads as running.
+- tmux gives a format
+  [100 ms](https://github.com/tmux/tmux/blob/3.8/format.c#L4749-L4765) and then leaves
+  out the rest, with exit status 0. Every read of a program's pane therefore
+  ends in a marker that tmux writes only after everything before it. A reply
+  without the marker is asked for again, twice, and then raises
+  `TmuxTransportError` with a `kind` of `protocol`. It never counts as a respawn
+  or as the program's end.
+- `timeoutMs` of a wait holds if tmux stops answering: the read in flight ends
+  half a second after it at the latest. `run` then ends the program, and allows
+  tmux five seconds for each answer on the way, or one if it did not answer
+  that read.
+- tmux keeps what the command of another client's `pipe-pane` has not read yet,
+  and drops it with the pane. `run` waits for that command before it removes the
+  pane, for 30 seconds or until its own `timeoutMs`. `kill()` does not wait, and
+  cuts that copy. A pane has one pipe, so such a `pipe-pane` also ends the copy
+  that `stream: true` reads, and the stream's ends that of another client.
+- If the exit watch's tmux client ends before the program does, as a lost
+  connection ends it, that read each second is how a wait learns of the exit.
+  During `kill()` a wait reads every 50 ms, until tmux has reaped the program.
 - The list ends in that wait, so it holds no slot of `maxInFlight` for the
   program's life; each live program costs one tmux client, its exit watch. With
   50 programs on 3.8a, each client held about 4 MiB, while the tmux server grew
@@ -622,32 +756,65 @@ differently.
 
 ### Ending it
 
-- `kill()`, and the end of a run's timeout, send the program's process group
-  SIGTERM and, two seconds later, SIGKILL, then return once tmux has reaped it,
-  or two seconds after the SIGKILL. Removing the pane only closes the pty, which
-  a program ignoring SIGHUP outlives.
-- The signal goes through `run-shell` on the tmux server's own machine, where
+- `kill()`, and the end of a run's timeout, send every process group on the
+  program's terminal SIGTERM and, two seconds later, SIGKILL, then return once
+  tmux has reaped the program, or two seconds after the SIGKILL. `timeout` and a
+  shell's jobs have groups of their own, which `ps` lists; without `ps` only the
+  program's own group is signalled. Removing the pane only closes the pty,
+  which a program ignoring SIGHUP outlives.
+- The signal goes through `if-shell` on the tmux server's own machine, where
   the pane's pid names that process. `kill -s NAME -- -PID` is the form every
   `/bin/sh` accepts: dash refuses `kill -NAME -- -PID`.
-- A spawn whose setup fails after the program started ends it the same way.
+- The same `if-shell` checks the run's mark, so a pane that holds another
+  program gets no signal, and `kill()` then leaves that pane and its session.
+- `kill-pane` then removes the program's pane and no other, after tmux has
+  checked the mark once more.
+- A program that has ended can leave a child that holds the terminal. `kill()`
+  then sends the same signals for as long as its process group has a process,
+  and does not wait for a child in another group. Once the terminal has closed,
+  nothing is signalled, because the pid can name another process by then. Nor
+  is it once the program has ended and a process has its pid: a group keeps its
+  number from being used again, so that process is another program.
+- A signal or a check that tmux cut short does nothing and is sent again. A
+  signal that tmux did not confirm in time is not, because tmux may still send
+  it. SIGKILL follows if the program goes on running.
+- `kill()` rejects if tmux does not answer within the server's `timeoutMs`, or
+  30 seconds where that is `null`, because the program may still be running.
+  With a limit below two seconds it asks again until two seconds have passed.
+  Call it again; until then the lease stays armed and is no longer renewed, so
+  tmux ends the program when it expires.
+- A `run` whose program ended by itself returns its result even if tmux then
+  refuses to remove the pane.
+- A `spawn` or `run` that fails after the program started ends it the same way.
+  If that fails too, one last command asks tmux for a SIGKILL and the pane's
+  removal. tmux carries it out once it reads it, even if the caller is gone by
+  then. Without an answer to that command, the error names the pane.
 
 ### When the caller dies
 
 - Every run and spawn leases its program from tmux, a minute long unless
   `orphanAfterMs` says otherwise. The pane option `@libtmux-lease` holds a
-  token, and `run-shell -b -d` queues a timer the tmux server keeps after its
-  client is gone.
-- The list that creates a session or window arms the first lease. tmux
-  resolves the pane and its owner's IDs when it schedules the timer. A
-  rename before the reply leaves the timer bound to those IDs. A split
-  gets its first lease in the launch list.
-- The caller renews the lease every third of its length: it queues a new timer,
+  token, and `run-shell -b -d` queues timers the tmux server keeps after its
+  client is gone. Each token has three, two of them a second later, because tmux
+  can cut a timer's check short, which then does nothing.
+- The list that starts the program arms the first lease, before the program.
+- The caller renews the lease every third of its length: it queues new timers,
   then moves the token on, so a renewal that stops between the two leaves the
-  last token's timer standing. A renewal still in flight is not overtaken, so
+  last token's timers standing. A renewal still in flight is not overtaken, so
   the tokens reach tmux in order. A renewal stops only once the pane is gone.
-- A timer whose token still stands when it fires SIGKILLs the program's process
-  group if the pane is alive and removes its pane unless `keep` is set. A
-  renewed timer does nothing.
+- A timer whose token still stands when it fires SIGKILLs the process groups on
+  the program's terminal if the pane is alive and removes that pane unless
+  `keep` is set. A renewed timer does nothing, and one that fires on a pane someone respawned
+  removes only the run's files. So does one whose pane is respawned between the
+  SIGKILL and the removal.
+- tmux [runs a timer's command](https://github.com/tmux/tmux/blob/3.8/cmd-run-shell.c#L235)
+  in the queue of the client that was attached when the timer was set, if there
+  was one. The command waits there while a prompt, menu or popup is open, and
+  tmux drops it once that client has gone. So a third timer has a shell run a
+  tmux client of its own, a second after the lease runs out, and the removal
+  after the SIGKILL has such a client too. On Linux it is the server's own
+  binary. Elsewhere it is the caller's `tmuxBin`, and where the server's shell
+  does not find that, only the two queued timers are left.
 - The run's files go a second later, from a background shell: the pane's end
   also ends a stream's writer, whose last step would otherwise recreate a file
   inside the directory being removed. The shell is not tmux's job, so it still
@@ -657,8 +824,7 @@ differently.
   under this process's temporary directory.
 - The timer reads the pane's state when it fires (`##` defers the format), so a
   pane already dead, whose pid may name another process by then, is never
-  signalled. The files' path is a pane option quoted with `#{q:}`, since a
-  temporary directory can hold any character.
+  signalled.
 - The renewal timer is unreferenced: a process with nothing else to do exits,
   and tmux then ends what it left running within the lease.
 - Renewals run on this process's event loop, every third of the lease, and each
@@ -668,12 +834,14 @@ differently.
 - `orphanAfterMs: null` takes no lease: the program outlives its caller, and
   keeps its pane, its files and its exit watch until something
   removes them.
-- A caller killed between creating a split and starting the program leaves its
-  dead placeholder, which closes at the next key pressed in it.
-- The kill and the lease signal the pane's process group. A process that
-  leaves it, through `setsid` or by daemonizing, is not followed; contain such
+- A caller killed between creating the pane and starting the program leaves the
+  placeholder. It ends by itself within a minute and removes the run's files,
+  and its pane closes, unless the user's own `remain-on-exit` keeps it.
+- The kill and the lease signal the process groups on the pane's terminal. A
+  process that leaves it, through `setsid` or by daemonizing, is not followed;
+  contain such
   a program with a cgroup or a container.
-- Each renewal leaves a timer in the tmux server until it fires. A timer that
+- Each renewal leaves its timers in the tmux server until they fire. A timer that
   fires on a pane already removed fails to find it and does nothing; tmux never
   reuses a pane id within a server's run.
 
@@ -681,17 +849,14 @@ differently.
 
 - With `from`, the placeholder is a new pane in that pane's session, starting
   in `#{pane_current_path}` with the session's tmux environment.
-- `placement: "window"`, the default, makes it a background window, created
-  `-d` so no client's view moves, by a unique name that the same list sets
-  remain-on-exit on, which keeps even an instant placeholder.
+- `placement: "window"`, the default, makes it a background window with a unique
+  name, created `-d` so no client's view moves.
 - `placement: "split"` splits the pane with `split-window -d`, so focus stays
-  where it was. `-m ''` sets `remain-on-exit key` and an empty
-  `remain-on-exit-format` on the new pane alone, as tmux creates it, so the
-  window's own options are untouched. A dead split closes at the next key
-  pressed in it.
-- The program owns only its window or split: `kill()` and the lease remove that,
-  never the session. Size and `historyLimit` belong to the session, so `from`
-  refuses them.
+  where it was. `remain-on-exit key` and an empty `remain-on-exit-format` are
+  set on the new pane alone, so the window's own options are untouched. A dead
+  split closes at the next key pressed in it.
+- The program owns only its pane: `kill()` and the lease leave the session, and
+  every other pane in its window. Size and `historyLimit` belong to the session, so `from` refuses them.
 - `keep: true` leaves the pane, dead and showing the output, once the run
   returns or the program is killed; a person closes it.
 
@@ -708,9 +873,19 @@ differently.
 
 ### Output and streams
 
-- `Program.output()` reads the screen and its status in one tmux command
-  list. `ended` is false while the pane is live. Once it ends, `lostEnd`
-  reports a missing end mark even if the last visible line looks complete.
+- `Program.output()` reads the pane status both before and after `capture-pane`
+  in one tmux command list. If a hook between them lets another client respawn
+  or empty the pane, it raises `ObjectNotFoundError` and never mixes the old
+  status with the other program's screen. If the pane's status or geometry
+  changes across the capture, it reads again. Once any call on a `Program`
+  handle reports that its pane was replaced, later `wait()`, `output()`,
+  `stream()`, `streamBytes()` and `kill()` calls keep that answer. `wait()`
+  after `kill()` also rejects with `ObjectNotFoundError` when the pane was
+  replaced or removed before its exit was recorded. `ended` is false while the
+  program runs. Once it ends, `lostEnd` reports a missing end mark even if the
+  last visible line looks complete, an alternate screen that still hides the
+  main one's last rows, or a pane that is lower than at the start. A child that
+  outlives the program can add to the screen after `ended` is true.
   Use `wait()` for the exit status.
 - `Program.output()` and `Server.run()` check the status fields and the
   markers around each screen. If a field is invalid or the reply ends
@@ -719,6 +894,12 @@ differently.
   `TmuxTransportError` with `kind` of `protocol` and `delivery` of
   `replied`. Check the program's effects before running it again.
   These checks cannot detect missing lines between intact markers.
+- tmux prints what a hook's `run-shell` or `display-message -p` writes, or that
+  it failed, into the reply to the command it follows. `run()`, `spawn()` and
+  `output()` raise with such a hook on `after-display-message`, and the first
+  two end the program and remove its pane. Text from one on `after-capture-pane`
+  counts as the end of the program's output. `wait()` and `kill()` depend on
+  neither.
 - The result's `text` and `Server.run`'s `output` include scrollback and
   join wrapped lines. tmux keeps tabs and trailing spaces and applies
   colors and cursor movement. The capture drops blank lines at the end
@@ -726,9 +907,25 @@ differently.
   screen, only the terminal copy can still contain what it wrote there.
   Use `streamBytes()` to read that copy.
 - The pane's history, up to its limit, is the run's memory in the tmux server.
-- `lostStart` reads `#{history_collected}`, the lines tmux dropped past
+- tmux gives a pane made while `history-limit` is 0 no history, whatever the
+  limit is later. Where that is the global value, a run in a session of its own
+  gets its pane in a second window, after `historyLimit` is set there. With
+  `from`, the limit is that session's, and with 0 there `lostStart` is always
+  true, because tmux counts nothing that scrolls off.
+- `lostStart` otherwise reads `#{history_collected}`, the lines tmux dropped past
   `historyLimit`; `history_size` stays below the limit after tmux drops a chunk,
   so it cannot say.
+
+VT and Unicode contract across program inputs and outputs:
+
+| Surface                                 | Wide CJK / combining / tabs                                        | Bare CR, SGR, OSC, DCS                                      | Invalid UTF-8 / NUL / surrogates                                                 | Bound                                                                                                                       |
+| --------------------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------- | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `output` (`Program.output`)             | Wide glyphs, combining marks, tabs preserved; wrapped lines joined | CR overwrites row; SGR stripped; OSC/DCS applied or dropped | NUL and control bytes dropped                                                    | `historyLimit` rows + screen (no byte cap; [Issue 651](https://github.com/libtmux/libtmux-ts/issues/651))                   |
+| `stream()`                              | Passed through as UTF-8                                            | Kept raw (`\r\n`, SGR, OSC, DCS, except end mark)           | Invalid UTF-8 becomes U+FFFD; end mark removed                                   | `maxStreamBytes` bytes excluding mark (unbounded by default; [Issue 651](https://github.com/libtmux/libtmux-ts/issues/651)) |
+| `streamBytes()`                         | Passed through as raw bytes                                        | Kept raw (except end mark)                                  | Invalid UTF-8 and NUL preserved raw; chunks own their buffers                    | Same as `stream()`                                                                                                          |
+| `stderr` (`separateStderr`)             | Passed through as UTF-8                                            | Kept raw (not a PTY)                                        | Invalid UTF-8 becomes U+FFFD; mid-character cut skips up to 3 continuation bytes | Last `maxStderrBytes` bytes (default 1 MiB, max 256 MiB)                                                                    |
+| `argv`, `environment`, `startDirectory` | Passed as UTF-8 unchanged                                          | Literal; never shell-parsed                                 | NUL or lone surrogate rejected with `TypeError` before tmux is called            | tmux command limit (~16 KiB)                                                                                                |
+
 - `stream()` reads a file that `pipe-pane -O` writes in the program's own 0700
   temporary directory. tmux keeps a dying pane until its pipe has drained
   ([`window_pane_destroy_ready`](https://github.com/tmux/tmux/blob/3.8/window.c#L495-L517)), so whatever tmux read
@@ -856,13 +1053,33 @@ It reads the visible screen with `capture-pane -J` at once and then polls every
   closes ([`server_fire_pane_exit`](https://github.com/tmux/tmux/blob/3.8/server-fn.c#L35-L56)) and `pane-died` for one that
   `remain-on-exit` keeps. A wait listens for both, and reads a pane already
   dead from `pane_dead_status` and `pane_dead_signal`.
+- `waitForExit` is for the program the pane holds when it is called. It also
+  listens for `pane-created`, which tmux fires for each respawn, and compares
+  `#{pane_pid}` between its reads. Once another program is in the pane, or none,
+  it raises `ObjectNotFoundError`. An exit that came before the respawn counts.
+  If the waiters' tmux clients ended early, only the reads are left, and a
+  replacement that ends between two of them is taken for the program.
 - A pane that closes takes its status with it; the event's payload carries it,
   so the wait reads it from there.
 - `-v` prints the payload of every event the waiter checked, matching or not,
   each as its keys in sorted order, so a key that does not sort after the one
   before it starts the next event, and the match is the last.
 - `kill-pane` fires neither event, so the waits read the pane every second.
-  Once it is gone, `waitForExit` and `waitForCommand` give the event a closing
+  `waitForExit` reads `pane_dead_status` once, when its waiters are registered.
+  After that a dead pane's status comes from the event, and the read each second
+  leaves it out. If a waiter's tmux client ends without an event, that read
+  takes the status too, until the pane has one.
+- While a child holds the terminal open, tmux shows the status of a program that
+  has exited and fires no event, so the read each second takes it then. The
+  output gets half a second to reach tmux before `waitForExit` returns.
+- From 3.8a tmux fires neither event for a pane emptied with `respawn-pane -E`,
+  which has no terminal. The reads find that, and `waitForExit` and
+  `waitForCommand` raise `ObjectNotFoundError`. tmux 3.8 keeps the terminal's
+  name, so a pane that was emptied there after its program ended, and before the
+  call, reads as running: give the wait a `timeoutMs`.
+- `timeoutMs` holds if tmux stops answering: a wait ends half a second after it
+  at the latest.
+- Once the pane is gone, `waitForExit` and `waitForCommand` give the event a closing
   pane fires up to a second to arrive, then raise `ObjectNotFoundError`, within
   about two seconds of the kill; `waitForText` raises at that read.
 - A command's end is `pane-command-finished`, which tmux fires on an OSC 133 `D`

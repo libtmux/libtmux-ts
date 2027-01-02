@@ -302,6 +302,10 @@ export function registerDiscovery(mcp: ToolRegistrar, context: ToolContext): voi
         version: report.version,
         windows: windowEntities(snapshot.windows.toArray()).length,
       };
+      const mcpTools: Readonly<Record<string, string>> = {
+        "pane-exit-event": " (MCP: wait_for_exit)",
+        "program-owned": " (MCP: run_program, start_program)",
+      };
       const activeWorkarounds = structured.libraryWorkarounds.filter(({ active }) => active);
       return ok(
         structured,
@@ -310,7 +314,9 @@ export function registerDiscovery(mcp: ToolRegistrar, context: ToolContext): voi
             `${String(structured.sessions)} sessions / ${String(structured.windows)} windows / ${String(structured.panes)} panes`,
           "",
           "Library features:",
-          ...structured.libraryFeatures.map(({ id, reason }) => `${id}: ${reason}`),
+          ...structured.libraryFeatures.map(
+            ({ id, reason }) => `${id}: ${reason}${mcpTools[id] ?? ""}`,
+          ),
           "",
           ...(activeWorkarounds.length === 0
             ? ["No active library workarounds."]

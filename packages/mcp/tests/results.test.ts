@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { MAX_RESULT_BYTES } from "../src/policy.js";
-import { fail, ok, renderOutput, tailLines } from "../src/results.js";
+import { fail, ok, renderBoundedText, renderOutput, tailLines } from "../src/results.js";
 import { structured } from "./support/server_harness.js";
 
 describe("results", () => {
@@ -42,4 +42,14 @@ describe("results", () => {
       expect(content.text).toContain("bytes omitted by the result ceiling");
     }
   });
+});
+
+test("text that had already lost its start gives what is cut of the rest as a minimum", () => {
+  const bounded = { droppedLines: 2, omittedBytes: 7, returnedBytes: 4, text: "last" };
+  expect(renderBoundedText(bounded, "hint")).toBe(
+    "[2 earlier lines omitted; hint]\n[7 earlier bytes omitted; hint]\nlast",
+  );
+  expect(renderBoundedText(bounded, "hint", true)).toBe(
+    "[at least 2 earlier lines omitted; hint]\n[at least 7 earlier bytes omitted; hint]\nlast",
+  );
 });

@@ -54,6 +54,187 @@ Entries of that kind from before it existed are listed below.
 
 ## Unreleased
 
+### Breaking changes
+
+**Breaking.** `Server.capabilities` and `capabilities.json` name program runs
+`program-owned` and pane exit waits `pane-exit-event`, the capability IDs the
+libtmux ports share. `CapabilityId`, the keys of `report.features` and the
+manifest's `id` values change. Both features still require tmux 3.8. (#646)
+
+**Before:** `report.features["program-run"].supported` and `report.features["pane-wait"].supported`
+**After:** `report.features["program-owned"].supported` and `report.features["pane-exit-event"].supported`
+
+**Breaking.** `Pane.waitForCommand` is listed under `native-events`, because
+it waits for a shell command's end. It still requires tmux 3.8 and still
+raises `VersionTooLowError` below it. (#646)
+
+**Before:** `report.features["pane-wait"].apis` named `pane.Pane.waitForCommand`.
+**After:** `report.features["native-events"].apis` names it.
+
+**Breaking.** `Server.run` with `separateStderr` returns at most the last
+`maxStderrBytes` bytes of stderr, 1 MiB unless set, and sets
+`stderrLostStart` on the result when earlier bytes were cut. It read the
+whole file into one string, whatever its size. (#646)
+
+**Before:** `(await server.run(argv, { separateStderr: true })).stderr` held all of stderr.
+**After:** pass `maxStderrBytes`, up to 268435456, to get more than 1 MiB, and check `result.stderrLostStart`.
+
+**Breaking.** `Server.run` and `Server.spawn` refuse a NUL or a lone surrogate
+in `argv`, in an `environment` name or value, or in `startDirectory`, and an
+`environment` value that is not a string, with a `TypeError` before tmux is
+asked anything. A NUL was refused as `TmuxTransportError` after the program's
+session existed, and a lone surrogate reached the program as U+FFFD. (#646)
+
+**Before:** `await server.run(["printf", "%s", "a\ud800b"])` printed `a` U+FFFD `b`.
+**After:** it rejects with `TypeError`; pass `"a\ud800b".toWellFormed()` to send U+FFFD.
+
+**Breaking.** `Program.wait` during or after `Program.kill` resolves with the
+exit tmux recorded: the signal that ended a running program, or the exit of
+one that had finished. Both waits rejected with `ObjectNotFoundError`, because
+`kill()` had removed the pane. A program that never ran still rejects with
+`ProgramStartError`. (#646)
+
+**Before:** `await program.kill(); await program.wait();` rejected with `ObjectNotFoundError`.
+**After:** it resolves, with `{ exitCode: null, signalCode: "SIGTERM" }` for a program SIGTERM ended.
+
+**Breaking.** A program's pane that someone respawned with another command is
+no longer the program's. `Program.wait`, `Program.output` and `Program.stream`
+raise `ObjectNotFoundError`, and `Program.kill` and the lease leave the pane
+and what runs in it. They reported the other program's exit and output as the
+program's, and ended it. (#646)
+
+**Before:** `await program.pane.respawn("htop", { kill: true }); await program.kill();` ended `htop` and removed the pane.
+**After:** `kill()` leaves both; call `await program.pane.kill()` to remove the pane.
+
+**Breaking.** Ending a program removes its own pane and nothing else.
+`Program.kill`, `Server.run`, the lease and a failed start removed the session
+or window made for the program, with every pane and window another client had
+opened there or swapped in. tmux still closes that window or session when the
+program's pane was the last in it. (#646)
+
+**Before:** `await program.pane.split(); await program.kill();` also removed the split.
+**After:** the split stays; keep the pane `split()` returned and call `kill()` on it too.
+
+**Breaking.** The server's `timeoutMs`, 30 seconds by default, is one limit for
+all the steps of a `Server.run` or `Server.spawn` start. Each tmux command of the
+start had that limit for itself. At most `maxInFlight` programs start at once;
+the wait for a turn is not counted, and a program that runs at the limit keeps
+its result. (#646)
+
+**Before:** with `timeoutMs: 500`, a start could take half a second for each of its commands.
+**After:** the whole start has half a second; raise `timeoutMs` where tmux is slow or a hook waits.
+
+**Breaking.** `Pane.waitForExit` waits for the program that the pane holds when it
+is called. Once the pane is respawned, it raises `ObjectNotFoundError`. It
+returned the exit of the other program. (#646)
+
+**Before:** `const exit = pane.waitForExit(); await pane.respawn("make", { kill: true }); await exit;` gave the exit of `make`.
+**After:** call `pane.waitForExit()` after the `respawn` to wait for `make`.
+
+### Operations and runtime
+
+- `program-argv`: new capability for starting a program from an executable
+  and literal arguments that no shell reads. Only `Server.spawn` and
+  `Server.run` take such an argv, so it requires tmux 3.8 as they do. (#646)
+- `Program.wait`, `Server.run`, `Program.stream`, `Program.kill` and
+  `Pane.waitForExit` report a program's exit while a child of it still writes to
+  the terminal. Each ran until its time limit or until the child ended, because
+  tmux marks the pane dead only then, although it already showed the exit
+  status. `Program.stream` leaves out what the child writes after the program
+  has ended. (#646)
+- `Pane.waitForExit` takes a dead pane's exit from tmux's event. It reads
+  `pane_dead_status` once, when its waiters are registered, and the read each
+  second takes it only while the terminal is still open; that read took a dead
+  pane's status too. That resumes if a waiter's tmux client ends without an
+  event. (#646)
+- `Pane.waitForExit` and `Pane.waitForCommand` pin every read and key send to
+  the pane's own daemon. After a restart during the wait they raise
+  `TmuxServerRestartedError` or `ObjectNotFoundError`; a read could answer
+  from the pane that took the id on the new server. (#646)
+- `Program.wait` and `Program.stream` read the pane once a second when the
+  program's exit watch ended early, as when its tmux client was killed. They
+  read it every 50 ms for as long as the program ran; that rate now applies
+  only during `Program.kill`. (#646)
+- A program in a session or window of its own keeps its exit when its pane is
+  moved to another window; `Program.wait` raised `ObjectNotFoundError`. A split
+  that someone adds to the program's window closes when its command ends; it
+  stayed as a dead pane. (#646)
+- `Server.run` and `Server.spawn` start their program beside a tmux hook that
+  renames the session or window they just made, opens a window in it, waits on
+  `run-shell`, prints or exits with an error. Each of these made the start
+  fail. What a hook opens there stays when the program ends. (#646)
+- A start that tmux does not confirm in time raises `TmuxTransportError` of kind
+  `timeout`; it raised `LibTmuxError`. (#646)
+- A start whose pane closed before the program began raises an error that names
+  a tmux hook as the likely reason, in place of tmux's own message. (#646)
+- A status reply that tmux cut short at its 100 ms limit for a format is read
+  again. An empty one read as a removed pane: `Program.wait`, `Server.run` and
+  `Pane.waitForExit` rejected with `ObjectNotFoundError`, and `Program.kill`
+  sent no signal before it removed the pane. (#646)
+- `Program.kill` rejects when tmux does not answer within the server's
+  `timeoutMs`, or 30 seconds where that is `null`, and can be called again. It
+  resolved although the program could still be running. (#646)
+- `Program.kill`, the limit of a `Server.run` and the lease also end a program's
+  children in process groups of their own on its terminal, as `timeout` and a
+  shell's jobs make them. Those ran on. (#646)
+- The lease ends the program of a caller that died although a user has a prompt,
+  menu or popup open, or the client attached at the last renewal has gone. tmux
+  kept the command back until the prompt closed, or dropped it. (#646)
+- `Program.kill` spares a process that has the program's number after the program
+  ended. It sent that process's group its signals while a child still held the
+  terminal. (#646)
+- A program that sends its own process group a signal and survives it, such as
+  SIGUSR1 or SIGALRM, is reported with its own exit and output. It was reported
+  as ended by that signal, without the output. SIGHUP still is. (#646)
+- The exit of a program whose terminal output is suspended, as Ctrl-S does it, is
+  reported after about 15 seconds, with `lostEnd` true. The wait had no
+  end. (#646)
+- `timeoutMs` of `Program.wait`, `Pane.waitForExit` and `Server.run` holds when
+  tmux stops answering. The waits took up to 30 seconds and the run 44. They now
+  raise `WaitTimeoutError` half a second after it, and the run rejects within a
+  few seconds. (#646)
+- `Server.run` returns the result of a program that ended by itself even if tmux
+  then refuses to remove its pane. It rejected. (#646)
+- `Server.run` waits until the command of a `pipe-pane` on the program's pane has
+  read the output, for at most 30 seconds and not past `timeoutMs`. Removing the
+  pane cut that copy. (#646)
+- `signal` ends every step of a `Server.run` or `Server.spawn` start. An abort
+  went unheard while tmux made the pane. (#646)
+- When tmux does not answer as a start fails, the error names the pane that may
+  remain, or the mark that finds it. (#646)
+- A snapshot, and so `Server.spawn`, is read once more when tmux printed a row of
+  it empty at its 100 ms limit for a format. It failed with
+  `FormatProtocolError`. (#646)
+- `Server.run` and `Server.spawn` keep `historyLimit` rows where the global
+  `history-limit` is 0. They kept only the visible screen, with both loss flags
+  false. With `from` a session whose `history-limit` is 0, `lostStart` is always
+  true. (#646)
+- Each `Server.run` and `Server.spawn` asks the tmux server that is there now
+  for its version. An older one that had taken the socket since the last call
+  got a session, and then refused the program. (#646)
+- A version check whose tmux client exits without a reply is repeated once. It
+  failed with "cannot reach tmux: it exited with status 1". (#646)
+- `environment` reaches only the program, not the `sh` that starts it. Where
+  `sh` is bash, a locale it lacks, `SHELLOPTS`, `BASHOPTS` or `BASH_COMPAT` added
+  bash's own messages to the output, and an exported function could replace a
+  command of the wrapper. Every name and value now arrives as given, such as
+  `IFS`, `PPID` or `spring.profiles.active`, which that `sh` changed or
+  dropped. (#646)
+- `Server.run` and `Program.output` set `lostEnd` when a program ends on the
+  alternate screen. tmux then leaves the main screen's last rows out of the
+  capture, and both flags were false. (#646)
+- They set it too when the program's pane is lower than at the start, as after a
+  smaller client attached. tmux deletes the rows below the cursor for that, and
+  both flags were false. (#646)
+- On tmux 3.8a and newer a pane emptied with `respawn-pane -E` no longer counts as
+  the program's: `Program.wait` and `Program.output` raise
+  `ObjectNotFoundError`, and `Program.kill` leaves the pane.
+  `Pane.waitForExit` and `Pane.waitForCommand` raise it as well. Each wait ran
+  to its time limit, since tmux reports no exit there. tmux 3.8 reports the
+  hangup that ended the program; there the pane is no longer the program's only
+  if it was emptied after the end, as by a `pane-died` hook. (#646)
+- A program's pane no longer carries `@libtmux-files`. (#646)
+
 ## 0.1.9 (2026-12-18)
 
 `libtmux` 0.1.9 removes the deprecated Python-compatibility surface and

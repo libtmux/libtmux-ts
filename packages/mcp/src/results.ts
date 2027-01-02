@@ -170,17 +170,22 @@ export function boundText(
   };
 }
 
-/** Render bounded text without hiding either form of truncation. */
-export function renderBoundedText(result: BoundedText, recovery: string): string {
-  const notices = [
-    result.droppedLines === 0
+/**
+ * Render bounded text without hiding either form of truncation. When the text had already
+ * `lostStart`, the count is only of what was left, so it is given as a minimum.
+ */
+export function renderBoundedText(
+  result: BoundedText,
+  recovery: string,
+  lostStart = false,
+): string {
+  const notice = (count: number, unit: string): string =>
+    count === 0
       ? ""
-      : `[${String(result.droppedLines)} earlier lines omitted; ${recovery}]`,
-    result.omittedBytes === 0
-      ? ""
-      : `[${String(result.omittedBytes)} earlier bytes omitted; ${recovery}]`,
-  ].filter((part) => part !== "");
-  return [...notices, result.text].filter((part) => part !== "").join("\n");
+      : `[${lostStart ? "at least " : ""}${String(count)} earlier ${unit} omitted; ${recovery}]`;
+  return [notice(result.droppedLines, "lines"), notice(result.omittedBytes, "bytes"), result.text]
+    .filter((part) => part !== "")
+    .join("\n");
 }
 
 /** Keep a truthful prefix that fits both the structured and text result ceilings. */

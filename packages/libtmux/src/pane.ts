@@ -636,10 +636,12 @@ export class Pane {
    *
    * Returns immediately for a dead pane under `remain-on-exit`; otherwise
    * waits for exit (`signalCode` with `exitCode: null` on signal death).
-   * Timeout throws {@link WaitTimeoutError}, abort throws
-   * {@link TmuxTransportError} (`cancelled`), and an external kill throws
-   * {@link ObjectNotFoundError} within about two seconds. Leaving the wait
-   * leaves the program running. Requires tmux 3.8 or newer.
+   * Timeout throws {@link WaitTimeoutError} and abort throws
+   * {@link TmuxTransportError} (`cancelled`); either leaves the program running.
+   * {@link ObjectNotFoundError} means that someone killed the pane, or
+   * respawned it during the wait, so that it holds another program or none. An
+   * exit counts even if a child still holds the terminal. Requires tmux 3.8 or
+   * newer.
    *
    * ```ts
    * const build = await window.split({ shellCommand: "sleep 1; exit 3" });
@@ -650,7 +652,10 @@ export class Pane {
   waitForExit(options?: ProgramWaitOptions): Promise<ProgramExit> {
     const refused = rejectedOptions("Pane.waitForExit", options, PROGRAM_WAIT_OPTIONS);
     if (refused !== undefined) return refused;
-    return waitForPaneExit(runtimeForHandle(this), this.id, options);
+    return waitForPaneExit(runtimeForHandle(this), this.id, {
+      ...options,
+      daemon: originGraphForHandle(this).capture.daemon,
+    });
   }
 
   /**
@@ -700,7 +705,10 @@ export class Pane {
   waitForCommand(options?: CommandWaitOptions): Promise<number> {
     const refused = rejectedOptions("Pane.waitForCommand", options, COMMAND_WAIT_OPTIONS);
     if (refused !== undefined) return refused;
-    return waitForPaneCommand(runtimeForHandle(this), this.id, options);
+    return waitForPaneCommand(runtimeForHandle(this), this.id, {
+      ...options,
+      daemon: originGraphForHandle(this).capture.daemon,
+    });
   }
 
   /**

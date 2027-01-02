@@ -376,6 +376,19 @@ describe("version check", () => {
     },
   );
 
+  test("a version probe whose client said nothing is sent once more", async () => {
+    const tmux = new FakeTmux("3.8");
+    let silent = 0;
+    const transport = new VersionCheckTransport({
+      async execute(input) {
+        if (probeMarker(input) !== undefined && silent++ === 0) return answer(input, 1, "");
+        return tmux.execute(input);
+      },
+    });
+    expect(await transport.execute(request())).toMatchObject({ exitCode: 0 });
+    expect(silent).toBe(2);
+  });
+
   test.each(["different marker", "extra line", "stdout", "signal", "exit code"])(
     "a cut-off version probe requires the probe's own reply (%s)",
     async (reason) => {

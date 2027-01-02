@@ -903,7 +903,7 @@ the returned value resolves locally, so traversal and filtering issue no
 commands and an earlier snapshot keeps reporting its own instant.
 `daemonIdentity` identifies the daemon captured with these collections.
 
-If tmux stops expanding a row between fields or the daemon changes
+If tmux does not expand a whole row or the daemon changes
 during acquisition, the server can discard the entire read and try
 once more. All rows in the result come from one invocation.
 
@@ -1414,7 +1414,7 @@ most recent supported release at or below the observed version.
 
 ```ts
 const report = await server.capabilities();
-if (report.features["program-run"].supported) {
+if (report.features["program-owned"].supported) {
   console.log("Managed programs available on tmux", report.version);
 }
 ```
@@ -1824,7 +1824,8 @@ expiry (unless `orphanAfterMs: null`). Requires tmux 3.8+ (`wait-for -E`;
 dead panes never close `stream` pipes through 3.7c).
 
 @throws TypeError, before tmux sees anything, for an `argv` that is not a
-non-empty array of strings, a `startDirectory` that is not a string, or a
+non-empty array of strings, a `startDirectory` that is not a string, a NUL
+or a lone surrogate in `argv`, `environment` or `startDirectory`, or a
 count out of its range or options that do not go together.
 @throws TmuxServerRestartedError if the daemon changes during launch.
 Only `delivery: "not_started"` rules out running the program.
@@ -1844,14 +1845,16 @@ run(argv: readonly string[], options?: RunOptions): Promise<ProgramResult>
 
 Run a program to completion in a pane of its own and return what it printed.
 
-Returns terminal output (scrollback included) and removes the pane (and
-its session when `from` is omitted, obeying `exit-empty`) unless `keep` is
-set. Lease defaults to 1 minute (`orphanAfterMs`). Startup failures reject
-with `ProgramStartError` (`127`/`126`); `timeoutMs` sets `timedOut`
-after SIGTERM/SIGKILL; `signal` stops and rejects. Requires tmux 3.8+.
+Returns terminal output (scrollback included) and removes the pane, with a
+window or session that leaves empty (obeying `exit-empty`), unless `keep`
+is set. Lease defaults to 1 minute (`orphanAfterMs`). Startup failures
+reject with `ProgramStartError` (`127`/`126`); `timeoutMs` sets
+`timedOut` after SIGTERM/SIGKILL; `signal` stops and rejects. Requires
+tmux 3.8+.
 
 @throws TypeError, before tmux sees anything, for an `argv` that is not a
-non-empty array of strings, a `startDirectory` that is not a string, or a
+non-empty array of strings, a `startDirectory` that is not a string, a NUL
+or a lone surrogate in `argv`, `environment` or `startDirectory`, or a
 count out of its range or options that do not go together.
 @throws TmuxServerRestartedError if the daemon changes during launch.
 Only `delivery: "not_started"` rules out running the program.
@@ -3519,10 +3522,12 @@ Resolve with how this pane's program ended, whoever started it.
 
 Returns immediately for a dead pane under `remain-on-exit`; otherwise
 waits for exit (`signalCode` with `exitCode: null` on signal death).
-Timeout throws `WaitTimeoutError`, abort throws
-`TmuxTransportError` (`cancelled`), and an external kill throws
-`ObjectNotFoundError` within about two seconds. Leaving the wait
-leaves the program running. Requires tmux 3.8 or newer.
+Timeout throws `WaitTimeoutError` and abort throws
+`TmuxTransportError` (`cancelled`); either leaves the program running.
+`ObjectNotFoundError` means that someone killed the pane, or
+respawned it during the wait, so that it holds another program or none. An
+exit counts even if a child still holds the terminal. Requires tmux 3.8 or
+newer.
 
 ```ts
 const build = await window.split({ shellCommand: "sleep 1; exit 3" });
@@ -4447,9 +4452,10 @@ A program started by [`Server.spawn`](#serverspawn), running in a pane of its ow
 Drive it with [`Pane.sendKeys`](#panesendkeys) and read it with [`Pane.capture`](#panecapture).
 [`Program.kill`](#programkill), `await using`, or lease expiry ends the program and
 removes the pane unless spawned with `keep` or `orphanAfterMs: null`.
-After `kill`, `output` rejects with `ObjectNotFoundError`, `stream`
-rejects with `LibTmuxError`, and `wait` returns the observed exit or
-rejects with `ObjectNotFoundError`. Requires tmux 3.8 or newer.
+After `kill`, `output` rejects with `ObjectNotFoundError`, `stream` and
+`streamBytes` reject with `LibTmuxError`, and `wait` returns the
+observed exit or rejects with `ObjectNotFoundError` if the pane was
+replaced or removed before its exit was recorded. Requires tmux 3.8 or newer.
 
 [`pane`](#programpane) · [`sessionName`](#programsessionname) · [`wait`](#programwait) · [`output`](#programoutput) · [`stream`](#programstream) · [`streamBytes`](#programstreambytes) · [`kill`](#programkill) · [`[Symbol.asyncDispose]`](#programsymbolasyncdispose)
 
@@ -4492,17 +4498,17 @@ program.sessionName.startsWith("libtmux-program-"); // true
 wait(options?: ProgramWaitOptions): Promise<ProgramExit>
 ```
 
-Resolve with how the program ended, once it has. The pane stays, for
-[`Program.output`](#programoutput), until [`Program.kill`](#programkill) or `await using`. A
-program that never ran, because `argv[0]` was not found or is not
-executable, or `startDirectory` could not be entered, rejects every wait
-with `ProgramStartError`, and its stream ends with it.
+Resolve with how the program ended, once it has, even if a child of it still
+holds the terminal. The pane stays, for [`Program.output`](#programoutput), until
+[`Program.kill`](#programkill) or `await using`. A program that never ran, because
+`argv[0]` was not found or is not executable, or `startDirectory` could not
+be entered, rejects every wait with `ProgramStartError`.
 
 Giving up leaves the program running: a timeout throws
 `WaitTimeoutError` and an abort throws `TmuxTransportError`
-of kind `cancelled`; with neither it waits as long as the program runs. A
-pane killed from outside fires no event, so the wait reads its pane every
-second and raises `ObjectNotFoundError` within about a second of the kill.
+of kind `cancelled`; with neither it waits as long as the program runs.
+The wait reads its pane every second, so one killed from outside or
+respawned with another command raises `ObjectNotFoundError` by then.
 
 ```ts
 await using program = await server.spawn(["sh", "-c", "exit 3"]);
@@ -4519,13 +4525,15 @@ Read the rendered screen and check for missing output.
 
 While `ended` is false the program can still write. Use [`Program.wait`](#programwait)
 before reading the final screen. Check both flags even after a clean exit.
-`lostStart` means older lines scrolled out of history. `lostEnd` means
-the end mark is missing, so the last write is unverified.
+`lostStart` means older lines scrolled out of history. `lostEnd` means the last
+rows may be missing: the end mark is, the alternate screen still hides them, or
+the pane is lower than at the start, for which tmux deletes rows below the cursor.
 
 The text joins wrapped lines and keeps tabs and trailing spaces.
 Use [`Program.streamBytes`](#programstreambytes) for the copied terminal bytes.
 
-@throws ObjectNotFoundError if the pane has been removed.
+@throws ObjectNotFoundError if the pane has been removed or respawned
+with another command.
 @throws `TmuxTransportError` if two captures in a row lack a
 valid status or a reply marker. Only the read is repeated.
 @throws TmuxServerRestartedError if a different daemon owns the socket.
@@ -4544,7 +4552,7 @@ stream(options?: ProgramStreamOptions): AsyncGenerator<string, void, undefined>
 ```
 
 Everything the program writes, as UTF-8 text in the order it was written,
-until it exits and its last write has arrived.
+until it exits and its last write has arrived. What a child writes later is left out.
 
 Needs `stream: true` at spawn. The text is the terminal's: line ends are
 `\r\n`, escape sequences are left in, and bytes that are not UTF-8 become
@@ -4581,7 +4589,7 @@ that reader and leaves the program running.
 @throws `StreamLimitError` after yielding the prefix if output exceeds `maxStreamBytes`.
 @throws `OutputLostError` if the end of the output cannot be verified.
 @throws `ProgramStartError` if the program never started.
-@throws `ObjectNotFoundError` if the pane is removed.
+@throws `ObjectNotFoundError` if the pane is removed or respawned with another command.
 @throws `LibTmuxError` if the program is killed through its handle.
 @throws `TmuxTransportError` of kind `cancelled` if aborted.
 
@@ -4601,9 +4609,17 @@ kill(): Promise<void>
 
 End the program and remove its pane, unless kept.
 
-Every call waits for the same end. A running program gets SIGTERM and,
-two seconds later, SIGKILL, sent to its process group on the tmux
-server's machine, so one that ignores SIGHUP still ends.
+A window or session left empty closes with it. A pane or window that
+another client or a tmux hook added there stays.
+
+Every call waits for the same end. A running program gets SIGTERM and, two
+seconds later, SIGKILL, sent to every process group on its terminal, so one
+that ignores SIGHUP still ends. [`Program.wait`](#programwait) then
+resolves with the exit tmux recorded. A pane respawned with another
+command is left as it is, with what runs there.
+
+Rejects with a `TmuxTransportError` without an answer from tmux within the
+server's `timeoutMs`, or 30 seconds if `null`; the program may still run, so call it again.
 
 ```ts
 const program = await server.spawn(["sleep", "30"]);

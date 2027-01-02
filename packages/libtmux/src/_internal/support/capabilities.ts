@@ -103,10 +103,21 @@ export const CAPABILITIES: readonly CapabilityRecord[] = [
     commands: [{ command: "select-layout" }],
   },
   {
-    id: "program-run",
+    id: "program-argv",
+    name: "Literal program arguments",
+    summary:
+      "Start a program from an executable and literal arguments that no shell reads; only spawn and run take them, so it needs what program-owned needs.",
+    since: "3.8",
+    handling: "refuse",
+    error: "errors.VersionTooLowError",
+    apis: ["server.Server.spawn", "server.Server.run"],
+    commands: [{ command: "respawn-pane" }],
+  },
+  {
+    id: "program-owned",
     name: "Program runs",
     summary:
-      "Run a program in a detached pane and learn of its exit from tmux; 3.7 through 3.7c keep a dead pane's pipe open.",
+      "Run a program in a pane of its own and own it to its exit, which tmux reports as an event; 3.7 through 3.7c keep a dead pane's pipe open.",
     since: "3.8",
     handling: "refuse",
     error: "errors.VersionTooLowError",
@@ -133,25 +144,25 @@ export const CAPABILITIES: readonly CapabilityRecord[] = [
   {
     id: "native-events",
     name: "Native event waits",
-    summary: "Arm a waiter for a tmux event and fire user events with target attribution.",
+    summary:
+      "Arm a waiter for a tmux event, such as a shell command's end, and fire user events with target attribution.",
     since: "3.8",
     handling: "refuse",
     error: "errors.VersionTooLowError",
-    apis: ["server.Server.armEvent", "server.Server.fireEvent"],
+    apis: ["server.Server.armEvent", "server.Server.fireEvent", "pane.Pane.waitForCommand"],
     commands: [
       { command: "wait-for", flags: ["-E", "-F", "-v", "-l"] },
       { command: "set-hook", flags: ["-E"] },
     ],
   },
   {
-    id: "pane-wait",
-    name: "Pane waits",
-    summary:
-      "Wait for any pane's program to exit, or its shell's command to finish, through tmux's own events.",
+    id: "pane-exit-event",
+    name: "Pane exit events",
+    summary: "Wait for any pane's program to exit and learn how it ended from tmux's own event.",
     since: "3.8",
     handling: "refuse",
     error: "errors.VersionTooLowError",
-    apis: ["pane.Pane.waitForExit", "pane.Pane.waitForCommand"],
+    apis: ["pane.Pane.waitForExit"],
     commands: [{ command: "wait-for", flags: ["-E", "-F", "-v"] }],
   },
   {
@@ -367,8 +378,9 @@ function render(value: unknown, depth: number, lead: string, trail: string): str
   if (Array.isArray(value)) {
     if (value.length === 0) return `${lead}[]${trail}`;
     if (value.every((item) => typeof item === "string")) {
+      // `lead` already carries the indentation.
       const inline = `${lead}${JSON.stringify(value).replaceAll('","', '", "')}${trail}`;
-      if (pad.length + inline.length <= PRINT_WIDTH) return inline;
+      if (inline.length <= PRINT_WIDTH) return inline;
     }
     const items = value.map((item, index) =>
       render(item, depth + 1, "  ".repeat(depth + 1), index === value.length - 1 ? "" : ","),

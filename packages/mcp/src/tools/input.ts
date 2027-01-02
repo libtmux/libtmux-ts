@@ -60,6 +60,8 @@ import { isFailure } from "../target_resolution.js";
 const INHERIT_TIMEOUT_MS = 10_000;
 /** The most stdin `run_program` takes, which it writes to a file rather than typing. */
 const MAX_INPUT_BYTES = 1_048_576;
+/** The most stderr the library returns. What is cut of a longer one is counted as a minimum. */
+const MAX_STDERR_BYTES = 268_435_456;
 
 /**
  * Run `command` in a pane's idle supported shell through the framing, holding the
@@ -846,14 +848,17 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
         lostEnd: z
           .boolean()
           .describe(
-            "True when the end may be missing: tmux closed the pane before reading it. " +
+            "True when the end may be missing: tmux closed the pane before reading it, the " +
+              "program ended on the alternate screen, which hides the last rows before it, or " +
+              "the pane was made lower, for which tmux deletes the rows below the cursor. " +
               "Running it again repeats what it did; for one with effects, have it write its " +
               'output to a file with ["sh", "-c", "... > file"] and read the file.',
           ),
         lostStart: z
           .boolean()
           .describe(
-            "True when the start scrolled past the scrollback limit; pipe a long output " +
+            "True when the start scrolled past the scrollback limit, or may have: with " +
+              "fromPaneId in a session whose history-limit is 0, always. Pipe a long output " +
               "into a file, or read it with start_program.",
           ),
         outputComplete: z
@@ -941,7 +946,8 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
           ...(input === undefined ? {} : { input }),
           ...(keep === undefined ? {} : { keep }),
           ...(placement === undefined ? {} : { placement }),
-          ...(separateStderr === undefined ? {} : { separateStderr }),
+          // All of it, so that what the result leaves out is counted.
+          ...(separateStderr === true ? { maxStderrBytes: MAX_STDERR_BYTES, separateStderr } : {}),
           ...(startDirectory === undefined ? {} : { startDirectory }),
           ...(width === undefined ? {} : { width }),
           signal: extra.signal,
@@ -1016,13 +1022,19 @@ export function registerInput(mcp: ToolRegistrar, context: ToolContext): void {
           bounded,
           "raise maxLines within the server limit or pipe large output before running",
         )}\n\n[${headline}]${
-          (result.lostStart ? "\n[its start scrolled past the scrollback limit and is gone]" : "") +
+          (result.lostStart
+            ? "\n[its start may be missing: it scrolled past the scrollback limit]"
+            : "") +
           (result.lostEnd
-            ? "\n[its end may be missing: tmux closed the pane before reading it]"
+            ? "\n[its end may be missing: tmux closed the pane before reading it, the program ended on the alternate screen, or the pane was made lower]"
             : "") +
           (stderr === undefined
             ? ""
-            : `\n\n[stderr]\n${renderBoundedText(stderr, "raise maxLines within the server limit")}`)
+            : `\n\n[stderr]\n${renderBoundedText(
+                stderr,
+                "raise maxLines within the server limit",
+                result.stderrLostStart,
+              )}`)
         }`,
       );
     },

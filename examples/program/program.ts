@@ -199,3 +199,28 @@ export async function startService(
   await service.kill();
   throw new Error(`${argv.join(" ")} exited before printing ${ready}`);
 }
+
+/**
+ * Check the shared capability IDs before running a non-instant program.
+ *
+ * Returns `null` when the connected tmux server lacks `program-owned`,
+ * `program-argv` or `pane-exit-event`.
+ */
+export async function runIfSupported(
+  server: Server,
+  argv: readonly string[],
+): Promise<ProgramResult | null> {
+  const { features } = await server.capabilities();
+  if (
+    !features["program-owned"].supported ||
+    !features["program-argv"].supported ||
+    !features["pane-exit-event"].supported
+  ) {
+    return null;
+  }
+  const result = await server.run(argv, { timeoutMs: 10_000 });
+  if (result.lostStart || result.lostEnd) {
+    throw new Error("The program output may be incomplete");
+  }
+  return result;
+}

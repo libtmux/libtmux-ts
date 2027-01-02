@@ -7,7 +7,7 @@ import { startRenewal } from "../../src/_internal/operations/program_lease.js";
 import { MarkFilter, markSequences } from "../../src/_internal/operations/program_stream.js";
 import { TmuxConnection } from "../../src/_internal/runtime/connection.js";
 import { createRuntimeContext } from "../../src/_internal/runtime/context.js";
-import type { ConnectionAlias, DaemonEpoch, PaneId } from "../../src/common.js";
+import type { ConnectionAlias, DaemonEpoch } from "../../src/common.js";
 import { TmuxServerRestartedError } from "../../src/errors.js";
 import { builtModuleUrl, runModule } from "../support/runtime_build.js";
 
@@ -101,6 +101,16 @@ describe("end marks", () => {
     }
   });
 
+  test("end what is passed on, so a child that writes on adds nothing", () => {
+    for (const mark of marks) {
+      const filter = new MarkFilter(marks);
+      const whole = Buffer.concat([Buffer.from("last\r\n"), mark, Buffer.from("from a child")]);
+      expect(filter.push(whole).toString()).toBe("last\r\n");
+      expect(filter.push(Buffer.from("more"))).toHaveLength(0);
+      expect(filter.end()).toHaveLength(0);
+    }
+  });
+
   test("hold back only what could start a mark", () => {
     const filter = new MarkFilter(marks);
     expect(filter.push(Buffer.from("Password: ")).toString()).toBe("Password: ");
@@ -142,9 +152,9 @@ describe("program lease renewal", () => {
     startRenewal(
       {
         daemon: { pid: "42", startTime: "1700000000" },
-        files: false,
+        directory: undefined,
         keep: false,
-        owned: { kind: "pane", target: "%1" as PaneId },
+        mark: "libtmux-ran-x",
         paneId: "%1",
         runtime,
         watcher,

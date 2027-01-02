@@ -626,8 +626,9 @@ export function registerWait(mcp: ToolRegistrar, context: ToolContext): void {
           .enum(["completed", "timed_out", "gone", "cancelled"])
           .describe(
             "completed: the program ended; exitStatus holds its status, or is null with " +
-              "signal set. timed_out: it still runs; call again to keep waiting. gone: the " +
-              "pane was removed without an exit status. cancelled: the request was cancelled.",
+              "signal set. timed_out: it had not ended, or tmux did not answer; call again to " +
+              "keep waiting. gone: the pane was removed without an exit status, or respawned " +
+              "and holds another program. cancelled: the request was cancelled.",
           ),
         signal: z
           .string()
@@ -665,11 +666,18 @@ export function registerWait(mcp: ToolRegistrar, context: ToolContext): void {
             "timed_out",
             null,
             null,
-            `still running after ${String(effectiveTimeoutMs)}ms`,
+            error.cause === undefined
+              ? `still running after ${String(effectiveTimeoutMs)}ms`
+              : `tmux did not answer within ${String(effectiveTimeoutMs)}ms`,
           );
         }
         if (error instanceof ObjectNotFoundError) {
-          return answer("gone", null, null, `${paneId} was removed without an exit status`);
+          return answer(
+            "gone",
+            null,
+            null,
+            `${paneId} was removed without an exit status, or respawned`,
+          );
         }
         if (error instanceof TmuxTransportError && error.kind === "cancelled") {
           return answer("cancelled", null, null, "request cancelled; the program still runs");

@@ -20,13 +20,13 @@
         ]
       },
       {
-        "at": "packages/libtmux/src/types.ts:1959",
+        "at": "packages/libtmux/src/types.ts:1960",
         "has": [
           "close(): Promise<void>"
         ]
       },
       {
-        "at": "packages/libtmux/src/types.ts:2008",
+        "at": "packages/libtmux/src/types.ts:2009",
         "has": [
           "waitFor("
         ]
@@ -199,7 +199,7 @@
         ]
       },
       {
-        "at": "packages/libtmux/src/types.ts:745",
+        "at": "packages/libtmux/src/types.ts:746",
         "has": [
           "readonly append?: boolean"
         ]
@@ -332,7 +332,7 @@
         ]
       },
       {
-        "at": "packages/libtmux/src/types.ts:754",
+        "at": "packages/libtmux/src/types.ts:755",
         "has": [
           "readonly append?: boolean"
         ]
@@ -355,7 +355,7 @@
         ]
       },
       {
-        "at": "packages/libtmux/src/types.ts:504",
+        "at": "packages/libtmux/src/types.ts:505",
         "has": [
           "readonly append?: boolean"
         ]
@@ -493,7 +493,7 @@
         ]
       },
       {
-        "at": "packages/libtmux/src/types.ts:1141",
+        "at": "packages/libtmux/src/types.ts:1142",
         "has": [
           "close(): Promise<void>;"
         ]

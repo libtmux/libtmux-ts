@@ -228,14 +228,15 @@ function remainingBudget(
   return { timeoutMs };
 }
 
-/** tmux can stop before any field when it runs out of time expanding the format. */
+/** A client can exit with no reply, and tmux can stop before any field at its time limit. */
 function incompleteProbe(result: RawCommandResult, marker: string): boolean {
   if (result.exitCode !== 1 || result.signal !== null || result.stdout.length !== 0) return false;
   const stderr = decodeBackslashReplace(result.stderr);
   const prefix = `unknown command: ${marker}`;
   return (
-    stderr.startsWith(prefix) &&
-    /^(?:[^/\s]+\/(?:[1-9]\d*\/)?)?\n?$/u.test(stderr.slice(prefix.length))
+    stderr === "" ||
+    (stderr.startsWith(prefix) &&
+      /^(?:[^/\s]+\/(?:[1-9]\d*\/)?)?\n?$/u.test(stderr.slice(prefix.length)))
   );
 }
 

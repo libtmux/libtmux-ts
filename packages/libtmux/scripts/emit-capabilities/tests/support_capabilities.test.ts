@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { CATALOGUE_UPDATES } from "../../../src/_generated/tmux_catalogue.js";
+import { PROGRAM_CLAIMS } from "../../../src/_internal/operations/program_start.js";
 import { parseTmuxVersion } from "../../../src/_internal/runtime/tmux_version.js";
 import {
   CAPABILITIES,
@@ -28,7 +29,7 @@ describe("support.capabilities", () => {
     const manifest = capabilityManifest();
     const floors = new Map(manifest.capabilities.map(({ id, since }) => [id, since]));
     const control = floors.get("control-mode");
-    const program = floors.get("program-run");
+    const program = floors.get("program-owned");
     expect(control).toBeDefined();
     expect(program).toBeDefined();
     expect(versions).toEqual([
@@ -40,6 +41,19 @@ describe("support.capabilities", () => {
 
   test("the committed manifest is the registry", async () => {
     expect(await readFile(MANIFEST_PATH, "utf8")).toBe(renderCapabilityManifest());
+  });
+
+  test("expands a string array only when the formatter would", () => {
+    const expanded = renderCapabilityManifest().matchAll(
+      /^( *"[^"]+": )\[\n((?: +"[^"\n]*",?\n)+) *\](,?)$/gmu,
+    );
+    for (const [, lead = "", items = "", trail = ""] of expanded) {
+      const inline = `${lead}[${items
+        .trim()
+        .split(/,\n\s*/u)
+        .join(", ")}]${trail}`;
+      expect(inline.length).toBeGreaterThan(100);
+    }
   });
 
   test("names the floor the package enforces", () => {
@@ -86,6 +100,39 @@ describe("support.capabilities", () => {
         : record.apis,
     );
     expect(named.filter((name) => !resolves(name))).toEqual([]);
+  });
+
+  test("the program refusal reads every claim that lists spawn and run", () => {
+    // An entry the refusal does not read could state a release that nothing enforces.
+    const listed = CAPABILITIES.filter(
+      (record) => record.handling === "refuse" && record.apis.includes("server.Server.spawn"),
+    ).map((record) => record.id);
+    expect(listed).toContain("program-argv");
+    expect(PROGRAM_CLAIMS.toSorted()).toEqual(listed.toSorted());
+  });
+
+  test("the program and pane exit claims name the APIs their refusals guard", () => {
+    const claims = new Map(capabilityManifest().capabilities.map((record) => [record.id, record]));
+    const programs = ["server.Server.spawn", "server.Server.run"];
+    // Only spawn and run take an argv, so a claim below their release would read as supported
+    // where each of its APIs refuses.
+    expect(claims.get("program-argv")).toMatchObject({ apis: programs, since: "3.8" });
+    expect(claims.get("program-owned")).toMatchObject({ apis: programs, since: "3.8" });
+    expect(claims.get("pane-exit-event")).toMatchObject({
+      apis: ["pane.Pane.waitForExit"],
+      since: "3.8",
+    });
+    // A shell command's end is not a pane's exit.
+    expect(claims.get("native-events")?.apis).toContain("pane.Pane.waitForCommand");
+    for (const id of [
+      "program-argv",
+      "program-owned",
+      "pane-exit-event",
+      "native-events",
+    ] as const) {
+      expect(hasCapability(id, version("3.7c"))).toBe(false);
+      expect(hasCapability(id, version("3.8"))).toBe(true);
+    }
   });
 
   test("reads capability and workaround releases from the table", () => {

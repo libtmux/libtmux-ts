@@ -25,9 +25,10 @@ import type {
  * Drive it with {@link Pane.sendKeys} and read it with {@link Pane.capture}.
  * {@link Program.kill}, `await using`, or lease expiry ends the program and
  * removes the pane unless spawned with `keep` or `orphanAfterMs: null`.
- * After `kill`, `output` rejects with {@link ObjectNotFoundError}, `stream`
- * rejects with {@link LibTmuxError}, and `wait` returns the observed exit or
- * rejects with {@link ObjectNotFoundError}. Requires tmux 3.8 or newer.
+ * After `kill`, `output` rejects with {@link ObjectNotFoundError}, `stream` and
+ * `streamBytes` reject with {@link LibTmuxError}, and `wait` returns the
+ * observed exit or rejects with {@link ObjectNotFoundError} if the pane was
+ * replaced or removed before its exit was recorded. Requires tmux 3.8 or newer.
  */
 export class Program implements AsyncDisposable {
   // oxlint-disable-next-line no-unused-private-class-members -- type-level nominal brand.
@@ -60,17 +61,17 @@ export class Program implements AsyncDisposable {
   }
 
   /**
-   * Resolve with how the program ended, once it has. The pane stays, for
-   * {@link Program.output}, until {@link Program.kill} or `await using`. A
-   * program that never ran, because `argv[0]` was not found or is not
-   * executable, or `startDirectory` could not be entered, rejects every wait
-   * with {@link ProgramStartError}, and its stream ends with it.
+   * Resolve with how the program ended, once it has, even if a child of it still
+   * holds the terminal. The pane stays, for {@link Program.output}, until
+   * {@link Program.kill} or `await using`. A program that never ran, because
+   * `argv[0]` was not found or is not executable, or `startDirectory` could not
+   * be entered, rejects every wait with {@link ProgramStartError}.
    *
    * Giving up leaves the program running: a timeout throws
    * {@link WaitTimeoutError} and an abort throws {@link TmuxTransportError}
-   * of kind `cancelled`; with neither it waits as long as the program runs. A
-   * pane killed from outside fires no event, so the wait reads its pane every
-   * second and raises {@link ObjectNotFoundError} within about a second of the kill.
+   * of kind `cancelled`; with neither it waits as long as the program runs.
+   * The wait reads its pane every second, so one killed from outside or
+   * respawned with another command raises {@link ObjectNotFoundError} by then.
    *
    * ```ts
    * await using program = await server.spawn(["sh", "-c", "exit 3"]);
@@ -88,13 +89,15 @@ export class Program implements AsyncDisposable {
    *
    * While `ended` is false the program can still write. Use {@link Program.wait}
    * before reading the final screen. Check both flags even after a clean exit.
-   * `lostStart` means older lines scrolled out of history. `lostEnd` means
-   * the end mark is missing, so the last write is unverified.
+   * `lostStart` means older lines scrolled out of history. `lostEnd` means the last
+   * rows may be missing: the end mark is, the alternate screen still hides them, or
+   * the pane is lower than at the start, for which tmux deletes rows below the cursor.
    *
    * The text joins wrapped lines and keeps tabs and trailing spaces.
    * Use {@link Program.streamBytes} for the copied terminal bytes.
    *
-   * @throws ObjectNotFoundError if the pane has been removed.
+   * @throws ObjectNotFoundError if the pane has been removed or respawned
+   * with another command.
    * @throws {@link TmuxTransportError} if two captures in a row lack a
    * valid status or a reply marker. Only the read is repeated.
    * @throws TmuxServerRestartedError if a different daemon owns the socket.
@@ -112,7 +115,7 @@ export class Program implements AsyncDisposable {
 
   /**
    * Everything the program writes, as UTF-8 text in the order it was written,
-   * until it exits and its last write has arrived.
+   * until it exits and its last write has arrived. What a child writes later is left out.
    *
    * Needs `stream: true` at spawn. The text is the terminal's: line ends are
    * `\r\n`, escape sequences are left in, and bytes that are not UTF-8 become
@@ -147,7 +150,7 @@ export class Program implements AsyncDisposable {
    * @throws {@link StreamLimitError} after yielding the prefix if output exceeds `maxStreamBytes`.
    * @throws {@link OutputLostError} if the end of the output cannot be verified.
    * @throws {@link ProgramStartError} if the program never started.
-   * @throws {@link ObjectNotFoundError} if the pane is removed.
+   * @throws {@link ObjectNotFoundError} if the pane is removed or respawned with another command.
    * @throws {@link LibTmuxError} if the program is killed through its handle.
    * @throws {@link TmuxTransportError} of kind `cancelled` if aborted.
    *
@@ -167,9 +170,17 @@ export class Program implements AsyncDisposable {
   /**
    * End the program and remove its pane, unless kept.
    *
-   * Every call waits for the same end. A running program gets SIGTERM and,
-   * two seconds later, SIGKILL, sent to its process group on the tmux
-   * server's machine, so one that ignores SIGHUP still ends.
+   * A window or session left empty closes with it. A pane or window that
+   * another client or a tmux hook added there stays.
+   *
+   * Every call waits for the same end. A running program gets SIGTERM and, two
+   * seconds later, SIGKILL, sent to every process group on its terminal, so one
+   * that ignores SIGHUP still ends. {@link Program.wait} then
+   * resolves with the exit tmux recorded. A pane respawned with another
+   * command is left as it is, with what runs there.
+   *
+   * Rejects with a {@link TmuxTransportError} without an answer from tmux within the
+   * server's `timeoutMs`, or 30 seconds if `null`; the program may still run, so call it again.
    *
    * ```ts
    * const program = await server.spawn(["sleep", "30"]);

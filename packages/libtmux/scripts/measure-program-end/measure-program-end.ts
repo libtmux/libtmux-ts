@@ -1,11 +1,12 @@
 import { release } from "node:os";
 import { runBoundedCommand } from "../../../../scripts/bounded_process/bounded_process.js";
-import { LINGER, MARK, RUN } from "../../src/_internal/operations/program_start.js";
+import { LINGER, MARK, wrapper } from "../../src/_internal/operations/program_start.js";
 import { parsePaneId } from "../../src/_internal/runtime/ids.js";
 import { capabilitySince, hasCapability } from "../../src/_internal/support/capabilities.js";
 import { enterSandbox, runWithCleanup } from "../../src/_internal/test/testkit.js";
 import { Server } from "../../src/index.js";
 
+const RUN = wrapper();
 if (!RUN.includes(LINGER))
   throw new Error("the wrapper no longer lingers the way this script cuts it");
 const SHAPES: Readonly<Record<string, string>> = {
@@ -195,9 +196,9 @@ async function main(): Promise<void> {
         tmuxBin: binary,
       });
       const version = `tmux ${detected.raw}`;
-      if (!hasCapability("program-run", detected)) {
+      if (!hasCapability("program-owned", detected)) {
         throw new Error(
-          `${binary} reports ${version}. Program runs require tmux ${capabilitySince("program-run").raw} or newer.`,
+          `${binary} reports ${version}. Program runs require tmux ${capabilitySince("program-owned").raw} or newer.`,
         );
       }
       const started = performance.now();

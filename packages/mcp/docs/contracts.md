@@ -275,7 +275,7 @@ it, and another client can type into it or kill it; a kill fails the call.
 `fromPaneId` puts the program in a new background window of that pane's session
 instead, or with `placement: "split"` in a split of that pane made without
 moving focus. It starts in the pane's current directory with the session's tmux
-environment, and only its own window or split is removed. It types nothing into
+environment, and only its own pane is removed. It types nothing into
 the pane, so the caller and attended-pane protections that guard pane input do
 not apply.
 
@@ -316,11 +316,15 @@ the session's history limit is dropped, and `outputComplete` reports it.
 
 The pane is removed before the call returns, on every path, unless `keep` is
 set. A program still running at the effective timeout gets SIGTERM and, two
-seconds later, SIGKILL, sent to its process group on the tmux server's machine,
-so one that ignores SIGHUP still ends; it is reported `timed_out`, with
+seconds later, SIGKILL, sent to every process group on its terminal, so one that
+ignores SIGHUP still ends; it is reported `timed_out`, with
 `outputComplete` false, and a retry starts a new run. Should this server die
 mid-run, the run holds the library's default lease, which this server renews,
 and once renewals stop, a tmux timer SIGKILLs the program and removes its pane.
+
+`LIBTMUX_MCP_COMMAND_TIMEOUT_MS` is the limit for a whole start of `run_program`
+or `start_program`, and not for each tmux request in it. At most sixteen
+programs start at once, and the limit begins with a start's turn.
 
 A failed `run_program` or `start_program` call can follow a successful launch.
 If a version check, restart or transport failure leaves the launch uncertain,
@@ -368,7 +372,9 @@ No later call owns cleanup:
   ends the program, SIGTERM and then SIGKILL, and removes its pane, regardless
   of other calls.
 - The program holds a lease that this server renews. Should this server die,
-  tmux ends the program and removes its pane once the lease runs out.
+  tmux ends the program and removes its pane once the lease runs out, with
+  [one exception](https://github.com/libtmux/libtmux-ts/blob/master/packages/libtmux/docs/contracts.md#when-the-caller-dies)
+  off Linux.
 - Closing this server refuses new starts, waits for those in flight, and ends
   every program it started.
 - The number running at once is capped. A program that exits in a session of
@@ -376,11 +382,20 @@ No later call owns cleanup:
   split on screen, for a person to read, until `stop_program` or its lifetime.
   Its text stays readable from this server's memory until `stop_program`, or
   until enough programs end after it, which removes a pane kept beside too.
-- The end, the lifetime and the lease signal the program's process group. A
-  process that leaves it, through `setsid` or by daemonizing, is not followed,
-  as in the library.
+- The end, the lifetime and the lease signal the process groups on the program's
+  terminal. A process that leaves it, through `setsid` or by daemonizing, is not
+  followed, as in the library.
 
-`stop_program` ends one at once and forgets its id. The `paneId`
+`stop_program` ends one at once and forgets its id. If tmux does not say that the
+program has ended, the call fails and keeps the id, so it can be made again. The
+lease is no longer renewed, so tmux ends the program when it runs out. Until
+then `read_program` calls it `running`, but keeps nothing it writes from there
+on. The same holds for a lifetime that tmux did not confirm.
+
+A program whose pane was respawned with another command, or emptied with
+`respawn-pane -E`, reads as `gone`, and `stop_program` leaves that pane and what
+runs in it. On tmux 3.8 an emptied pane does so only if the program had ended
+before. The `paneId`
 `start_program` returns is an ordinary pane, so `send_keys` reaches the program
 with the usual pane-input checks.
 
@@ -391,9 +406,12 @@ with the usual pane-input checks.
 and `pane-died`, the two exclusive exit events, before it reads the pane, so an
 exit between the two still wakes it, and a pane already dead answers at once. A pane that
 closes takes its status with it, and the event's payload carries that status.
+A child that holds the terminal open keeps both events back, so the read each
+second then takes the exit from the pane.
 `kill-pane` fires no event; the pane is read every second, and a removed one
 answers `gone` within about two seconds of the kill, up to one to notice and up to one
-for the event a closing pane fires to arrive. It needs tmux 3.8 or newer.
+for the event a closing pane fires to arrive. A pane respawned during the wait
+holds another program, so it answers `gone` too. It needs tmux 3.8 or newer.
 
 ### How each tool reports an end
 

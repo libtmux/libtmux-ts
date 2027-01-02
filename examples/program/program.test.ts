@@ -15,6 +15,7 @@ import {
   readAfterExit,
   readJson,
   runBeside,
+  runIfSupported,
   runUnlessCancelled,
   sortLines,
   startService,
@@ -240,4 +241,30 @@ describe("program", () => {
     },
     60_000,
   );
+
+  test("checks capability IDs before running a program", async () => {
+    await withServer(async (fixture) => {
+      const server = new Server({
+        environment: fixture.controllerEnvironment,
+        socketPath: fixture.socketPath,
+        tmuxBin: fixture.tmuxExecutable,
+      });
+      const result = await runIfSupported(server, [
+        "sh",
+        "-c",
+        "sleep 0.1; echo ready; exit 0",
+      ]);
+      if (!runsPrograms) {
+        expect(result).toBeNull();
+        return;
+      }
+      expect(result).toMatchObject({
+        exitCode: 0,
+        lostEnd: false,
+        lostStart: false,
+        output: "ready",
+        success: true,
+      });
+    });
+  }, 60_000);
 });

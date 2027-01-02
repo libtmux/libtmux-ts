@@ -283,7 +283,7 @@ holds the sessions you already have.
 | `LIBTMUX_TOOLS`                  | none                  | Comma-separated tools to add                                                     | [`tools`][mcpref-mcp-policy-policy-tools]                         |
 | `LIBTMUX_EXCLUDE_TOOLS`          | none                  | Comma-separated tools to remove last                                             | [`excludeTools`][mcpref-mcp-policy-policy-excludetools]           |
 | `LIBTMUX_MCP_WAIT_MAX_MS`        | 30000                 | Ceiling on a wait that blocks the caller                                         | [`blockingWaitMaxMs`][mcpref-mcp-policy-policy-blockingwaitmaxms] |
-| `LIBTMUX_MCP_COMMAND_TIMEOUT_MS` | 30000                 | Deadline for each internal tmux request                                          | [`commandTimeoutMs`][mcpref-mcp-policy-policy-commandtimeoutms]   |
+| `LIBTMUX_MCP_COMMAND_TIMEOUT_MS` | 30000                 | Deadline per tmux request and per `run_program` / `start_program` start          | [`commandTimeoutMs`][mcpref-mcp-policy-policy-commandtimeoutms]   |
 | `LIBTMUX_MCP_MAX_RESULT_LINES`   | 200                   | Lines a result may carry before it trims and links; `read_program` pages by size | [`maxResultLines`][mcpref-mcp-policy-policy-maxresultlines]       |
 | `LIBTMUX_MCP_LIVE`               | on                    | Set to `0` to forbid control-mode connections                                    | [`liveEnabled`][mcpref-mcp-policy-policy-liveenabled]             |
 
@@ -293,6 +293,9 @@ holds the sessions you already have.
   with `streaming: false`. Both return a null cursor. Omit `cursor` on retry.
 - An over-large tool timeout is clamped, never an error, and every result
   reports the `effectiveTimeoutMs` it used. Cancelling a request stops its wait.
+- The command timeout is also the limit for a whole start of `run_program` or
+  `start_program`, with all its tmux requests. Raise it where tmux is slow or a
+  tmux hook of yours waits.
 - The command timeout is capped at JavaScript's timer range.
   [The full contract](docs/contracts.md#waits-timeouts-and-live-connections).
 
@@ -576,8 +579,7 @@ const ran = await callTool<CommandResult>(client, "run_program", {
 - `input` is the program's stdin, read from a private file the pane never shows.
   Without it, a program that prompts waits until the timeout.
 - `separateStderr: true` returns stderr as `stderr`, so `output` is stdout
-  alone.
-  Like `input`, it needs the tmux server on this machine.
+  alone. Like `input`, it needs the tmux server on this machine.
 - The program finds commands on this server's `PATH` and gets `PAGER=cat` and
   `GIT_PAGER=cat`. One not found or not executable, or a `startDirectory` it
   cannot enter, fails the call before anything runs, with the reason.
@@ -589,9 +591,11 @@ const ran = await callTool<CommandResult>(client, "run_program", {
   server die mid-run, tmux ends the program and removes its pane within a
   minute.
 - `output` is the terminal's rendering, stderr included. `outputComplete` is
-  false when scrollback, `maxLines` or the byte limit cut it, when `lostEnd`
-  says tmux closed the pane before the end was read, or when the timeout ended
-  the program.
+  false when scrollback, `maxLines` or the byte limit cut it, when the timeout
+  ended the program, or when `lostEnd` is true: tmux closed the pane before the
+  end was read, the program ended on the alternate screen, which hides the last
+  rows before it, or the pane was made lower, for which tmux deletes the rows
+  below the cursor.
 - Needs tmux 3.8 or newer. An earlier supported server can suggest
   `run_shell_command` when it offers that tool and the program never started.
   If a failure says the program may have run, check its effects before
@@ -661,9 +665,10 @@ try {
   `effectiveLifetimeMs`. When it runs out, this server ends the program and
   removes its pane. If this server dies, tmux does within 30 seconds.
 - At most sixteen programs run at once, and a start past that is refused. The
-  most recently ended stay readable until `stop_program` forgets one.
-- Only the program's process group ends; a process that daemonizes out of it is
-  not followed.
+  most recently ended stay readable until `stop_program` forgets one. A
+  `stop_program` that fails keeps the program's id, so call it again.
+- Only the process groups on the program's terminal end; a process that
+  daemonizes out of it is not followed.
 - [Details](docs/contracts.md#start_program-read_program-and-stop_program).
 
 ### [`run_shell_command`][tool-run_shell_command]: run a command and get its exit status
@@ -745,7 +750,8 @@ const exit = await callTool<ExitResult>(client, "wait_for_exit", { paneId });
 - A pane that closes on exit still reports its status: tmux carries it in the
   event. A pane killed from outside has none and answers `gone` within about two
   seconds of the kill: up to one to notice, and up to one for the event a
-  closing pane fires to arrive.
+  closing pane fires to arrive. A pane respawned during the wait holds another
+  program and answers `gone` as well.
 - `timed_out` means the program still runs; call again to keep waiting.
 - Needs tmux 3.8 or newer.
 

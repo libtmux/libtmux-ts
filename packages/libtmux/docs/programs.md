@@ -33,8 +33,11 @@ await Server.withPrivate(async (server) => {
   and the next run starts it again. A session of your own keeps it up.
 - `output` is the terminal's rendering, scrollback included. Check both loss
   flags even after a successful exit. `lostStart` means the first lines
-  scrolled past `historyLimit`. `lostEnd` means tmux missed the end mark,
-  so the last lines may be missing.
+  scrolled past `historyLimit`, or, with `from` a session whose `history-limit`
+  is 0, that they may have. `lostEnd` means tmux missed the end mark,
+  so the last lines may be missing, that the program ended on the alternate
+  screen, which hides the main screen's last rows, or that the pane was made
+  lower, for which tmux deletes the rows below the cursor.
 - `historyLimit` bounds `output` to that many rows of scrollback plus the
   screen, newest kept. Pass a lower one to bound a run's output.
 - A program that never ran rejects with
@@ -42,6 +45,14 @@ await Server.withPrivate(async (server) => {
   `exitCode` is the 127 or 126 a shell would report.
 - `timeoutMs` ends the program and reports `timedOut` with what it printed so
   far; `signal` ends it and rejects.
+- At most `maxInFlight` programs of a server start at once, 16 unless set. The
+  others wait for their turn, which the server's `timeoutMs` does not count.
+- `run` returns once a `pipe-pane` that you or a hook set on the pane has read
+  all the output, for at most 30 seconds and not past `timeoutMs`. `kill()` cuts
+  such a copy.
+- A program that reads the terminal under `timeout` needs `timeout --foreground`,
+  as in any `sh` script: without it `timeout` leaves the terminal's foreground
+  group, and the read stops the program.
 - `{ from: pane }` runs it in a background window of that pane's session, in the
   pane's directory, with the session's tmux environment.
   [`Pane.sendKeys`][ref-pane-sendkeys] is the way into the pane's own shell.
@@ -78,10 +89,15 @@ const { exitCode } = await vim.wait({ timeoutMs: 10_000 });
   Without it, call [`kill()`][ref-program-kill] in a `finally`.
 - A `wait` that gives up throws `WaitTimeoutError` and leaves the program
   running, where `run` ends it and reports `timedOut`.
+- An exit is reported even if a child of the program still writes to the
+  terminal, about a second later than otherwise. `run` and `kill()` then also
+  end what is left in the program's process group.
 - With `{ stream: true }`, [`program.stream()`][ref-program-stream] yields what
   the program writes until it exits. `maxStreamBytes` caps the copy, and the
   stream then throws [`StreamLimitError`][ref-streamlimiterror]. If tmux closes
   the pane before the end is read, it ends with `OutputLostError`.
+- The stream uses the pane's pipe, and a pane has only one: it replaces a
+  `pipe-pane` of yours, and a later one of yours ends the stream's copy.
 
 ### [`Program.stream`][ref-program-stream]: follow it as it writes
 
@@ -119,8 +135,10 @@ if (screen.lostStart || screen.lostEnd) {
 ```
 
 - `screen.text` includes scrollback and joins wrapped lines. `lostStart`
-  means tmux dropped older lines. `lostEnd` means the end mark is missing.
-- Before `wait()`, check `screen.ended`. A live pane can produce more
+  means tmux dropped older lines. `lostEnd` means the end mark is missing,
+  the alternate screen hides the main screen's last rows, or the pane is lower
+  than at the start.
+- Before `wait()`, check `screen.ended`. A running program can produce more
   output even when both loss flags are false.
 - After `kill()` or `await using` removes the pane, `output()` raises
   `ObjectNotFoundError`.
@@ -138,11 +156,27 @@ const service = await server.spawn(argv, {
 await service.kill();
 ```
 
-- `kill()` sends SIGTERM, then SIGKILL two seconds later, to the program's
-  process group, and resolves once tmux has reaped it. It then removes the
-  pane, unless `keep` is set, and the program's files.
+- `kill()` sends SIGTERM, then SIGKILL two seconds later, to every process group
+  on the program's terminal, and resolves once tmux has reaped the program. It
+  then removes the pane, unless `keep` is set, and the program's files.
 - Every call waits for the same end, so a second `kill()`, or `await using`
-  after one, is safe.
+  after one, is safe. It rejects if tmux does not answer within the server's
+  `timeoutMs`, or 30 seconds where that is `null`, because the program may still
+  be running; call it again then.
+- `wait()` during or after `kill()` resolves with the exit tmux recorded: the
+  signal that ended a program still running, or the exit of one that had
+  finished. It rejects with `ObjectNotFoundError` when the pane was replaced or
+  removed before its exit was recorded.
+- Only the program's pane is removed. tmux closes the window or session made for
+  it when that leaves them empty. A pane or window that someone else or
+  [a tmux hook of yours](contracts.md#starting-the-program) opened there stays.
+- A pane respawned with another command is no longer the program's: `wait()`,
+  `output()`, `stream()`, and `streamBytes()` raise `ObjectNotFoundError`, and
+  `kill()` leaves the pane and what runs in it. So is one emptied with
+  `respawn-pane -E`, on tmux 3.8 only if the program had ended before.
+  tmux 3.8 cannot tell it apart, so there `output()` can hold text that someone
+  wrote to the pane since. Either respawn only hangs the program up: one that
+  ignores SIGHUP runs on, and `kill()` no longer reaches it.
 
 ### [`Pane.runCommand`](api.md#paneruncommand): use the pane's shell
 
@@ -191,6 +225,8 @@ const result = await server.run(argv, { separateStderr: true });
 
 - stderr goes to a private file rather than the terminal and comes back as
   `stderr`, as written, so `output` holds stdout alone.
+- `stderr` holds at most the last `maxStderrBytes` bytes the program wrote,
+  1 MiB unless set, and `stderrLostStart` says when earlier ones were cut.
 - stderr is then no terminal, which a program that colors its errors notices.
 - Like `input`, it needs the tmux server on this machine.
 
@@ -210,7 +246,9 @@ const outcome = await server.run(argv, { signal }).catch((error: unknown) => {
   [`TmuxTransportError`][ref-tmuxtransporterror] of kind `cancelled`.
 - `delivery` says how far it got: `not_started` when nothing ran,
   `indeterminate` when setup was cut short and the program may have begun, and
-  `written` once it had started.
+  `written` once it had started, or `replied` from `spawn`.
+- If tmux does not answer, the call rejects within a few seconds of the abort,
+  and the message names a pane that may remain.
 - `spawn` takes `signal` too, for setup alone; once it returns, the program is
   yours to end. A cancelled `wait()` or `stream()` leaves the program running,
   with `delivery` `replied`.
@@ -249,7 +287,8 @@ const service = await server.spawn(argv, {
 
 - This process renews a lease on the program every third of `orphanAfterMs`.
   Should it exit or die without `kill()`, tmux ends the program and removes
-  its pane within that time.
+  its pane within that time. [One case is not covered](contracts.md#when-the-caller-dies):
+  a tmux client that was attached at the last renewal and has gone as well.
 - Every `run` and `spawn` holds one, a minute long unless set.
   `orphanAfterMs: null` takes none, for a program meant to outlive this
   process.
@@ -258,6 +297,69 @@ const service = await server.spawn(argv, {
 - A debugger paused at a breakpoint is such a stall: its renewals stop with
   everything else. Debugging past a minute, pass a longer `orphanAfterMs`, or
   `null`, so the program is there when you resume.
+
+### [`Server.capabilities`](api.md#servercapabilities): check what this tmux supports
+
+The report names each feature by the capability ID the libtmux ports share.
+Three cover this page. Each needs tmux 3.8, and below it the APIs it lists
+raise `VersionTooLowError` before tmux is asked to start anything.
+
+| ID                | APIs                         | What it claims                                           |
+| ----------------- | ---------------------------- | -------------------------------------------------------- |
+| `program-argv`    | `Server.run`, `Server.spawn` | `argv` reaches the program with no shell reading it      |
+| `program-owned`   | `Server.run`, `Server.spawn` | The program runs in a pane of its own, owned to its exit |
+| `pane-exit-event` | `Pane.waitForExit`           | Any pane's exit, learned from tmux's own event           |
+
+```ts
+import { Server } from "libtmux";
+
+await Server.withPrivate(async (server) => {
+  await server.newSession({ name: "work" });
+  const { features } = await server.capabilities();
+  const owned = features["program-owned"];
+  if (owned.supported && features["program-argv"].supported) {
+    const result = await server.run(["printf", "%s", "a b"]);
+    console.log(result.output); // a b
+  } else {
+    console.log(owned.reason);
+  }
+  console.log(features["pane-exit-event"].since); // 3.8
+});
+```
+
+- `since` is the first tmux release the feature works on, and `reason` says
+  why a feature is unsupported on the running one.
+- `Pane.waitForCommand` waits for a shell command's end, so it is listed under
+  `native-events`, also from tmux 3.8.
+- The same entries are in
+  [`capabilities.json`](https://github.com/libtmux/libtmux-ts/blob/master/capabilities.json),
+  with the tmux commands each one concerns.
+
+## Defaults, bounds, and host requirements
+
+| Setting or internal limit   | Default        | Bound or behavior                                        |
+| --------------------------- | -------------- | -------------------------------------------------------- |
+| `maxInFlight` (on `Server`) | `16`           | Concurrent starts; queued waits do not count in timeout  |
+| `timeoutMs` (on `Server`)   | `30_000` ms    | One deadline across a start; `null` removes the cap      |
+| `orphanAfterMs`             | `60_000` ms    | Minimum `1_000` ms; `null` disables the lease            |
+| `historyLimit`              | `100_000` rows | Up to `2_147_483_647`; no byte cap on `output`           |
+| `maxStderrBytes`            | `1_048_576` B  | Up to `268_435_456` B (256 MiB); keeps the trailing tail |
+| `maxStreamBytes`            | Unbounded      | Opt-in byte cap excluding the wrapper's end mark         |
+| `pipe-pane` drain on exit   | `30_000` ms    | Bounded by `run`'s `timeoutMs` when set                  |
+| `kill()` SIGTERM → SIGKILL  | `2_000` ms     | Also bounds post-SIGKILL wait                            |
+| Exit backstop read          | `1_000` ms     | Also used when the exit-watch client ends early          |
+| End-mark settle window      | `500` ms       | Wait for trailing output after status is visible         |
+| Suspended-output mark limit | `15_000` ms    | Returns exit with `lostEnd: true` when output is stopped |
+
+Platform and host tools:
+
+- **Linux (including WSL):** primary CI target for program runs.
+- **macOS:** best-effort; CI has no macOS program-run job.
+- **Windows / ConPTY:** unsupported, because tmux runs on POSIX PTYs.
+- **POSIX tools on the tmux host:** the wrapper uses `sh`, `env`, `printf`,
+  `sleep`, `cd`, `rm`, and `kill`. It uses `ps` when present to signal
+  non-leader process groups on the terminal, and `head` (with `stdbuf` when
+  present) for bounded `stream: true`.
 
 [ref-pane-sendkeys]: https://libtmux.org/ts/reference/pane-pane-sendkeys/
 [ref-pane-waitfortext]: https://libtmux.org/ts/reference/pane-pane-waitfortext/

@@ -51,8 +51,9 @@ export type CapabilityId =
   | "layout-mirrored-main"
   | "layout-without-checksum"
   | "native-events"
-  | "pane-wait"
-  | "program-run";
+  | "pane-exit-event"
+  | "program-argv"
+  | "program-owned";
 
 /** Version-specific defects the library refuses or repairs. */
 export type WorkaroundId =
@@ -836,12 +837,15 @@ export type ProgramPlacement = "session" | "split" | "window";
 /**
  * Where a program started by {@link Server.spawn} runs, and what it gets.
  *
- * The program gets a pane of its own and a real terminal. It runs on the
- * machine the tmux server is on, with the tmux server's environment, except
- * `PATH`: tmux gives a pane the `PATH` of the client that asked for it, which
- * is this process's, or {@link ServerOptions.environment}'s when that is set. stderr shares the screen with stdout, and without
- * `input` the terminal is its stdin, so a program that pages or prompts
- * (`git log`, `sudo`) waits for keys as it would in a terminal.
+ * The program gets a pane of its own and a real terminal, on the machine the
+ * tmux server is on. stderr shares the screen with stdout, and without `input`
+ * the terminal is its stdin, so a program that pages or prompts (`git log`,
+ * `sudo`) waits for keys as it would in a terminal.
+ *
+ * It gets the tmux server's environment with the `PATH` of this process, or of
+ * {@link ServerOptions.environment}. An `sh` passes that on: it resets `IFS` and
+ * `OPTIND`, sets `PPID`, and can drop a name that is no shell variable's, such
+ * as `a-b`. {@link SpawnOptions.environment} passes each of them unchanged.
  */
 export interface SpawnOptions {
   /**
@@ -913,9 +917,10 @@ export interface SpawnOptions {
   /**
    * Stops program setup before it starts.
    *
-   * Removes the pane and rejects with {@link TmuxTransportError} (`cancelled`,
-   * `delivery: "not_started"` or `"indeterminate"`). Once {@link Server.spawn}
-   * returns, the caller owns stopping the program.
+   * Removes the pane and rejects with {@link TmuxTransportError} (`cancelled`),
+   * whose `delivery` is `"not_started"`, `"indeterminate"`, or `"replied"` if the
+   * program had started. Its message names a pane that may remain. Once
+   * {@link Server.spawn} returns, the caller owns stopping the program.
    */
   readonly signal?: AbortLike;
   /**
@@ -937,8 +942,19 @@ export interface RunOptions extends Omit<SpawnOptions, "maxStreamBytes" | "strea
    */
   readonly separateStderr?: boolean;
   /**
+   * Most bytes of stderr to return with `separateStderr`: the last the program
+   * wrote. From 1 to 268435456, and 1048576 by default. When stderr was
+   * longer, {@link ProgramResult.stderrLostStart} is set. The file holds all
+   * of it until the run ends, in this process's temporary directory, which
+   * may be memory-backed.
+   *
+   * versionadded: 0.1.10
+   */
+  readonly maxStderrBytes?: number;
+  /**
    * Stop the program after this many milliseconds and report what it printed
-   * with `timedOut` set. A positive timer-safe integer; no limit by default.
+   * with `timedOut` set. Counted once the program has started. A positive
+   * timer-safe integer; no limit by default.
    */
   readonly timeoutMs?: number;
   /**
@@ -997,11 +1013,15 @@ export interface ProgramExit {
 export interface ProgramOutput {
   /** What tmux rendered, with wrapped lines joined. */
   readonly text: string;
-  /** Whether the program's pane had stopped when tmux read the screen. */
+  /** Whether the program had ended when tmux read the screen; a child of it can still write. */
   readonly ended: boolean;
-  /** Whether the first lines scrolled past the history limit. */
+  /** Whether the first lines scrolled past the history limit; always true with a limit of 0. */
   readonly lostStart: boolean;
-  /** Whether the pane ended without its end mark. Always false on a live pane. */
+  /**
+   * Whether the last rows may be missing. True if the program ended without its end mark, on
+   * the alternate screen, which hides the main screen's, or in a pane that was made lower, for
+   * which tmux deletes the rows below the cursor. Always false while it runs.
+   */
   readonly lostEnd: boolean;
 }
 
@@ -1014,19 +1034,35 @@ export interface ProgramResult extends ProgramExit {
    * raw copied bytes.
    */
   readonly output: string;
-  /** The program's stderr as UTF-8 text, including a leading U+FEFF, when `separateStderr` was set. */
+  /**
+   * The program's stderr as UTF-8 text, including a leading U+FEFF, when `separateStderr` was set.
+   *
+   * It holds at most the last `maxStderrBytes` bytes.
+   */
   readonly stderr?: string;
+  /**
+   * Whether `stderr` lacks its start, which was longer than `maxStderrBytes`.
+   * Set when `separateStderr` was.
+   *
+   * versionadded: 0.1.10
+   */
+  readonly stderrLostStart?: boolean;
   /** Whether the program exited with status 0. */
   readonly success: boolean;
   /** Whether `timeoutMs` stopped the program; its exit fields are then null. */
   readonly timedOut: boolean;
-  /** Whether `output` lacks its start, which scrolled past `historyLimit`. */
+  /**
+   * Whether `output` lacks its start, which scrolled past `historyLimit`. Always true with
+   * `from` a session whose `history-limit` is 0.
+   */
   readonly lostStart: boolean;
   /**
    * Whether `output` may be missing trailing bytes.
    *
-   * True when the pane disappeared before readback or SIGKILL left completion
-   * unproven; false on timeout (where `timedOut` is true).
+   * True when the pane disappeared before readback, SIGKILL left completion
+   * unproven, the program ended on the alternate screen, which hides the main
+   * screen's last rows, or the pane was made lower, for which tmux deletes the
+   * rows below the cursor; false on timeout (where `timedOut` is true).
    */
   readonly lostEnd: boolean;
 }

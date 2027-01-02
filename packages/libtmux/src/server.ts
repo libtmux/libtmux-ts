@@ -193,7 +193,8 @@ interface ServerOptionsBase {
    * Bounds client-process and descriptor pressure (tmux itself runs commands
    * on one thread). Waiting for a slot spends the request's deadline and fails
    * `not_started` if none opens. Waiting calls (`wait-for`, popups, prompts,
-   * and program runs) hold no slot.
+   * and program runs) hold no slot. No more programs than this start at once
+   * either, and the wait for a program's turn spends no deadline.
    */
   readonly maxInFlight?: number;
   /**
@@ -205,7 +206,8 @@ interface ServerOptionsBase {
    * override it either way. Commands that wait on a person — `display-popup`,
    * `display-menu`, `command-prompt`, `confirm-before`, `display-panes` and
    * `wait-for` — get no default, since bounding them would cut the person off;
-   * a deadline passed on the call itself still applies to them.
+   * a deadline passed on the call itself still applies to them. A program's
+   * start has one for all its steps, which begins with its turn.
    */
   readonly timeoutMs?: number | null;
   readonly tmuxBin?: string;
@@ -649,7 +651,7 @@ export class Server {
    * commands and an earlier snapshot keeps reporting its own instant.
    * `daemonIdentity` identifies the daemon captured with these collections.
    *
-   * If tmux stops expanding a row between fields or the daemon changes
+   * If tmux does not expand a whole row or the daemon changes
    * during acquisition, the server can discard the entire read and try
    * once more. All rows in the result come from one invocation.
    *
@@ -1200,7 +1202,7 @@ export class Server {
    *
    * ```ts
    * const report = await server.capabilities();
-   * if (report.features["program-run"].supported) {
+   * if (report.features["program-owned"].supported) {
    *   console.log("Managed programs available on tmux", report.version);
    * }
    * ```
@@ -1628,7 +1630,8 @@ export class Server {
    * dead panes never close `stream` pipes through 3.7c).
    *
    * @throws TypeError, before tmux sees anything, for an `argv` that is not a
-   * non-empty array of strings, a `startDirectory` that is not a string, or a
+   * non-empty array of strings, a `startDirectory` that is not a string, a NUL
+   * or a lone surrogate in `argv`, `environment` or `startDirectory`, or a
    * count out of its range or options that do not go together.
    * @throws TmuxServerRestartedError if the daemon changes during launch.
    * Only `delivery: "not_started"` rules out running the program.
@@ -1658,14 +1661,16 @@ export class Server {
   /**
    * Run a program to completion in a pane of its own and return what it printed.
    *
-   * Returns terminal output (scrollback included) and removes the pane (and
-   * its session when `from` is omitted, obeying `exit-empty`) unless `keep` is
-   * set. Lease defaults to 1 minute (`orphanAfterMs`). Startup failures reject
-   * with {@link ProgramStartError} (`127`/`126`); `timeoutMs` sets `timedOut`
-   * after SIGTERM/SIGKILL; `signal` stops and rejects. Requires tmux 3.8+.
+   * Returns terminal output (scrollback included) and removes the pane, with a
+   * window or session that leaves empty (obeying `exit-empty`), unless `keep`
+   * is set. Lease defaults to 1 minute (`orphanAfterMs`). Startup failures
+   * reject with {@link ProgramStartError} (`127`/`126`); `timeoutMs` sets
+   * `timedOut` after SIGTERM/SIGKILL; `signal` stops and rejects. Requires
+   * tmux 3.8+.
    *
    * @throws TypeError, before tmux sees anything, for an `argv` that is not a
-   * non-empty array of strings, a `startDirectory` that is not a string, or a
+   * non-empty array of strings, a `startDirectory` that is not a string, a NUL
+   * or a lone surrogate in `argv`, `environment` or `startDirectory`, or a
    * count out of its range or options that do not go together.
    * @throws TmuxServerRestartedError if the daemon changes during launch.
    * Only `delivery: "not_started"` rules out running the program.
