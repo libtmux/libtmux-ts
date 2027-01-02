@@ -1907,7 +1907,7 @@ console.log(JSON.stringify(outcome));`,
             const answer = await result;
             const text = Buffer.from(answer.stdout).toString("utf8");
             expect(text).toContain(`\t${pid}\t`);
-            const stdout = Buffer.from(text.replace(`\t${pid}\t`, "\t\t"));
+            const stdout = Buffer.from(text.replaceAll(`\t${pid}\t`, "\t\t"));
             pid = "";
             await writeFile(go, "");
             await ended.promise;
