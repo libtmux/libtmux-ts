@@ -654,7 +654,8 @@ async function readScreen(
   // An exit a wait has reported stays one, even if the time its output had was cut short.
   const reported = state.exit !== undefined;
   const ended =
-    after.dead || (after.exit !== "" && (reported || isSettled(state, { open: true, path: after.path })));
+    after.dead ||
+    (after.exit !== "" && (reported || isSettled(state, { open: true, path: after.path })));
   let end = lines.length;
   while (end > 0 && lines[end - 1] === "") end -= 1;
   // tmux makes a pane lower by deleting the rows below the cursor, and counts none of them.

@@ -5408,9 +5408,8 @@ setInterval(() => undefined, 1000);`,
         await rejects(program.wait(), /respawned/u);
         await rejects(
           (async () => {
-            for await (const _chunk of program.stream()) {
-              void _chunk;
-            }
+            const chunks: string[] = [];
+            for await (const chunk of program.stream()) chunks.push(chunk);
           })(),
           /respawned/u,
         );
@@ -5460,7 +5459,11 @@ setInterval(() => undefined, 1000);`,
     async () => {
       await withServer(async (server) => {
         const utf8Arg = await server.run(["printf", "%s", "héllo 日本語 e\u0301"]);
-        expect(utf8Arg).toMatchObject({ exitCode: 0, lostEnd: false, output: "héllo 日本語 e\u0301" });
+        expect(utf8Arg).toMatchObject({
+          exitCode: 0,
+          lostEnd: false,
+          output: "héllo 日本語 e\u0301",
+        });
 
         await using program = await server.spawn(
           [
