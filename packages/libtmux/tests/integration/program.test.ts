@@ -4786,18 +4786,10 @@ setInterval(() => undefined, 1000);`,
     ["after-split-window", "split"],
   ] as const) {
     // tmux can cut the program's own row short, and even leave out all of it.
-    for (const [row, alsoHook, failure] of [
-      ["cut short", undefined, undefined],
-      [
-        "cut short",
-        "after-list-panes",
-        /; tmux may still .* pane_start_command holds libtmux-ran-/u,
-      ],
-      [
-        "missing",
-        undefined,
-        /^LibTmuxError: %\d+ does not hold what the start put in its own pane/u,
-      ],
+    for (const [row, alsoHook] of [
+      ["cut short", undefined],
+      ["cut short", "after-list-panes"],
+      ["missing", undefined],
     ] as const) {
       const hooks = alsoHook === undefined ? hook : `${hook} and ${alsoHook}`;
       testProgram(
@@ -4822,23 +4814,91 @@ setInterval(() => undefined, 1000);`,
             const copy = "display-message -p -t theirs: '#{E:hook_flag_F}'";
             await owner.cmd("set-hook", ["-g", hook, copy]);
             if (alsoHook !== undefined) await owner.cmd("set-hook", ["-g", alsoHook, copy]);
-            const run = await server
-              .run(["sh", "-c", "echo hi; exit 7"], options)
-              .catch((error: unknown) => error);
-            if (failure === undefined) expect(run).toMatchObject({ exitCode: 7, output: "hi" });
-            else expect(String(run)).toMatch(failure);
+            const run = await server.run(["sh", "-c", "echo hi; exit 7"], options);
+            expect(run).toMatchObject({ exitCode: 7, output: "hi" });
             expect(rows).toHaveLength(1);
             if (alsoHook !== undefined) await owner.cmd("set-hook", ["-gu", alsoHook]);
-            // What the start made for a program it did not run is left, and ends by itself.
-            const after = await panesBut(owner, "");
-            expect(after).toEqual(expect.arrayContaining(before));
-            expect(after).toHaveLength(before.length + (failure === undefined ? 0 : 1));
+            expect(await panesBut(owner, "")).toEqual(before);
+          });
+        },
+        40_000,
+      );
+    }
+
+    // The second of the hook's commands makes the client of the refused one exit 0.
+    for (const [exit, also] of [
+      [1, ""],
+      [0, " ; run-shell true"],
+    ] as const) {
+      testProgram(
+        `a ${placement} that tmux refuses names and touches no pane a hook prints, its exit ${String(exit)}`,
+        async () => {
+          await withServer(async (owner, _directory, fixture) => {
+            await owner.cmd("new-session", ["-d", "-s", "theirs", "sleep 60"]);
+            await using other = await owner.spawn(["sleep", "60"]);
+            const before = await panesBut(owner, "");
+            const rows: string[] = [];
+            const server = serverThrough(fixture, async (request, native) => {
+              const creates = hook.slice("after-".length);
+              const commands = request.commands.map((command) =>
+                command.map((word, at) => {
+                  if (command[0] !== creates) return word;
+                  if (command[at - 1] === "-t") return "nosuch:";
+                  return word === "120" ? "100000" : word;
+                }),
+              ) as unknown as EngineRequest["commands"];
+              const result = await native({ ...request, commands });
+              const lines = new TextDecoder().decode(result.stdout).split("\n");
+              rows.push(...lines.filter((line) => line.startsWith("libtmux-ran-")));
+              return result;
+            });
+            const [from] = (await server.panes()).toArray();
+            if (from === undefined) throw new Error("missing original pane");
+            const options: SpawnOptions =
+              placement === "session" ? { width: 120 } : { from, placement };
+            for (const pane of ["theirs:", other.pane.id]) {
+              /* eslint-disable no-await-in-loop -- one hook at a time. */
+              rows.length = 0;
+              const copy = `display-message -p -t ${pane} '#{E:hook_flag_F}'${also}`;
+              await owner.cmd("set-hook", ["-g", "command-error", copy]);
+              const refusal = await server
+                .run(["sh", "-c", "exit 7"], options)
+                .catch((error: unknown) => error);
+              expect(rows.length).toBeGreaterThan(0);
+              expect(String(refusal)).toMatch(
+                exit === 0
+                  ? /tmux did not identify the new program pane$/u
+                  : / failed: (?:width too large|can't find session: nosuch)$/u,
+              );
+              await owner.cmd("set-hook", ["-gu", "command-error"]);
+              expect(await panesBut(owner, "")).toEqual(before);
+              /* eslint-enable no-await-in-loop */
+            }
+            expect((await other.output()).ended).toBe(false);
           });
         },
         40_000,
       );
     }
   }
+
+  testProgram(
+    "a pane whose command a hook replaced before the start is left alone",
+    async () => {
+      await withServer(async (server) => {
+        const before = await panesBut(server, "");
+        await server.cmd("set-hook", ["-g", "after-new-session", "respawn-pane -k 'sleep 60'"]);
+        await rejects(
+          server.run(["true"]),
+          /%\d+ does not hold what the start put in its own pane, so nothing was started or removed/u,
+        );
+        const left = await server.cmd("list-panes", ["-a", "-F", "#{pane_start_command}"]);
+        expect(left.filter((command) => command.includes("sleep 60"))).toHaveLength(1);
+        expect(await panesBut(server, "")).toHaveLength(before.length + 1);
+      });
+    },
+    40_000,
+  );
 
   testProgram(
     "a hook that fails once the program has started does not fail the start",

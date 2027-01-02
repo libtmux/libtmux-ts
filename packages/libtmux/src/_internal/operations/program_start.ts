@@ -389,8 +389,15 @@ interface CreatedPane {
   readonly sessionId: string;
 }
 
-/** What a creation reports. A hook of the user's can print too, so each line carries the mark. */
-function receiptFormat(mark: string): string {
+/** How many fields follow the mark: six of the pane, the variables, the proof and the end. */
+const RECEIPT_FIELDS = SHELL_VARIABLES.length + 8;
+
+/**
+ * What a creation reports. A hook of the user's can print too, and this same format for another
+ * pane, even if tmux made none: so each line carries the mark, and whether its pane holds the
+ * `placeholder`, which only the start's own does.
+ */
+function receiptFormat(mark: string, placeholder: readonly string[]): string {
   const variables = SHELL_VARIABLES.map((name) => `#{${name}}`);
   return [
     mark,
@@ -401,23 +408,23 @@ function receiptFormat(mark: string): string {
     "#{history_limit}",
     "#{session_id}",
     ...variables,
+    holdsCommand(placeholder),
     END_FORMAT,
   ].join("\t");
 }
 
-/**
- * The fields of the lines in `reply` that start with `mark`. A hook of the user's can print the
- * same format for a pane of its own, so none counts if tmux cut one of them short, which can be
- * the run's, or if two name different panes.
- */
-function markedLine(reply: readonly string[], mark: string, fields: number): string[] | undefined {
-  const lines = reply.filter((line) => line.startsWith(mark)).map((line) => line.split("\t"));
-  const [line] = lines;
-  const agree = lines.every(
-    ([first, paneId, ...rest]) =>
-      first === mark && paneId === line?.[1] && rest.length === fields - 1 && rest.at(-1) === END,
-  );
-  return agree ? line?.slice(1, -1) : undefined;
+/** The lines of `reply` that start with `mark`, as fields; `held` is undefined if tmux cut one short. */
+function markedLines(
+  reply: readonly string[],
+  mark: string,
+): { readonly fields: readonly string[]; readonly held: boolean | undefined }[] {
+  return reply
+    .filter((line) => line.startsWith(mark))
+    .map((line) => {
+      const [first, ...rest] = line.split("\t");
+      const whole = first === mark && rest.length === RECEIPT_FIELDS && rest.at(-1) === END;
+      return { fields: rest, held: whole ? rest.at(-2) === "1" : undefined };
+    });
 }
 
 function creationReceipt(
@@ -434,7 +441,7 @@ function creationReceipt(
     history,
     sessionId = "",
     ...values
-  ] = markedLine(reply, mark, SHELL_VARIABLES.length + 7) ?? [];
+  ] = markedLines(reply, mark).find(({ held }) => held === true)?.fields ?? [];
   if (
     !isPaneId(paneId) ||
     !/^[1-9]\d*$/u.test(pid) ||
@@ -486,7 +493,14 @@ async function findProgramPane(
   daemon: DaemonIdentity | undefined,
 ): Promise<CreatedPane | "none" | "unanswered"> {
   const until = performance.now() + CLEANUP_MS;
-  const find = ["list-panes", "-a", "-f", holdsCommand(placeholder), "-F", receiptFormat(mark)];
+  const find = [
+    "list-panes",
+    "-a",
+    "-f",
+    holdsCommand(placeholder),
+    "-F",
+    receiptFormat(mark, placeholder),
+  ];
   let answer: "none" | "unanswered" = "unanswered";
   for (let tries = 0; tries < 3; tries += 1) {
     const timeoutMs = Math.ceil(until - performance.now());
@@ -496,7 +510,8 @@ async function findProgramPane(
       const found = await runCommand(runtime, find, { daemon, timeoutMs });
       const created = creationReceipt(found, mark, placeholder, daemon);
       if (created !== undefined) return created;
-      answer = found.some((line) => line.startsWith(mark)) ? "unanswered" : "none";
+      const cut = markedLines(found, mark).some(({ held }) => held !== false);
+      answer = cut ? "unanswered" : "none";
     } catch (error) {
       if (isServerGone(error) || error instanceof TmuxServerRestartedError) return "none";
     }
@@ -592,7 +607,7 @@ async function createSession(
       "-d",
       "-P",
       "-F",
-      receiptFormat(mark),
+      receiptFormat(mark, holder),
       "-s",
       sessionName,
       ...(spawn.width === undefined ? [] : ["-x", String(spawn.width)]),
@@ -622,8 +637,9 @@ async function createWithHistory(
   const { daemon, paneId, sessionId } = first;
   // A mark of its own, so that a search for this pane never finds the first.
   const mark = newMark();
-  const window = ["new-window", "-d", "-P", "-F", receiptFormat(mark), "-t", `${sessionId}:`];
   const holder = placeholder(mark, undefined);
+  const receipt = receiptFormat(mark, holder);
+  const window = ["new-window", "-d", "-P", "-F", receipt, "-t", `${sessionId}:`];
   const check = requireHeld(first);
   const create = [check.command, historyOption(paneId, spawn), [...window, "--", ...holder]];
   let created: CreatedPane | undefined;
@@ -736,7 +752,7 @@ async function createBeside(
     "-d",
     "-P",
     "-F",
-    receiptFormat(mark),
+    receiptFormat(mark, holder),
     ...(path === "" ? [] : ["-c", literalFormat(path)]),
     "--",
     ...holder,

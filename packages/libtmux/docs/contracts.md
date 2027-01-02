@@ -469,14 +469,14 @@ the program is not the program's. It stays, and the session or window made for
 the program stays with it. A hook that should not do this can skip the names
 that start with `libtmux-program-`.
 
-A hook can print what the creating command prints, for a pane of yours. So
-libtmux takes a reply only if every row in it is whole and names the same pane.
-Otherwise it looks the pane up by the whole command of its placeholder, and
-then goes on with the start, or removes the pane if the creating command
-failed. It gives up if that reply names two panes as well. tmux checks for the
-placeholder's whole command once more in the list that starts the program, just
-before it does. Without it nothing is started or removed, and the error names
-the pane.
+A hook can print what the creating command prints, for a pane of yours, even
+when tmux refused to make one. So tmux compares the pane's whole command with
+the placeholder's in each row it prints, and libtmux takes no other pane. If
+tmux cut the start's own row short, libtmux looks the pane up by that command.
+Then it goes on with the start, or removes the pane if the creating command
+failed. tmux compares the command once more in the list that starts the program,
+just before it does. If someone replaced it by then, nothing is started or
+removed, and the error names the pane.
 
 At most `maxInFlight` programs of a server start at once, and the others wait
 for their turn. `timeoutMs` of the server is one limit for all the steps of a
