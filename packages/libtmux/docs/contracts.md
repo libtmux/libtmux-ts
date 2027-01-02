@@ -869,11 +869,16 @@ differently.
 
 ### Output and streams
 
-- `Program.output()` reads the screen and its status in one tmux command
-  list. `ended` is false while the program runs. Once it ends, `lostEnd`
-  reports a missing end mark even if the last visible line looks complete, an
-  alternate screen that still hides the main one's last rows, or a pane that is
-  lower than at the start. A child that
+- `Program.output()` reads the pane status both before and after `capture-pane`
+  in one tmux command list. If a hook between them lets another client respawn
+  or empty the pane, it raises `ObjectNotFoundError` and never mixes the old
+  status with the other program's screen. If the pane's status or geometry
+  changes across the capture, it reads again. Once any call on a `Program`
+  handle reports that its pane was replaced, later `wait()`, `output()`,
+  `stream()` and `kill()` calls keep that answer. `ended` is false while the
+  program runs. Once it ends, `lostEnd` reports a missing end mark even if the
+  last visible line looks complete, an alternate screen that still hides the
+  main one's last rows, or a pane that is lower than at the start. A child that
   outlives the program can add to the screen after `ended` is true.
   Use `wait()` for the exit status.
 - `Program.output()` and `Server.run()` check the status fields and the

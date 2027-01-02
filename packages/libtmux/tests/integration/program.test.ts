@@ -5386,4 +5386,72 @@ setInterval(() => undefined, 1000);`,
     },
     40_000,
   );
+
+  testProgram(
+    "output refuses a pane respawned between its status read and capture, and remembers it",
+    async () => {
+      await withServer(async (server) => {
+        const program = await server.spawn(["sh", "-c", "echo mine; exit 7"], { stream: true });
+        expect(await program.wait()).toEqual({ exitCode: 7, signalCode: null });
+        await server.cmd("set-hook", ["-g", "after-display-message", "run-shell 'sleep 1'"]);
+        const reading = program.output().then(
+          (value) => value,
+          (error: unknown) => error,
+        );
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        await server.cmd("respawn-pane", ["-k", "-t", program.pane.id, "echo THEIR_TEXT; exit 42"]);
+        const first = await reading;
+        await server.cmd("set-hook", ["-gu", "after-display-message"]);
+        expect(first).toBeInstanceOf(ObjectNotFoundError);
+        expect(String(first)).toMatch(/respawned/u);
+        await rejects(program.output(), /respawned/u);
+        await rejects(program.wait(), /respawned/u);
+        await rejects(
+          (async () => {
+            for await (const _chunk of program.stream()) {
+              void _chunk;
+            }
+          })(),
+          /respawned/u,
+        );
+        await program.kill();
+        expect(await server.cmd("list-panes", ["-a", "-F", "#{pane_id}"])).toContain(
+          program.pane.id,
+        );
+      });
+    },
+    40_000,
+  );
+
+  testProgram(
+    "output reports lostStart when rows overflow between capture and the trailing status read",
+    async () => {
+      await withServer(async (server, directory) => {
+        const ready = join(directory, "ready");
+        const program = await server.spawn(
+          [
+            "sh",
+            "-c",
+            `seq 1 10; : > "$0"; until [ -e "$0.go" ]; do sleep 0.05; done; seq 11 450; sleep 2`,
+            ready,
+          ],
+          { height: 20, historyLimit: 50, width: 60 },
+        );
+        await eventually(
+          () => gone(ready),
+          (waiting) => !waiting,
+          10_000,
+        );
+        await server.cmd("set-hook", ["-g", "after-capture-pane", "run-shell 'sleep 1'"]);
+        const reading = program.output();
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await writeFile(`${ready}.go`, "");
+        const screen = await reading;
+        await server.cmd("set-hook", ["-gu", "after-capture-pane"]);
+        expect(screen.lostStart).toBe(true);
+        await program.kill();
+      });
+    },
+    40_000,
+  );
 });

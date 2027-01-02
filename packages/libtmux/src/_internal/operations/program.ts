@@ -417,11 +417,18 @@ export function readLimit(
   return { timeoutMs: Math.min(left, timeoutMs ?? MAX_TIMER_MS, MAX_TIMER_MS) };
 }
 
+/** Remember that the pane no longer holds this program, and stop waiting on its old watch. */
+function markReplaced(state: ProgramState): void {
+  state.replaced = true;
+  state.watcher.abort();
+}
+
 /** Resolve when the program exits. */
 export async function waitProgram(
   state: ProgramState,
   options: ProgramWaitOptions = {},
 ): Promise<ProgramExit> {
+  if (state.replaced) throw paneReplaced(state.paneId);
   const known = keptExit(state);
   if (known !== undefined) return known;
   const { runtime } = state;
@@ -467,8 +474,7 @@ export async function waitProgram(
       const kept = keptExit(state);
       if (kept !== undefined) return kept;
       if (seen === "replaced") {
-        state.replaced = true;
-        state.watcher.abort();
+        markReplaced(state);
         throw paneReplaced(state.paneId);
       }
       // The exit's event came during the read, which can have answered before it.
@@ -520,6 +526,7 @@ export async function programStderr(
 
 /** The pane's rendered text, and whether its start or end may be missing. */
 export async function programOutput(state: ProgramState): Promise<ProgramOutput> {
+  if (state.replaced) throw paneReplaced(state.paneId);
   const longest = Math.min(state.runtime.timeoutMs ?? Infinity, state.answerMs ?? Infinity);
   const timeoutMs = longest === Infinity ? undefined : longest;
   const deadline = timeoutMs === undefined ? undefined : performance.now() + timeoutMs;
@@ -545,35 +552,24 @@ export async function programOutput(state: ProgramState): Promise<ProgramOutput>
   });
 }
 
-async function readScreen(
-  state: ProgramState,
-  timeoutMs: number | undefined,
-): Promise<ProgramOutput | undefined> {
-  const { daemon, died, mark, paneId, runtime } = state;
-  const historyCollectedField = "history_collected";
-  // A program can print a plausible status row when the real one is missing.
-  const boundary = randomUUID();
-  const [read = "", ...lines] = await runCommands(
-    runtime,
-    [
-      [
-        "display-message",
-        "-p",
-        "-t",
-        paneId,
-        `#{${historyCollectedField}}\t#{pane_dead}\t#{pane_dead_status}#{pane_dead_signal}\t${holdsRun(mark)}\t#{alternate_on}\t#{${HEIGHT_OPTION}}\t#{pane_height}\t#{pane_pid}\t#{pane_path}\t#{pane_id}\t#{l:${boundary}}`,
-      ],
-      ["capture-pane", "-p", "-J", "-S", "-", "-E", "-", "-t", paneId],
-      ["display-message", "-p", "-t", paneId, boundary],
-    ],
-    { daemon, ...(timeoutMs === undefined ? {} : { timeoutMs }) },
-  ).catch(async (error: unknown) => {
-    if (isServerGone(error)) throw paneGone(paneId);
-    // A failed capture can mean the pane is gone. A timeout ends the read.
-    if (error instanceof TmuxCommandError) await readPane(runtime, paneId, [], { daemon });
-    throw error;
-  });
-  const footer = lines.pop();
+interface ScreenStatus {
+  readonly alternate: string;
+  readonly collected: number;
+  readonly dead: boolean;
+  readonly exit: string;
+  readonly first: string;
+  readonly height: string;
+  readonly held: string;
+  readonly path: string;
+  readonly pid: string;
+}
+
+function parseScreenStatus(
+  row: string | undefined,
+  paneId: string,
+  boundary: string,
+): ScreenStatus | undefined {
+  if (row === undefined) return undefined;
   const [
     rawCollected = "",
     rawDead = "",
@@ -585,36 +581,90 @@ async function readScreen(
     pid,
     path,
     id,
-    header,
-  ] = read.split("\t");
-  const collected = decodeFormatValue(historyCollectedField, rawCollected);
+    marker,
+  ] = row.split("\t");
+  const collected = decodeFormatValue("history_collected", rawCollected);
   const dead = decodeFormatValue("pane_dead", rawDead);
   if (
     id !== paneId ||
-    header !== boundary ||
+    marker !== boundary ||
+    exit === undefined ||
+    held === undefined ||
+    alternate === undefined ||
+    first === undefined ||
+    height === undefined ||
+    pid === undefined ||
     path === undefined ||
     typeof collected !== "number" ||
     collected < 0 ||
-    typeof dead !== "boolean" ||
-    footer !== boundary ||
-    lines.length === 0
-  )
+    typeof dead !== "boolean"
+  ) {
     return undefined;
-  if (held !== "1" || (!dead && isEmptied(died, exit ?? "", pid ?? ""))) throw paneReplaced(paneId);
+  }
+  return { alternate, collected, dead, exit, first, height, held, path, pid };
+}
+
+async function readScreen(
+  state: ProgramState,
+  timeoutMs: number | undefined,
+): Promise<ProgramOutput | undefined> {
+  const { daemon, died, mark, paneId, runtime } = state;
+  // A program can print a plausible status row when the real one is missing.
+  const boundary = randomUUID();
+  const status =
+    `#{history_collected}\t#{pane_dead}\t#{pane_dead_status}#{pane_dead_signal}\t` +
+    `${holdsRun(mark)}\t#{alternate_on}\t#{${HEIGHT_OPTION}}\t#{pane_height}\t#{pane_pid}\t` +
+    `#{pane_path}\t#{pane_id}\t#{l:${boundary}}`;
+  const [read, ...lines] = await runCommands(
+    runtime,
+    [
+      ["display-message", "-p", "-t", paneId, status],
+      ["capture-pane", "-p", "-J", "-S", "-", "-E", "-", "-t", paneId],
+      ["display-message", "-p", "-t", paneId, status],
+    ],
+    { daemon, ...(timeoutMs === undefined ? {} : { timeoutMs }) },
+  ).catch(async (error: unknown) => {
+    if (isServerGone(error)) throw paneGone(paneId);
+    // A failed capture can mean the pane is gone. A timeout ends the read.
+    if (error instanceof TmuxCommandError) await readPane(runtime, paneId, [], { daemon });
+    throw error;
+  });
+  const before = parseScreenStatus(read, paneId, boundary);
+  const after = parseScreenStatus(lines.pop(), paneId, boundary);
+  if (before === undefined || after === undefined || lines.length === 0) return undefined;
+  // A hook between display-message and capture-pane lets another client respawn or empty the pane.
+  for (const side of [before, after]) {
+    if (side.held !== "1" || (!side.dead && isEmptied(died, side.exit, side.pid))) {
+      markReplaced(state);
+      throw paneReplaced(paneId);
+    }
+  }
+  if (
+    before.dead !== after.dead ||
+    before.exit !== after.exit ||
+    before.alternate !== after.alternate ||
+    before.first !== after.first ||
+    before.height !== after.height ||
+    before.pid !== after.pid ||
+    before.path !== after.path
+  ) {
+    return undefined;
+  }
 
   // An exit a wait has reported stays one, even if the time its output had was cut short.
   const reported = state.exit !== undefined;
-  const ended = dead || (exit !== "" && (reported || isSettled(state, { open: true, path })));
+  const ended =
+    after.dead || (after.exit !== "" && (reported || isSettled(state, { open: true, path: after.path })));
   let end = lines.length;
   while (end > 0 && lines[end - 1] === "") end -= 1;
   // tmux makes a pane lower by deleting the rows below the cursor, and counts none of them.
-  const lowered = !(Number(height) >= Number(first || Infinity));
+  const lowered = !(Number(after.height) >= Number(after.first || Infinity));
   return {
     ended,
     // A capture shows the alternate screen in place of the main one's last rows.
-    lostEnd: ended && (alternate === "1" || lowered || !isMarked(mark, path)),
+    lostEnd: ended && (after.alternate === "1" || lowered || !isMarked(mark, after.path)),
     // Without a history tmux counts nothing that scrolls off, so a loss cannot be ruled out.
-    lostStart: !state.history || collected > 0,
+    lostStart: !state.history || before.collected > 0 || after.collected > 0,
     text: lines.slice(0, end).join("\n"),
   };
 }
@@ -813,13 +863,18 @@ async function endProgram(state: ProgramState): Promise<void> {
   try {
     state.watcher.abort();
     await state.exited;
+    if (state.replaced) {
+      await retireLease(state);
+      return;
+    }
     // A server that has restarted took the pane with it: each of these is refused there.
     const last = await stopPane(state);
+    if (last === "replaced") markReplaced(state);
     // The pane is removed next, so a wait after the kill finds the exit here.
     if (typeof last === "object") keepExit(state, last);
     // What someone respawned the pane with is theirs, and so is the pane.
     if (last !== "gone") {
-      if (state.keep || last === "replaced") await retireLease(state);
+      if (state.keep || state.replaced) await retireLease(state);
       else await removePane(state);
     }
   } finally {

@@ -14,6 +14,7 @@ import {
   cancelled,
   exists,
   isAborted,
+  paneReplaced,
   SETTLE_MS,
   sleep,
   stateOf,
@@ -154,6 +155,7 @@ async function* readStream<Chunk>(
   copy: Copy,
   chunkOf: (bytes: Buffer, streaming: boolean) => Chunk | undefined,
 ): AsyncGenerator<Chunk, void, undefined> {
+  if (program.replaced) throw paneReplaced(program.paneId);
   if (program.killing !== undefined) {
     throw new LibTmuxError("the program was killed, and its copied output with it");
   }
